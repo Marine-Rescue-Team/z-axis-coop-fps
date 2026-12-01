@@ -29,6 +29,11 @@ namespace Game.Core
                 throw new ArgumentNullException(nameof(definition));
             }
 
+            if (team == Team.Environment)
+            {
+                throw new ArgumentException("Team.Environment는 캐릭터가 아닌 대상 전용이라 유닛을 만들 수 없다.", nameof(team));
+            }
+
             var unit = new Unit(nextId++, team, definition, position);
             units.Add(unit);
             unitsById.Add(unit.Id, unit);

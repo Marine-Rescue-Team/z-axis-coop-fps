@@ -145,6 +145,27 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void EnvironmentTeamDamageable_TakesDamageAndIsDestroyed()
+        {
+            IDamageable target = new Gate(Team.Environment, 100);
+            var gate = (Gate)target;
+            var events = new List<string>();
+            gate.Damaged += (_, _) => events.Add("Damaged");
+            gate.Destroyed += _ => events.Add("Destroyed");
+
+            Assert.AreEqual(Team.Environment, target.Team);
+            Assert.IsTrue(target.CanBeDamaged);
+
+            target.TakeDamage(new DamageInfo(40));
+            Assert.AreEqual(60, gate.CurrentDurability);
+
+            target.TakeDamage(new DamageInfo(60));
+            Assert.IsTrue(gate.IsDestroyed);
+            Assert.IsFalse(target.CanBeDamaged);
+            CollectionAssert.AreEqual(new[] { "Damaged", "Damaged", "Destroyed" }, events);
+        }
+
+        [Test]
         public void UnitAndGate_AreDamagedThroughSameContract()
         {
             var registry = new UnitRegistry();
