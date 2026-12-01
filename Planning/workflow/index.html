@@ -328,9 +328,13 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
       <li class="step" data-c="0" data-t="새 티켓" data-now="<b>2단계</b> 티켓이 &quot;Todo&quot;에 생겼다">
         <span class="n">2</span>
         <div><h3>티켓을 만든다<span class="who ai">AI가</span></h3>
-        <p>무엇을 할지 적고 마일스톤을 붙입니다. 작업 티켓은 미리 만들어 두지 않고 작업자가 직접 만듭니다. 만들면 GitHub이 번호를 붙여 줍니다. 이 예시에서는 12번, 줄여서 <code>#12</code>입니다.</p>
+        <p>무엇을 할지 적고 마일스톤을 붙입니다. 마일스톤의 필수 작업 티켓은 마일스톤을 시작할 때 만들어 두고, 그 밖의 작업 티켓은 작업자가 직접 만듭니다. 만들면 GitHub이 번호를 붙여 줍니다. 이 예시에서는 12번, 줄여서 <code>#12</code>입니다.</p>
         <code class="cmd"><span>gh issue create --title "플레이어 이동" \</span><span>  --milestone "M1. 혼자 한 판" \</span><span>  --body "만들 것: 걷기와 시점 회전</span><span>완료 조건: 빈 맵에서 걷고 둘러볼 수 있다</span><span>폴더: Client/</span><span>관련 티켓: 없음"</span></code>
-        <div class="tpl"><b>티켓 본문에 적는 네 가지</b><ul><li>만들 것</li><li>완료 조건: 무엇이 되면 끝인지</li><li>고치는 폴더</li><li>관련 티켓 번호</li></ul></div></div>
+        <div class="tpl"><b>티켓 본문에 적는 네 가지</b><ul><li>만들 것</li><li>완료 조건: 무엇이 되면 끝인지</li><li>고치는 폴더</li><li>관련 티켓 번호</li></ul></div>
+        <div class="tpl"><b>필수 작업 티켓</b><ul><li>통과 기준을 채우려면 반드시 끝나야 하는 작업입니다. 마일스톤을 시작할 때 만들어 둡니다.</li><li><code>필수</code> 라벨과 담당자를 붙입니다. 그 밖의 작업 티켓에는 <code>필수</code> 라벨을 붙이지 않습니다.</li><li>본문에 네 가지에 더해 채우는 통과 기준을 적습니다. 예: <code>M1-2</code> (M1의 두 번째 통과 기준)</li><li>내 필수 작업은 이슈 목록에서 마일스톤, <code>필수</code> 라벨, 나에게 배정으로 걸러 봅니다.</li><li><code>Planning/03-wbs-draft.md</code>는 아직 시작하지 않은 마일스톤의 참고용 밑그림입니다.</li></ul></div>
+        <code class="cmd"><span>gh issue create --title "일반 적과 웨이브" \</span><span>  --milestone "M1. 혼자 한 판" \</span><span>  --label 필수 --assignee client-id \</span><span>  --body "만들 것: 일반 적 2종과 웨이브</span><span>완료 조건: 적이 웨이브로 나와 거점을 공격한다</span><span>폴더: Client/</span><span>관련 티켓: 없음</span><span>채우는 통과 기준: M1-2"</span></code>
+        <p class="small" style="margin-top:10px"><code>client-id</code> 자리에는 담당자의 GitHub 아이디를 넣습니다.</p>
+        <code class="cmd"><span>gh issue list --milestone "M1. 혼자 한 판" \</span><span>  --label 필수 --assignee @me</span></code></div>
       </li>
       <li class="step" data-c="1" data-t="브랜치 생성" data-now="<b>3단계</b> &quot;In Progress&quot;로 옮기고 브랜치를 만들었다">
         <span class="n">3</span>
@@ -385,6 +389,7 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
     <li><b>보는 곳:</b> 리포지토리의 Issues → Milestones. 마감일, 통과 기준, 진행률이 나옵니다.</li>
     <li><b>고치는 곳:</b> <code>Planning/milestones.yml</code> 하나뿐입니다. 합쳐지면 GitHub 마일스톤에 자동으로 반영됩니다.</li>
     <li>GitHub 화면에서 직접 고친 내용은 다음 반영 때 덮어써집니다.</li>
+    <li><b>통과 기준 쓰는 방식:</b> 그 마일스톤에서 하는 작업을 모두 적습니다. 작업 묶음 단위로 큼직하게 적고, 세세하게 적지 않으면 확인할 수 없는 것만 세세하게 적습니다.</li>
   </ul>
 </div></section>
 
@@ -424,7 +429,7 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
   <h2 style="margin-top:44px">한 장 요약</h2>
   <ol class="sum">
     <li>관련 티켓을 읽는다</li>
-    <li>티켓을 만들고 마일스톤을 붙인다</li>
+    <li>티켓을 만들고 마일스톤을 붙인다. 필수 작업 티켓은 마일스톤을 시작할 때 만들어 <code>필수</code> 라벨과 담당자를 붙인다</li>
     <li>"In Progress"로 옮기고 <code style="white-space:nowrap">feature/번호-설명</code> 브랜치를 dev에서 만든다</li>
     <li>커밋 메시지 앞에 <code>[#번호]</code>를 적고 GitHub에 올린다</li>
     <li>dev로 PR을 올리고 <code>Refs #번호</code>를 적는다. 남의 폴더를 고쳤으면 그 담당의 승인을 받는다</li>
