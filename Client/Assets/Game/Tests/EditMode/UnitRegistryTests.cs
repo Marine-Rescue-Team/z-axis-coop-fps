@@ -108,6 +108,45 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void Create_EnvironmentTeam_ThrowsAndRegistersNothing()
+        {
+            var before = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+
+            var exception = Assert.Throws<ArgumentException>(
+                () => registry.Create(TestDefinitions.Player(), Team.Environment, Vector3.Zero));
+
+            Assert.AreEqual("team", exception.ParamName);
+            Assert.AreEqual(0, registry.CountAlive(Team.Environment));
+            Assert.AreEqual(0, registry.CountDowned(Team.Environment));
+
+            // 실패한 생성이 ID를 쓰지 않는다: 실패 앞뒤로 만든 유닛의 ID가 이어진다.
+            var after = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+            Assert.AreEqual(before.Id + 1, after.Id);
+        }
+
+        [Test]
+        public void EnvironmentTeam_QueriesReturnNothing()
+        {
+            registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+            registry.Create(TestDefinitions.Boss(), Team.Enemy, Vector3.Zero);
+            var results = new List<Unit> { null };
+
+            registry.GetUnits(Team.Environment, UnitLifeState.Alive, results);
+
+            Assert.AreEqual(0, results.Count);
+            Assert.AreEqual(0, registry.CountAlive(Team.Environment));
+            Assert.AreEqual(0, registry.CountDowned(Team.Environment));
+        }
+
+        [Test]
+        public void Team_ExistingNumericValuesAreUnchanged()
+        {
+            Assert.AreEqual(0, (int)Team.Player);
+            Assert.AreEqual(1, (int)Team.Enemy);
+            Assert.AreEqual(2, (int)Team.Environment);
+        }
+
+        [Test]
         public void Counts_TrackAliveAndDownedPerTeam()
         {
             var p1 = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
