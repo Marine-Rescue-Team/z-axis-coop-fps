@@ -78,6 +78,7 @@ gh pr create --base dev --title "[#12] 플레이어 이동" --body "Refs #12"
 | `Server/` | 서버 |
 | `Planning/` | 기획 |
 
+- 예외: `Planning/milestones.yml`과 `Planning/workflow/`는 일정과 작업 규칙이라 클라 1과 기획이 함께 담당합니다. `Planning/`의 나머지는 기획만 담당합니다.
 - 실제 아이디는 `.github/CODEOWNERS`에 있습니다. 요청 티켓의 담당자 지정과 `@` 호출에 이 아이디를 씁니다.
 - 내 담당 폴더를 고친 PR은 승인 없이 합칩니다.
 - 남의 폴더를 고친 PR은 그 폴더 담당의 승인이 있어야 합쳐집니다.
