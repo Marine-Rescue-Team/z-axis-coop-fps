@@ -1,0 +1,14 @@
+{
+    "name": "Proto.Runtime",
+    "rootNamespace": "Proto",
+    "references": [
+        "Mirror",
+        "Mirror.Components",
+        "Mirror.Transports",
+        "kcp2k",
+        "Game.Core",
+        "Unity.AI.Navigation",
+        "Unity.InputSystem"
+    ],
+    "autoReferenced": true
+}
