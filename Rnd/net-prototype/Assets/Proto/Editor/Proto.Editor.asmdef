@@ -1,0 +1,13 @@
+{
+    "name": "Proto.Editor",
+    "rootNamespace": "Proto.EditorTools",
+    "references": [
+        "Proto.Runtime",
+        "Mirror",
+        "Mirror.Components",
+        "Mirror.Transports",
+        "kcp2k",
+        "Unity.AI.Navigation"
+    ],
+    "includePlatforms": ["Editor"]
+}

@@ -1,0 +1,55 @@
+# Unity (이 폴더가 프로젝트 루트)
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+/Assets/Plugins/Editor/JetBrains*
+.vs/
+.idea/
+.gradle/
+ExportedObj/
+.consulo/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+*.apk
+*.aab
+*.unitypackage
+*.app
+crashlytics-build.properties
+/Assets/AddressableAssetsData/*/*.bin*
+/Assets/StreamingAssets/aa.meta
+/Assets/StreamingAssets/aa/*
+
+# Mirror (MIT, https://github.com/MirrorNetworking/Mirror) 는 커밋하지 않습니다. README.md의 설치 방법을 따릅니다.
+/Assets/Mirror/
+/Assets/Mirror.meta
+/Assets/ScriptTemplates/
+/Assets/ScriptTemplates.meta
+
+# 빌드 결과(dist/server: Windows 서버, dist/client: Windows 클라이언트)는 검증 재현을 위해 커밋합니다.
+# 배포용 Linux 서버(dist/server-linux)와 배포하지 않는 디버그 정보는 뺍니다.
+/dist/server-linux/
+*_DoNotShip/
+/dist/*.log
+.vscode/
+*.slnx
+MirrorExamplesPipelineConverted.txt
