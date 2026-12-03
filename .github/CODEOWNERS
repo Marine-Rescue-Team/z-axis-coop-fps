@@ -3,6 +3,7 @@
 #       남의 폴더를 고친 PR은 그 폴더 담당 중 한 명이 승인해야 합쳐진다.
 # 이 파일은 PR 규칙 검사(.github/scripts/pr_rules.py)가 읽는다.
 # 담당이 적히지 않은 폴더는 승인 없이 합칠 수 있다.
+# 여러 줄에 걸리는 경로는 뒤에 나온 줄이 우선이다.
 
 # 클라 1, 클라 2
 /Client/   @AnsirH @lhwsam
@@ -10,3 +11,6 @@
 /Server/   @tnsgud9
 # 기획, 그래픽
 /Planning/ @pyc6269
+# 마일스톤 정본과 작업 방식 안내: 클라 1, 기획
+/Planning/milestones.yml @AnsirH @pyc6269
+/Planning/workflow/      @AnsirH @pyc6269

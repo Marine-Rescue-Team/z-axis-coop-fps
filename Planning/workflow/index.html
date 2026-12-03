@@ -250,6 +250,7 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
     <button type="button" id="p3" aria-pressed="false" data-own="Planning" data-need="Client" data-msg="Planning/은 본인 담당이라 승인이 필요 없고, <b>Client/는 클라 1이나 클라 2 중 한 명</b>이 승인해야 합니다. 폴더를 넘는 변경은 티켓과 PR을 나누는 편이 빠릅니다.">기획이 Planning/과 Client/를 함께 고친 PR</button>
   </div>
   <p class="verdict" id="verdict" aria-live="polite"></p>
+  <p class="small" style="margin-top:14px">예외: <code>Planning/milestones.yml</code>과 <code>Planning/workflow/</code>는 일정과 작업 규칙이라 클라 1과 기획이 함께 담당합니다. <code>Planning/</code>의 나머지는 기획만 담당합니다.</p>
   <p class="small" style="margin-top:14px">담당은 리포지토리의 <code>CODEOWNERS</code> 파일에 적혀 있고, 남의 폴더를 고친 PR에는 GitHub이 그 폴더 담당을 리뷰어로 자동 지정해 승인을 요청합니다. 리뷰어를 따로 지정하지 않습니다. 다른 폴더를 고쳐야 할 일이 생기면 그 폴더 담당에게 티켓으로 요청하는 것이 기본입니다.</p>
 
   <h3 style="margin-top:32px">다른 담당에게 요청하기</h3>
