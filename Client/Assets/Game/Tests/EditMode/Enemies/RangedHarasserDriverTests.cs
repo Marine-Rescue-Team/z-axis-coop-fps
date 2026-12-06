@@ -1,0 +1,225 @@
+using System.Collections.Generic;
+using Game.Core;
+using Game.Pooling;
+using Game.Runtime;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace Game.Enemies.Tests
+{
+    public class RangedHarasserDriverTests
+    {
+        // 열린 씬의 NavMesh에 닿지 않는 곳에서 직진 경로를 검증한다.
+        private static readonly Vector3 Origin = new Vector3(100000f, 0f, 100000f);
+        private readonly List<GameObject> created = new List<GameObject>();
+        private UnitRegistry registry;
+        private EnemyContext context;
+        private RangedHarasserDriver driver;
+        private GameObject projectilePrefab;
+        private SpawnProbe spawner;
+
+        [SetUp]
+        public void SetUp()
+        {
+            registry = new UnitRegistry();
+            context = CreateObject("Enemy Context").AddComponent<EnemyContext>();
+            context.SetRegistry(registry);
+            var enemy = CreateObject("Lanky");
+            enemy.transform.position = Origin;
+            driver = enemy.AddComponent<RangedHarasserDriver>();
+            projectilePrefab = CreateObject("Projectile Prefab");
+            projectilePrefab.AddComponent<EnemyProjectile>();
+            var projectile = CreateObject("Spawned Projectile").AddComponent<EnemyProjectile>();
+            spawner = new SpawnProbe(projectile);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            foreach (var gameObject in created)
+            {
+                if (gameObject.TryGetComponent<UnitLink>(out var link))
+                {
+                    link.Unbind();
+                }
+
+                Object.DestroyImmediate(gameObject);
+            }
+
+            created.Clear();
+        }
+
+        [TestCase(17f, 1f, 0)]
+        [TestCase(14f, 1f, 1)]
+        [TestCase(10f, -1f, 1)]
+        public void Step_SetsApproachOrRetreatIntent(float distance, float directionZ, int throwCount)
+        {
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + new Vector3(0f, 30f, distance));
+
+            driver.Step(0.1f);
+
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(new System.Numerics.Vector3(0f, 0f, directionZ)));
+            Assert.That(driver.LastIntent.Jump, Is.False);
+            Assert.That(spawner.SpawnCount, Is.EqualTo(throwCount));
+        }
+
+        [Test]
+        public void Step_StrafesAndFacesTarget_ThenSwitchesSide()
+        {
+            BindEnemy();
+            Initialize();
+            CreateUnit(Team.Player, Origin + Vector3.right * 12f);
+
+            driver.Step(0.5f);
+            var firstDirection = driver.LastIntent.Direction;
+
+            Assert.That(firstDirection, Is.EqualTo(-System.Numerics.Vector3.UnitZ));
+            Assert.That(Vector3.Angle(driver.transform.forward, Vector3.right), Is.LessThan(1f));
+
+            driver.Step(1.5f);
+
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(-firstDirection));
+            Assert.That(Vector3.Angle(driver.transform.forward, Vector3.right), Is.LessThan(1f));
+        }
+
+        [Test]
+        public void Step_WithoutLivePlayer_ClearsIntentAndDoesNotThrow()
+        {
+            Initialize();
+            BindEnemy();
+            var player = CreateUnit(Team.Player, Origin + Vector3.forward * 20f);
+            driver.Step(0.1f);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.UnitZ));
+
+            player.TakeDamage(new DamageInfo(player.MaxHealth, DamageKind.NormalAttack));
+            CreateUnit(Team.Enemy, Origin + Vector3.right);
+            driver.Step(0.1f);
+
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(driver.LastIntent.Jump, Is.False);
+            Assert.That(spawner.SpawnCount, Is.Zero);
+        }
+
+        [Test]
+        public void Step_ThrowsAtNearestAlivePlayerAndLaunchesSpawnedProjectile()
+        {
+            Initialize();
+            BindEnemy();
+            var downed = CreateUnit(Team.Player, Origin + Vector3.left);
+            downed.TakeDamage(new DamageInfo(downed.MaxHealth, DamageKind.NormalAttack));
+            CreateUnit(Team.Player, Origin + Vector3.forward * 15f);
+            var nearest = CreateUnit(Team.Player, Origin + Vector3.right * 12f);
+
+            driver.Step(0.1f);
+
+            Assert.That(spawner.SpawnCount, Is.EqualTo(1));
+            Assert.That(spawner.Prefab, Is.SameAs(projectilePrefab));
+            Assert.That(spawner.SpawnPosition, Is.EqualTo(Origin));
+            Assert.That(nearest.CurrentHealth, Is.EqualTo(nearest.MaxHealth));
+
+            // 이동한 플레이어의 새 위치가 아니라 던질 때의 목표 지점으로 날아간다.
+            nearest.Position += System.Numerics.Vector3.UnitZ * 3f;
+            spawner.Projectile.Step(0.4f);
+            Assert.That(spawner.Projectile.transform.position.x, Is.EqualTo(Origin.x + 6f));
+            Assert.That(spawner.Projectile.transform.position.z, Is.EqualTo(Origin.z));
+            Assert.That(spawner.Projectile.transform.position.y, Is.GreaterThan(Origin.y));
+            Assert.That(spawner.DespawnCount, Is.Zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InitializeAndBind_WorkInEitherOrder_AndRebindResetsAttack(bool bindFirst)
+        {
+            CreateUnit(Team.Player, Origin + Vector3.forward * 12f);
+            Unit first;
+            if (bindFirst)
+            {
+                first = BindEnemy();
+                Assert.That(driver.Brain, Is.Null);
+                Initialize();
+            }
+            else
+            {
+                Initialize();
+                Assert.That(driver.Brain, Is.Null);
+                first = BindEnemy();
+            }
+
+            var firstBrain = driver.Brain;
+            Assert.That(firstBrain, Is.Not.Null);
+            driver.Step(0.1f);
+            Assert.That(spawner.SpawnCount, Is.EqualTo(1));
+            spawner.Projectile.Step(0.8f);
+            Assert.That(spawner.DespawnCount, Is.EqualTo(1));
+
+            first.Remove();
+            Assert.That(driver.Brain, Is.Null);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            BindEnemy();
+            Assert.That(driver.Brain, Is.Not.Null);
+            Assert.That(driver.Brain, Is.Not.SameAs(firstBrain));
+            driver.Step(0.1f);
+
+            Assert.That(spawner.SpawnCount, Is.EqualTo(2));
+        }
+
+        private void Initialize()
+        {
+            driver.Initialize(context, new AttackDefinition(10, 2.5f, 16f, 0, 0f),
+                new RangedHarasserSettings(12f, 1.5f, 2f, 0.8f, 2f, 1.5f, 0.2f), projectilePrefab, spawner);
+        }
+
+        private Unit BindEnemy()
+        {
+            var unit = CreateUnit(Team.Enemy, Origin);
+            driver.GetComponent<UnitLink>().Bind(unit);
+            return unit;
+        }
+
+        private Unit CreateUnit(Team team, Vector3 position)
+        {
+            var definition = new UnitDefinition(100, removeOnDowned: team == Team.Enemy, autoRevive: false,
+                autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            return registry.Create(definition, team, position.ToNumerics());
+        }
+
+        private GameObject CreateObject(string name)
+        {
+            var gameObject = new GameObject(name);
+            created.Add(gameObject);
+            return gameObject;
+        }
+
+        private sealed class SpawnProbe : IObjectSpawner
+        {
+            public EnemyProjectile Projectile { get; }
+            public GameObject Prefab { get; private set; }
+            public Vector3 SpawnPosition { get; private set; }
+            public int SpawnCount { get; private set; }
+            public int DespawnCount { get; private set; }
+
+            public SpawnProbe(EnemyProjectile projectile)
+            {
+                Projectile = projectile;
+            }
+
+            public GameObject Spawn(GameObject prefab, Vector3 position, Quaternion rotation)
+            {
+                Prefab = prefab;
+                SpawnPosition = position;
+                SpawnCount++;
+                Projectile.transform.SetPositionAndRotation(position, rotation);
+                Projectile.OnSpawned();
+                return Projectile.gameObject;
+            }
+
+            public void Despawn(GameObject instance)
+            {
+                DespawnCount++;
+                Projectile.OnDespawned();
+            }
+        }
+    }
+}

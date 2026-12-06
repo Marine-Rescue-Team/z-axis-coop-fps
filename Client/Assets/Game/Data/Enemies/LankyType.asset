@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 27b679954172377499653e0e927120c9, type: 3}
+  m_Name: LankyType
+  m_EditorClassIdentifier: Game.Data::Game.Data.EnemyTypeAsset
+  id: lanky
+  displayName: "\uD53C\uD3D0\uD55C \uD0A4\uB2E4\uB9AC"
+  unit: {fileID: 11400000, guid: 83e043698eaff9f438232bd602069f49, type: 2}
+  prefab: {fileID: 8160684096104716791, guid: c2c8e9119566c1144bf8ffc4a4513fdf, type: 3}
+  attack: {fileID: 11400000, guid: 77cfae0d2a415dc498203edd61d6de90, type: 2}
+  gateArrivalDelay: 1.5
+  preferredDistance: 12
+  distanceTolerance: 1.5
+  strafeSwitchInterval: 2
+  projectileFlightTime: 0.8
+  blastRadius: 2
+  knockbackDistance: 1.5
+  knockbackDuration: 0.2
+  projectilePrefab: {fileID: 8495974019111990027, guid: 790e0b98fb5133942b8045350e737995, type: 3}

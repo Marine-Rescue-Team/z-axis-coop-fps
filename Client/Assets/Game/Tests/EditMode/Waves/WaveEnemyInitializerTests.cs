@@ -10,6 +10,7 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
+using NumericsVector3 = System.Numerics.Vector3;
 using Object = UnityEngine.Object;
 
 namespace Game.Waves.Tests
@@ -24,6 +25,7 @@ namespace Game.Waves.Tests
         private readonly List<Object> objects = new List<Object>();
         private readonly List<UnitLink> spawned = new List<UnitLink>();
         private MatchRunner matchRunner;
+        private PoolService pool;
         private WaveSpawner spawner;
         private WaveEnemyInitializer initializer;
         private EnemyContext context;
@@ -36,7 +38,7 @@ namespace Game.Waves.Tests
         public void SetUp()
         {
             matchRunner = NewObject("MatchRunner").AddComponent<MatchRunner>();
-            var pool = NewObject("Pool").AddComponent<PoolService>();
+            pool = NewObject("Pool").AddComponent<PoolService>();
             spawner = NewObject("WaveSpawner").AddComponent<WaveSpawner>();
             context = NewObject("EnemyContext").AddComponent<EnemyContext>();
             initializer = NewObject("WaveEnemyInitializer").AddComponent<WaveEnemyInitializer>();
@@ -90,6 +92,11 @@ namespace Game.Waves.Tests
                 Object.DestroyImmediate(spawner.gameObject);
             }
 
+            if (pool != null)
+            {
+                pool.DespawnAll();
+            }
+
             for (var index = objects.Count - 1; index >= 0; index--)
             {
                 if (objects[index] != null)
@@ -141,6 +148,41 @@ namespace Game.Waves.Tests
             Assert.That(first.Attack, Is.Not.SameAs(second.Attack));
             Assert.That(first.Attack.Definition, Is.SameAs(second.Attack.Definition));
             Assert.That(first.Settings, Is.SameAs(second.Settings));
+        }
+
+        [Test]
+        public void SpawnedRangedHarassers_UseEnemyTypeSettingsCachedAttackAndProjectilePool()
+        {
+            var projectilePrefab = ConfigureRangedEnemy();
+            SetWave(2, interval: 1f);
+            initializer.Attach(spawner, matchRunner, context, pool);
+            StartMatch();
+
+            spawner.Tick(0.1f);
+            Assert.That(spawned, Has.Count.EqualTo(1));
+
+            // 같은 적 종류의 다음 스폰은 에셋을 다시 읽지 않고 첫 스폰의 공격 정의를 사용한다.
+            SetAttackRange(1f);
+            spawner.Tick(1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(2));
+            var first = spawned[0].GetComponent<RangedHarasserDriver>();
+            var second = spawned[1].GetComponent<RangedHarasserDriver>();
+            Assert.That(first.Context, Is.SameAs(context));
+            Assert.That(second.Context, Is.SameAs(context));
+            Assert.That(first.Brain, Is.Not.Null);
+            Assert.That(second.Brain, Is.Not.Null);
+            Assert.That(first.Brain, Is.Not.SameAs(second.Brain));
+
+            // 각 적은 에셋의 선호 거리 범위에서 좌우 이동을 시작하며, 제각기 첫 투척을 한다.
+            var target = spawned[0].Unit.Position + new NumericsVector3(15.5f, 0f, 0f);
+            Assert.That(first.Brain.Tick(0f, target).State, Is.EqualTo(RangedHarasserState.Strafe));
+            Assert.That(second.Brain.Tick(0f, target).State, Is.EqualTo(RangedHarasserState.Strafe));
+
+            var stats = new List<PoolStats>();
+            pool.GetStats(stats);
+            Assert.That(stats.Find(row => row.Prefab == projectilePrefab).Active, Is.EqualTo(2));
+            LogAssert.NoUnexpectedReceived();
         }
 
         [Test]
@@ -412,12 +454,12 @@ namespace Game.Waves.Tests
             matchRunner.Restart();
         }
 
-        private void SetWave(int count)
+        private void SetWave(int count, float interval = 0f)
         {
-            SetWave(count, enemy);
+            SetWave(count, enemy, interval);
         }
 
-        private void SetWave(int count, EnemyTypeAsset enemyType)
+        private void SetWave(int count, EnemyTypeAsset enemyType, float interval = 0f)
         {
             var serialized = new SerializedObject(round);
             var waves = serialized.FindProperty("waves");
@@ -430,7 +472,7 @@ namespace Game.Waves.Tests
             entry.FindPropertyRelative("enemy").objectReferenceValue = enemyType;
             entry.FindPropertyRelative("entrance").intValue = 0;
             entry.FindPropertyRelative("count").intValue = count;
-            entry.FindPropertyRelative("interval").floatValue = 0f;
+            entry.FindPropertyRelative("interval").floatValue = interval;
             entry.FindPropertyRelative("startDelay").floatValue = 0f;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
@@ -439,6 +481,13 @@ namespace Game.Waves.Tests
         {
             var serialized = new SerializedObject(enemy);
             serialized.FindProperty("attack").objectReferenceValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private void SetAttackRange(float range)
+        {
+            var serialized = new SerializedObject(attack);
+            serialized.FindProperty("range").floatValue = range;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
@@ -475,18 +524,45 @@ namespace Game.Waves.Tests
             return asset;
         }
 
+        private GameObject ConfigureRangedEnemy()
+        {
+            var prefab = CreateEnemyPrefab("Lanky");
+            prefab.AddComponent<EnemyNavigator>();
+            prefab.AddComponent<RangedHarasserDriver>();
+
+            var projectilePrefab = NewObject("Lanky Projectile");
+            projectilePrefab.AddComponent<EnemyProjectile>();
+
+            var enemyData = new SerializedObject(enemy);
+            enemyData.FindProperty("id").stringValue = "lanky";
+            enemyData.FindProperty("prefab").objectReferenceValue = prefab;
+            enemyData.FindProperty("preferredDistance").floatValue = 14f;
+            enemyData.FindProperty("distanceTolerance").floatValue = 2f;
+            enemyData.FindProperty("projectilePrefab").objectReferenceValue = projectilePrefab;
+            enemyData.ApplyModifiedPropertiesWithoutUndo();
+
+            SetAttackRange(16f);
+            return projectilePrefab;
+        }
+
         private GameObject CreateEnemyPrefab(bool withDriver)
         {
-            var prefab = NewObject(withDriver ? "Potbelly" : "Plain Enemy");
-            prefab.AddComponent<CharacterController>();
-            prefab.AddComponent<UnitMotorDriver>();
-            prefab.AddComponent<UnitLink>();
+            var prefab = CreateEnemyPrefab(withDriver ? "Potbelly" : "Plain Enemy");
             if (withDriver)
             {
                 prefab.AddComponent<EnemyNavigator>();
                 prefab.AddComponent<GateAttackerDriver>();
             }
 
+            return prefab;
+        }
+
+        private GameObject CreateEnemyPrefab(string name)
+        {
+            var prefab = NewObject(name);
+            prefab.AddComponent<CharacterController>();
+            prefab.AddComponent<UnitMotorDriver>();
+            prefab.AddComponent<UnitLink>();
             return prefab;
         }
 
