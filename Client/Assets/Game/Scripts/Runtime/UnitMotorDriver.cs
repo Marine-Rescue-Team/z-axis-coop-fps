@@ -45,6 +45,12 @@ namespace Game.Runtime
         /// <summary>다음 스텝 이동에 더할 바깥 이동(유닛끼리 밀어내기, 컨베이어 등). 여러 번 부르면 합쳐진다.</summary>
         public void AddDisplacement(Vector3 displacement)
         {
+            // 숫자가 아닌 값이 섞이면 위치가 망가지므로 통째로 버린다.
+            if (!IsFinite(displacement.x) || !IsFinite(displacement.y) || !IsFinite(displacement.z))
+            {
+                return;
+            }
+
             pendingDisplacement += displacement;
         }
 
@@ -72,11 +78,13 @@ namespace Game.Runtime
             var external = pendingDisplacement;
             pendingDisplacement = Vector3.zero;
 
-            var displacement = velocity * dt + external;
-            if (state.IsGrounded)
+            var own = velocity * dt;
+            var displacement = own + external;
+            if (state.IsGrounded && external.y <= 0f)
             {
-                // 내리막에서 떨어지지 않도록 수평 이동 거리 이상 아래로 붙인다(45도 경사까지).
-                var horizontalStep = new Vector2(displacement.x, displacement.z).magnitude;
+                // 내리막에서 떨어지지 않도록 자기 수평 이동 거리 이상 아래로 붙인다(45도 경사까지).
+                // 바깥 이동은 넣지 않는다. 밀려서 턱을 넘을 때 한 번에 떨어지지 않게 하고, 위로 밀릴 때는 붙이지 않는다.
+                var horizontalStep = new Vector2(own.x, own.z).magnitude;
                 displacement.y -= Mathf.Max(groundSnapDistance, horizontalStep);
             }
 
@@ -91,17 +99,33 @@ namespace Game.Runtime
 
             if ((flags & CollisionFlags.Sides) != 0)
             {
-                // 벽에 막힌 만큼 수평 속도를 실제로 간 만큼으로 줄인다. 늘리지는 않는다.
-                var achieved = new Vector3(moved.x - external.x, 0f, moved.z - external.z) / dt;
-                var current = new Vector3(velocity.x, 0f, velocity.z);
-                if (achieved.sqrMagnitude < current.sqrMagnitude)
-                {
-                    velocity.x = achieved.x;
-                    velocity.z = achieved.z;
-                }
+                // 벽에 막힌 만큼 수평 속도를 실제로 간 만큼으로 줄인다. 축마다 0 쪽으로만 줄이고 늘리거나 뒤집지 않는다.
+                velocity.x = ReduceToward(velocity.x, (moved.x - external.x) / dt);
+                velocity.z = ReduceToward(velocity.z, (moved.z - external.z) / dt);
             }
 
             state = new MotorState(velocity.ToNumerics(), state.IsGrounded);
+        }
+
+        /// <summary>current를 achieved 쪽으로 줄인다. 결과는 0과 current 사이다.</summary>
+        private static float ReduceToward(float current, float achieved)
+        {
+            if (current > 0f)
+            {
+                return Mathf.Clamp(achieved, 0f, current);
+            }
+
+            if (current < 0f)
+            {
+                return Mathf.Clamp(achieved, current, 0f);
+            }
+
+            return 0f;
+        }
+
+        private static bool IsFinite(float value)
+        {
+            return !float.IsNaN(value) && !float.IsInfinity(value);
         }
     }
 }

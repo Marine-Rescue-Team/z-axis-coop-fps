@@ -163,10 +163,32 @@ namespace Game.Core.Tests
         public void Jump_WhenGrounded_SetsJumpSpeedAndLeavesGround()
         {
             var state = UnitMotor.Step(new MotorState(Vector3.Zero, true), Move(0f, 0f, jump: true), Settings(),
-                Grounded, Dt);
+                Grounded, 0.1f);
 
-            Assert.AreEqual(7f, state.Velocity.Y, Tolerance);
+            // 점프 스텝에는 중력이 반 스텝만큼 들어간다: 7 - 20 * 0.1 / 2.
+            Assert.AreEqual(6f, state.Velocity.Y, Tolerance);
             Assert.IsFalse(state.IsGrounded);
+        }
+
+        [TestCase(1f / 30f)]
+        [TestCase(1f / 60f)]
+        [TestCase(1f / 144f)]
+        public void Jump_ApexHeight_DoesNotDependOnFrameRate(float dt)
+        {
+            var settings = Settings(gravity: 20f, jumpSpeed: 7f);
+            var state = UnitMotor.Step(new MotorState(Vector3.Zero, true), Move(0f, 0f, jump: true), settings,
+                Grounded, dt);
+            var height = state.Velocity.Y * dt;
+            var apex = height;
+            while (state.Velocity.Y > 0f)
+            {
+                state = UnitMotor.Step(state, MoveIntent.None, settings, Airborne, dt);
+                height += state.Velocity.Y * dt;
+                apex = System.MathF.Max(apex, height);
+            }
+
+            // 7² / (2 * 20) = 1.225. 이산 표본이라 꼭대기 근처 오차만 허용한다.
+            Assert.AreEqual(1.225f, apex, 0.01f);
         }
 
         [Test]
@@ -187,7 +209,7 @@ namespace Game.Core.Tests
                 Grounded, 0.1f);
             var next = UnitMotor.Step(jumped, Move(0f, 0f, jump: true), settings, Grounded, 0.1f);
 
-            Assert.AreEqual(5f, next.Velocity.Y, Tolerance);
+            Assert.AreEqual(4f, next.Velocity.Y, Tolerance);
             Assert.IsFalse(next.IsGrounded);
         }
 
@@ -243,6 +265,22 @@ namespace Game.Core.Tests
             var yNaN = UnitMotor.Step(new MotorState(Vector3.Zero, true), new MoveIntent(new Vector3(1f, float.NaN, 0f),
                 false), settings, Grounded, 0.1f);
             Assert.AreEqual(5f, yNaN.Velocity.X, Tolerance);
+        }
+
+        [Test]
+        public void NonFiniteStateVelocity_IsTreatedAsZero()
+        {
+            var settings = Settings();
+            var broken = new MotorState(new Vector3(float.NaN, float.PositiveInfinity, float.NegativeInfinity), false);
+
+            var inAir = UnitMotor.Step(broken, MoveIntent.None, settings, Airborne, 0.1f);
+            Assert.AreEqual(new Vector3(0f, -2f, 0f), inAir.Velocity);
+
+            var onGround = UnitMotor.Step(broken, Move(1f, 0f), settings, Grounded, 0.1f);
+            Assert.AreEqual(5f, onGround.Velocity.X, Tolerance);
+            Assert.AreEqual(0f, onGround.Velocity.Y);
+            Assert.AreEqual(0f, onGround.Velocity.Z);
+            Assert.IsTrue(onGround.IsGrounded);
         }
 
         [Test]

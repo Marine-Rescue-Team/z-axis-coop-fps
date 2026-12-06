@@ -38,6 +38,9 @@ namespace Game.Core
                 speedMultiplier = 0f;
             }
 
+            // 숫자가 아닌 속도 성분은 0으로 본다. 한 번 망가져도 다음 스텝부터 회복한다.
+            state = new MotorState(Sanitize(state.Velocity), state.IsGrounded);
+
             // 땅에 닿아 있어도 위로 올라가는 중(방금 점프)이면 공중으로 본다. 연속 점프도 이걸로 막는다.
             var grounded = ground.IsGrounded && state.Velocity.Y <= 0f;
 
@@ -48,7 +51,9 @@ namespace Game.Core
             bool resultGrounded;
             if (grounded && intent.Jump && settings.JumpSpeed > 0f)
             {
-                vy = settings.JumpSpeed;
+                // 점프 스텝에도 중력을 반 스텝만큼 적용한다. 그래야 최고 높이가 프레임 속도와 상관없이
+                // JumpSpeed² / (2 * Gravity)로 같다.
+                vy = settings.JumpSpeed - settings.Gravity * dt * 0.5f;
                 resultGrounded = false;
             }
             else if (grounded)
@@ -108,6 +113,11 @@ namespace Game.Core
             }
 
             return current + delta / distance * maxDelta;
+        }
+
+        private static Vector3 Sanitize(Vector3 v)
+        {
+            return new Vector3(IsFinite(v.X) ? v.X : 0f, IsFinite(v.Y) ? v.Y : 0f, IsFinite(v.Z) ? v.Z : 0f);
         }
 
         private static bool IsFinite(float value)

@@ -1082,7 +1082,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 809427794bd228d458dc10a8b47156e0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.UnitMotorDriver
-  definition: {fileID: 0}
+  definition: {fileID: 11400000, guid: b1738201237f5d14e84d17c8b25df2ca, type: 2}
   groundSnapDistance: 0.1
 --- !u!143 &1650928434
 CharacterController:
@@ -1662,7 +1662,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 809427794bd228d458dc10a8b47156e0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.UnitMotorDriver
-  definition: {fileID: 0}
+  definition: {fileID: 11400000, guid: e7eef880df2c6fc42ad1d7c4d3b023ba, type: 2}
   groundSnapDistance: 0.1
 --- !u!143 &2093505745
 CharacterController:
