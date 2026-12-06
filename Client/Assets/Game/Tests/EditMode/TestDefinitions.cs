@@ -1,6 +1,6 @@
 namespace Game.Core.Tests
 {
-    /// <summary>테스트에서 쓰는 세 가지 유닛 설정.</summary>
+    /// <summary>테스트에서 쓰는 세 가지 유닛 설정과 두 가지 공격 설정.</summary>
     internal static class TestDefinitions
     {
         public const int MaxHealth = 100;
@@ -26,6 +26,29 @@ namespace Game.Core.Tests
         {
             return new UnitDefinition(MaxHealth, removeOnDowned: true, autoRevive: false,
                 autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+        }
+
+        public const int RifleDamage = 10;
+        public const float RifleFireInterval = 0.1f;
+        public const float RifleRange = 60f;
+        public const int RifleMagazineSize = 30;
+        public const float RifleReloadTime = 2f;
+
+        /// <summary>돌격소총: 엠버 돌격소총의 임시 수치. 탄창이 있다.</summary>
+        public static AttackDefinition Rifle()
+        {
+            return new AttackDefinition(RifleDamage, RifleFireInterval, RifleRange, RifleMagazineSize,
+                RifleReloadTime);
+        }
+
+        public const int AxeDamage = 25;
+        public const float AxeFireInterval = 1f;
+        public const float AxeRange = 2f;
+
+        /// <summary>도끼: 적의 근접 공격. 탄창이 없다.</summary>
+        public static AttackDefinition Axe()
+        {
+            return new AttackDefinition(AxeDamage, AxeFireInterval, AxeRange, magazineSize: 0, reloadTime: 0f);
         }
     }
 }
