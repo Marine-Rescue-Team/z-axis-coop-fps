@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using Game.Core;
 using Game.Pooling;
 using Game.Runtime;
@@ -38,6 +39,11 @@ namespace Game.Enemies.Tests
         {
             foreach (var gameObject in created)
             {
+                if (gameObject == null)
+                {
+                    continue;
+                }
+
                 if (gameObject.TryGetComponent<UnitLink>(out var link))
                 {
                     link.Unbind();
@@ -130,7 +136,7 @@ namespace Game.Enemies.Tests
 
         [TestCase(false)]
         [TestCase(true)]
-        public void InitializeAndBind_WorkInEitherOrder_AndRebindResetsAttack(bool bindFirst)
+        public void InitializeAndBind_WorkInEitherOrder_AndRebindWithoutPoolingResetsAttack(bool bindFirst)
         {
             CreateUnit(Team.Player, Origin + Vector3.forward * 12f);
             Unit first;
@@ -163,6 +169,141 @@ namespace Game.Enemies.Tests
             driver.Step(0.1f);
 
             Assert.That(spawner.SpawnCount, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void Step_AfterMatchEnds_StopsWithoutTickingBrain()
+        {
+            var match = new Match(100);
+            match.Start();
+            context.SetMatch(match);
+            registry = match.Registry;
+            Initialize();
+            BindEnemy();
+            var player = CreateUnit(Team.Player, Origin + Vector3.forward * 20f);
+            driver.Step(0.1f);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.UnitZ));
+
+            player.Position = (Origin + Vector3.forward * 12f).ToNumerics();
+            match.Base.TakeDamage(new DamageInfo(100, DamageKind.NormalAttack));
+            driver.Step(3f);
+
+            Assert.That(driver.LastIntent, Is.EqualTo(MoveIntent.None));
+            Assert.That(spawner.SpawnCount, Is.Zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void PoolReturn_RequiresFreshInitializationAndBind(bool initializeFirst)
+        {
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + Vector3.forward * 12f);
+            driver.Step(0.1f);
+            Assert.That(driver.Brain, Is.Not.Null);
+            Assert.That(spawner.SpawnCount, Is.EqualTo(1));
+
+            driver.OnDespawned();
+            Assert.That(driver.Brain, Is.Null);
+            Assert.That(driver.Context, Is.Null);
+            Assert.That(driver.LastIntent, Is.EqualTo(MoveIntent.None));
+            driver.OnSpawned();
+            if (initializeFirst)
+            {
+                // 아직 이전 유닛이 링크에 남아 있어도 새 연결을 받기 전에는 두뇌가 없다.
+                Initialize();
+            }
+
+            driver.Step(0.1f);
+            Assert.That(driver.Brain, Is.Null);
+            Assert.That(spawner.SpawnCount, Is.EqualTo(1));
+
+            var next = BindEnemy();
+            if (!initializeFirst)
+            {
+                driver.Step(0.1f);
+                Assert.That(driver.Brain, Is.Null);
+                Assert.That(spawner.SpawnCount, Is.EqualTo(1));
+                Initialize();
+            }
+
+            Assert.That(driver.Brain.Owner, Is.SameAs(next));
+        }
+
+        [Test]
+        public void EarlierUnboundListenerRebinds_LateUnboundKeepsNewBrain()
+        {
+            var link = driver.GetComponent<UnitLink>();
+            var next = CreateUnit(Team.Enemy, Origin);
+            void Rebind(UnitLink unboundLink) => unboundLink.Bind(next);
+            link.Unbound += Rebind;
+            Initialize();
+            BindEnemy();
+
+            link.Unbind();
+            link.Unbound -= Rebind;
+
+            Assert.That(link.Unit, Is.SameAs(next));
+            Assert.That(driver.Brain.Owner, Is.SameAs(next));
+        }
+
+        [Test]
+        public void RebindDuringThrow_KeepsNewBrainAndDiscardsOldMovement()
+        {
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + Vector3.right * 12f);
+            var previousBrain = driver.Brain;
+            var previousRotation = driver.transform.rotation;
+            Unit next = null;
+            previousBrain.Thrown += (_, _, _) => next = BindEnemy();
+
+            driver.Step(0.25f);
+
+            Assert.That(next, Is.Not.Null);
+            Assert.That(driver.Brain.Owner, Is.SameAs(next));
+            Assert.That(driver.LastIntent, Is.EqualTo(MoveIntent.None));
+            Assert.That(driver.transform.rotation, Is.EqualTo(previousRotation));
+        }
+
+        [Test]
+        public void OnDisable_ClearsIntent()
+        {
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + Vector3.forward * 20f);
+            driver.Step(0.1f);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.UnitZ));
+
+            // 에디트 모드에서는 OnDisable이 불리지 않아 직접 부른다.
+            typeof(RangedHarasserDriver).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(driver, null);
+
+            Assert.That(driver.LastIntent, Is.EqualTo(MoveIntent.None));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DestroyedProjectilePrefab_CannotBeUsed(bool bindBeforeDestroy)
+        {
+            Initialize();
+            if (bindBeforeDestroy)
+            {
+                BindEnemy();
+                Assert.That(driver.Brain, Is.Not.Null);
+            }
+
+            Object.DestroyImmediate(projectilePrefab);
+            if (!bindBeforeDestroy)
+            {
+                BindEnemy();
+                Assert.That(driver.Brain, Is.Null);
+            }
+
+            CreateUnit(Team.Player, Origin + Vector3.forward * 12f);
+            driver.Step(0.1f);
+
+            Assert.That(spawner.SpawnCount, Is.Zero);
         }
 
         private void Initialize()

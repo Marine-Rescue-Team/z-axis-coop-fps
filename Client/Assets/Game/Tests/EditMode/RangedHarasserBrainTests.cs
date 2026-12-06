@@ -117,12 +117,12 @@ namespace Game.Core.Tests
 
             Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(0.25f, null));
             Assert.AreEqual(0, throws);
-            brain.Tick(0f, StrafeTarget);
+            brain.Tick(0.25f, StrafeTarget);
             Assert.AreEqual(1, throws);
 
             Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(FireInterval, null));
             Assert.AreEqual(1, throws);
-            brain.Tick(0f, StrafeTarget);
+            brain.Tick(0.25f, StrafeTarget);
             Assert.AreEqual(2, throws);
         }
 
@@ -172,15 +172,42 @@ namespace Game.Core.Tests
         [TestCase(-1f)]
         [TestCase(float.NaN)]
         [TestCase(float.PositiveInfinity)]
+        [TestCase(float.NegativeInfinity)]
         public void Tick_InvalidOrZeroTimeDoesNotAdvanceTimers(float dt)
         {
             var throws = 0;
             brain.Thrown += (_, _, _) => throws++;
+
+            Assert.IsTrue(attack.CanFire);
+            Assert.AreEqual(Vector3.UnitX, brain.Tick(dt, StrafeTarget).Direction);
+            Assert.AreEqual(0, throws);
+            Assert.IsTrue(attack.CanFire);
+
             brain.Tick(0.75f, StrafeTarget);
 
             Assert.AreEqual(Vector3.UnitX, brain.Tick(dt, StrafeTarget).Direction);
             Assert.AreEqual(1, throws);
+            Assert.IsFalse(attack.CanFire);
             Assert.AreEqual(-Vector3.UnitX, brain.Tick(0.25f, StrafeTarget).Direction);
+            Assert.AreEqual(1, throws);
+        }
+
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(float.NegativeInfinity)]
+        public void Tick_NonFiniteOriginOrTargetHeight_IdlesWithoutThrowing(float height)
+        {
+            var idle = (Vector3.Zero, RangedHarasserState.Idle);
+            var throws = 0;
+            brain.Thrown += (_, _, _) => throws++;
+            owner.Position = new Vector3(0f, height, 0f);
+
+            Assert.AreEqual(idle, brain.Tick(0.25f, StrafeTarget));
+
+            owner.Position = Vector3.Zero;
+            Assert.AreEqual(idle, brain.Tick(0.25f, new Vector3(0f, height, StrafeTarget.Z)));
+            Assert.AreEqual(0, throws);
+            Assert.IsTrue(attack.CanFire);
         }
 
         [Test]
@@ -265,6 +292,16 @@ namespace Game.Core.Tests
 
             Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(1f, StrafeTarget));
             Assert.IsTrue(owner.IsRemoved);
+        }
+
+        [Test]
+        public void Tick_FiredListenerDownsOwner_IdlesWithoutThrowing()
+        {
+            attack.Fired += _ => owner.TakeDamage(new DamageInfo(owner.MaxHealth, DamageKind.NormalAttack));
+            brain.Thrown += (_, _, _) => Assert.Fail("발사 알림 중 쓰러진 유닛이 투척했다.");
+
+            Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(0.25f, StrafeTarget));
+            Assert.AreEqual(UnitLifeState.Downed, owner.State);
         }
     }
 }

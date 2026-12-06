@@ -30,6 +30,9 @@ namespace Game.Enemies
         /// <summary>지금 판. 바깥(웨이브 쪽)이 SetMatch로 넣기 전이면 null.</summary>
         public Match Match { get; private set; }
 
+        /// <summary>새 판을 받을 때마다 올라간다. 투척물이 발사된 판을 식별하는 데 쓴다.</summary>
+        public int MatchGeneration { get; private set; }
+
         /// <summary>지금 판이 진행 중인지. 판 정보가 아직 없으면(SetMatch 전) 진행 중으로 본다.</summary>
         public bool IsMatchInProgress => Match == null || Match.State == MatchState.InProgress;
 
@@ -46,9 +49,14 @@ namespace Game.Enemies
             Registry = registry;
         }
 
-        /// <summary>새 판마다 그 판을 넣는다. 그 판의 UnitRegistry도 함께 넣는다. 판이 없으면 null.</summary>
+        /// <summary>새 판과 그 판의 UnitRegistry를 넣고 세대를 올린다. 같은 판을 다시 넣어도 세대는 유지한다.</summary>
         public void SetMatch(Match match)
         {
+            if (match != null && !ReferenceEquals(Match, match))
+            {
+                MatchGeneration++;
+            }
+
             Match = match;
             Registry = match?.Registry;
         }

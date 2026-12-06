@@ -176,12 +176,52 @@ namespace Game.Waves.Tests
 
             // 각 적은 에셋의 선호 거리 범위에서 좌우 이동을 시작하며, 제각기 첫 투척을 한다.
             var target = spawned[0].Unit.Position + new NumericsVector3(15.5f, 0f, 0f);
-            Assert.That(first.Brain.Tick(0f, target).State, Is.EqualTo(RangedHarasserState.Strafe));
-            Assert.That(second.Brain.Tick(0f, target).State, Is.EqualTo(RangedHarasserState.Strafe));
+            Assert.That(first.Brain.Tick(0.1f, target).State, Is.EqualTo(RangedHarasserState.Strafe));
+            Assert.That(second.Brain.Tick(0.1f, target).State, Is.EqualTo(RangedHarasserState.Strafe));
 
             var stats = new List<PoolStats>();
             pool.GetStats(stats);
             Assert.That(stats.Find(row => row.Prefab == projectilePrefab).Active, Is.EqualTo(2));
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [TestCase("pool", "^WaveEnemyInitializer: 투척물 PoolService가 비어 있다\\.$")]
+        [TestCase("projectilePrefab", "^WaveEnemyInitializer: 적 'lanky'의 투척물 프리팹이 비어 있다\\.$")]
+        [TestCase("projectileComponent", "^WaveEnemyInitializer: 적 'lanky'의 투척물 프리팹 최상위에 EnemyProjectile이 없다\\.$")]
+        [TestCase("attack", "^WaveEnemyInitializer: 적 'lanky'의 공격 데이터가 비어 있다\\.$")]
+        [TestCase("projectileFlightTime", "^WaveEnemyInitializer: 적 'lanky'의 원거리 공격 수치를 읽을 수 없다")]
+        public void InvalidRangedConfiguration_WarnsOnceAndDoesNotInitialize(string invalidMember, string warning)
+        {
+            ConfigureRangedEnemy();
+            var data = new SerializedObject(enemy);
+            switch (invalidMember)
+            {
+                case "projectilePrefab":
+                case "attack":
+                    data.FindProperty(invalidMember).objectReferenceValue = null;
+                    break;
+                case "projectileComponent":
+                    data.FindProperty("projectilePrefab").objectReferenceValue = NewObject("Missing EnemyProjectile");
+                    break;
+                case "projectileFlightTime":
+                    data.FindProperty(invalidMember).floatValue = 0f;
+                    break;
+            }
+
+            data.ApplyModifiedPropertiesWithoutUndo();
+            SetWave(2);
+            initializer.Attach(spawner, matchRunner, context, invalidMember == "pool" ? null : pool);
+            StartMatch();
+            LogAssert.Expect(LogType.Warning, new Regex(warning));
+
+            spawner.Tick(0.1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(2));
+            foreach (var link in spawned)
+            {
+                Assert.That(link.GetComponent<RangedHarasserDriver>().Brain, Is.Null);
+            }
+
             LogAssert.NoUnexpectedReceived();
         }
 
@@ -333,21 +373,28 @@ namespace Game.Waves.Tests
         }
 
         [Test]
-        public void NewMatch_SetsContextMatch()
+        public void NewMatch_SetsContextMatchAndAdvancesGeneration()
         {
             SetWave(1);
             initializer.Attach(spawner, matchRunner, context);
+            var before = context.MatchGeneration;
             StartMatch();
             var first = matchRunner.Current;
             Assert.That(context.Match, Is.SameAs(first));
+            Assert.That(context.MatchGeneration, Is.EqualTo(before + 1));
             Assert.That(context.IsMatchInProgress, Is.True);
 
             first.Base.TakeDamage(new DamageInfo(first.Base.MaxDurability, DamageKind.NormalAttack));
             Assert.That(context.IsMatchInProgress, Is.False);
+            Assert.That(context.MatchGeneration, Is.EqualTo(before + 1));
 
             matchRunner.Restart();
             Assert.That(context.Match, Is.SameAs(matchRunner.Current));
+            Assert.That(context.MatchGeneration, Is.EqualTo(before + 2));
             Assert.That(context.IsMatchInProgress, Is.True);
+
+            initializer.Attach(spawner, matchRunner, context);
+            Assert.That(context.MatchGeneration, Is.EqualTo(before + 2));
         }
 
         // ---- 풀에서 다시 나온 적 ----
@@ -391,6 +438,32 @@ namespace Game.Waves.Tests
             Assert.That(spawned[1], Is.SameAs(spawned[0]));
             Assert.That(DriverOf(1).Brain, Is.Null);
             Assert.That(DriverOf(1).Context, Is.Null);
+        }
+
+        [Test]
+        public void ReusedRangedHarasserWithoutProjectile_DropsPreviousConfiguration()
+        {
+            ConfigureRangedEnemy();
+            SetWave(1);
+            initializer.Attach(spawner, matchRunner, context, pool);
+            StartMatch();
+            spawner.Tick(0.1f);
+            var driver = spawned[0].GetComponent<RangedHarasserDriver>();
+            var firstUnit = spawned[0].Unit;
+            Assert.That(driver.Brain.Owner, Is.SameAs(firstUnit));
+
+            SetWave(1, CreateEnemyType("lanky-without-projectile", attack, enemy.Prefab));
+            LogAssert.Expect(LogType.Warning,
+                "WaveEnemyInitializer: 적 'lanky-without-projectile'의 투척물 프리팹이 비어 있다.");
+            matchRunner.Restart();
+            spawner.Tick(0.1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(2));
+            Assert.That(spawned[1], Is.SameAs(spawned[0]));
+            Assert.That(spawned[1].Unit, Is.Not.Null.And.Not.SameAs(firstUnit));
+            Assert.That(driver.Brain, Is.Null);
+            Assert.That(driver.Context, Is.Null);
+            LogAssert.NoUnexpectedReceived();
         }
 
         [Test]

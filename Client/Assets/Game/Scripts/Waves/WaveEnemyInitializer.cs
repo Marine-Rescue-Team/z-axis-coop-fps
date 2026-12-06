@@ -20,7 +20,7 @@ namespace Game.Waves
         [Tooltip("적을 내보내는 스포너. EnemySpawned를 듣는다.")]
         [SerializeField] private WaveSpawner spawner;
 
-        [Tooltip("새 판을 알리는 MatchRunner. 판마다 그 판을 EnemyContext에 넣는다.")]
+        [Tooltip("새 판을 알리는 MatchRunner. EnemyContext에 새 판을 넣고 판 세대를 올린다.")]
         [SerializeField] private MatchRunner runner;
 
         [Tooltip("적이 향할 거점과 지금 판의 유닛 목록을 든 씬 컴포넌트.")]

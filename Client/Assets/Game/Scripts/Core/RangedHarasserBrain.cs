@@ -25,6 +25,8 @@ namespace Game.Core
         private readonly float initialStrafeSign;
         private double strafePhase;
 
+        public Unit Owner => owner;
+
         public RangedHarasserBrain(Unit owner, Attack attack, RangedHarasserSettings settings)
         {
             this.owner = owner ?? throw new ArgumentNullException(nameof(owner));
@@ -48,7 +50,7 @@ namespace Game.Core
         /// <summary>
         /// 대상의 월드 좌표를 받아 수평 단위 방향(또는 0)과 이동 상태를 돌려준다.
         /// 주인이 살아 있는 동안 공격 시간이 흐르고, 좌우 전환 시간은 Strafe일 때만 흐른다.
-        /// 0 이하, NaN, 무한대는 시간을 흘리지 않지만 현재 위치와 발사 가능 여부는 판정한다.
+        /// 0 이하, NaN, 무한대는 이동 방향만 정하고 시간을 흘리거나 던지지 않는다.
         /// </summary>
         public (Vector3 Direction, RangedHarasserState State) Tick(float dt, Vector3? targetPosition)
         {
@@ -74,7 +76,9 @@ namespace Game.Core
             var x = (double)target.X - origin.X;
             var z = (double)target.Z - origin.Z;
             var distance = Math.Sqrt(x * x + z * z);
-            if (!(distance < double.PositiveInfinity))
+            if (!(distance < double.PositiveInfinity)
+                || !(Math.Abs(origin.Y) < float.PositiveInfinity)
+                || !(Math.Abs(target.Y) < float.PositiveInfinity))
             {
                 return (Vector3.Zero, RangedHarasserState.Idle);
             }
@@ -98,9 +102,19 @@ namespace Game.Core
                 direction = Strafe(direction, dt);
             }
 
-            if (distance <= attack.Definition.Range && attack.TryFire())
+            if (dt > 0f && distance <= attack.Definition.Range)
             {
-                Thrown?.Invoke(origin, target, settings.ProjectileFlightTime);
+                var fired = attack.TryFire();
+                // 발사·재장전 알림을 듣는 쪽에서 주인을 쓰러뜨리거나 제거할 수 있다.
+                if (!IsOwnerAlive)
+                {
+                    return (Vector3.Zero, RangedHarasserState.Idle);
+                }
+
+                if (fired)
+                {
+                    Thrown?.Invoke(origin, target, settings.ProjectileFlightTime);
+                }
             }
 
             return (direction, state);

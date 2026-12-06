@@ -21,15 +21,25 @@ namespace Game.Enemies
         private UnitLink link;
         private UnitMotorDriver motor;
 
-        /// <summary>연결된 유닛을 수평으로 민다. 시간이 0이면 다음 이동에 한 번에 더한다.</summary>
+        /// <summary>
+        /// 연결된 살아 있는 유닛을 수평으로 민다. 지속 시간이 0이어도 다음 스텝에 유닛을 확인한 뒤 한 번에 넘긴다.
+        /// 쓰러지거나 유닛이 바뀌면 남은 넉백을 버린다. 이동 드라이버가 아직 소비하지 않은 한 스텝분은 남을 수 있다.
+        /// </summary>
         public static void Apply(Unit unit, Vector3 direction, float distance, float duration)
         {
-            if (!(distance > 0f) || float.IsInfinity(distance) || !(duration >= 0f) || float.IsInfinity(duration))
+            if (unit == null || unit.IsRemoved || unit.State != UnitLifeState.Alive
+                || !(distance > 0f) || float.IsInfinity(distance) || !(duration >= 0f) || float.IsInfinity(duration))
             {
                 return;
             }
 
             direction.y = 0f;
+            var sqr = direction.sqrMagnitude;
+            if (!(sqr > 0f) || float.IsInfinity(sqr))
+            {
+                return;
+            }
+
             direction = direction.normalized;
             if (direction == Vector3.zero || !UnitLink.TryFind(unit, out var link)
                 || !link.TryGetComponent<UnitMotorDriver>(out var motor))
@@ -50,19 +60,15 @@ namespace Game.Enemies
         {
             if (unit != target)
             {
-                pushes.Clear();
+                ClearPushes();
                 unit = target;
+                unit.Downed += OnLifeChanged;
+                // 피해를 듣는 쪽이 즉시 부활시키면 Downed가 생략될 수 있다.
+                unit.Revived += OnLifeChanged;
             }
 
             link = targetLink;
             motor = targetMotor;
-
-            if (duration == 0f)
-            {
-                motor.AddDisplacement(displacement);
-                return;
-            }
-
             pushes.Add(new Push { RemainingDisplacement = displacement, RemainingTime = duration });
         }
 
@@ -73,8 +79,12 @@ namespace Game.Enemies
 
         private void OnDisable()
         {
-            pushes.Clear();
-            unit = null;
+            ClearPushes();
+        }
+
+        private void OnDestroy()
+        {
+            ClearPushes();
         }
 
         internal void Step(float deltaTime)
@@ -84,10 +94,9 @@ namespace Game.Enemies
                 return;
             }
 
-            if (link == null || link.Unit != unit || unit.IsRemoved || motor == null)
+            if (link == null || link.Unit != unit || unit.IsRemoved || unit.State != UnitLifeState.Alive || motor == null)
             {
-                pushes.Clear();
-                unit = null;
+                ClearPushes();
                 return;
             }
 
@@ -112,6 +121,33 @@ namespace Game.Enemies
                 push.RemainingTime -= deltaTime;
                 pushes[i] = push;
             }
+
+            if (pushes.Count == 0)
+            {
+                ClearPushes();
+            }
+        }
+
+        private void OnLifeChanged(Unit changed)
+        {
+            if (ReferenceEquals(unit, changed))
+            {
+                ClearPushes();
+            }
+        }
+
+        private void ClearPushes()
+        {
+            if (unit != null)
+            {
+                unit.Downed -= OnLifeChanged;
+                unit.Revived -= OnLifeChanged;
+            }
+
+            pushes.Clear();
+            unit = null;
+            link = null;
+            motor = null;
         }
     }
 }

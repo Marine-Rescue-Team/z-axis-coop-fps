@@ -25,11 +25,6 @@ namespace Game.Dev.EnemyWave
 
         private void Awake()
         {
-            if (runner != null)
-            {
-                runner.MatchCreated += OnMatchCreated;
-            }
-
             if (navMeshSurface != null)
             {
                 navMeshSurface.BuildNavMesh();
@@ -37,23 +32,6 @@ namespace Game.Dev.EnemyWave
             else
             {
                 Debug.LogWarning("EnemyWaveBootstrap: NavMeshSurface가 비어 있어 적이 곧장 거점으로 간다.", this);
-            }
-        }
-
-        private void OnDestroy()
-        {
-            if (runner != null)
-            {
-                runner.MatchCreated -= OnMatchCreated;
-            }
-        }
-
-        private void OnMatchCreated(MatchRunner source)
-        {
-            // 개발 씬 전용 풀을 비워 이전 판에서 날아오던 투척물도 회수한다.
-            if (pool != null)
-            {
-                pool.DespawnAll();
             }
         }
 

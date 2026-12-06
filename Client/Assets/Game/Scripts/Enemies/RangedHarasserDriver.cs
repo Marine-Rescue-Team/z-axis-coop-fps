@@ -10,10 +10,11 @@ namespace Game.Enemies
     /// <summary>
     /// 피폐한 키다리의 연결부. 두뇌가 고른 방향으로 움직이고, 다가갈 때만 길찾기를 쓴다.
     /// Initialize와 유닛 연결의 순서는 상관없다. 연결이 풀리면 두뇌를 버린다.
+    /// 풀에 돌아가면 이번 스폰의 설정도 버린다. 판이 진행 중이 아니면 멈추고 두뇌를 돌리지 않는다.
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(UnitLink), typeof(UnitMotorDriver), typeof(EnemyNavigator))]
-    public sealed class RangedHarasserDriver : MonoBehaviour
+    public sealed class RangedHarasserDriver : MonoBehaviour, IPoolable
     {
         [Tooltip("플레이어 쪽으로 몸을 돌리는 속도, 도/초.")]
         [SerializeField, Min(0f)] private float turnSpeed = 540f;
@@ -22,7 +23,9 @@ namespace Game.Enemies
         private UnitLink link;
         private UnitMotorDriver motor;
         private EnemyNavigator navigator;
+        private bool listening;
         private bool approaching;
+        private bool waitingForBind;
 
         private EnemyContext context;
         private AttackDefinition attackDefinition;
@@ -78,19 +81,43 @@ namespace Game.Enemies
             RebuildBrain();
         }
 
+        public void OnSpawned()
+        {
+            EnsureComponents();
+        }
+
+        public void OnDespawned()
+        {
+            EnsureComponents();
+            DropBrain();
+            waitingForBind = true;
+            context = null;
+            attackDefinition = null;
+            settings = null;
+            projectilePrefab = null;
+            spawner = null;
+            SetIntent(MoveIntent.None);
+        }
+
         private void Awake()
         {
             EnsureComponents();
         }
 
+        private void OnDisable()
+        {
+            SetIntent(MoveIntent.None);
+        }
+
         private void OnDestroy()
         {
-            if (link != null)
+            if (listening && link != null)
             {
                 link.Bound -= OnBound;
                 link.Unbound -= OnUnbound;
             }
 
+            listening = false;
             DropBrain();
         }
 
@@ -104,24 +131,27 @@ namespace Game.Enemies
         {
             EnsureComponents();
             var brain = Brain;
-            if (brain == null || context == null)
+            var enemyContext = context;
+            if (brain == null || enemyContext == null || !enemyContext.IsMatchInProgress)
             {
                 StopApproach();
                 SetIntent(MoveIntent.None);
                 return;
             }
 
-            var registry = context.Registry;
-            var target = registry == null ? null : TargetSelector.NearestAlivePlayer(registry, link.Unit.Position, players);
+            var generation = enemyContext.MatchGeneration;
+            var registry = enemyContext.Registry;
+            var target = registry == null ? null : TargetSelector.NearestAlivePlayer(registry, brain.Owner.Position, players);
             var targetPosition = target?.Position;
             var decision = brain.Tick(deltaTime, targetPosition);
-            // 즉시 폭발에서 판이 바뀌면 그 전에 내린 이동 결정은 버린다.
-            if (brain != Brain)
+            // 피격 알림에서 연결이 바뀌었으면 이전 유닛의 이동 결정을 버린다.
+            if (!ReferenceEquals(Brain, brain))
             {
                 return;
             }
 
-            if (!targetPosition.HasValue || decision.State == RangedHarasserState.Idle)
+            if (!enabled || !gameObject.activeInHierarchy || enemyContext == null || generation != enemyContext.MatchGeneration
+                || !enemyContext.IsMatchInProgress || !targetPosition.HasValue || decision.State == RangedHarasserState.Idle)
             {
                 StopApproach();
                 SetIntent(MoveIntent.None);
@@ -148,7 +178,7 @@ namespace Game.Enemies
         // 에디트 모드 테스트에서는 Awake가 불리지 않으므로 처음 쓸 때 찾는다.
         private void EnsureComponents()
         {
-            if (link != null)
+            if (listening)
             {
                 return;
             }
@@ -156,8 +186,12 @@ namespace Game.Enemies
             link = GetComponent<UnitLink>();
             motor = GetComponent<UnitMotorDriver>();
             navigator = GetComponent<EnemyNavigator>();
-            link.Bound += OnBound;
-            link.Unbound += OnUnbound;
+            if (link != null)
+            {
+                link.Bound += OnBound;
+                link.Unbound += OnUnbound;
+                listening = true;
+            }
         }
 
         private void RebuildBrain()
@@ -165,8 +199,10 @@ namespace Game.Enemies
             DropBrain();
             SetIntent(MoveIntent.None);
 
-            var unit = link.Unit;
-            if (unit == null || attackDefinition == null || settings == null || spawner == null)
+            var unit = link != null ? link.Unit : null;
+            // 풀에 반환된 뒤에는 링크에 남아 있는 이전 유닛으로 두뇌를 세우지 않는다.
+            if (waitingForBind || unit == null || context == null || attackDefinition == null || settings == null
+                || projectilePrefab == null || spawner == null)
             {
                 return;
             }
@@ -202,7 +238,10 @@ namespace Game.Enemies
         private void SetIntent(MoveIntent intent)
         {
             LastIntent = intent;
-            motor.SetIntent(intent);
+            if (motor != null)
+            {
+                motor.SetIntent(intent);
+            }
         }
 
         private void Face(Vector3 direction, float deltaTime)
@@ -218,17 +257,32 @@ namespace Game.Enemies
 
         private void OnBound(UnitLink boundLink)
         {
+            waitingForBind = false;
             RebuildBrain();
         }
 
         private void OnUnbound(UnitLink unboundLink)
         {
+            // 앞선 구독자가 이미 새 유닛에 묶었으면 이전 유닛의 해제 알림은 무시한다.
+            var current = link != null ? link.Unit : null;
+            if (current != null && Brain != null && ReferenceEquals(Brain.Owner, current))
+            {
+                return;
+            }
+
             DropBrain();
             SetIntent(MoveIntent.None);
         }
 
         private void OnThrown(System.Numerics.Vector3 from, System.Numerics.Vector3 to, float flightTime)
         {
+            var enemyContext = context;
+            if (projectilePrefab == null || enemyContext == null || !enemyContext.IsMatchInProgress)
+            {
+                return;
+            }
+
+            var generation = enemyContext.MatchGeneration;
             var projectileSpawner = spawner;
             var attack = currentAttack;
             var projectileSettings = settings;
@@ -239,9 +293,16 @@ namespace Game.Enemies
                 return;
             }
 
+            // 풀에서 꺼내는 중에 판이 바뀔 수 있다.
+            if (enemyContext == null || generation != enemyContext.MatchGeneration || !enemyContext.IsMatchInProgress)
+            {
+                projectileSpawner.Despawn(instance);
+                return;
+            }
+
             if (instance.TryGetComponent<EnemyProjectile>(out var projectile))
             {
-                projectile.Launch(attack, origin, to.ToUnity(), flightTime, projectileSettings, projectileSpawner);
+                projectile.Launch(attack, origin, to.ToUnity(), flightTime, projectileSettings, projectileSpawner, enemyContext);
             }
             else
             {

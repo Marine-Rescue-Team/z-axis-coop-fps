@@ -147,6 +147,29 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void Apply_DamageListenersChangeSharedInputAndOutput_PublishesAllHitsAfterwards()
+        {
+            var nextPlayer = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+            var targetsAndHits = new List<Unit> { player, nextPlayer };
+            var snapshot = new List<IDamageable> { gate };
+            player.Damaged += (_, _) => targetsAndHits.Clear();
+            nextPlayer.Damaged += (_, _) =>
+            {
+                targetsAndHits.Clear();
+                targetsAndHits.Add(enemy);
+            };
+
+            var count = AreaBlast.Apply(attack, Range, targetsAndHits, targetsAndHits, snapshot);
+
+            Assert.AreEqual(2, count);
+            Assert.AreEqual(TestDefinitions.MaxHealth - BlastDamage, player.CurrentHealth);
+            Assert.AreEqual(TestDefinitions.MaxHealth - BlastDamage, nextPlayer.CurrentHealth);
+            Assert.AreEqual(GateDurability, gate.CurrentDurability);
+            CollectionAssert.AreEqual(new[] { player, nextPlayer }, targetsAndHits);
+            Assert.IsEmpty(snapshot);
+        }
+
+        [Test]
         public void Apply_DamageListenersThrow_DamagesRemainingTargetsAndRethrowsFirstException()
         {
             var firstException = new InvalidOperationException("플레이어 피해 이벤트");
@@ -155,9 +178,10 @@ namespace Game.Core.Tests
             var nextPlayer = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
             var targets = new IDamageable[] { player, gate, player, nextPlayer };
             var hitUnits = new List<Unit>();
+            var snapshot = new List<IDamageable>();
 
             var caught = Assert.Throws<InvalidOperationException>(
-                () => AreaBlast.Apply(attack, Range, targets, hitUnits));
+                () => AreaBlast.Apply(attack, Range, targets, hitUnits, snapshot));
 
             Assert.AreSame(firstException, caught);
             StringAssert.Contains(nameof(Unit.TakeDamage), caught.StackTrace);
@@ -165,6 +189,7 @@ namespace Game.Core.Tests
             Assert.AreEqual(GateDurability - BlastDamage, gate.CurrentDurability);
             Assert.AreEqual(TestDefinitions.MaxHealth - BlastDamage, nextPlayer.CurrentHealth);
             CollectionAssert.AreEqual(new[] { nextPlayer }, hitUnits);
+            Assert.IsEmpty(snapshot);
         }
     }
 }

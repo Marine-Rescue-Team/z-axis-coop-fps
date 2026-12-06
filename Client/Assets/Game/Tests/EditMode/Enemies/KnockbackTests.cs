@@ -14,6 +14,8 @@ namespace Game.Enemies.Tests
         // 모터의 Update 없이 AddDisplacement로 넘긴 변위만 확인한다.
         private static readonly FieldInfo PendingDisplacement = typeof(UnitMotorDriver)
             .GetField("pendingDisplacement", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo KnockbackUnit = typeof(Knockback)
+            .GetField("unit", BindingFlags.Instance | BindingFlags.NonPublic);
 
         private readonly List<GameObject> created = new List<GameObject>();
         private UnitRegistry registry;
@@ -60,17 +62,37 @@ namespace Game.Enemies.Tests
 
             knockback.Step(0.3f);
             AssertDisplacement(Vector3.right * 1.5f);
+            Assert.That(KnockbackUnit.GetValue(knockback), Is.Null);
 
             knockback.Step(0.3f);
             AssertDisplacement(Vector3.right * 1.5f);
         }
 
         [Test]
-        public void Apply_WithZeroDuration_AddsAllDisplacementImmediately()
+        public void Step_WithZeroDuration_AddsAllDisplacementAtFirstStep()
         {
             Knockback.Apply(unit, Vector3.back, 1.5f, 0f);
+            var knockback = motor.GetComponent<Knockback>();
+            AssertDisplacement(Vector3.zero);
 
+            knockback.Step(0.05f);
             AssertDisplacement(Vector3.back * 1.5f);
+
+            knockback.Step(0.05f);
+            AssertDisplacement(Vector3.back * 1.5f);
+        }
+
+        [TestCase(0f)]
+        [TestCase(0.2f)]
+        public void Step_WhenUnitIsReplacedBeforeFirstStep_DoesNotPushNewUnit(float duration)
+        {
+            Knockback.Apply(unit, Vector3.forward, 1.5f, duration);
+            var knockback = motor.GetComponent<Knockback>();
+            link.Bind(CreateUnit(Team.Player, TargetPosition));
+
+            knockback.Step(0.2f);
+
+            AssertDisplacement(Vector3.zero);
         }
 
         [TestCase(false)]
@@ -81,7 +103,6 @@ namespace Game.Enemies.Tests
             var knockback = motor.GetComponent<Knockback>();
             knockback.Step(0.1f);
             AssertDisplacement(Vector3.forward * 0.75f);
-            motor.ResetMotion();
 
             if (remove)
             {
@@ -94,7 +115,76 @@ namespace Game.Enemies.Tests
 
             knockback.Step(0.2f);
 
+            // 이미 모터에 넘긴 첫 스텝분만 남는다.
+            AssertDisplacement(Vector3.forward * 0.75f);
+        }
+
+        [Test]
+        public void Apply_WhenUnitIsDowned_DoesNotQueueDisplacement()
+        {
+            unit.TakeDamage(new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
+
+            Knockback.Apply(unit, Vector3.forward, 1.5f, 0.2f);
+
+            Assert.That(motor.GetComponent<Knockback>(), Is.Null);
             AssertDisplacement(Vector3.zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Step_WhenUnitIsDownedAndRevived_DoesNotResumePush(bool reviveDuringDamage)
+        {
+            Knockback.Apply(unit, Vector3.forward, 1.5f, 0.2f);
+            var knockback = motor.GetComponent<Knockback>();
+            knockback.Step(0.1f);
+            AssertDisplacement(Vector3.forward * 0.75f);
+
+            if (reviveDuringDamage)
+            {
+                unit.Damaged += (target, _) => target.Revive(target.Position, target.MaxHealth);
+            }
+
+            unit.TakeDamage(new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
+            if (!reviveDuringDamage)
+            {
+                Assert.That(unit.State, Is.EqualTo(UnitLifeState.Downed));
+                knockback.Step(0.1f);
+                AssertDisplacement(Vector3.forward * 0.75f);
+                Assert.That(unit.Revive(unit.Position, unit.MaxHealth), Is.True);
+            }
+
+            Assert.That(unit.State, Is.EqualTo(UnitLifeState.Alive));
+            knockback.Step(0.2f);
+
+            AssertDisplacement(Vector3.zero);
+            Assert.That(KnockbackUnit.GetValue(knockback), Is.Null);
+        }
+
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(float.MaxValue)]
+        public void Apply_WithNonFiniteSquaredDirection_IgnoresPush(float x)
+        {
+            Knockback.Apply(unit, new Vector3(x, 0f, 1f), 1.5f, 0f);
+
+            Assert.That(motor.GetComponent<Knockback>(), Is.Null);
+            AssertDisplacement(Vector3.zero);
+        }
+
+        [Test]
+        public void Step_WithOverlappingPushes_AddsBothDisplacements()
+        {
+            Knockback.Apply(unit, Vector3.right, 1.5f, 0.2f);
+            var knockback = motor.GetComponent<Knockback>();
+            knockback.Step(0.1f);
+            Knockback.Apply(unit, Vector3.forward, 2f, 0.4f);
+            knockback.Step(0.1f);
+
+            AssertDisplacement(Vector3.right * 1.5f + Vector3.forward * 0.5f);
+
+            knockback.Step(0.5f);
+
+            AssertDisplacement(Vector3.right * 1.5f + Vector3.forward * 2f);
         }
 
         [TestCase(0f, 0f, 1.5f)]
