@@ -232,7 +232,7 @@ namespace Game.Dev.EmberMatch
 
             GUILayout.BeginArea(new Rect(10f, 10f, 620f, 700f), GUI.skin.box);
             GUILayout.Label("WASD: move   Space: jump   Mouse: look   LMB: fire   R: reload");
-            GUILayout.Label("1: horn charge   2: horn call   Q: frenzy (full gauge)");
+            GUILayout.Label("LShift: horn charge   E: horn call   Q: frenzy (full gauge)");
             GUILayout.Label("Dev: K down player   B base HP to 0   G fill gauge   Enter restart   Esc unlock cursor"
                             + (look != null && !look.IsCursorLocked ? "   [CURSOR UNLOCKED]" : string.Empty));
             GUILayout.Space(4f);
@@ -277,8 +277,8 @@ namespace Game.Dev.EmberMatch
                 GUILayout.Label("Gauge: " + hero.Gauge.Current + " / " + hero.Gauge.Max
                                 + (hero.Gauge.ChargeBlocked ? "   (blocked)" : string.Empty)
                                 + "   shared gap " + abilities.SharedGapRemaining.ToString("0.0"));
-                AbilityLabel("Horn charge (1)", abilities, AbilitySlot.Skill1);
-                AbilityLabel("Horn call (2)", abilities, AbilitySlot.Skill2);
+                AbilityLabel("Horn charge (LShift)", abilities, AbilitySlot.Skill1);
+                AbilityLabel("Horn call (E)", abilities, AbilitySlot.Skill2);
                 AbilityLabel("Frenzy (Q)", abilities, AbilitySlot.Ultimate);
                 GUILayout.Label("Charging: " + (kit.IsCharging ? "YES" : "no")
                                 + "   Horn call: " + (abilities.Get(AbilitySlot.Skill2).IsActive ? "ON" : "off")

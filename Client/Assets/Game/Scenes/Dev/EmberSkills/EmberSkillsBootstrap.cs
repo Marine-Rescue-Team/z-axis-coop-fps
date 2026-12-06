@@ -154,12 +154,12 @@ namespace Game.Dev.EmberSkills
                 ember.Attack.StartReload();
             }
 
-            if (keyboard.digit1Key.wasPressedThisFrame)
+            if (keyboard.leftShiftKey.wasPressedThisFrame)
             {
                 lastResult = "Charge: " + (kitDriver.UseSkill1(viewCamera.transform.forward) ? "used" : "blocked");
             }
 
-            if (keyboard.digit2Key.wasPressedThisFrame)
+            if (keyboard.eKey.wasPressedThisFrame)
             {
                 lastResult = "Horn call: " + (kitDriver.UseSkill2() ? "used" : "blocked");
             }
@@ -242,14 +242,14 @@ namespace Game.Dev.EmberSkills
 
             var abilities = ember.Abilities;
             GUILayout.BeginArea(new Rect(10f, 10f, 560f, 640f), GUI.skin.box);
-            GUILayout.Label("WASD: move   Hold LMB: fire   R: reload   1: charge   2: horn call   Q: frenzy");
+            GUILayout.Label("WASD: move   Hold LMB: fire   R: reload   LShift: charge   E: horn call   Q: frenzy");
             GUILayout.Label("Dev: G fill gauge   F ally near/far   K ally down/up   B ember down/up");
             GUILayout.Label("Gauge: " + ember.Gauge.Current + " / " + ember.Gauge.Max
                             + (ember.Gauge.ChargeBlocked ? "   (blocked)" : string.Empty));
             GUILayout.Label("Shared gap: " + abilities.SharedGapRemaining.ToString("0.00") + " / "
                             + abilities.SharedGap.ToString("0.00"));
-            AbilityLabel("Charge (1)", abilities, AbilitySlot.Skill1);
-            AbilityLabel("Horn call (2)", abilities, AbilitySlot.Skill2);
+            AbilityLabel("Charge (LShift)", abilities, AbilitySlot.Skill1);
+            AbilityLabel("Horn call (E)", abilities, AbilitySlot.Skill2);
             AbilityLabel("Frenzy (Q)", abilities, AbilitySlot.Ultimate);
             GUILayout.Label("Charging: " + (kit.IsCharging ? "YES" : "no")
                             + "   direction (" + kit.ChargeDirection.X.ToString("0.00") + ", "
