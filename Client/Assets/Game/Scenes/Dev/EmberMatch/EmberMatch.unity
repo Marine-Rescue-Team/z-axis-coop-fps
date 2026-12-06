@@ -1213,6 +1213,7 @@ GameObject:
   - component: {fileID: 1101513875}
   - component: {fileID: 1101513873}
   - component: {fileID: 1101513874}
+  - component: {fileID: 1101513876}
   m_Layer: 0
   m_Name: Match
   m_TagString: Untagged
@@ -1262,6 +1263,18 @@ MonoBehaviour:
   - {fileID: 1664250010}
   targetHealth: 100
   targetReviveDelay: 3
+--- !u!114 &1101513876
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1101513872}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d724514d2f0b47089ff54db881532455, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.MatchFlow::Game.MatchFlow.MatchStateLog
 --- !u!4 &1101513875
 Transform:
   m_ObjectHideFlags: 0
