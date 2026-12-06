@@ -131,6 +131,15 @@ namespace Game.Runtime
                 return;
             }
 
+            // 캡슐 바닥에서 stepOffset 높이 안에 닿은 면은 컨트롤러가 올라설 수 있는 턱이므로 벽으로 보지 않는다.
+            // 유닛은 크기를 바꾸지 않는다고 보고(lossyScale.y로 높이만 맞춘다) 단순하게 계산한다.
+            var bottom = transform.TransformPoint(controller.center).y
+                - controller.height * 0.5f * transform.lossyScale.y;
+            if (hit.point.y <= bottom + controller.stepOffset)
+            {
+                return;
+            }
+
             var flat = new Vector3(hit.normal.x, 0f, hit.normal.z);
             if (flat.sqrMagnitude < 1e-6f)
             {
