@@ -47,6 +47,22 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void Movement_DefaultsWhenNotGiven()
+        {
+            Assert.AreSame(MotorSettings.Default, Create().Movement);
+        }
+
+        [Test]
+        public void Movement_KeepsGivenSettings()
+        {
+            var movement = new MotorSettings(3.5f, 20f, 15f, 0.5f, 9.8f, 4f, 25f);
+            var definition = new UnitDefinition(100, removeOnDowned: false, autoRevive: false, autoReviveDelay: 0f,
+                revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f, movement: movement);
+
+            Assert.AreSame(movement, definition.Movement);
+        }
+
+        [Test]
         public void Constructor_AcceptsZeroDelay()
         {
             Assert.DoesNotThrow(() => Create(autoReviveDelay: 0f));

@@ -27,8 +27,12 @@ namespace Game.Core
         /// <summary>부활 시 체력. 최소 1.</summary>
         public int ReviveHealth => Math.Clamp((int)MathF.Round(MaxHealth * ReviveHealthRatio), 1, MaxHealth);
 
+        /// <summary>이동 수치. 이동 규칙은 모든 유닛이 같고 이 값만 다르다.</summary>
+        public MotorSettings Movement { get; }
+
+        /// <param name="movement">이동 수치. null이면 MotorSettings.Default를 쓴다.</param>
         public UnitDefinition(int maxHealth, bool removeOnDowned, bool autoRevive, float autoReviveDelay,
-            RevivePointRule revivePoint, float reviveHealthRatio)
+            RevivePointRule revivePoint, float reviveHealthRatio, MotorSettings movement = null)
         {
             if (maxHealth < 1)
             {
@@ -52,6 +56,7 @@ namespace Game.Core
             AutoReviveDelay = autoReviveDelay;
             RevivePoint = revivePoint;
             ReviveHealthRatio = reviveHealthRatio;
+            Movement = movement ?? MotorSettings.Default;
         }
     }
 }

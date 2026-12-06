@@ -27,11 +27,35 @@ namespace Game.Data
         [Tooltip("부활 시 체력. 최대 체력에 대한 비율.")]
         [SerializeField, Range(0.01f, 1f)] private float reviveHealthRatio = 1f;
 
+        [Header("이동")]
+        [Tooltip("지면 최고 수평 속도(m/s).")]
+        [SerializeField, Min(0f)] private float maxSpeed = 5.5f;
+
+        [Tooltip("이동 입력이 있을 때 목표 속도로 다가가는 율(m/s²).")]
+        [SerializeField, Min(0f)] private float acceleration = 50f;
+
+        [Tooltip("이동 입력이 없을 때 멈추는 율(m/s²).")]
+        [SerializeField, Min(0f)] private float friction = 40f;
+
+        [Tooltip("공중에서 가속과 마찰에 곱하는 비율.")]
+        [SerializeField, Range(0f, 1f)] private float airControl = 0.3f;
+
+        [Tooltip("중력 가속도(m/s²). 아래로 작용한다.")]
+        [SerializeField, Min(0f)] private float gravity = 20f;
+
+        [Tooltip("점프 순간의 위 방향 속도(m/s). 0이면 점프하지 않는다.")]
+        [SerializeField, Min(0f)] private float jumpSpeed = 7f;
+
+        [Tooltip("낙하 속도 상한(m/s).")]
+        [SerializeField, Min(0.01f)] private float maxFallSpeed = 30f;
+
         /// <summary>지금 값으로 UnitDefinition을 새로 만든다. 값이 범위를 벗어나 있으면 예외가 난다.</summary>
         public UnitDefinition ToDefinition()
         {
+            var movement = new MotorSettings(maxSpeed, acceleration, friction, airControl, gravity, jumpSpeed,
+                maxFallSpeed);
             return new UnitDefinition(maxHealth, removeOnDowned, autoRevive, autoReviveDelay, revivePoint,
-                reviveHealthRatio);
+                reviveHealthRatio, movement);
         }
     }
 }
