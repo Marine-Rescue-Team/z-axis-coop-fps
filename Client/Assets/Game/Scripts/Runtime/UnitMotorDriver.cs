@@ -99,28 +99,18 @@ namespace Game.Runtime
 
             if ((flags & CollisionFlags.Sides) != 0)
             {
-                // 벽에 막힌 만큼 수평 속도를 실제로 간 만큼으로 줄인다. 축마다 0 쪽으로만 줄이고 늘리거나 뒤집지 않는다.
-                velocity.x = ReduceToward(velocity.x, (moved.x - external.x) / dt);
-                velocity.z = ReduceToward(velocity.z, (moved.z - external.z) / dt);
+                // 벽에 막히면 수평 속도를 실제로 간 방향과 속력으로 바꾼다(벽을 따라 미끄러짐).
+                // 원래 방향과 반대쪽이면 0으로 하고, 속력은 원래보다 커지지 않게 한다.
+                var achieved = new Vector3(moved.x - external.x, 0f, moved.z - external.z) / dt;
+                var current = new Vector3(velocity.x, 0f, velocity.z);
+                var limited = Vector3.Dot(achieved, current) <= 0f
+                    ? Vector3.zero
+                    : Vector3.ClampMagnitude(achieved, current.magnitude);
+                velocity.x = limited.x;
+                velocity.z = limited.z;
             }
 
             state = new MotorState(velocity.ToNumerics(), state.IsGrounded);
-        }
-
-        /// <summary>current를 achieved 쪽으로 줄인다. 결과는 0과 current 사이다.</summary>
-        private static float ReduceToward(float current, float achieved)
-        {
-            if (current > 0f)
-            {
-                return Mathf.Clamp(achieved, 0f, current);
-            }
-
-            if (current < 0f)
-            {
-                return Mathf.Clamp(achieved, current, 0f);
-            }
-
-            return 0f;
         }
 
         private static bool IsFinite(float value)
