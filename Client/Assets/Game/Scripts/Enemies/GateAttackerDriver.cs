@@ -10,6 +10,7 @@ namespace Game.Enemies
     /// 거점만 공격하는 적(심술궂은 배불뚝이)의 연결부. 판단은 Core의 GateAttackerBrain이 한다.
     /// 매 스텝 거점 콜라이더의 ClosestPoint까지 수평 거리를 재서 두뇌에 넘기고,
     /// 움직여야 하면 EnemyNavigator가 고른 방향을, 아니면 MoveIntent.None을 UnitMotorDriver에 넣는다.
+    /// 같은 오브젝트에 BlockAvoidance가 있으면 움직일 방향을 그 조향에 한 번 더 거친다(다른 유닛을 옆으로 비켜 감).
     /// 판이 진행 중이 아니면(끝났거나 시작 전) 멈추고 두뇌를 돌리지 않는다.
     /// <para>
     /// 두뇌는 UnitLink에 유닛이 연결돼 있고 Initialize를 받았을 때만 있다. 둘의 순서는 상관없다.
@@ -27,6 +28,7 @@ namespace Game.Enemies
         private UnitLink link;
         private UnitMotorDriver motor;
         private EnemyNavigator navigator;
+        private BlockAvoidance avoidance;
         private bool listening;
 
         private EnemyContext context;
@@ -162,6 +164,12 @@ namespace Game.Enemies
             if (decision.ShouldMove)
             {
                 var direction = navigator.Steer(position, gatePoint, deltaTime);
+                if (avoidance != null)
+                {
+                    // 다른 유닛이 길을 막으면 옆으로 비켜 간다(몸으로 막기).
+                    direction = avoidance.Steer(direction, deltaTime);
+                }
+
                 SetIntent(new MoveIntent(direction.ToNumerics(), false));
                 Face(direction, deltaTime);
                 return;
@@ -185,6 +193,7 @@ namespace Game.Enemies
             link = GetComponent<UnitLink>();
             motor = GetComponent<UnitMotorDriver>();
             navigator = GetComponent<EnemyNavigator>();
+            avoidance = GetComponent<BlockAvoidance>();
             if (link != null)
             {
                 link.Bound += OnBound;

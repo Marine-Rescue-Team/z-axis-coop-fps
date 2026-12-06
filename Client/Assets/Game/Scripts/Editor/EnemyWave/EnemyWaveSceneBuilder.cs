@@ -238,6 +238,7 @@ namespace Game.EnemyWave.Editor
                 AddUnitFeedback(root, height);
                 root.AddComponent<EnemyNavigator>();
                 root.AddComponent<EnemyBody>();
+                root.AddComponent<BlockAvoidance>();
                 root.AddComponent<T>();
 
                 // 기본 캡슐은 반지름 0.5, 높이 2다. 치수를 CharacterController와 같게 늘린다.
