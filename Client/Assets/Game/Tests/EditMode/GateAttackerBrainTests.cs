@@ -248,6 +248,39 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void OwnerDowned_LeavesRange()
+        {
+            brain.Tick(Step, InRange, gate);
+            Assert.That(brain.IsInRange, Is.True);
+            potbelly.TakeDamage(new DamageInfo(potbelly.CurrentHealth, DamageKind.NormalAttack));
+
+            brain.Tick(Step, InRange, gate);
+
+            Assert.That(brain.IsInRange, Is.False);
+            Assert.That(brain.ArrivalDelayRemaining, Is.Zero);
+        }
+
+        [Test]
+        public void OwnerRevived_WaitsArrivalDelayAgain()
+        {
+            potbelly = registry.Create(TestDefinitions.Boss(), Team.Enemy, Vector3.Zero);
+            axe = new Attack(potbelly, AxeDefinition());
+            brain = new GateAttackerBrain(potbelly, axe, new GateAttackerSettings(ArrivalDelay));
+            brain.Tick(Step, InRange, gate);
+            TickInRange(1.0f); // 0.5초 남음
+
+            potbelly.TakeDamage(new DamageInfo(potbelly.CurrentHealth, DamageKind.NormalAttack));
+            brain.Tick(Step, InRange, gate);
+            Assert.That(registry.Revive(potbelly), Is.True);
+
+            // 부활한 Tick이 다시 도착한 Tick이다. 쓰러지기 전의 남은 지연을 이어 쓰지 않는다.
+            Assert.That(brain.Tick(Step, InRange, gate).Attacked, Is.False);
+            Assert.That(brain.ArrivalDelayRemaining, Is.EqualTo(ArrivalDelay));
+            Assert.That(TickInRange(1.0f), Is.Zero);
+            Assert.That(brain.Tick(Step, InRange, gate).Attacked, Is.True);
+        }
+
+        [Test]
         public void OwnerRemoved_DoesNothing()
         {
             potbelly.Remove();
@@ -285,6 +318,72 @@ namespace Game.Core.Tests
             Assert.That(gate.IsDestroyed, Is.True);
 
             Assert.That(TickInRange(10f), Is.Zero);
+        }
+
+        [Test]
+        public void GateOfOwnTeam_IsNotATarget()
+        {
+            var ownGate = new Gate(Team.Enemy, 1000);
+            brain = new GateAttackerBrain(potbelly, axe, new GateAttackerSettings(0f));
+            var attacked = 0;
+            brain.Attacked += (_, _, _) => attacked++;
+
+            for (var i = 0; i < 10; i++)
+            {
+                var decision = brain.Tick(Step, i % 2 == 0 ? InRange : OutOfRange, ownGate);
+                Assert.That(decision.ShouldMove, Is.False);
+                Assert.That(decision.Attacked, Is.False);
+            }
+
+            Assert.That(brain.IsInRange, Is.False);
+            Assert.That(ownGate.CurrentDurability, Is.EqualTo(ownGate.MaxDurability));
+            Assert.That(attacked, Is.Zero);
+        }
+
+        [Test]
+        public void HitNotApplied_DoesNotCountAsAttack()
+        {
+            // 두뇌의 검사는 통과하고 ApplyHit에서는 피해를 받을 수 없다고 답하는 대상.
+            var target = new ScriptedTarget(Team.Player, allowedChecks: 1);
+            brain = new GateAttackerBrain(potbelly, axe, new GateAttackerSettings(0f));
+            var attacked = 0;
+            brain.Attacked += (_, _, _) => attacked++;
+
+            var decision = brain.Tick(Step, InRange, target);
+
+            Assert.That(decision.Attacked, Is.False);
+            Assert.That(decision.ShouldMove, Is.False);
+            Assert.That(attacked, Is.Zero);
+            Assert.That(target.DamageTaken, Is.Zero);
+        }
+
+        [Test]
+        public void TickFromAttackedListener_DoesNothing()
+        {
+            brain = new GateAttackerBrain(potbelly, axe, new GateAttackerSettings(0f));
+            var nested = new List<GateAttackerDecision>();
+            brain.Attacked += (b, _, _) =>
+            {
+                // 긴 시간을 넘겨 발사 간격을 지나도, 사거리 밖이라고 해도 중첩 Tick은 아무 일도 하지 않는다.
+                nested.Add(b.Tick(1000f, InRange, gate));
+                nested.Add(b.Tick(Step, OutOfRange, gate));
+            };
+
+            var decision = brain.Tick(Step, InRange, gate);
+
+            Assert.That(decision.Attacked, Is.True);
+            Assert.That(nested, Has.Count.EqualTo(2));
+            foreach (var inner in nested)
+            {
+                Assert.That(inner.ShouldMove, Is.False);
+                Assert.That(inner.Attacked, Is.False);
+            }
+
+            Assert.That(GateDamageTaken, Is.EqualTo(AxeDamage));
+            Assert.That(brain.IsInRange, Is.True);
+
+            // 실행 중 표시는 풀려 있어 다음 Tick은 평소대로 돈다.
+            Assert.That(brain.Tick(Step, OutOfRange, gate).ShouldMove, Is.True);
         }
 
         [Test]
@@ -414,6 +513,29 @@ namespace Game.Core.Tests
             Assert.That(attacks, Is.GreaterThan(0));
             Assert.That(hurt, Is.Zero);
             Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth));
+        }
+
+        /// <summary>CanBeDamaged가 처음 allowedChecks번만 true인 대상. 받은 피해를 더해 둔다.</summary>
+        private sealed class ScriptedTarget : IDamageable
+        {
+            private int allowedChecks;
+
+            public ScriptedTarget(Team team, int allowedChecks)
+            {
+                Team = team;
+                this.allowedChecks = allowedChecks;
+            }
+
+            public Team Team { get; }
+
+            public int DamageTaken { get; private set; }
+
+            public bool CanBeDamaged => allowedChecks-- > 0;
+
+            public void TakeDamage(DamageInfo damage)
+            {
+                DamageTaken += damage.Amount;
+            }
         }
     }
 }

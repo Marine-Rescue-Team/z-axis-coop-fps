@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using Game.Core;
 using Game.Runtime;
 using NUnit.Framework;
@@ -258,6 +259,200 @@ namespace Game.Enemies.Tests
             Assert.That(GateDamageTaken, Is.GreaterThan(0));
         }
 
+        // ---- Tick 중 연결이 바뀜 ----
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AttackedListenerUnbindsOrRemoves_StepStopsWithoutThrowing(bool removeUnit)
+        {
+            var driver = CreateEnemy(Origin);
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f));
+            var unit = Bind(driver);
+            var link = driver.GetComponent<UnitLink>();
+            driver.Attacked += _ =>
+            {
+                if (removeUnit)
+                {
+                    unit.Remove();
+                }
+                else
+                {
+                    link.Unbind();
+                }
+            };
+
+            Assert.DoesNotThrow(() => driver.Step(0.5f, Origin + new Vector3(0f, 0f, 1f)));
+
+            Assert.That(GateDamageTaken, Is.EqualTo(AxeDamage));
+            Assert.That(driver.Brain, Is.Null);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+        }
+
+        [Test]
+        public void AttackedListenerRebindsToNewUnit_KeepsNewBrainAndSkipsTurning()
+        {
+            var driver = CreateEnemy(Origin);
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f));
+            Bind(driver);
+            Unit second = null;
+            driver.Attacked += d =>
+            {
+                if (second == null)
+                {
+                    second = Bind(d);
+                }
+            };
+
+            // 거점이 오른쪽에 있어 평소라면 그쪽으로 몸을 돌린다.
+            driver.Step(0.5f, Origin + new Vector3(1f, 0f, 0f));
+
+            Assert.That(driver.Brain, Is.Not.Null);
+            Assert.That(driver.Brain.Owner, Is.SameAs(second));
+            Assert.That(driver.Brain.IsInRange, Is.False);
+            Assert.That(driver.transform.rotation, Is.EqualTo(Quaternion.identity));
+        }
+
+        [Test]
+        public void EarlierUnboundListenerRebinds_LateUnboundDoesNotDropNewBrain()
+        {
+            var driver = CreateEnemy(Origin);
+            var link = driver.GetComponent<UnitLink>();
+            Unit second = null;
+            // 드라이버보다 먼저 구독한다(드라이버는 Initialize에서 구독한다).
+            link.Unbound += boundLink =>
+            {
+                if (second == null)
+                {
+                    second = Bind(driver);
+                }
+            };
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f));
+            var first = Bind(driver);
+
+            first.Remove();
+
+            Assert.That(link.Unit, Is.SameAs(second));
+            Assert.That(driver.Brain, Is.Not.Null);
+            Assert.That(driver.Brain.Owner, Is.SameAs(second));
+        }
+
+        // ---- 거점 콜라이더 ----
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GateColliderOff_TreatsGateAsMissing(bool deactivateObject)
+        {
+            var driver = CreateEnemy(Origin);
+            driver.Initialize(context, Axe(), new GateAttackerSettings(1.5f));
+            Bind(driver);
+            driver.Step(0.5f, Origin + new Vector3(0f, 0f, 1f));
+            Assert.That(driver.Brain.IsInRange, Is.True);
+
+            if (deactivateObject)
+            {
+                context.GateCollider.gameObject.SetActive(false);
+            }
+            else
+            {
+                context.GateCollider.enabled = false;
+            }
+
+            for (var i = 0; i < 10; i++)
+            {
+                driver.Step(0.5f);
+            }
+
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(driver.Brain.IsInRange, Is.False);
+            Assert.That(driver.Brain.ArrivalDelayRemaining, Is.Zero);
+            Assert.That(GateDamageTaken, Is.Zero);
+        }
+
+        // ---- 판 진행 ----
+
+        [Test]
+        public void MatchNotInProgress_HoldsStillAndDoesNotTickBrain()
+        {
+            var match = new Match(1000);
+            context.SetMatch(match);
+            var driver = CreateEnemy(Origin);
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f));
+            Bind(driver);
+
+            // 시작 전
+            driver.Step(0.5f, Origin + new Vector3(0f, 0f, 1f));
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(driver.Brain.IsInRange, Is.False);
+            Assert.That(GateDamageTaken, Is.Zero);
+
+            // 진행 중
+            match.Start();
+            driver.Step(0.5f, Origin + new Vector3(0f, 0f, 9f));
+            Assert.That(driver.LastIntent.Direction.Z, Is.EqualTo(1f).Within(1e-5f));
+
+            // 끝남(거점 파괴로 패배)
+            match.Base.TakeDamage(new DamageInfo(match.Base.MaxDurability, DamageKind.NormalAttack));
+            Assert.That(match.State, Is.EqualTo(MatchState.Lost));
+            driver.Step(0.5f, Origin + new Vector3(0f, 0f, 9f));
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            driver.Step(0.5f, Origin + new Vector3(0f, 0f, 1f));
+            Assert.That(driver.Brain.IsInRange, Is.False);
+            Assert.That(GateDamageTaken, Is.Zero);
+        }
+
+        [Test]
+        public void NoMatchInfo_CountsAsInProgress()
+        {
+            Assert.That(context.Match, Is.Null);
+            Assert.That(context.IsMatchInProgress, Is.True);
+        }
+
+        // ---- 풀 드나듦과 꺼짐 ----
+
+        [Test]
+        public void OnDespawned_DropsSpawnValues_SoNextBindHasNoBrainUntilInitialized()
+        {
+            var driver = CreateEnemy(Origin);
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f));
+            Bind(driver);
+            driver.Step(0.1f, Origin + new Vector3(0f, 0f, 9f));
+
+            driver.OnDespawned();
+
+            Assert.That(driver.Brain, Is.Null);
+            Assert.That(driver.Context, Is.Null);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(MotorIntent(driver.GetComponent<UnitMotorDriver>()).Direction,
+                Is.EqualTo(System.Numerics.Vector3.Zero));
+
+            driver.OnSpawned();
+            var next = Bind(driver);
+            Assert.That(driver.Brain, Is.Null);
+            driver.Step(0.5f, Origin + new Vector3(0f, 0f, 1f));
+            Assert.That(GateDamageTaken, Is.Zero);
+
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f));
+            Assert.That(driver.Brain.Owner, Is.SameAs(next));
+        }
+
+        [Test]
+        public void OnDisable_StopsMotor()
+        {
+            var driver = CreateEnemy(Origin);
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f));
+            Bind(driver);
+            driver.Step(0.1f, Origin + new Vector3(0f, 0f, 9f));
+            var motor = driver.GetComponent<UnitMotorDriver>();
+            Assert.That(MotorIntent(motor).Direction, Is.Not.EqualTo(System.Numerics.Vector3.Zero));
+
+            // 에디트 모드에서는 OnDisable이 불리지 않아 직접 부른다.
+            typeof(GateAttackerDriver).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(driver, null);
+
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(MotorIntent(motor).Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+        }
+
         // ---- 몸(풀 드나듦) ----
 
         [Test]
@@ -265,13 +460,28 @@ namespace Game.Enemies.Tests
         {
             var driver = CreateEnemy(Origin);
             var body = driver.gameObject.AddComponent<EnemyBody>();
+            var motor = driver.GetComponent<UnitMotorDriver>();
             var controller = driver.GetComponent<CharacterController>();
+            DirtyMotion(motor);
             controller.enabled = false;
 
             body.OnSpawned();
 
             Assert.That(controller.enabled, Is.True);
-            Assert.That(driver.GetComponent<UnitMotorDriver>().Velocity, Is.EqualTo(Vector3.zero));
+            AssertMotionReset(motor);
+        }
+
+        [Test]
+        public void EnemyBody_OnDespawned_ResetsMotion()
+        {
+            var driver = CreateEnemy(Origin);
+            var body = driver.gameObject.AddComponent<EnemyBody>();
+            var motor = driver.GetComponent<UnitMotorDriver>();
+            DirtyMotion(motor);
+
+            body.OnDespawned();
+
+            AssertMotionReset(motor);
         }
 
         [Test]
@@ -284,6 +494,38 @@ namespace Game.Enemies.Tests
             body.OnDespawned();
 
             Assert.That(body.Link.Unit, Is.SameAs(unit));
+        }
+
+        // UnitMotorDriver의 속도·대기 변위·의도는 Update(플레이 중)에서만 바뀌고 읽는 창구가 없어 리플렉션으로 다룬다.
+        private static FieldInfo MotorField(string name)
+        {
+            return typeof(UnitMotorDriver).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+        }
+
+        private static MoveIntent MotorIntent(UnitMotorDriver motor)
+        {
+            return (MoveIntent)MotorField("intent").GetValue(motor);
+        }
+
+        private static void DirtyMotion(UnitMotorDriver motor)
+        {
+            MotorField("state").SetValue(motor, new MotorState(new System.Numerics.Vector3(1f, -2f, 3f), true));
+            motor.AddDisplacement(new Vector3(0.5f, 0f, 0.5f));
+            motor.SpeedMultiplier = 0.5f;
+            motor.SetIntent(new MoveIntent(new System.Numerics.Vector3(0f, 0f, 1f), true));
+
+            Assert.That(motor.Velocity, Is.Not.EqualTo(Vector3.zero));
+            Assert.That(MotorField("pendingDisplacement").GetValue(motor), Is.Not.EqualTo(Vector3.zero));
+        }
+
+        private static void AssertMotionReset(UnitMotorDriver motor)
+        {
+            Assert.That(motor.Velocity, Is.EqualTo(Vector3.zero));
+            Assert.That(MotorField("pendingDisplacement").GetValue(motor), Is.EqualTo(Vector3.zero));
+            Assert.That(motor.SpeedMultiplier, Is.EqualTo(1f));
+            var intent = MotorIntent(motor);
+            Assert.That(intent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(intent.Jump, Is.False);
         }
 
         private GateAttackerDriver CreateEnemy(Vector3 position)

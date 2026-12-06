@@ -29,6 +29,7 @@ namespace Game.Enemies
 
         private readonly Vector3[] corners = new Vector3[MaxCorners];
         private int cornerCount;
+        private int nextCorner = 1;
         private NavMeshPath path;
         private bool hasRequested;
         private float repathRemaining;
@@ -36,6 +37,9 @@ namespace Game.Enemies
 
         /// <summary>지금 따라가는 NavMesh 길이 있는지. 없으면 Steer는 곧장 목적지로 향한다.</summary>
         public bool HasPath => cornerCount >= 2;
+
+        /// <summary>지금 길에서 다음에 향할 모퉁이의 번호. 길을 새로 구하면 1이고, 모퉁이를 지날 때만 커진다.</summary>
+        public int NextCornerIndex => nextCorner;
 
         /// <summary>
         /// 이번 스텝에 갈 수평 방향(길이 1, 또는 이미 목적지 위면 0)을 돌려준다. 매 스텝 부른다.
@@ -57,13 +61,18 @@ namespace Game.Enemies
                     path = new NavMeshPath();
                 }
 
+                // 처음 구한 뒤의 첫 재계산만 인스턴스마다 다르게 당긴다. 같은 프레임에 나온 적들이
+                // 매번 같은 프레임에 길을 다시 구하지 않게 한다.
+                var firstRequest = !hasRequested;
                 cornerCount = CalculatePath(position, destination, navMeshSampleDistance, path, corners);
+                nextCorner = 1;
                 hasRequested = true;
                 requestedDestination = destination;
-                repathRemaining = repathInterval;
+                repathRemaining = firstRequest ? FirstRepathDelay() : repathInterval;
             }
 
-            if (TryPickNextCorner(corners, cornerCount, position, cornerReachDistance, out var corner))
+            if (TryPickNextCorner(corners, cornerCount, position, cornerReachDistance, ref nextCorner,
+                    out var corner))
             {
                 return HorizontalDirection(position, corner);
             }
@@ -75,12 +84,23 @@ namespace Game.Enemies
         public void ResetPath()
         {
             cornerCount = 0;
+            nextCorner = 1;
             hasRequested = false;
             repathRemaining = 0f;
             if (path != null)
             {
                 path.ClearCorners();
             }
+        }
+
+        /// <summary>
+        /// 처음 길을 구한 뒤 첫 재계산까지의 시간, 초. (0, repathInterval] 안에서 인스턴스마다 다르다.
+        /// 난수 대신 인스턴스 ID로 정한다. 황금비의 소수부를 곱해 이어진 ID도 고르게 흩어지게 한다.
+        /// </summary>
+        private float FirstRepathDelay()
+        {
+            var fraction = (float)(unchecked((uint)GetInstanceID()) * 0.6180339887498949 % 1.0);
+            return repathInterval * (1f - fraction);
         }
 
         /// <summary>
@@ -119,11 +139,13 @@ namespace Game.Enemies
 
         /// <summary>
         /// 다음에 향할 모퉁이를 고른다. 순수 함수.
-        /// corners[0]은 출발점이라 건너뛰고, position에서 수평 거리가 reachDistance보다 먼 첫 모퉁이를 고른다.
-        /// 남은 모퉁이가 모두 가까우면(길 끝에 다 왔으면) false.
+        /// nextIndex(같은 길에서 지난번에 고른 번호, 새 길이면 1)부터 보며, position에서 수평 거리가 reachDistance 안인
+        /// 모퉁이는 지난 것으로 보고 건너뛴다. 처음으로 먼 모퉁이를 고르고 nextIndex를 그 번호로 옮긴다.
+        /// nextIndex는 커지기만 한다. 그래서 지나친 모퉁이로 되돌아가지 않는다(corners[0]은 출발점이라 늘 건너뛴다).
+        /// 남은 모퉁이가 모두 가까우면(길 끝에 다 왔으면) nextIndex를 끝으로 옮기고 false.
         /// </summary>
         public static bool TryPickNextCorner(IReadOnlyList<Vector3> corners, int count, Vector3 position,
-            float reachDistance, out Vector3 corner)
+            float reachDistance, ref int nextIndex, out Vector3 corner)
         {
             corner = default;
             if (corners == null)
@@ -133,15 +155,18 @@ namespace Game.Enemies
 
             var limit = Math.Min(count, corners.Count);
             var reachSqr = reachDistance * reachDistance;
-            for (var i = 1; i < limit; i++)
+            var i = Math.Max(1, nextIndex);
+            for (; i < limit; i++)
             {
                 if (HorizontalSqrDistance(corners[i], position) > reachSqr)
                 {
+                    nextIndex = i;
                     corner = corners[i];
                     return true;
                 }
             }
 
+            nextIndex = Math.Max(nextIndex, i);
             return false;
         }
 

@@ -11,10 +11,13 @@ namespace Game.Core
     /// - 사거리 안에 처음 들어온 Tick을 0초로 삼아 ArrivalDelay를 센다. 그 Tick의 시간은 세지 않는다.
     ///   사거리 밖으로 밀려나면 지연을 버리고, 다시 들어오면 처음부터 센다.
     /// - 지연이 끝나면 Attack.TryFire → Attack.ApplyHit(거점, 거리). 그 뒤 간격은 Attack의 발사 간격이 정한다.
-    /// - 주인이 살아 있지 않으면(쓰러짐, 제거) 아무 일도 하지 않는다. 공격의 시간도 흐르지 않는다.
-    /// - 거점이 없거나 파괴됐으면(피해를 받을 수 없으면) 제자리에 멈추고 공격하지 않는다.
+    ///   피해가 실제로 들어갔을(Applied) 때만 공격한 것으로 치고 Attacked를 올린다.
+    /// - 주인이 살아 있지 않으면(쓰러짐, 제거) 도착 상태를 버리고 제자리에 멈춘다. 공격의 시간도 흐르지 않는다.
+    ///   그래서 부활한 뒤에는 도착 지연을 처음부터 다시 센다.
+    /// - 거점이 없거나 파괴됐거나(피해를 받을 수 없으면) 주인과 같은 편이면 제자리에 멈추고 공격하지 않는다.
     /// - 유닛(Unit)은 대상으로 받지 않는다. 거점 자리에 유닛이 들어와도 거점이 없는 것으로 본다.
     ///   그래서 이 두뇌는 어떤 경로로도 플레이어에게 피해를 주지 않는다.
+    /// - Tick 중에(Attacked를 듣는 쪽 등에서) 같은 두뇌의 Tick을 다시 부르면 아무 일도 하지 않고 멈춤을 돌려준다.
     /// </para>
     /// </summary>
     public sealed class GateAttackerBrain
@@ -29,11 +32,14 @@ namespace Game.Core
         /// <summary>첫 공격까지 남은 도착 지연, 초. 사거리 밖이면 0이고 의미 없다.</summary>
         public float ArrivalDelayRemaining { get; private set; }
 
-        /// <summary>거점을 한 번 공격했다(연출용). 피해 결과는 이미 적용된 상태다.</summary>
+        /// <summary>거점을 한 번 공격했다(연출용). 피해는 이미 들어간 상태이고, 결과는 늘 Applied다.</summary>
         public event Action<GateAttackerBrain, IDamageable, AttackHitResult> Attacked;
 
         private static readonly GateAttackerDecision Stay = new GateAttackerDecision(false, false);
         private static readonly GateAttackerDecision Move = new GateAttackerDecision(true, false);
+
+        // Tick 실행 중. 듣는 쪽에서 같은 두뇌를 다시 Tick하는 것을 막는다.
+        private bool ticking;
 
         public GateAttackerBrain(Unit owner, Attack attack, GateAttackerSettings settings)
         {
@@ -54,8 +60,27 @@ namespace Game.Core
         /// </summary>
         public GateAttackerDecision Tick(float deltaTime, float distanceToGate, IDamageable gate)
         {
+            if (ticking)
+            {
+                return Stay;
+            }
+
+            ticking = true;
+            try
+            {
+                return TickOnce(deltaTime, distanceToGate, gate);
+            }
+            finally
+            {
+                ticking = false;
+            }
+        }
+
+        private GateAttackerDecision TickOnce(float deltaTime, float distanceToGate, IDamageable gate)
+        {
             if (Owner.State != UnitLifeState.Alive || Owner.IsRemoved)
             {
+                LeaveRange();
                 return Stay;
             }
 
@@ -65,7 +90,7 @@ namespace Game.Core
                 Attack.Tick(deltaTime);
             }
 
-            if (gate == null || gate is Unit || !gate.CanBeDamaged)
+            if (gate == null || gate is Unit || gate.Team == Owner.Team || !gate.CanBeDamaged)
             {
                 LeaveRange();
                 return Stay;
@@ -95,6 +120,11 @@ namespace Game.Core
             }
 
             var result = Attack.ApplyHit(gate, Math.Max(0f, distanceToGate));
+            if (result != AttackHitResult.Applied)
+            {
+                return Stay;
+            }
+
             Attacked?.Invoke(this, gate, result);
             return new GateAttackerDecision(false, true);
         }

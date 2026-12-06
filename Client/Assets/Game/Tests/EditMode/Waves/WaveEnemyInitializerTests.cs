@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using Game.Core;
 using Game.Data;
 using Game.Enemies;
 using Game.MatchFlow;
@@ -27,6 +28,7 @@ namespace Game.Waves.Tests
         private WaveEnemyInitializer initializer;
         private EnemyContext context;
         private RoundWavesAsset round;
+        private UnitDefinitionAsset unit;
         private EnemyTypeAsset enemy;
         private AttackDefinitionAsset attack;
 
@@ -46,28 +48,13 @@ namespace Game.Waves.Tests
                 entrances[index].position = new Vector3(4f, 0f, index * 3f);
             }
 
-            var unit = NewAsset<UnitDefinitionAsset>();
+            unit = NewAsset<UnitDefinitionAsset>();
             var unitData = new SerializedObject(unit);
             unitData.FindProperty("removeOnDowned").boolValue = true;
             unitData.ApplyModifiedPropertiesWithoutUndo();
 
-            attack = NewAsset<AttackDefinitionAsset>();
-            var attackData = new SerializedObject(attack);
-            attackData.FindProperty("damage").intValue = 20;
-            attackData.FindProperty("fireInterval").floatValue = 2f;
-            attackData.FindProperty("range").floatValue = 1.6f;
-            attackData.FindProperty("magazineSize").intValue = 0;
-            attackData.FindProperty("reloadTime").floatValue = 0f;
-            attackData.ApplyModifiedPropertiesWithoutUndo();
-
-            enemy = NewAsset<EnemyTypeAsset>();
-            var enemyData = new SerializedObject(enemy);
-            enemyData.FindProperty("id").stringValue = "potbelly";
-            enemyData.FindProperty("unit").objectReferenceValue = unit;
-            enemyData.FindProperty("prefab").objectReferenceValue = CreateEnemyPrefab(withDriver: true);
-            enemyData.FindProperty("attack").objectReferenceValue = attack;
-            enemyData.FindProperty("gateArrivalDelay").floatValue = 1.5f;
-            enemyData.ApplyModifiedPropertiesWithoutUndo();
+            attack = CreateAttack(20);
+            enemy = CreateEnemyType("potbelly", attack, CreateEnemyPrefab(withDriver: true));
 
             round = NewAsset<RoundWavesAsset>();
             var spawnerData = new SerializedObject(spawner);
@@ -303,6 +290,122 @@ namespace Game.Waves.Tests
             Assert.That(spawned[0].GetComponent<GateAttackerDriver>().Brain, Is.Null);
         }
 
+        [Test]
+        public void NewMatch_SetsContextMatch()
+        {
+            SetWave(1);
+            initializer.Attach(spawner, matchRunner, context);
+            StartMatch();
+            var first = matchRunner.Current;
+            Assert.That(context.Match, Is.SameAs(first));
+            Assert.That(context.IsMatchInProgress, Is.True);
+
+            first.Base.TakeDamage(new DamageInfo(first.Base.MaxDurability, DamageKind.NormalAttack));
+            Assert.That(context.IsMatchInProgress, Is.False);
+
+            matchRunner.Restart();
+            Assert.That(context.Match, Is.SameAs(matchRunner.Current));
+            Assert.That(context.IsMatchInProgress, Is.True);
+        }
+
+        // ---- 풀에서 다시 나온 적 ----
+
+        [Test]
+        public void ReusedEnemy_GetsBrainForNewUnit()
+        {
+            SetWave(1);
+            initializer.Attach(spawner, matchRunner, context);
+            StartMatch();
+            spawner.Tick(0.1f);
+            var firstBrain = DriverOf(0).Brain;
+            Assert.That(firstBrain, Is.Not.Null);
+
+            matchRunner.Restart();
+            spawner.Tick(0.1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(2));
+            Assert.That(spawned[1], Is.SameAs(spawned[0]));
+            var driver = DriverOf(1);
+            Assert.That(driver.Brain, Is.Not.Null);
+            Assert.That(driver.Brain, Is.Not.SameAs(firstBrain));
+            Assert.That(driver.Brain.Owner, Is.SameAs(spawned[1].Unit));
+        }
+
+        [Test]
+        public void ReusedAsTypeWithoutAttack_HasNoBrain()
+        {
+            SetWave(1);
+            initializer.Attach(spawner, matchRunner, context);
+            StartMatch();
+            spawner.Tick(0.1f);
+            Assert.That(DriverOf(0).Brain, Is.Not.Null);
+
+            SetWave(1, CreateEnemyType("unarmed", null, enemy.Prefab));
+            LogAssert.Expect(LogType.Warning, "WaveEnemyInitializer: 적 'unarmed'의 공격 데이터가 비어 있다.");
+            matchRunner.Restart();
+            spawner.Tick(0.1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(2));
+            Assert.That(spawned[1], Is.SameAs(spawned[0]));
+            Assert.That(DriverOf(1).Brain, Is.Null);
+            Assert.That(DriverOf(1).Context, Is.Null);
+        }
+
+        [Test]
+        public void ReusedAfterDetach_IsNotInitialized()
+        {
+            SetWave(1);
+            initializer.Attach(spawner, matchRunner, context);
+            StartMatch();
+            spawner.Tick(0.1f);
+            Assert.That(DriverOf(0).Brain, Is.Not.Null);
+
+            initializer.Detach();
+            matchRunner.Restart();
+            spawner.Tick(0.1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(2));
+            Assert.That(spawned[1], Is.SameAs(spawned[0]));
+            Assert.That(DriverOf(1).Brain, Is.Null);
+        }
+
+        [Test]
+        public void RestartDuringSpawnNotice_ReusedAsOtherType_KeepsOtherTypeValues()
+        {
+            var other = CreateEnemyType("other", CreateAttack(7), enemy.Prefab);
+            SetWave(1);
+            var restarted = false;
+            // 초기화 컴포넌트보다 먼저 스폰 알림을 받아, 그 안에서 재시작하고 다른 종류로 다시 내보낸다.
+            spawner.EnemySpawned += (_, _, _) =>
+            {
+                if (restarted)
+                {
+                    return;
+                }
+
+                restarted = true;
+                SetWave(1, other);
+                matchRunner.Restart();
+                spawner.Tick(0.1f);
+            };
+            initializer.Attach(spawner, matchRunner, context);
+            StartMatch();
+
+            spawner.Tick(0.1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(2));
+            Assert.That(spawned[1], Is.SameAs(spawned[0]));
+            var driver = DriverOf(1);
+            Assert.That(driver.Brain, Is.Not.Null);
+            Assert.That(driver.Brain.Owner, Is.SameAs(spawned[1].Unit));
+            Assert.That(driver.Brain.Attack.Definition.Damage, Is.EqualTo(7));
+        }
+
+        private GateAttackerDriver DriverOf(int index)
+        {
+            return spawned[index].GetComponent<GateAttackerDriver>();
+        }
+
         private void StartMatch()
         {
             spawner.Attach(matchRunner);
@@ -310,6 +413,11 @@ namespace Game.Waves.Tests
         }
 
         private void SetWave(int count)
+        {
+            SetWave(count, enemy);
+        }
+
+        private void SetWave(int count, EnemyTypeAsset enemyType)
         {
             var serialized = new SerializedObject(round);
             var waves = serialized.FindProperty("waves");
@@ -319,7 +427,7 @@ namespace Game.Waves.Tests
             var entries = wave.FindPropertyRelative("entries");
             entries.arraySize = 1;
             var entry = entries.GetArrayElementAtIndex(0);
-            entry.FindPropertyRelative("enemy").objectReferenceValue = enemy;
+            entry.FindPropertyRelative("enemy").objectReferenceValue = enemyType;
             entry.FindPropertyRelative("entrance").intValue = 0;
             entry.FindPropertyRelative("count").intValue = count;
             entry.FindPropertyRelative("interval").floatValue = 0f;
@@ -339,6 +447,32 @@ namespace Game.Waves.Tests
             var serialized = new SerializedObject(enemy);
             serialized.FindProperty("prefab").objectReferenceValue = value;
             serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private AttackDefinitionAsset CreateAttack(int damage)
+        {
+            var asset = NewAsset<AttackDefinitionAsset>();
+            var data = new SerializedObject(asset);
+            data.FindProperty("damage").intValue = damage;
+            data.FindProperty("fireInterval").floatValue = 2f;
+            data.FindProperty("range").floatValue = 1.6f;
+            data.FindProperty("magazineSize").intValue = 0;
+            data.FindProperty("reloadTime").floatValue = 0f;
+            data.ApplyModifiedPropertiesWithoutUndo();
+            return asset;
+        }
+
+        private EnemyTypeAsset CreateEnemyType(string id, AttackDefinitionAsset attackAsset, GameObject prefab)
+        {
+            var asset = NewAsset<EnemyTypeAsset>();
+            var data = new SerializedObject(asset);
+            data.FindProperty("id").stringValue = id;
+            data.FindProperty("unit").objectReferenceValue = unit;
+            data.FindProperty("prefab").objectReferenceValue = prefab;
+            data.FindProperty("attack").objectReferenceValue = attackAsset;
+            data.FindProperty("gateArrivalDelay").floatValue = 1.5f;
+            data.ApplyModifiedPropertiesWithoutUndo();
+            return asset;
         }
 
         private GameObject CreateEnemyPrefab(bool withDriver)

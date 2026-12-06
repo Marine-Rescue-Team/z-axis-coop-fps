@@ -10,7 +10,7 @@ using UnityEngine;
 namespace Game.Waves
 {
     /// <summary>
-    /// 웨이브 스포너가 내보낸 적에게 행동 수치를 넣고, 적이 보는 EnemyContext에 지금 판의 유닛 목록을 넣는다.
+    /// 웨이브 스포너가 내보낸 적에게 행동 수치를 넣고, 적이 보는 EnemyContext에 지금 판(과 그 유닛 목록)을 넣는다.
     /// 적 종류 에셋(Data)과 적 연결부(Enemies)를 잇는 자리다. 공격 정의는 적 종류마다 한 번만 만든다.
     /// </summary>
     [DisallowMultipleComponent]
@@ -19,7 +19,7 @@ namespace Game.Waves
         [Tooltip("적을 내보내는 스포너. EnemySpawned를 듣는다.")]
         [SerializeField] private WaveSpawner spawner;
 
-        [Tooltip("새 판을 알리는 MatchRunner. 판마다 그 판의 UnitRegistry를 EnemyContext에 넣는다.")]
+        [Tooltip("새 판을 알리는 MatchRunner. 판마다 그 판을 EnemyContext에 넣는다.")]
         [SerializeField] private MatchRunner runner;
 
         [Tooltip("적이 향할 거점과 지금 판의 유닛 목록을 든 씬 컴포넌트.")]
@@ -28,6 +28,9 @@ namespace Game.Waves
         private readonly Dictionary<EnemyTypeAsset, (AttackDefinition Attack, GateAttackerSettings Settings)> gateAttackers =
             new Dictionary<EnemyTypeAsset, (AttackDefinition Attack, GateAttackerSettings Settings)>();
         private readonly HashSet<string> warnings = new HashSet<string>();
+
+        // 링크마다 마지막으로 초기화한 유닛. 한 유닛의 스폰 알림을 두 번 처리하지 않게 한다.
+        private readonly Dictionary<UnitLink, Unit> initializedUnits = new Dictionary<UnitLink, Unit>();
 
         private WaveSpawner attachedSpawner;
         private MatchRunner attachedRunner;
@@ -44,7 +47,7 @@ namespace Game.Waves
 
         /// <summary>
         /// 스포너와 MatchRunner를 듣기 시작한다. 이전에 듣던 것은 놓는다.
-        /// MatchRunner에 이미 판이 있으면(이 컴포넌트가 늦게 깨어난 경우) 바로 그 판의 유닛 목록을 넣는다.
+        /// MatchRunner에 이미 판이 있으면(이 컴포넌트가 늦게 깨어난 경우) 바로 그 판을 넣는다.
         /// </summary>
         internal void Attach(WaveSpawner targetSpawner, MatchRunner targetRunner, EnemyContext targetContext)
         {
@@ -72,7 +75,7 @@ namespace Game.Waves
             {
                 attachedRunner = targetRunner;
                 targetRunner.MatchCreated += OnMatchCreated;
-                ApplyRegistry(targetRunner);
+                ApplyMatch(targetRunner);
             }
             else
             {
@@ -95,11 +98,17 @@ namespace Game.Waves
 
             attachedSpawner = null;
             attachedRunner = null;
+            initializedUnits.Clear();
         }
 
         /// <summary>
         /// 적 하나를 초기화한다. 오브젝트에 GateAttackerDriver가 있으면 적 종류의 공격 수치와 도착 지연으로 Initialize한다.
         /// 공격 데이터가 비었거나 값이 잘못됐으면 그 적 종류에 대해 경고를 한 번 남기고 초기화하지 않는다.
+        /// <para>
+        /// 링크에 살아 있는 유닛이 없거나, 지금 유닛으로 이미 초기화했으면 아무 일도 하지 않는다.
+        /// 스폰 알림을 먼저 받은 쪽이 재시작해 같은 오브젝트가 다른 적 종류로 다시 나오면 안쪽 알림이 먼저 처리되므로,
+        /// 뒤늦게 도착한 바깥 알림이 이전 적 종류의 수치로 덮어쓰지 않게 하기 위해서다.
+        /// </para>
         /// </summary>
         internal void InitializeEnemy(UnitLink link, EnemyTypeAsset enemy)
         {
@@ -107,6 +116,15 @@ namespace Game.Waves
             {
                 return;
             }
+
+            var unit = link.Unit;
+            if (unit == null || unit.IsRemoved
+                || (initializedUnits.TryGetValue(link, out var initialized) && ReferenceEquals(initialized, unit)))
+            {
+                return;
+            }
+
+            initializedUnits[link] = unit;
 
             var driver = link.GetComponent<GateAttackerDriver>();
             if (driver == null)
@@ -161,14 +179,16 @@ namespace Game.Waves
 
         private void OnMatchCreated(MatchRunner source)
         {
-            ApplyRegistry(source);
+            // 이전 판의 유닛은 다시 나오지 않으므로 기억을 비운다(파괴된 링크도 함께 놓는다).
+            initializedUnits.Clear();
+            ApplyMatch(source);
         }
 
-        private void ApplyRegistry(MatchRunner source)
+        private void ApplyMatch(MatchRunner source)
         {
             if (context != null)
             {
-                context.SetRegistry(source.Current?.Registry);
+                context.SetMatch(source.Current);
             }
         }
 

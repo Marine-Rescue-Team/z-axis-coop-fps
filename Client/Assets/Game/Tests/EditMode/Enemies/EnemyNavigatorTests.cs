@@ -32,18 +32,24 @@ namespace Game.Enemies.Tests
         public void TryPickNextCorner_SkipsStartCorner()
         {
             var corners = new[] { new Vector3(0f, 0f, 0f), new Vector3(0f, 0f, 5f), new Vector3(5f, 0f, 5f) };
+            var next = 1;
 
-            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, Vector3.zero, 0.3f, out var corner), Is.True);
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, Vector3.zero, 0.3f, ref next, out var corner),
+                Is.True);
             Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(1));
         }
 
         [Test]
         public void TryPickNextCorner_SkipsCornersWithinReach()
         {
             var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 0.2f), new Vector3(4f, 0f, 0.2f) };
+            var next = 1;
 
-            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, Vector3.zero, 0.3f, out var corner), Is.True);
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, Vector3.zero, 0.3f, ref next, out var corner),
+                Is.True);
             Assert.That(corner, Is.EqualTo(new Vector3(4f, 0f, 0.2f)));
+            Assert.That(next, Is.EqualTo(2));
         }
 
         [Test]
@@ -52,8 +58,10 @@ namespace Game.Enemies.Tests
             // 모퉁이는 NavMesh 표면, 위치는 몸 중심이라 높이가 다르다. 수평으로 가까우면 지난 것이다.
             var position = new Vector3(0f, 1f, 5f);
             var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5.1f), new Vector3(3f, 0f, 5f) };
+            var next = 1;
 
-            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, position, 0.3f, out var corner), Is.True);
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, position, 0.3f, ref next, out var corner),
+                Is.True);
             Assert.That(corner, Is.EqualTo(new Vector3(3f, 0f, 5f)));
         }
 
@@ -61,8 +69,10 @@ namespace Game.Enemies.Tests
         public void TryPickNextCorner_AllCornersReached_ReturnsFalse()
         {
             var corners = new[] { Vector3.zero, new Vector3(0.1f, 0f, 0f) };
+            var next = 1;
 
-            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 2, Vector3.zero, 0.3f, out _), Is.False);
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 2, Vector3.zero, 0.3f, ref next, out _), Is.False);
+            Assert.That(next, Is.EqualTo(2));
         }
 
         [Test]
@@ -70,24 +80,71 @@ namespace Game.Enemies.Tests
         {
             // 버퍼 뒤쪽에 남은 이전 길의 모퉁이는 보지 않는다.
             var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 0.1f), new Vector3(9f, 0f, 9f) };
+            var next = 1;
 
-            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 2, Vector3.zero, 0.3f, out _), Is.False);
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 2, Vector3.zero, 0.3f, ref next, out _), Is.False);
         }
 
         [Test]
         public void TryPickNextCorner_CountLargerThanBuffer_DoesNotThrow()
         {
             var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 2f) };
+            var next = 1;
 
-            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 10, Vector3.zero, 0.3f, out var corner), Is.True);
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 10, Vector3.zero, 0.3f, ref next, out var corner),
+                Is.True);
             Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 2f)));
         }
 
         [Test]
         public void TryPickNextCorner_EmptyOrNull_ReturnsFalse()
         {
-            Assert.That(EnemyNavigator.TryPickNextCorner(new Vector3[0], 0, Vector3.zero, 0.3f, out _), Is.False);
-            Assert.That(EnemyNavigator.TryPickNextCorner(null, 3, Vector3.zero, 0.3f, out _), Is.False);
+            var next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(new Vector3[0], 0, Vector3.zero, 0.3f, ref next, out _),
+                Is.False);
+            Assert.That(EnemyNavigator.TryPickNextCorner(null, 3, Vector3.zero, 0.3f, ref next, out _), Is.False);
+        }
+
+        [Test]
+        public void TryPickNextCorner_StartsFromGivenIndex()
+        {
+            // 1번 모퉁이는 멀지만 이미 지난 것으로 기록돼 있으면 다시 고르지 않는다.
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(5f, 0f, 5f) };
+            var next = 2;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, Vector3.zero, 0.3f, ref next, out var corner),
+                Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(5f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void TryPickNextCorner_MovingAlongPath_IndexNeverGoesBack()
+        {
+            // ㄱ자 길. 1번 모퉁이에 닿은 뒤 지나쳐서(반경 밖으로) 2번 쪽으로 가도 1번으로 되돌아가지 않는다.
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(5f, 0f, 5f), new Vector3(5f, 0f, 10f) };
+            var positions = new[]
+            {
+                new Vector3(0f, 0f, 1f),   // 1번으로 가는 중
+                new Vector3(0f, 0f, 4.9f), // 1번에 닿음
+                new Vector3(0.5f, 0f, 5.5f), // 1번을 지나쳐 반경 밖
+                new Vector3(4.9f, 0f, 5f), // 2번에 닿음
+                new Vector3(5.5f, 0f, 6f), // 2번을 지나쳐 반경 밖
+                new Vector3(5f, 0f, 9f),   // 3번으로 가는 중
+            };
+            var expected = new[] { corners[1], corners[2], corners[2], corners[3], corners[3], corners[3] };
+            var next = 1;
+            var previous = next;
+
+            for (var i = 0; i < positions.Length; i++)
+            {
+                Assert.That(EnemyNavigator.TryPickNextCorner(corners, corners.Length, positions[i], 0.3f, ref next,
+                    out var corner), Is.True);
+                Assert.That(corner, Is.EqualTo(expected[i]), $"{i}번째 위치");
+                Assert.That(next, Is.GreaterThanOrEqualTo(previous), $"{i}번째 위치");
+                previous = next;
+            }
         }
 
         // ---- 방향 ----
