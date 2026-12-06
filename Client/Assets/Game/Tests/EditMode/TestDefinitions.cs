@@ -1,6 +1,6 @@
 namespace Game.Core.Tests
 {
-    /// <summary>테스트에서 쓰는 세 가지 유닛 설정과 두 가지 공격 설정.</summary>
+    /// <summary>테스트에서 쓰는 세 가지 유닛 설정, 두 가지 공격 설정, 엠버 스킬 설정.</summary>
     internal static class TestDefinitions
     {
         public const int MaxHealth = 100;
@@ -59,6 +59,28 @@ namespace Game.Core.Tests
         public static AttackDefinition Axe()
         {
             return new AttackDefinition(AxeDamage, AxeFireInterval, AxeRange, magazineSize: 0, reloadTime: 0f);
+        }
+
+        public const int EmberUltimateMax = 3000;
+        public const float EmberSharedGap = 0f;
+        public const float FrenzyCooldown = 0f;
+        public const float FrenzyDuration = 10f;
+        public const float FrenzyDamageMultiplier = 1.3f;
+        public const float FrenzyFireRateMultiplier = 1.5f;
+        public const float HornCallCooldown = 20f;
+        public const float HornCallDuration = 6f;
+        public const float HornCallMoveSpeedMultiplier = 1.3f;
+        public const float HornCallReloadSpeedMultiplier = 1.5f;
+        public const float HornCallRadius = 15f;
+
+        /// <summary>엠버 스킬: 임시 수치. 공용 간격과 폭주 중 게이지 충전만 바꿀 수 있다.</summary>
+        public static EmberKitDefinition EmberKit(float sharedGap = EmberSharedGap, bool frenzyChargesGauge = false)
+        {
+            return new EmberKitDefinition(EmberUltimateMax, sharedGap,
+                new AbilityDefinition(FrenzyCooldown, FrenzyDuration), FrenzyDamageMultiplier,
+                FrenzyFireRateMultiplier, frenzyChargesGauge,
+                new AbilityDefinition(HornCallCooldown, HornCallDuration), HornCallMoveSpeedMultiplier,
+                HornCallReloadSpeedMultiplier, HornCallRadius);
         }
     }
 }
