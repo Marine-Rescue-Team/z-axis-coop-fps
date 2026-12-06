@@ -70,6 +70,18 @@ namespace Game.Core
             }
         }
 
+        /// <summary>
+        /// 켜져 있는 효과를 지속 시간 전에 끈다(Ended를 올린다). 켜져 있지 않으면 아무 일도 하지 않는다.
+        /// 재사용 대기는 그대로 흐른다. 주인이 쓰러지면 바로 끝나야 하는 효과(돌진 등)가 쓴다.
+        /// </summary>
+        internal void Cancel()
+        {
+            if (IsActive)
+            {
+                End();
+            }
+        }
+
         private void End()
         {
             IsActive = false;

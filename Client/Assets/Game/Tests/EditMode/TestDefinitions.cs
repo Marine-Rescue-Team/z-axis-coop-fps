@@ -63,6 +63,13 @@ namespace Game.Core.Tests
 
         public const int EmberUltimateMax = 3000;
         public const float EmberSharedGap = 0f;
+        public const float ChargeCooldown = 8f;
+        public const float ChargeDuration = 0.4f;
+        public const float ChargeSpeed = 15f;
+        public const float ChargeHitRadius = 1.5f;
+        public const float PushDistance = 4f;
+        public const float PushDuration = 0.25f;
+        public const int ChargeDamage = 0;
         public const float FrenzyCooldown = 0f;
         public const float FrenzyDuration = 10f;
         public const float FrenzyDamageMultiplier = 1.3f;
@@ -73,10 +80,13 @@ namespace Game.Core.Tests
         public const float HornCallReloadSpeedMultiplier = 1.5f;
         public const float HornCallRadius = 15f;
 
-        /// <summary>엠버 스킬: 임시 수치. 공용 간격과 폭주 중 게이지 충전만 바꿀 수 있다.</summary>
-        public static EmberKitDefinition EmberKit(float sharedGap = EmberSharedGap, bool frenzyChargesGauge = false)
+        /// <summary>엠버 스킬: 임시 수치. 공용 간격, 폭주 중 게이지 충전, 돌진 피해만 바꿀 수 있다.</summary>
+        public static EmberKitDefinition EmberKit(float sharedGap = EmberSharedGap, bool frenzyChargesGauge = false,
+            int chargeDamage = ChargeDamage)
         {
             return new EmberKitDefinition(EmberUltimateMax, sharedGap,
+                new AbilityDefinition(ChargeCooldown, ChargeDuration), ChargeSpeed, ChargeHitRadius, PushDistance,
+                PushDuration, chargeDamage,
                 new AbilityDefinition(FrenzyCooldown, FrenzyDuration), FrenzyDamageMultiplier,
                 FrenzyFireRateMultiplier, frenzyChargesGauge,
                 new AbilityDefinition(HornCallCooldown, HornCallDuration), HornCallMoveSpeedMultiplier,

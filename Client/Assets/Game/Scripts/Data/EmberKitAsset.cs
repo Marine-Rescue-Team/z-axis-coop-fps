@@ -16,6 +16,28 @@ namespace Game.Data
         [Tooltip("공용 간격, 초. 어느 스킬이든 쓰면 이 시간 동안 다른 스킬도 못 쓴다. 0이면 없다.")]
         [SerializeField, Min(0f)] private float sharedGap;
 
+        [Header("뿔 들이받기 (스킬 1)")]
+        [Tooltip("재사용 대기, 초.")]
+        [SerializeField, Min(0f)] private float chargeCooldown = 8f;
+
+        [Tooltip("돌진하는 시간, 초.")]
+        [SerializeField, Min(0f)] private float chargeDuration = 0.4f;
+
+        [Tooltip("돌진 속도, m/s.")]
+        [SerializeField, Min(0.01f)] private float chargeSpeed = 15f;
+
+        [Tooltip("돌진 판정 반경, m. 돌진 중 엠버에서 이 거리 안의 적을 밀어낸다.")]
+        [SerializeField, Min(0f)] private float chargeHitRadius = 1.5f;
+
+        [Tooltip("밀어내는 거리, m.")]
+        [SerializeField, Min(0f)] private float pushDistance = 4f;
+
+        [Tooltip("밀어내는 시간, 초. 이 시간 동안 나눠 민다. 0이면 한 번에 민다.")]
+        [SerializeField, Min(0f)] private float pushDuration = 0.25f;
+
+        [Tooltip("돌진에 맞은 적에게 주는 스킬 피해. 0이면 주지 않는다.")]
+        [SerializeField, Min(0)] private int chargeDamage;
+
         [Header("붉은 코 폭주 (궁극기)")]
         [Tooltip("재사용 대기, 초. 게이지가 조건이라 보통 0.")]
         [SerializeField, Min(0f)] private float frenzyCooldown;
@@ -52,6 +74,8 @@ namespace Game.Data
         public EmberKitDefinition ToDefinition()
         {
             return new EmberKitDefinition(ultimateMax, sharedGap,
+                new AbilityDefinition(chargeCooldown, chargeDuration), chargeSpeed, chargeHitRadius, pushDistance,
+                pushDuration, chargeDamage,
                 new AbilityDefinition(frenzyCooldown, frenzyDuration), frenzyDamageMultiplier,
                 frenzyFireRateMultiplier, frenzyChargesGauge,
                 new AbilityDefinition(hornCallCooldown, hornCallDuration), hornCallMoveSpeedMultiplier,

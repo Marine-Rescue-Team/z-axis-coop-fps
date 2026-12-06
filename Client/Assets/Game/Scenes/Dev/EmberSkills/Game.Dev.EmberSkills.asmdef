@@ -4,6 +4,7 @@
     "references": [
         "Game.Core",
         "Game.Data",
+        "Game.Runtime",
         "Unity.InputSystem"
     ],
     "includePlatforms": [],

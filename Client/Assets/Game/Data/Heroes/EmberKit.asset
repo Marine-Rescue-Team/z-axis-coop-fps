@@ -14,6 +14,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   ultimateMax: 3000
   sharedGap: 0
+  chargeCooldown: 8
+  chargeDuration: 0.4
+  chargeSpeed: 15
+  chargeHitRadius: 1.5
+  pushDistance: 4
+  pushDuration: 0.25
+  chargeDamage: 0
   frenzyCooldown: 0
   frenzyDuration: 10
   frenzyDamageMultiplier: 1.3

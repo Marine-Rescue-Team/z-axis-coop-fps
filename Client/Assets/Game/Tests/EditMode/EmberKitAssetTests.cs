@@ -18,6 +18,13 @@ namespace Game.Core.Tests
                 var serialized = new SerializedObject(asset);
                 serialized.FindProperty("ultimateMax").intValue = 5000;
                 serialized.FindProperty("sharedGap").floatValue = 0.25f;
+                serialized.FindProperty("chargeCooldown").floatValue = 5f;
+                serialized.FindProperty("chargeDuration").floatValue = 0.3f;
+                serialized.FindProperty("chargeSpeed").floatValue = 12f;
+                serialized.FindProperty("chargeHitRadius").floatValue = 2f;
+                serialized.FindProperty("pushDistance").floatValue = 3f;
+                serialized.FindProperty("pushDuration").floatValue = 0.5f;
+                serialized.FindProperty("chargeDamage").intValue = 20;
                 serialized.FindProperty("frenzyCooldown").floatValue = 1f;
                 serialized.FindProperty("frenzyDuration").floatValue = 7f;
                 serialized.FindProperty("frenzyDamageMultiplier").floatValue = 1.1f;
@@ -34,6 +41,13 @@ namespace Game.Core.Tests
 
                 Assert.AreEqual(5000, definition.UltimateMax);
                 Assert.AreEqual(0.25f, definition.SharedGap);
+                Assert.AreEqual(5f, definition.Charge.Cooldown);
+                Assert.AreEqual(0.3f, definition.Charge.Duration);
+                Assert.AreEqual(12f, definition.ChargeSpeed);
+                Assert.AreEqual(2f, definition.ChargeHitRadius);
+                Assert.AreEqual(3f, definition.PushDistance);
+                Assert.AreEqual(0.5f, definition.PushDuration);
+                Assert.AreEqual(20, definition.ChargeDamage);
                 Assert.AreEqual(1f, definition.Frenzy.Cooldown);
                 Assert.AreEqual(7f, definition.Frenzy.Duration);
                 Assert.AreEqual(1.1f, definition.FrenzyDamageMultiplier);
@@ -75,6 +89,13 @@ namespace Game.Core.Tests
 
             Assert.AreEqual(TestDefinitions.EmberUltimateMax, definition.UltimateMax);
             Assert.AreEqual(TestDefinitions.EmberSharedGap, definition.SharedGap);
+            Assert.AreEqual(TestDefinitions.ChargeCooldown, definition.Charge.Cooldown);
+            Assert.AreEqual(TestDefinitions.ChargeDuration, definition.Charge.Duration);
+            Assert.AreEqual(TestDefinitions.ChargeSpeed, definition.ChargeSpeed);
+            Assert.AreEqual(TestDefinitions.ChargeHitRadius, definition.ChargeHitRadius);
+            Assert.AreEqual(TestDefinitions.PushDistance, definition.PushDistance);
+            Assert.AreEqual(TestDefinitions.PushDuration, definition.PushDuration);
+            Assert.AreEqual(TestDefinitions.ChargeDamage, definition.ChargeDamage);
             Assert.AreEqual(TestDefinitions.FrenzyCooldown, definition.Frenzy.Cooldown);
             Assert.AreEqual(TestDefinitions.FrenzyDuration, definition.Frenzy.Duration);
             Assert.AreEqual(TestDefinitions.FrenzyDamageMultiplier, definition.FrenzyDamageMultiplier);

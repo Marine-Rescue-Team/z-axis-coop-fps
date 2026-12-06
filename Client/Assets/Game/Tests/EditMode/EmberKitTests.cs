@@ -78,7 +78,8 @@ namespace Game.Core.Tests
             Assert.AreEqual(TestDefinitions.RifleDamage, hero.Attack.Definition.Damage);
             Assert.AreEqual(TestDefinitions.EmberUltimateMax, hero.Gauge.Max);
             Assert.AreEqual(0, hero.Gauge.Current);
-            Assert.IsNull(hero.Abilities.Get(AbilitySlot.Skill1));
+            Assert.AreEqual(TestDefinitions.ChargeDuration,
+                hero.Abilities.Get(AbilitySlot.Skill1).Definition.Duration);
             Assert.AreEqual(TestDefinitions.HornCallDuration,
                 hero.Abilities.Get(AbilitySlot.Skill2).Definition.Duration);
             Assert.AreEqual(TestDefinitions.FrenzyDuration,
@@ -106,30 +107,39 @@ namespace Game.Core.Tests
         {
             var ability = new AbilityDefinition(1f, 1f);
 
-            EmberKitDefinition Make(int max = 1, float gap = 0f, AbilityDefinition frenzy = null,
-                float frenzyDamage = 1f, float frenzyFireRate = 1f, AbilityDefinition hornCall = null,
-                float hornMove = 1f, float hornReload = 1f, float radius = 0f, bool nullAbilities = false)
+            EmberKitDefinition Make(int max = 1, float gap = 0f, AbilityDefinition charge = null,
+                float chargeSpeed = 1f, float hitRadius = 0f, float pushDistance = 0f, float pushDuration = 0f,
+                int chargeDamage = 0, AbilityDefinition frenzy = null, float frenzyDamage = 1f,
+                float frenzyFireRate = 1f, AbilityDefinition hornCall = null, float hornMove = 1f,
+                float hornReload = 1f, float radius = 0f)
             {
-                return new EmberKitDefinition(max, gap, nullAbilities ? null : frenzy ?? ability, frenzyDamage,
-                    frenzyFireRate, false, nullAbilities ? null : hornCall ?? ability, hornMove, hornReload, radius);
+                return new EmberKitDefinition(max, gap, charge ?? ability, chargeSpeed, hitRadius, pushDistance,
+                    pushDuration, chargeDamage, frenzy ?? ability, frenzyDamage, frenzyFireRate, false,
+                    hornCall ?? ability, hornMove, hornReload, radius);
             }
 
             Assert.DoesNotThrow(() => Make());
             Assert.Throws<ArgumentOutOfRangeException>(() => Make(max: 0));
-            Assert.Throws<ArgumentOutOfRangeException>(() => Make(gap: -1f));
-            Assert.Throws<ArgumentOutOfRangeException>(() => Make(gap: float.NaN));
-            Assert.Throws<ArgumentOutOfRangeException>(() => Make(gap: float.PositiveInfinity));
-            Assert.Throws<ArgumentOutOfRangeException>(() => Make(radius: -1f));
-            Assert.Throws<ArgumentOutOfRangeException>(() => Make(radius: float.NaN));
-            Assert.Throws<ArgumentOutOfRangeException>(() => Make(radius: float.PositiveInfinity));
-            Assert.Throws<ArgumentNullException>(() => Make(nullAbilities: true));
-            Assert.Throws<ArgumentNullException>(() => new EmberKitDefinition(1, 0f, null, 1f, 1f, false, ability,
-                1f, 1f, 0f));
-            Assert.Throws<ArgumentNullException>(() => new EmberKitDefinition(1, 0f, ability, 1f, 1f, false, null,
-                1f, 1f, 0f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Make(chargeDamage: -1));
+            Assert.Throws<ArgumentNullException>(() => new EmberKitDefinition(1, 0f, null, 1f, 0f, 0f, 0f, 0,
+                ability, 1f, 1f, false, ability, 1f, 1f, 0f));
+            Assert.Throws<ArgumentNullException>(() => new EmberKitDefinition(1, 0f, ability, 1f, 0f, 0f, 0f, 0,
+                null, 1f, 1f, false, ability, 1f, 1f, 0f));
+            Assert.Throws<ArgumentNullException>(() => new EmberKitDefinition(1, 0f, ability, 1f, 0f, 0f, 0f, 0,
+                ability, 1f, 1f, false, null, 1f, 1f, 0f));
+
+            foreach (var bad in new[] { -1f, float.NaN, float.PositiveInfinity })
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => Make(gap: bad), "gap " + bad);
+                Assert.Throws<ArgumentOutOfRangeException>(() => Make(hitRadius: bad), "hitRadius " + bad);
+                Assert.Throws<ArgumentOutOfRangeException>(() => Make(pushDistance: bad), "pushDistance " + bad);
+                Assert.Throws<ArgumentOutOfRangeException>(() => Make(pushDuration: bad), "pushDuration " + bad);
+                Assert.Throws<ArgumentOutOfRangeException>(() => Make(radius: bad), "radius " + bad);
+            }
 
             foreach (var bad in new[] { 0f, -1f, float.NaN, float.PositiveInfinity })
             {
+                Assert.Throws<ArgumentOutOfRangeException>(() => Make(chargeSpeed: bad), "chargeSpeed " + bad);
                 Assert.Throws<ArgumentOutOfRangeException>(() => Make(frenzyDamage: bad), "frenzyDamage " + bad);
                 Assert.Throws<ArgumentOutOfRangeException>(() => Make(frenzyFireRate: bad), "frenzyFireRate " + bad);
                 Assert.Throws<ArgumentOutOfRangeException>(() => Make(hornMove: bad), "hornMove " + bad);
@@ -224,10 +234,10 @@ namespace Game.Core.Tests
             attack.ApplyHit(enemy, 10f);
             Assert.AreEqual(TestDefinitions.MaxHealth - 13, enemy.CurrentHealth);
 
-            kit.Hero.Abilities.Tick(TestDefinitions.FrenzyDuration - 0.5f);
+            kit.Tick(TestDefinitions.FrenzyDuration - 0.5f);
             Assert.AreEqual(TestDefinitions.FrenzyDamageMultiplier, attack.DamageMultiplier);
 
-            kit.Hero.Abilities.Tick(0.5f);
+            kit.Tick(0.5f);
             AssertBaseMultipliers(kit.Hero);
         }
 
@@ -254,7 +264,7 @@ namespace Game.Core.Tests
             Assert.AreEqual(0, kit.Hero.Gauge.Current);
             Assert.IsTrue(kit.Hero.Gauge.ChargeBlocked);
 
-            kit.Hero.Abilities.Tick(TestDefinitions.FrenzyDuration);
+            kit.Tick(TestDefinitions.FrenzyDuration);
             Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
 
             attack.Tick(attack.Definition.FireInterval);
@@ -285,7 +295,7 @@ namespace Game.Core.Tests
             Kill(emberUnit);
             Assert.AreEqual(TestDefinitions.FrenzyDamageMultiplier, kit.Hero.Attack.DamageMultiplier);
 
-            kit.Hero.Abilities.Tick(TestDefinitions.FrenzyDuration);
+            kit.Tick(TestDefinitions.FrenzyDuration);
             AssertBaseMultipliers(kit.Hero);
             Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
         }
@@ -375,7 +385,7 @@ namespace Game.Core.Tests
             var lateAlly = Ally(new Vector3(1, 0, 0));
             far.MoveSpeedMultiplier = 2f;
 
-            kit.Hero.Abilities.Tick(TestDefinitions.HornCallDuration);
+            kit.Tick(TestDefinitions.HornCallDuration);
 
             AssertBaseMultipliers(kit.Hero);
             AssertBaseMultipliers(near);
@@ -392,13 +402,13 @@ namespace Game.Core.Tests
             var abilities = kit.Hero.Abilities;
             Assert.IsTrue(abilities.TryUse(AbilitySlot.Skill2));
 
-            abilities.Tick(TestDefinitions.HornCallDuration);
+            kit.Tick(TestDefinitions.HornCallDuration);
             Assert.IsFalse(abilities.TryUse(AbilitySlot.Skill2));
 
-            abilities.Tick(TestDefinitions.HornCallCooldown - TestDefinitions.HornCallDuration - 1f);
+            kit.Tick(TestDefinitions.HornCallCooldown - TestDefinitions.HornCallDuration - 1f);
             Assert.IsFalse(abilities.TryUse(AbilitySlot.Skill2));
 
-            abilities.Tick(1f);
+            kit.Tick(1f);
             Assert.IsTrue(abilities.TryUse(AbilitySlot.Skill2));
         }
 
@@ -426,7 +436,7 @@ namespace Game.Core.Tests
             Assert.IsFalse(abilities.TryUse(AbilitySlot.Ultimate));
             Assert.AreEqual(1f, kit.Hero.Attack.DamageMultiplier);
 
-            abilities.Tick(0.5f);
+            kit.Tick(0.5f);
             Assert.IsTrue(abilities.TryUse(AbilitySlot.Ultimate));
         }
 
@@ -442,20 +452,20 @@ namespace Game.Core.Tests
             // 호령 → 폭주 → 호령 끝 → 폭주 끝.
             Assert.IsTrue(abilities.TryUse(AbilitySlot.Skill2));
             UseFrenzy(kit);
-            abilities.Tick(TestDefinitions.HornCallDuration);
+            kit.Tick(TestDefinitions.HornCallDuration);
             Assert.AreEqual(TestDefinitions.FrenzyDamageMultiplier, kit.Hero.Attack.DamageMultiplier);
-            abilities.Tick(TestDefinitions.FrenzyDuration);
+            kit.Tick(TestDefinitions.FrenzyDuration);
             AssertBaseMultipliers(kit.Hero);
             AssertBaseMultipliers(ally);
 
             // 폭주 → 호령 → 폭주 끝 → 호령 끝.
-            abilities.Tick(TestDefinitions.HornCallCooldown);
+            kit.Tick(TestDefinitions.HornCallCooldown);
             UseFrenzy(kit);
-            abilities.Tick(TestDefinitions.FrenzyDuration - 2f);
+            kit.Tick(TestDefinitions.FrenzyDuration - 2f);
             Assert.IsTrue(abilities.TryUse(AbilitySlot.Skill2));
-            abilities.Tick(2f);
+            kit.Tick(2f);
             Assert.AreEqual(TestDefinitions.HornCallMoveSpeedMultiplier, kit.Hero.MoveSpeedMultiplier);
-            abilities.Tick(TestDefinitions.HornCallDuration);
+            kit.Tick(TestDefinitions.HornCallDuration);
             AssertBaseMultipliers(kit.Hero);
             AssertBaseMultipliers(ally);
         }
@@ -471,7 +481,7 @@ namespace Game.Core.Tests
             {
                 Assert.IsTrue(abilities.TryUse(AbilitySlot.Skill2), "horn call " + i);
                 UseFrenzy(kit);
-                abilities.Tick(TestDefinitions.HornCallCooldown);
+                kit.Tick(TestDefinitions.HornCallCooldown);
                 AssertBaseMultipliers(kit.Hero);
                 AssertBaseMultipliers(ally);
             }

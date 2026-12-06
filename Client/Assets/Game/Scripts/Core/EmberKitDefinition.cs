@@ -4,7 +4,6 @@ namespace Game.Core
 {
     /// <summary>
     /// 엠버의 궁극기 게이지와 스킬 수치. 만든 뒤에는 바뀌지 않는다.
-    /// 스킬 1(뿔 들이받기)은 이동(#24)이 들어온 뒤에 더한다.
     /// </summary>
     public sealed class EmberKitDefinition
     {
@@ -13,6 +12,24 @@ namespace Game.Core
 
         /// <summary>공용 간격, 초. 어느 스킬이든 쓰면 이 시간 동안 다른 스킬도 못 쓴다. 0이면 없다.</summary>
         public float SharedGap { get; }
+
+        /// <summary>뿔 들이받기(스킬 1)의 재사용 대기와 지속 시간(돌진하는 시간).</summary>
+        public AbilityDefinition Charge { get; }
+
+        /// <summary>돌진 속도, m/s. 0 초과.</summary>
+        public float ChargeSpeed { get; }
+
+        /// <summary>돌진 판정 반경, m. 돌진 중 엠버에서 이 거리 안의 적을 밀어낸다. 0 이상.</summary>
+        public float ChargeHitRadius { get; }
+
+        /// <summary>밀어내는 거리, m. 0 이상.</summary>
+        public float PushDistance { get; }
+
+        /// <summary>밀어내는 시간, 초. 이 시간 동안 나눠 민다. 0이면 한 번에 민다. 0 이상.</summary>
+        public float PushDuration { get; }
+
+        /// <summary>돌진에 맞은 적에게 주는 피해(스킬 피해). 0이면 주지 않는다. 0 이상.</summary>
+        public int ChargeDamage { get; }
 
         /// <summary>붉은 코 폭주(궁극기)의 재사용 대기와 지속 시간.</summary>
         public AbilityDefinition Frenzy { get; }
@@ -39,6 +56,8 @@ namespace Game.Core
         public float HornCallRadius { get; }
 
         public EmberKitDefinition(int ultimateMax, float sharedGap,
+            AbilityDefinition charge, float chargeSpeed, float chargeHitRadius, float pushDistance,
+            float pushDuration, int chargeDamage,
             AbilityDefinition frenzy, float frenzyDamageMultiplier, float frenzyFireRateMultiplier,
             bool frenzyChargesGauge,
             AbilityDefinition hornCall, float hornCallMoveSpeedMultiplier, float hornCallReloadSpeedMultiplier,
@@ -49,35 +68,46 @@ namespace Game.Core
                 throw new ArgumentOutOfRangeException(nameof(ultimateMax));
             }
 
-            // 조건을 뒤집어 써서 NaN도 걸러낸다.
-            if (!(sharedGap >= 0f) || float.IsInfinity(sharedGap))
+            if (chargeDamage < 0)
             {
-                throw new ArgumentOutOfRangeException(nameof(sharedGap));
-            }
-
-            if (!(hornCallRadius >= 0f) || float.IsInfinity(hornCallRadius))
-            {
-                throw new ArgumentOutOfRangeException(nameof(hornCallRadius));
+                throw new ArgumentOutOfRangeException(nameof(chargeDamage));
             }
 
             UltimateMax = ultimateMax;
-            SharedGap = sharedGap;
+            SharedGap = CheckNonNegative(sharedGap, nameof(sharedGap));
+            Charge = charge ?? throw new ArgumentNullException(nameof(charge));
+            ChargeSpeed = CheckPositive(chargeSpeed, nameof(chargeSpeed));
+            ChargeHitRadius = CheckNonNegative(chargeHitRadius, nameof(chargeHitRadius));
+            PushDistance = CheckNonNegative(pushDistance, nameof(pushDistance));
+            PushDuration = CheckNonNegative(pushDuration, nameof(pushDuration));
+            ChargeDamage = chargeDamage;
             Frenzy = frenzy ?? throw new ArgumentNullException(nameof(frenzy));
-            FrenzyDamageMultiplier = CheckMultiplier(frenzyDamageMultiplier, nameof(frenzyDamageMultiplier));
-            FrenzyFireRateMultiplier = CheckMultiplier(frenzyFireRateMultiplier, nameof(frenzyFireRateMultiplier));
+            FrenzyDamageMultiplier = CheckPositive(frenzyDamageMultiplier, nameof(frenzyDamageMultiplier));
+            FrenzyFireRateMultiplier = CheckPositive(frenzyFireRateMultiplier, nameof(frenzyFireRateMultiplier));
             FrenzyChargesGauge = frenzyChargesGauge;
             HornCall = hornCall ?? throw new ArgumentNullException(nameof(hornCall));
-            HornCallMoveSpeedMultiplier =
-                CheckMultiplier(hornCallMoveSpeedMultiplier, nameof(hornCallMoveSpeedMultiplier));
-            HornCallReloadSpeedMultiplier =
-                CheckMultiplier(hornCallReloadSpeedMultiplier, nameof(hornCallReloadSpeedMultiplier));
-            HornCallRadius = hornCallRadius;
+            HornCallMoveSpeedMultiplier = CheckPositive(hornCallMoveSpeedMultiplier,
+                nameof(hornCallMoveSpeedMultiplier));
+            HornCallReloadSpeedMultiplier = CheckPositive(hornCallReloadSpeedMultiplier,
+                nameof(hornCallReloadSpeedMultiplier));
+            HornCallRadius = CheckNonNegative(hornCallRadius, nameof(hornCallRadius));
         }
 
-        private static float CheckMultiplier(float value, string name)
+        private static float CheckPositive(float value, string name)
         {
             // 유한한 양수만 받는다. 조건을 뒤집어 써서 NaN도 걸러낸다.
             if (!(value > 0f) || float.IsInfinity(value))
+            {
+                throw new ArgumentOutOfRangeException(name);
+            }
+
+            return value;
+        }
+
+        private static float CheckNonNegative(float value, string name)
+        {
+            // 유한한 0 이상만 받는다. 조건을 뒤집어 써서 NaN도 걸러낸다.
+            if (!(value >= 0f) || float.IsInfinity(value))
             {
                 throw new ArgumentOutOfRangeException(name);
             }
