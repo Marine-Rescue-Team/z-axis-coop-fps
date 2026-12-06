@@ -1,0 +1,85 @@
+using Game.Core;
+using UnityEngine;
+
+namespace Game.Data
+{
+    /// <summary>
+    /// 인스펙터에서 편집하는 엠버의 궁극기 게이지와 스킬 수치. 규칙 계층은 ToDefinition()이 만든 EmberKitDefinition을 쓴다.
+    /// 기본값은 임시 수치다(궁극기 최대치 3000만 기획서 값).
+    /// </summary>
+    [CreateAssetMenu(fileName = "EmberKit", menuName = "Game/Ember Kit")]
+    public class EmberKitAsset : ScriptableObject
+    {
+        [Tooltip("궁극기 게이지 최대치. 일반 공격으로 입힌 피해 1당 1씩 찬다.")]
+        [SerializeField, Min(1)] private int ultimateMax = 3000;
+
+        [Tooltip("공용 간격, 초. 어느 스킬이든 쓰면 이 시간 동안 다른 스킬도 못 쓴다. 0이면 없다.")]
+        [SerializeField, Min(0f)] private float sharedGap;
+
+        [Header("뿔 들이받기 (스킬 1)")]
+        [Tooltip("재사용 대기, 초.")]
+        [SerializeField, Min(0f)] private float chargeCooldown = 8f;
+
+        [Tooltip("돌진하는 시간, 초.")]
+        [SerializeField, Min(0f)] private float chargeDuration = 0.4f;
+
+        [Tooltip("돌진 속도, m/s.")]
+        [SerializeField, Min(0.01f)] private float chargeSpeed = 15f;
+
+        [Tooltip("돌진 판정 반경, m. 돌진 중 엠버에서 이 거리 안의 적을 밀어낸다.")]
+        [SerializeField, Min(0f)] private float chargeHitRadius = 1.5f;
+
+        [Tooltip("밀어내는 거리, m.")]
+        [SerializeField, Min(0f)] private float pushDistance = 4f;
+
+        [Tooltip("밀어내는 시간, 초. 이 시간 동안 나눠 민다. 0이면 한 번에 민다.")]
+        [SerializeField, Min(0f)] private float pushDuration = 0.25f;
+
+        [Tooltip("돌진에 맞은 적에게 주는 스킬 피해. 0이면 주지 않는다.")]
+        [SerializeField, Min(0)] private int chargeDamage;
+
+        [Header("붉은 코 폭주 (궁극기)")]
+        [Tooltip("재사용 대기, 초. 게이지가 조건이라 보통 0.")]
+        [SerializeField, Min(0f)] private float frenzyCooldown;
+
+        [Tooltip("지속 시간, 초.")]
+        [SerializeField, Min(0f)] private float frenzyDuration = 10f;
+
+        [Tooltip("폭주 중 피해 배율.")]
+        [SerializeField, Min(0.01f)] private float frenzyDamageMultiplier = 1.3f;
+
+        [Tooltip("폭주 중 연사 배율.")]
+        [SerializeField, Min(0.01f)] private float frenzyFireRateMultiplier = 1.5f;
+
+        [Tooltip("켜면 폭주 중에도 게이지가 찬다. 끄면 폭주가 끝날 때까지 차지 않는다.")]
+        [SerializeField] private bool frenzyChargesGauge;
+
+        [Header("방울 호령 (스킬 2)")]
+        [Tooltip("재사용 대기, 초.")]
+        [SerializeField, Min(0f)] private float hornCallCooldown = 20f;
+
+        [Tooltip("지속 시간, 초.")]
+        [SerializeField, Min(0f)] private float hornCallDuration = 6f;
+
+        [Tooltip("아군 이동 속도 배율.")]
+        [SerializeField, Min(0.01f)] private float hornCallMoveSpeedMultiplier = 1.3f;
+
+        [Tooltip("아군 재장전 속도 배율.")]
+        [SerializeField, Min(0.01f)] private float hornCallReloadSpeedMultiplier = 1.5f;
+
+        [Tooltip("반경, m. 쓰는 순간 엠버에서 이 거리 안의 아군(엠버 포함)이 대상이다.")]
+        [SerializeField, Min(0f)] private float hornCallRadius = 15f;
+
+        /// <summary>지금 값으로 EmberKitDefinition을 새로 만든다. 값이 범위를 벗어나 있으면 예외가 난다.</summary>
+        public EmberKitDefinition ToDefinition()
+        {
+            return new EmberKitDefinition(ultimateMax, sharedGap,
+                new AbilityDefinition(chargeCooldown, chargeDuration), chargeSpeed, chargeHitRadius, pushDistance,
+                pushDuration, chargeDamage,
+                new AbilityDefinition(frenzyCooldown, frenzyDuration), frenzyDamageMultiplier,
+                frenzyFireRateMultiplier, frenzyChargesGauge,
+                new AbilityDefinition(hornCallCooldown, hornCallDuration), hornCallMoveSpeedMultiplier,
+                hornCallReloadSpeedMultiplier, hornCallRadius);
+        }
+    }
+}

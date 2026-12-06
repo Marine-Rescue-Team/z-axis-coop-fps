@@ -19,6 +19,13 @@ namespace Game.Core
 
         /// <summary>등록된 유닛 누구든 쓰러지면 불린다. 즉시 제거되는 유닛도 UnitRemoved보다 먼저 불린다.</summary>
         public event Action<Unit> UnitDowned;
+
+        /// <summary>
+        /// 등록된 유닛 누구든 피해를 받아 체력이 깎이면 불린다. Unit.Damaged를 그대로 넘긴다.
+        /// 쓰러뜨린 피해에도 UnitDowned보다 먼저 불린다. 궁극기 게이지가 이 길로 입힌 피해를 센다.
+        /// </summary>
+        public event Action<Unit, DamageInfo> UnitDamaged;
+
         public event Action<Unit> UnitRevived;
         public event Action<Unit> UnitRemoved;
 
@@ -37,6 +44,8 @@ namespace Game.Core
             var unit = new Unit(nextId++, team, definition, position);
             units.Add(unit);
             unitsById.Add(unit.Id, unit);
+            // 제거된 유닛은 피해를 받지 않으므로 이 연결은 끊지 않아도 다시 불리지 않는다.
+            unit.Damaged += (damagedUnit, damage) => UnitDamaged?.Invoke(damagedUnit, damage);
             unit.Downed += OnUnitDowned;
             unit.Revived += OnUnitRevived;
             unit.Removed += OnUnitRemoved;
