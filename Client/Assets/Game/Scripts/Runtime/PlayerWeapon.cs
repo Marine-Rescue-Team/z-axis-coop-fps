@@ -46,6 +46,10 @@ namespace Game.Runtime
         // 커서가 풀린 동안 누르기 시작한 발사는 버튼을 뗄 때까지 막는다(잠금을 되돌리는 클릭이 쏘지 않게).
         private bool triggerBlocked;
 
+        // 지난 Update 끝에 커서가 잠겨 있었는지. 보기(PlayerLook)는 버튼을 뗄 때 다시 잠그므로,
+        // 한 프레임 안에 눌렀다 뗀 빠른 클릭이면 이번 프레임에는 이미 잠긴 것으로 보인다. 그 클릭이 쏘지 않게 함께 본다.
+        private bool wasLockedLastFrame;
+
         /// <summary>지금 무기의 공격 상태. 연결 전·해제 후 null.</summary>
         public Attack Attack { get; private set; }
 
@@ -97,6 +101,10 @@ namespace Game.Runtime
 
         private void Update()
         {
+            var cursorLocked = look == null || look.IsCursorLocked;
+            var lockedSinceLastFrame = cursorLocked && wasLockedLastFrame;
+            wasLockedLastFrame = cursorLocked;
+
             var attack = Attack;
             if (attack == null)
             {
@@ -110,19 +118,19 @@ namespace Game.Runtime
                 attack.StartReload();
             }
 
-            var cursorLocked = look == null || look.IsCursorLocked;
-            var fireHeld = fireAction != null && fireAction.IsPressed();
+            // 한 입력 업데이트 안에 눌렀다 뗀 빠른 클릭도 이번 프레임에 누른 것으로 친다.
+            var fireHeld = fireAction != null && (fireAction.IsPressed() || fireAction.WasPressedThisFrame());
             if (!fireHeld)
             {
                 triggerBlocked = false;
             }
-            else if (!cursorLocked)
+            else if (!lockedSinceLastFrame)
             {
                 triggerBlocked = true;
             }
 
             // Attack 안내대로 누르고 있는 동안 프레임마다 한 번만 부른다. 연사 속도는 Attack이 맞춘다.
-            if (fireHeld && cursorLocked && !triggerBlocked && attack.TryFire())
+            if (fireHeld && !triggerBlocked && attack.TryFire())
             {
                 Shoot(attack);
             }

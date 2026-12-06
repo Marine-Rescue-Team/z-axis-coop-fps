@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Game.Core;
 using Game.MatchFlow;
@@ -25,6 +26,9 @@ namespace Game.Dev.PlayerControl
         [Tooltip("표적이 쓰러진 뒤 되살아나기까지의 초.")]
         [SerializeField, Min(0f)] private float targetReviveDelay = 3f;
 
+        // 지금 판의 표적 유닛에 붙인 색 바꾸기 핸들러. 재시작하면 이전 판 유닛에서 떼어낸다.
+        private readonly List<TargetColorHandlers> colorHandlers = new List<TargetColorHandlers>();
+
         private string lastShot = "-";
         private int shotCount;
 
@@ -50,12 +54,15 @@ namespace Game.Dev.PlayerControl
             {
                 weapon.Shot -= OnShot;
             }
+
+            RemoveColorHandlers();
         }
 
         private void OnMatchCreated(MatchRunner matchRunner)
         {
             // 플레이어 정의의 이동 수치는 MatchRunner가 넘기지 않아 MotorSettings.Default(엠버 기본값)다.
             player.Bind(matchRunner.Player);
+            RemoveColorHandlers();
 
             var targetDefinition = new UnitDefinition(100, removeOnDowned: false, autoRevive: true,
                 autoReviveDelay: targetReviveDelay, revivePoint: RevivePointRule.DownedPosition,
@@ -69,10 +76,25 @@ namespace Game.Dev.PlayerControl
                 target.Bind(unit);
 
                 var renderers = target.GetComponentsInChildren<Renderer>();
-                unit.Downed += _ => SetColor(renderers, DownedColor);
-                unit.Revived += _ => SetColor(renderers, AliveColor);
+                var handlers = new TargetColorHandlers(unit,
+                    _ => SetColor(renderers, DownedColor),
+                    _ => SetColor(renderers, AliveColor));
+                unit.Downed += handlers.Downed;
+                unit.Revived += handlers.Revived;
+                colorHandlers.Add(handlers);
                 SetColor(renderers, AliveColor);
             }
+        }
+
+        private void RemoveColorHandlers()
+        {
+            foreach (var handlers in colorHandlers)
+            {
+                handlers.Unit.Downed -= handlers.Downed;
+                handlers.Unit.Revived -= handlers.Revived;
+            }
+
+            colorHandlers.Clear();
         }
 
         private void OnShot(PlayerWeapon shooter, PlayerShot shot)
@@ -132,6 +154,20 @@ namespace Game.Dev.PlayerControl
             }
 
             GUILayout.EndArea();
+        }
+
+        private readonly struct TargetColorHandlers
+        {
+            public readonly Unit Unit;
+            public readonly Action<Unit> Downed;
+            public readonly Action<Unit> Revived;
+
+            public TargetColorHandlers(Unit unit, Action<Unit> downed, Action<Unit> revived)
+            {
+                Unit = unit;
+                Downed = downed;
+                Revived = revived;
+            }
         }
 
         private static void DrawCrosshair()
