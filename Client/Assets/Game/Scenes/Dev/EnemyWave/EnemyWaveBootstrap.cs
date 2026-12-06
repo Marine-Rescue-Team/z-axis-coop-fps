@@ -19,7 +19,8 @@ namespace Game.Dev.EnemyWave
         private void Update()
         {
             var keyboard = Keyboard.current;
-            if (keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
+            if (runner != null && keyboard != null
+                && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
             {
                 runner.Restart();
             }
@@ -30,19 +31,29 @@ namespace Game.Dev.EnemyWave
             // Layout과 Repaint 사이에 풀 목록이 바뀌어도 표시 줄 수는 같게 둔다.
             if (Event.current.type == EventType.Layout)
             {
-                pool.GetStats(stats);
+                if (pool != null)
+                {
+                    pool.GetStats(stats);
+                }
+                else
+                {
+                    stats.Clear();
+                }
             }
 
-            var waveRunner = spawner.Runner;
+            var waveRunner = spawner != null ? spawner.Runner : null;
+            var duration = waveRunner?.Duration ?? 0f;
+            var elapsed = Mathf.Min(waveRunner?.Elapsed ?? 0f, duration);
             GUILayout.BeginArea(new Rect(10f, 10f, 390f, 190f), GUI.skin.box);
             GUILayout.Label("Enter: restart");
-            GUILayout.Label($"Elapsed: {(waveRunner?.Elapsed ?? 0f):0.0} / {(waveRunner?.Duration ?? 0f):0.0} s");
+            GUILayout.Label($"Elapsed: {elapsed:0.0} / {duration:0.0} s");
             GUILayout.Label($"Wave: {waveRunner?.CurrentWave ?? 0} / {waveRunner?.WaveCount ?? 0}");
-            GUILayout.Label($"Alive enemies: {spawner.AliveEnemyCount}");
+            GUILayout.Label($"Alive enemies: {(spawner != null ? spawner.AliveEnemyCount : 0)}");
             GUILayout.Label("Pool: active / inactive / peak / created");
             foreach (var row in stats)
             {
-                GUILayout.Label($"{row.Prefab.name}: {row.Active} / {row.Inactive} / {row.PeakActive} / {row.TotalCreated}");
+                var prefabName = row.Prefab != null ? row.Prefab.name : "(destroyed prefab)";
+                GUILayout.Label($"{prefabName}: {row.Active} / {row.Inactive} / {row.PeakActive} / {row.TotalCreated}");
             }
 
             GUILayout.EndArea();

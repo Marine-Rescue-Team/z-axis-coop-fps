@@ -32,7 +32,11 @@ namespace Game.Waves
 
         private readonly Dictionary<EnemyTypeAsset, UnitDefinition> definitions =
             new Dictionary<EnemyTypeAsset, UnitDefinition>();
-        private readonly Dictionary<UnitLink, Unit> enemies = new Dictionary<UnitLink, Unit>();
+        private readonly Dictionary<string, EnemyTypeAsset> enemyTypes =
+            new Dictionary<string, EnemyTypeAsset>(StringComparer.Ordinal);
+        private readonly Dictionary<int, int> entranceSpawnCounts = new Dictionary<int, int>();
+        private readonly Dictionary<UnitLink, (Unit Unit, Action<UnitLink> OnUnbound)> enemies =
+            new Dictionary<UnitLink, (Unit Unit, Action<UnitLink> OnUnbound)>();
         private readonly HashSet<string> warnings = new HashSet<string>();
 
         private MatchRunner attachedRunner;
@@ -98,10 +102,14 @@ namespace Game.Waves
             {
                 OnMatchCreated(target);
             }
-            else if (Runner != null)
+            else if (match != null)
             {
+                var previousRunner = Runner;
                 ClearWave();
-                RunnerChanged?.Invoke(this);
+                if (previousRunner != null && Runner == null)
+                {
+                    RunnerChanged?.Invoke(this);
+                }
             }
         }
 
@@ -121,6 +129,7 @@ namespace Game.Waves
                 return;
             }
 
+            var previousRunner = Runner;
             ClearWave();
 
             // 반환 콜백에서 다시 재시작했다면 안쪽에서 만든 판을 유지한다.
@@ -130,7 +139,8 @@ namespace Game.Waves
             }
 
             match = nextMatch;
-            if (round == null)
+            var roundAsset = round;
+            if (roundAsset == null)
             {
                 WarnOnce("RoundWavesAsset이 비어 있다.");
             }
@@ -138,16 +148,49 @@ namespace Game.Waves
             {
                 try
                 {
-                    Runner = new WaveRunner(round.ToDefinition());
-                    Runner.SpawnRequested += OnSpawnRequested;
+                    foreach (var problem in roundAsset.Validate())
+                    {
+                        WarnOnce(problem.Message);
+                    }
+
+                    var sceneEntranceCount = entrances?.Length ?? 0;
+                    if (roundAsset.EntranceCount != sceneEntranceCount)
+                    {
+                        WarnOnce($"웨이브 구성의 입구 수({roundAsset.EntranceCount})와 씬의 입구 수({sceneEntranceCount})가 다르다.");
+                    }
+
+                    if (!ReferenceEquals(match, nextMatch))
+                    {
+                        return;
+                    }
+
+                    var definition = roundAsset.ToDefinition();
+                    var waveRunner = new WaveRunner(definition);
+                    foreach (var wave in definition.Waves)
+                    {
+                        foreach (var entry in wave.Entries)
+                        {
+                            // 같은 ID가 중복돼도 인스펙터에서 먼저 나오는 에셋을 사용한다.
+                            if (!enemyTypes.ContainsKey(entry.EnemyId) && roundAsset.TryFindEnemy(entry.EnemyId, out var enemy))
+                            {
+                                enemyTypes.Add(entry.EnemyId, enemy);
+                            }
+                        }
+                    }
+
+                    waveRunner.SpawnRequested += OnSpawnRequested;
+                    Runner = waveRunner;
                 }
-                catch (ArgumentException exception)
+                catch (ArgumentException)
                 {
-                    WarnOnce($"웨이브 구성 '{round.name}'을 읽을 수 없다. {exception.Message}");
+                    WarnOnce($"웨이브 구성 '{roundAsset.name}'을 읽을 수 없다.");
                 }
             }
 
-            RunnerChanged?.Invoke(this);
+            if (!ReferenceEquals(previousRunner, Runner))
+            {
+                RunnerChanged?.Invoke(this);
+            }
         }
 
         private void OnSpawnRequested(WaveRunner source, WaveSpawn spawn)
@@ -165,13 +208,23 @@ namespace Game.Waves
                 return;
             }
 
+            entranceSpawnCounts.TryGetValue(spawn.Entrance, out var spawnIndex);
+            entranceSpawnCounts[spawn.Entrance] = spawnIndex + 1;
+
             if (pool == null)
             {
                 WarnOnce("PoolService가 비어 있다.");
                 return;
             }
 
-            if (!round.TryFindEnemy(spawn.EnemyId, out var enemy) || enemy == null || enemy.Prefab == null)
+            if (!enemyTypes.TryGetValue(spawn.EnemyId, out var enemy) || enemy == null)
+            {
+                WarnOnce($"적 ID '{spawn.EnemyId}'를 찾을 수 없다.");
+                return;
+            }
+
+            var prefab = enemy.Prefab;
+            if (prefab == null)
             {
                 WarnOnce($"적 '{spawn.EnemyId}'의 프리팹이 비어 있다.");
                 return;
@@ -183,9 +236,9 @@ namespace Game.Waves
             }
 
             var entrance = entrances[spawn.Entrance];
-            var position = entrance.position + SpawnOffset(source.SpawnedCount - 1);
+            var position = entrance.position + SpawnOffset(spawnIndex);
             IObjectSpawner spawner = pool;
-            var instance = spawner.Spawn(enemy.Prefab, position, entrance.rotation);
+            var instance = spawner.Spawn(prefab, position, entrance.rotation);
             if (instance == null)
             {
                 return;
@@ -205,25 +258,52 @@ namespace Game.Waves
                 return;
             }
 
+            var readyToBind = false;
+            try
+            {
+                if (enemies.TryGetValue(link, out var previous))
+                {
+                    // 풀에서 먼저 반환한 인스턴스라면 이전 유닛만 정리한다.
+                    enemies.Remove(link);
+                    ReleaseEnemy(link, previous, returnToPool: false);
+                }
+                else
+                {
+                    link.Unbind();
+                }
+
+                // 연결 해제나 유닛 제거 알림에서 새 판을 시작할 수 있다.
+                readyToBind = source == Runner && currentMatch.State == MatchState.InProgress && link != null;
+            }
+            finally
+            {
+                if (!readyToBind && !enemies.ContainsKey(link))
+                {
+                    spawner.Despawn(instance);
+                }
+            }
+
+            if (!readyToBind)
+            {
+                return;
+            }
+
             ResetMotor(instance);
             var unit = currentMatch.Registry.Create(definition, Team.Enemy, position.ToNumerics());
-            enemies.Add(link, unit);
-            link.Unbound += OnEnemyUnbound;
+            Action<UnitLink> onUnbound = unboundLink => OnEnemyUnbound(unboundLink, unit);
+            enemies.Add(link, (unit, onUnbound));
+            link.Unbound += onUnbound;
             try
             {
                 link.Bind(unit);
             }
             catch
             {
-                if (enemies.TryGetValue(link, out var bound) && ReferenceEquals(bound, unit))
-                {
-                    OnEnemyUnbound(link);
-                }
-
+                ReleaseTrackedEnemy(link, unit, returnToPool: true);
                 throw;
             }
 
-            if (source == Runner && link != null && ReferenceEquals(link.Unit, unit))
+            if (source == Runner && link != null && ReferenceEquals(link.Unit, unit) && !unit.IsRemoved)
             {
                 EnemySpawned?.Invoke(this, link, enemy);
             }
@@ -273,12 +353,17 @@ namespace Game.Waves
             return new Vector3((float)Math.Cos(angle), 0f, (float)Math.Sin(angle)) * spawnSpread;
         }
 
-        private void OnEnemyUnbound(UnitLink link)
+        private void OnEnemyUnbound(UnitLink link, Unit unit)
         {
-            if (enemies.TryGetValue(link, out var unit))
+            ReleaseTrackedEnemy(link, unit, returnToPool: unit.IsRemoved);
+        }
+
+        private void ReleaseTrackedEnemy(UnitLink link, Unit unit, bool returnToPool)
+        {
+            if (enemies.TryGetValue(link, out var enemy) && ReferenceEquals(enemy.Unit, unit))
             {
                 enemies.Remove(link);
-                ReleaseEnemy(link, unit);
+                ReleaseEnemy(link, enemy, returnToPool);
             }
         }
 
@@ -291,6 +376,8 @@ namespace Game.Waves
 
             Runner = null;
             match = null;
+            enemyTypes.Clear();
+            entranceSpawnCounts.Clear();
 
             if (enemies.Count == 0)
             {
@@ -298,13 +385,17 @@ namespace Game.Waves
             }
 
             // Unbound와 풀 반환을 듣는 쪽에서 다른 적을 제거하거나 새 판을 시작할 수 있다.
-            var previousEnemies = new List<KeyValuePair<UnitLink, Unit>>(enemies);
+            var previousEnemies = new List<KeyValuePair<UnitLink, (Unit Unit, Action<UnitLink> OnUnbound)>>(enemies);
             enemies.Clear();
             foreach (var entry in previousEnemies)
             {
                 try
                 {
-                    ReleaseEnemy(entry.Key, entry.Value);
+                    var link = entry.Key;
+                    var enemy = entry.Value;
+                    // 먼저 불린 Unbound 리스너가 새 판을 만들면 파괴 중인 링크도 이 목록에 남을 수 있다.
+                    var returnToPool = enemy.Unit.IsRemoved || ReferenceEquals(link.Unit, enemy.Unit);
+                    ReleaseEnemy(link, enemy, returnToPool);
                 }
                 catch (Exception exception)
                 {
@@ -314,22 +405,25 @@ namespace Game.Waves
             }
         }
 
-        private void ReleaseEnemy(UnitLink link, Unit unit)
+        private void ReleaseEnemy(UnitLink link, (Unit Unit, Action<UnitLink> OnUnbound) enemy, bool returnToPool)
         {
-            link.Unbound -= OnEnemyUnbound;
+            link.Unbound -= enemy.OnUnbound;
             try
             {
-                link.Unbind();
+                if (ReferenceEquals(link.Unit, enemy.Unit) && !enemies.ContainsKey(link))
+                {
+                    link.Unbind();
+                }
             }
             finally
             {
                 try
                 {
-                    unit.Remove();
+                    enemy.Unit.Remove();
                 }
                 finally
                 {
-                    if (link != null && pool != null)
+                    if (returnToPool && link != null && link.Unit == null && pool != null && !enemies.ContainsKey(link))
                     {
                         ResetMotor(link.gameObject);
                         pool.Despawn(link.gameObject);
@@ -345,6 +439,7 @@ namespace Game.Waves
             {
                 motor.SetIntent(MoveIntent.None);
                 motor.ResetMotion();
+                motor.SpeedMultiplier = 1f;
             }
         }
 

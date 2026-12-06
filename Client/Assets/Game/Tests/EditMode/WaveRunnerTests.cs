@@ -12,6 +12,11 @@ namespace Game.Core.Tests
             return new WaveDefinition(startTime, new[] { new WaveSpawnEntry(enemyId, 0, count, interval, startDelay) });
         }
 
+        private static WaveDefinition EmptyWave(float startTime)
+        {
+            return new WaveDefinition(startTime, Array.Empty<WaveSpawnEntry>());
+        }
+
         [Test]
         public void Tick_OneLargeStepRaisesEventsInOrderAndUpdatesStateFirst()
         {
@@ -46,6 +51,56 @@ namespace Game.Core.Tests
             runner.Tick(0.01f);
 
             CollectionAssert.AreEqual(new[] { "start 0", "spawn 0", "start 1", "spawn 1" }, events);
+        }
+
+        [Test]
+        public void Tick_StartsOnlyEmptyWaveBeforeFinishing()
+        {
+            var runner = new WaveRunner(new RoundWaveDefinition(1f, 1, new[] { EmptyWave(0f) }));
+            var events = new List<string>();
+            runner.WaveStarted += (_, index) => events.Add($"start {index}");
+            runner.Finished += sender => events.Add($"done {sender.IsFinished}");
+
+            Assert.IsFalse(runner.IsFinished);
+            runner.Tick(1f);
+            runner.Tick(1f);
+
+            CollectionAssert.AreEqual(new[] { "start 0", "done True" }, events);
+            Assert.AreEqual(0, runner.SpawnedCount);
+        }
+
+        [Test]
+        public void Tick_WaitsForTrailingEmptyWaveAfterLastSpawn()
+        {
+            var runner = new WaveRunner(new RoundWaveDefinition(2f, 1, new[] { Wave(1f), EmptyWave(2f) }));
+            var events = new List<string>();
+            runner.WaveStarted += (_, index) => events.Add($"start {index}");
+            runner.SpawnRequested += (_, spawn) => events.Add($"spawn {spawn.WaveIndex}");
+            runner.Finished += sender => events.Add($"done {sender.IsFinished}");
+
+            runner.Tick(1f);
+
+            CollectionAssert.AreEqual(new[] { "start 0", "spawn 0" }, events);
+            Assert.IsFalse(runner.IsFinished);
+
+            runner.Tick(1f);
+
+            CollectionAssert.AreEqual(new[] { "start 0", "spawn 0", "start 1", "done True" }, events);
+        }
+
+        [Test]
+        public void Tick_StartsAnEmptyWaveBetweenWavesWithSpawns()
+        {
+            var round = new RoundWaveDefinition(3f, 1, new[] { Wave(1f), EmptyWave(2f), Wave(3f) });
+            var runner = new WaveRunner(round);
+            var events = new List<string>();
+            runner.WaveStarted += (_, index) => events.Add($"start {index}");
+            runner.SpawnRequested += (_, spawn) => events.Add($"spawn {spawn.WaveIndex}");
+            runner.Finished += _ => events.Add("done");
+
+            runner.Tick(3f);
+
+            CollectionAssert.AreEqual(new[] { "start 0", "spawn 0", "start 1", "start 2", "spawn 2", "done" }, events);
         }
 
         [Test]
@@ -195,6 +250,29 @@ namespace Game.Core.Tests
 
             Assert.AreEqual(1, finishes);
             Assert.AreEqual(2f, runner.Elapsed);
+        }
+
+        [Test]
+        public void Tick_LastEmptyWaveStartExceptionStillFinishesOnce()
+        {
+            var runner = new WaveRunner(new RoundWaveDefinition(2f, 1, new[] { Wave(1f), EmptyWave(2f) }));
+            var failure = new InvalidOperationException();
+            var events = new List<string>();
+            runner.WaveStarted += (_, index) =>
+            {
+                events.Add($"start {index}");
+                if (index == 1)
+                {
+                    throw failure;
+                }
+            };
+            runner.SpawnRequested += (_, spawn) => events.Add($"spawn {spawn.WaveIndex}");
+            runner.Finished += sender => events.Add($"done {sender.IsFinished}");
+
+            Assert.AreSame(failure, Assert.Throws<InvalidOperationException>(() => runner.Tick(2f)));
+            runner.Tick(1f);
+
+            CollectionAssert.AreEqual(new[] { "start 0", "spawn 0", "start 1", "done True" }, events);
         }
 
         [Test]

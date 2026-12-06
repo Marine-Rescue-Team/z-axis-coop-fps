@@ -56,7 +56,21 @@ namespace Game.Data
         [Tooltip("시작 시간이 같은 웨이브는 위에 있는 것부터 시작한다.")]
         [SerializeField] private Wave[] waves = Array.Empty<Wave>();
 
-        /// <summary>지금 값으로 라운드 정의를 만든다. 적 종류를 찾을 수 없는 항목은 건너뛴다.</summary>
+        /// <summary>직렬화된 라운드 입구 수.</summary>
+        public int EntranceCount => entranceCount;
+
+        /// <summary>직렬화 값으로 라운드 정의를 만든다.</summary>
+        /// <remarks>
+        /// 참조가 비어 있는 웨이브와 항목, 적 에셋 참조가 없거나 적 ID가 비어 있거나 공백뿐인 항목은 건너뛴다.
+        /// 라운드 입구 수 이상의 입구 번호, 라운드 길이 이후의 스폰, 적 유닛 데이터와 프리팹 누락은
+        /// <see cref="Validate"/>에서 확인한다.
+        /// </remarks>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// 라운드 길이가 0 이하이거나 입구 수가 1 미만인 경우.
+        /// 남은 웨이브나 항목의 시작 시각, 스폰 간격 또는 첫 스폰 지연이 음수인 경우.
+        /// 이 시간 값이나 라운드 길이가 NaN 또는 무한대인 경우.
+        /// 남은 항목의 입구 번호가 -1 미만이거나 스폰 수가 1 미만인 경우.
+        /// </exception>
         public RoundWaveDefinition ToDefinition()
         {
             return BuildDefinition();
@@ -99,19 +113,29 @@ namespace Game.Data
             }
             catch (ArgumentOutOfRangeException exception)
             {
-                problems.Add(new WaveProblem(-1, -1, exception.Message));
+                problems.Add(new WaveProblem(-1, -1, DescribeOutOfRange(exception.ParamName)));
                 return problems;
             }
 
             foreach (var problem in WaveSchedule.Validate(definition))
             {
+                // 빈 라운드와 웨이브는 직렬화 배열이 비어 있을 때만 보고한다.
                 if (problem.WaveIndex < 0)
                 {
-                    problems.Add(problem);
+                    if (waves == null || waves.Length == 0)
+                    {
+                        problems.Add(problem);
+                    }
+
                     continue;
                 }
 
                 var source = sources[problem.WaveIndex];
+                if (problem.EntryIndex < 0 && waves[source.WaveIndex].entries?.Length > 0)
+                {
+                    continue;
+                }
+
                 var entryIndex = problem.EntryIndex < 0 ? -1 : source.EntryIndices[problem.EntryIndex];
                 problems.Add(new WaveProblem(source.WaveIndex, entryIndex, problem.Message));
             }
@@ -124,6 +148,7 @@ namespace Game.Data
         {
             var definitions = new List<(WaveDefinition Definition, int WaveIndex, List<int> EntryIndices)>();
             var knownEnemies = problems != null ? new Dictionary<string, EnemyTypeAsset>(StringComparer.Ordinal) : null;
+            var reportedMissingData = problems != null ? new HashSet<EnemyTypeAsset>() : null;
             var serializedWaves = waves ?? Array.Empty<Wave>();
             for (var waveIndex = 0; waveIndex < serializedWaves.Length; waveIndex++)
             {
@@ -149,7 +174,7 @@ namespace Game.Data
 
                     if (knownEnemies != null)
                     {
-                        ValidateEnemy(enemy, knownEnemies, waveIndex, entryIndex, problems);
+                        ValidateEnemy(enemy, knownEnemies, reportedMissingData, waveIndex, entryIndex, problems);
                     }
 
                     try
@@ -159,7 +184,7 @@ namespace Game.Data
                     }
                     catch (ArgumentOutOfRangeException exception) when (problems != null)
                     {
-                        problems.Add(new WaveProblem(waveIndex, entryIndex, exception.Message));
+                        problems.Add(new WaveProblem(waveIndex, entryIndex, DescribeOutOfRange(exception.ParamName)));
                     }
                 }
 
@@ -169,7 +194,7 @@ namespace Game.Data
                 }
                 catch (ArgumentOutOfRangeException exception) when (problems != null)
                 {
-                    problems.Add(new WaveProblem(waveIndex, -1, exception.Message));
+                    problems.Add(new WaveProblem(waveIndex, -1, DescribeOutOfRange(exception.ParamName)));
                 }
             }
 
@@ -186,7 +211,7 @@ namespace Game.Data
         }
 
         private static void ValidateEnemy(EnemyTypeAsset enemy, Dictionary<string, EnemyTypeAsset> knownEnemies,
-            int waveIndex, int entryIndex, List<WaveProblem> problems)
+            HashSet<EnemyTypeAsset> reportedMissingData, int waveIndex, int entryIndex, List<WaveProblem> problems)
         {
             if (!knownEnemies.TryGetValue(enemy.Id, out var known))
             {
@@ -197,10 +222,25 @@ namespace Game.Data
                 problems.Add(new WaveProblem(waveIndex, entryIndex, $"적 종류 ID '{enemy.Id}'가 중복됐다."));
             }
 
-            if (enemy.Unit == null || enemy.Prefab == null)
+            if ((enemy.Unit == null || enemy.Prefab == null) && reportedMissingData.Add(enemy))
             {
                 problems.Add(new WaveProblem(waveIndex, entryIndex, $"적 종류 '{enemy.Id}'의 유닛 데이터 또는 프리팹이 비어 있다."));
             }
+        }
+
+        private static string DescribeOutOfRange(string parameter)
+        {
+            return parameter switch
+            {
+                nameof(duration) => "라운드 길이는 0초보다 큰 유한한 값이어야 한다.",
+                nameof(entranceCount) => "라운드 입구 수는 1 이상이어야 한다.",
+                nameof(Wave.startTime) => "웨이브 시작 시각은 0초 이상의 유한한 값이어야 한다.",
+                nameof(Entry.entrance) => "입구 번호는 -1 이상이어야 한다.",
+                nameof(Entry.count) => "스폰 수는 1 이상이어야 한다.",
+                nameof(Entry.interval) => "스폰 간격은 0초 이상의 유한한 값이어야 한다.",
+                nameof(Entry.startDelay) => "첫 스폰 지연은 0초 이상의 유한한 값이어야 한다.",
+                _ => "웨이브 구성 값이 허용 범위를 벗어났다."
+            };
         }
     }
 }

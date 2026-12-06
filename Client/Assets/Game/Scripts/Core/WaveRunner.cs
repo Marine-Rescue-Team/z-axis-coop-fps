@@ -21,11 +21,15 @@ namespace Game.Core
 
         public int TotalSpawnCount => schedule.Count;
         public int SpawnedCount { get; private set; }
-        public bool IsFinished => SpawnedCount == TotalSpawnCount;
+
+        /// <summary>모든 웨이브가 시작되었고 모든 생성 요청을 내보냈다.</summary>
+        public bool IsFinished => CurrentWave == WaveCount && SpawnedCount == TotalSpawnCount;
 
         /// <summary>웨이브 시작 시각에 불린다. 인자는 0부터인 웨이브 인덱스.</summary>
         public event Action<WaveRunner, int> WaveStarted;
         public event Action<WaveRunner, WaveSpawn> SpawnRequested;
+
+        /// <summary>모든 웨이브 시작과 생성 요청이 끝나면 한 번 불린다.</summary>
         public event Action<WaveRunner> Finished;
 
         public WaveRunner(RoundWaveDefinition round)
@@ -42,21 +46,19 @@ namespace Game.Core
             }
 
             ticking = true;
+            Exception firstException = null;
             try
             {
                 // 작은 시간도 잃지 않도록 누적은 double로 한다.
                 elapsedSeconds += deltaTime;
                 var elapsed = Elapsed;
                 var dueTime = float.IsInfinity(elapsed) ? elapsedSeconds : elapsed;
-                if (TotalSpawnCount == 0)
-                {
-                    NotifyFinished();
-                }
 
                 while (true)
                 {
-                    var spawn = IsFinished ? default : schedule[SpawnedCount];
-                    var spawnDue = !IsFinished && spawn.ScheduledTime <= dueTime;
+                    var hasPendingSpawn = SpawnedCount < TotalSpawnCount;
+                    var spawn = hasPendingSpawn ? schedule[SpawnedCount] : default;
+                    var spawnDue = hasPendingSpawn && spawn.ScheduledTime <= dueTime;
                     if (StartsBeforeSpawn(dueTime, spawnDue, spawn))
                     {
                         var waveIndex = CurrentWave++;
@@ -69,12 +71,30 @@ namespace Game.Core
                         break;
                     }
 
-                    RequestSpawn(spawn);
+                    // 듣는 쪽이 예외를 던져도 같은 생성 요청을 다시 올리지 않는다.
+                    SpawnedCount++;
+                    SpawnRequested?.Invoke(this, spawn);
                 }
+            }
+            catch (Exception exception)
+            {
+                firstException = exception;
+                throw;
             }
             finally
             {
-                ticking = false;
+                try
+                {
+                    NotifyFinished();
+                }
+                catch (Exception) when (firstException != null)
+                {
+                    // 마지막 시작 또는 생성 요청과 완료 알림에서 모두 예외가 나면 첫 예외를 보낸다.
+                }
+                finally
+                {
+                    ticking = false;
+                }
             }
         }
 
@@ -90,42 +110,9 @@ namespace Game.Core
                 || (startTime == spawn.ScheduledTime && CurrentWave <= spawn.WaveIndex));
         }
 
-        private void RequestSpawn(WaveSpawn spawn)
-        {
-            // 듣는 쪽이 예외를 던져도 같은 생성 요청을 다시 올리지 않는다.
-            SpawnedCount++;
-            if (!IsFinished)
-            {
-                SpawnRequested?.Invoke(this, spawn);
-                return;
-            }
-
-            Exception firstException = null;
-            try
-            {
-                SpawnRequested?.Invoke(this, spawn);
-            }
-            catch (Exception exception)
-            {
-                firstException = exception;
-                throw;
-            }
-            finally
-            {
-                try
-                {
-                    NotifyFinished();
-                }
-                catch (Exception) when (firstException != null)
-                {
-                    // 마지막 생성 요청과 완료 알림이 모두 예외를 던지면 첫 예외를 보낸다.
-                }
-            }
-        }
-
         private void NotifyFinished()
         {
-            if (finishedNotified)
+            if (!IsFinished || finishedNotified)
             {
                 return;
             }

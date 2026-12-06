@@ -17,15 +17,37 @@ namespace Game.Pooling
 
         private sealed class Pool
         {
-            public readonly List<GameObject> Inactive = new List<GameObject>();
-            public readonly HashSet<GameObject> Active = new HashSet<GameObject>();
+            public readonly List<PooledInstance> Inactive = new List<PooledInstance>();
+            public readonly HashSet<PooledInstance> Active = new HashSet<PooledInstance>();
             public readonly int MaxRetained;
+            public int CompletedActiveCount;
             public int PeakActive;
             public int TotalCreated;
+            public bool Disposed;
 
             public Pool(int maxRetained)
             {
                 MaxRetained = maxRetained;
+            }
+        }
+
+        private sealed class PooledInstance
+        {
+            public readonly GameObject GameObject;
+            public readonly Pool Pool;
+            public readonly IPoolable[] Callbacks;
+            public readonly CharacterController[] Controllers;
+            public readonly bool[] ControllerWasEnabled;
+            public ulong Generation;
+            public bool SpawnCompleted;
+
+            public PooledInstance(GameObject gameObject, Pool pool)
+            {
+                GameObject = gameObject;
+                Pool = pool;
+                Callbacks = gameObject.GetComponentsInChildren<IPoolable>(true);
+                Controllers = gameObject.GetComponentsInChildren<CharacterController>(true);
+                ControllerWasEnabled = new bool[Controllers.Length];
             }
         }
 
@@ -36,8 +58,10 @@ namespace Game.Pooling
         [SerializeField] private PrefabSettings[] prefabSettings = Array.Empty<PrefabSettings>();
 
         private readonly Dictionary<GameObject, Pool> pools = new Dictionary<GameObject, Pool>();
-        private readonly Dictionary<GameObject, Pool> owners = new Dictionary<GameObject, Pool>();
-        private readonly List<GameObject> pendingDestruction = new List<GameObject>();
+        private readonly Dictionary<GameObject, PooledInstance> owners = new Dictionary<GameObject, PooledInstance>();
+        private readonly List<PooledInstance> pendingDestruction = new List<PooledInstance>();
+        private readonly List<(PooledInstance Instance, ulong Generation)> activeSnapshot =
+            new List<(PooledInstance Instance, ulong Generation)>();
         private Transform stagingRoot;
         private bool disposing;
 
@@ -48,6 +72,7 @@ namespace Game.Pooling
                 throw new InvalidOperationException("정리 중인 풀에서는 꺼낼 수 없다.");
             }
 
+            pendingDestruction.RemoveAll(ForgetDestroyed);
             var pool = GetPool(prefab);
             PruneDestroyed(pool);
             var last = pool.Inactive.Count - 1;
@@ -57,72 +82,88 @@ namespace Game.Pooling
                 pool.Inactive.RemoveAt(last);
             }
 
+            var generation = ++instance.Generation;
             Place(instance, position, rotation);
+            if (instance.GameObject == null || pool.Disposed)
+            {
+                DestroyPooled(instance);
+                return null;
+            }
+
             pool.Active.Add(instance);
-            pool.PeakActive = Math.Max(pool.PeakActive, pool.Active.Count);
-            instance.SetActive(true);
-            NotifySpawned(instance, pool);
-            return instance != null && pool.Active.Contains(instance) ? instance : null;
+            instance.GameObject.SetActive(true);
+            if (!NotifySpawned(instance, generation))
+            {
+                return null;
+            }
+
+            // 콜백 실행 중인 다른 스폰은 아직 반환될 수 있으므로 최고 동시 사용 수에서 제외한다.
+            instance.SpawnCompleted = true;
+            pool.CompletedActiveCount++;
+            pool.PeakActive = Math.Max(pool.PeakActive, pool.CompletedActiveCount);
+            return instance.GameObject;
         }
 
         public void Despawn(GameObject instance)
         {
-            if (instance == null || disposing)
+            pendingDestruction.RemoveAll(ForgetDestroyed);
+            if (instance == null)
             {
                 return;
             }
 
-            pendingDestruction.RemoveAll(ForgetDestroyed);
-            if (!owners.TryGetValue(instance, out var pool))
+            if (!owners.TryGetValue(instance, out var pooled))
             {
                 DestroyInstance(instance);
                 return;
             }
 
+            var pool = pooled.Pool;
             // 콜백에서 같은 인스턴스를 다시 반환해도 한 번만 처리한다.
-            if (!pool.Active.Remove(instance))
+            if (disposing || pool.Disposed || !pool.Active.Remove(pooled))
             {
                 return;
             }
 
-            NotifyDespawned(instance);
-            if (instance == null)
+            EndCompletedSpawn(pooled);
+            NotifyDespawned(pooled);
+            if (instance != null)
             {
-                owners.Remove(instance);
-                return;
+                instance.SetActive(false);
             }
 
-            instance.SetActive(false);
-            if (instance == null)
+            if (instance == null || disposing || pool.Disposed)
             {
-                owners.Remove(instance);
+                DestroyPooled(pooled);
                 return;
             }
 
             pool.Inactive.RemoveAll(ForgetDestroyed);
             if (pool.Inactive.Count >= pool.MaxRetained)
             {
-                // 플레이 중의 Destroy는 프레임 끝에 실행되므로 그때까지 소유권을 기억한다.
-                if (Application.isPlaying)
-                {
-                    pendingDestruction.Add(instance);
-                }
-                else
-                {
-                    owners.Remove(instance);
-                }
-
-                DestroyInstance(instance);
+                DestroyPooled(pooled);
                 return;
             }
 
             instance.transform.SetParent(transform, false);
-            pool.Inactive.Add(instance);
+            // 부모 변경을 듣는 콜백에서도 다른 인스턴스를 반환하거나 풀을 정리할 수 있다.
+            if (instance == null || disposing || pool.Disposed || pool.Inactive.Count >= pool.MaxRetained)
+            {
+                DestroyPooled(pooled);
+                return;
+            }
+
+            pool.Inactive.Add(pooled);
         }
 
         /// <summary>최대 보관 수 안에서 비활성 인스턴스를 count개까지 채운다.</summary>
         public void Prewarm(GameObject prefab, int count)
         {
+            if (disposing)
+            {
+                return;
+            }
+
             if (count < 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(count));
@@ -133,7 +174,14 @@ namespace Game.Pooling
             var target = Math.Min(count, pool.MaxRetained);
             while (pool.Inactive.Count < target)
             {
-                pool.Inactive.Add(CreateInstance(prefab, pool));
+                var instance = CreateInstance(prefab, pool);
+                if (disposing || pool.Disposed)
+                {
+                    DestroyPooled(instance);
+                    return;
+                }
+
+                pool.Inactive.Add(instance);
             }
         }
 
@@ -145,8 +193,9 @@ namespace Game.Pooling
                 throw new ArgumentNullException(nameof(results));
             }
 
-            results.Clear();
             pendingDestruction.RemoveAll(ForgetDestroyed);
+            PruneDestroyedPools();
+            results.Clear();
             foreach (var item in pools)
             {
                 var pool = item.Value;
@@ -156,18 +205,36 @@ namespace Game.Pooling
             }
         }
 
+        /// <summary>호출 시점에 빌려 준 인스턴스를 모두 반환한다.</summary>
+        /// <remarks>다른 주인이 관리하는 인스턴스도 회수한다. 그 주인이 직접 정리할 때는 호출하지 않는다.</remarks>
         public void DespawnAll()
         {
-            var active = new List<GameObject>();
-            foreach (var pool in pools.Values)
+            // 재진입한 호출은 같은 목록의 뒷부분을 사용하고, 빠져나갈 때 그 부분만 비운다.
+            var start = activeSnapshot.Count;
+            try
             {
-                pool.Active.RemoveWhere(ForgetDestroyed);
-                active.AddRange(pool.Active);
-            }
+                foreach (var pool in pools.Values)
+                {
+                    pool.Active.RemoveWhere(ForgetDestroyedActive);
+                    foreach (var instance in pool.Active)
+                    {
+                        activeSnapshot.Add((instance, instance.Generation));
+                    }
+                }
 
-            foreach (var instance in active)
+                var end = activeSnapshot.Count;
+                for (var i = start; i < end; i++)
+                {
+                    var (instance, generation) = activeSnapshot[i];
+                    if (IsCurrentRental(instance, generation))
+                    {
+                        Despawn(instance.GameObject);
+                    }
+                }
+            }
+            finally
             {
-                Despawn(instance);
+                activeSnapshot.RemoveRange(start, activeSnapshot.Count - start);
             }
         }
 
@@ -244,53 +311,65 @@ namespace Game.Pooling
             return stagingRoot;
         }
 
-        private GameObject CreateInstance(GameObject prefab, Pool pool)
+        private PooledInstance CreateInstance(GameObject prefab, Pool pool)
         {
             // 활성 프리팹도 배치 전에 OnEnable이 호출되지 않게 비활성 부모 아래에서 복제한다.
             var instance = Instantiate(prefab, GetStagingRoot(), false);
             instance.SetActive(false);
             instance.transform.SetParent(transform, false);
-            owners.Add(instance, pool);
+            var pooled = new PooledInstance(instance, pool);
+            owners.Add(instance, pooled);
             pool.TotalCreated++;
-            return instance;
+            return pooled;
         }
 
-        private static void Place(GameObject instance, Vector3 position, Quaternion rotation)
+        private static void Place(PooledInstance instance, Vector3 position, Quaternion rotation)
         {
-            var controllers = instance.GetComponentsInChildren<CharacterController>(true);
-            var restoreCount = 0;
-            foreach (var controller in controllers)
+            var controllers = instance.Controllers;
+            for (var i = 0; i < controllers.Length; i++)
             {
-                if (controller.enabled)
+                var controller = controllers[i];
+                var wasEnabled = controller != null && controller.enabled;
+                instance.ControllerWasEnabled[i] = wasEnabled;
+                if (wasEnabled)
                 {
                     controller.enabled = false;
-                    controllers[restoreCount++] = controller;
                 }
             }
 
-            instance.transform.SetParent(null, false);
-            instance.transform.SetPositionAndRotation(position, rotation);
-            for (var i = 0; i < restoreCount; i++)
+            var instanceTransform = instance.GameObject.transform;
+            instanceTransform.SetParent(null, false);
+            if (instanceTransform != null)
             {
-                controllers[i].enabled = true;
+                instanceTransform.SetPositionAndRotation(position, rotation);
+            }
+
+            for (var i = 0; i < controllers.Length; i++)
+            {
+                if (instance.ControllerWasEnabled[i] && controllers[i] != null)
+                {
+                    controllers[i].enabled = true;
+                }
             }
         }
 
-        private static void NotifySpawned(GameObject instance, Pool pool)
+        private static bool IsCurrentRental(PooledInstance instance, ulong generation)
         {
-            if (instance == null || !pool.Active.Contains(instance))
-            {
-                return;
-            }
+            return instance.GameObject != null && !instance.Pool.Disposed
+                && instance.Generation == generation && instance.Pool.Active.Contains(instance);
+        }
 
-            foreach (var component in instance.GetComponentsInChildren<MonoBehaviour>(true))
+        private static bool NotifySpawned(PooledInstance instance, ulong generation)
+        {
+            foreach (var poolable in instance.Callbacks)
             {
-                if (instance == null || !pool.Active.Contains(instance))
+                if (!IsCurrentRental(instance, generation))
                 {
-                    break;
+                    return false;
                 }
 
-                if (component != null && component is IPoolable poolable)
+                var component = (UnityEngine.Object)poolable;
+                if (component != null)
                 {
                     try
                     {
@@ -302,13 +381,16 @@ namespace Game.Pooling
                     }
                 }
             }
+
+            return IsCurrentRental(instance, generation);
         }
 
-        private static void NotifyDespawned(GameObject instance)
+        private static void NotifyDespawned(PooledInstance instance)
         {
-            foreach (var component in instance.GetComponentsInChildren<MonoBehaviour>(true))
+            foreach (var poolable in instance.Callbacks)
             {
-                if (component != null && component is IPoolable poolable)
+                var component = (UnityEngine.Object)poolable;
+                if (component != null)
                 {
                     try
                     {
@@ -324,19 +406,93 @@ namespace Game.Pooling
 
         private void PruneDestroyed(Pool pool)
         {
-            pool.Active.RemoveWhere(ForgetDestroyed);
+            pool.Active.RemoveWhere(ForgetDestroyedActive);
             pool.Inactive.RemoveAll(ForgetDestroyed);
         }
 
-        private bool ForgetDestroyed(GameObject instance)
+        private void PruneDestroyedPools()
         {
-            if (instance != null)
+            while (true)
+            {
+                KeyValuePair<GameObject, Pool> destroyed = default;
+                foreach (var item in pools)
+                {
+                    if (item.Key == null)
+                    {
+                        destroyed = item;
+                        break;
+                    }
+                }
+
+                var pool = destroyed.Value;
+                if (pool == null)
+                {
+                    return;
+                }
+
+                // 파괴 중의 콜백으로 다시 호출되어도 이미 분리한 풀은 건드리지 않는다.
+                pools.Remove(destroyed.Key);
+                pool.Disposed = true;
+                foreach (var instance in pool.Active)
+                {
+                    DestroyPooled(instance);
+                }
+
+                foreach (var instance in pool.Inactive)
+                {
+                    DestroyPooled(instance);
+                }
+
+                pool.Active.Clear();
+                pool.Inactive.Clear();
+            }
+        }
+
+        private static void EndCompletedSpawn(PooledInstance instance)
+        {
+            if (instance.SpawnCompleted)
+            {
+                instance.SpawnCompleted = false;
+                instance.Pool.CompletedActiveCount--;
+            }
+        }
+
+        private bool ForgetDestroyedActive(PooledInstance instance)
+        {
+            if (!ForgetDestroyed(instance))
             {
                 return false;
             }
 
-            owners.Remove(instance);
+            EndCompletedSpawn(instance);
             return true;
+        }
+
+        private bool ForgetDestroyed(PooledInstance instance)
+        {
+            if (instance.GameObject != null)
+            {
+                return false;
+            }
+
+            owners.Remove(instance.GameObject);
+            return true;
+        }
+
+        private void DestroyPooled(PooledInstance instance)
+        {
+            if (instance.GameObject != null)
+            {
+                DestroyInstance(instance.GameObject);
+                if (instance.GameObject != null)
+                {
+                    // 플레이 중의 Destroy는 프레임 끝에 실행되므로 그때까지 소유권을 기억한다.
+                    pendingDestruction.Add(instance);
+                    return;
+                }
+            }
+
+            owners.Remove(instance.GameObject);
         }
 
         private static void DestroyInstance(GameObject instance)

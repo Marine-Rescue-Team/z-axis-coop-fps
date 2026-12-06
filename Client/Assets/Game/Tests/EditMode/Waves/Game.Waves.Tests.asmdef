@@ -7,6 +7,7 @@
         "Game.Runtime",
         "Game.MatchFlow",
         "Game.Pooling",
+        "Game.Pooling.TestSupport",
         "Game.Waves",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

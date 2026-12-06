@@ -5,6 +5,7 @@ using Game.Core;
 using Game.Data;
 using Game.MatchFlow;
 using Game.Pooling;
+using Game.Pooling.Tests;
 using Game.Runtime;
 using NUnit.Framework;
 using UnityEditor;
@@ -19,6 +20,7 @@ namespace Game.Waves.Tests
         private readonly List<Object> objects = new List<Object>();
         private readonly List<UnitLink> spawned = new List<UnitLink>();
         private MatchRunner matchRunner;
+        private PoolService pool;
         private WaveSpawner spawner;
         private RoundWavesAsset round;
         private EnemyTypeAsset enemy;
@@ -29,7 +31,7 @@ namespace Game.Waves.Tests
         public void SetUp()
         {
             matchRunner = NewObject("MatchRunner").AddComponent<MatchRunner>();
-            var pool = NewObject("Pool").AddComponent<PoolService>();
+            pool = NewObject("Pool").AddComponent<PoolService>();
             spawner = NewObject("WaveSpawner").AddComponent<WaveSpawner>();
             entrances = new Transform[3];
             for (var index = 0; index < entrances.Length; index++)
@@ -133,6 +135,46 @@ namespace Game.Waves.Tests
         }
 
         [Test]
+        public void Attach_ToRunnerWithoutMatch_ClearsMatchEvenWithoutWaveRunner()
+        {
+            var serialized = new SerializedObject(spawner);
+            serialized.FindProperty("round").objectReferenceValue = null;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            LogAssert.Expect(LogType.Warning, "WaveSpawner: RoundWavesAsset이 비어 있다.");
+            var notified = new List<WaveRunner>();
+            spawner.RunnerChanged += source => notified.Add(source.Runner);
+            StartMatch();
+            matchRunner.Current.Registry.Create(unit.ToDefinition(), Team.Enemy, Vector3.zero.ToNumerics());
+            Assert.That(spawner.AliveEnemyCount, Is.EqualTo(1));
+
+            spawner.Attach(NewObject("Other MatchRunner").AddComponent<MatchRunner>());
+
+            Assert.That(spawner.Runner, Is.Null);
+            Assert.That(spawner.AliveEnemyCount, Is.Zero);
+            Assert.That(notified, Is.Empty);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void Attach_ToRunnerWithoutMatch_NotifiesOnceWhenWaveRunnerIsCleared()
+        {
+            SetWave((enemy, 0, 1, 0f));
+            StartMatch();
+            spawner.Tick(0.1f);
+            var previousUnit = spawned[0].Unit;
+            var notified = new List<WaveRunner>();
+            spawner.RunnerChanged += source => notified.Add(source.Runner);
+
+            spawner.Attach(NewObject("Other MatchRunner").AddComponent<MatchRunner>());
+            spawner.Attach(NewObject("Third MatchRunner").AddComponent<MatchRunner>());
+
+            Assert.That(spawner.Runner, Is.Null);
+            Assert.That(spawner.AliveEnemyCount, Is.Zero);
+            Assert.That(previousUnit.IsRemoved, Is.True);
+            Assert.That(notified, Is.EqualTo(new WaveRunner[] { null }));
+        }
+
+        [Test]
         public void RemovedEnemy_UnbindsAndReturnsToPoolForNextSpawn()
         {
             SetWave((enemy, 0, 2, 1f));
@@ -140,6 +182,8 @@ namespace Game.Waves.Tests
             spawner.Tick(0.1f);
             var link = spawned[0];
             var firstUnit = link.Unit;
+            var motor = link.GetComponent<UnitMotorDriver>();
+            motor.SpeedMultiplier = 0.5f;
 
             firstUnit.TakeDamage(new DamageInfo(firstUnit.MaxHealth, DamageKind.NormalAttack));
 
@@ -154,7 +198,150 @@ namespace Game.Waves.Tests
             Assert.That(link.gameObject.activeSelf, Is.True);
             Assert.That(link.Unit, Is.Not.SameAs(firstUnit));
             Assert.That(link.Unit.Definition, Is.SameAs(firstUnit.Definition));
+            Assert.That(motor.SpeedMultiplier, Is.EqualTo(1f));
             Assert.That(spawner.AliveEnemyCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void DestroyedEnemy_RemovesUnitWithoutReturningInstanceAndAllowsNextSpawn()
+        {
+            enemy.Prefab.AddComponent<PoolCallbackProbe>();
+            SetWave((enemy, 0, 2, 1f));
+            StartMatch();
+            spawner.Tick(0.1f);
+            var link = spawned[0];
+            var firstUnit = link.Unit;
+            var registry = matchRunner.Current.Registry;
+            var despawns = 0;
+            link.GetComponent<PoolCallbackProbe>().Despawning = () => despawns++;
+            link.runInEditMode = true;
+
+            Assert.DoesNotThrow(() => Object.DestroyImmediate(link.gameObject));
+
+            Assert.That(firstUnit.IsRemoved, Is.True);
+            Assert.That(registry.TryGet(firstUnit.Id, out _), Is.False);
+            Assert.That(spawner.AliveEnemyCount, Is.Zero);
+            Assert.That(despawns, Is.Zero);
+            var stats = new List<PoolStats>();
+            pool.GetStats(stats);
+            Assert.That(stats[0].Inactive, Is.Zero);
+
+            spawner.Tick(1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(2));
+            Assert.That(spawned[1], Is.Not.SameAs(link));
+            Assert.That(spawned[1].gameObject.activeSelf, Is.True);
+            Assert.That(spawner.AliveEnemyCount, Is.EqualTo(1));
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Respawn_AfterExternalPoolReturn_ReplacesPreviousUnit(bool despawnAll)
+        {
+            SetWave((enemy, 0, 2, 1f));
+            StartMatch();
+            spawner.Tick(0.1f);
+            var link = spawned[0];
+            var previous = link.Unit;
+            var registry = matchRunner.Current.Registry;
+            var motor = link.GetComponent<UnitMotorDriver>();
+            motor.SpeedMultiplier = 0.5f;
+
+            if (despawnAll)
+            {
+                pool.DespawnAll();
+            }
+            else
+            {
+                pool.Despawn(link.gameObject);
+            }
+
+            spawner.Tick(1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(2));
+            Assert.That(spawned[1], Is.SameAs(link));
+            Assert.That(link.gameObject.activeSelf, Is.True);
+            Assert.That(previous.IsRemoved, Is.True);
+            Assert.That(registry.TryGet(previous.Id, out _), Is.False);
+            Assert.That(link.Unit, Is.Not.SameAs(previous));
+            Assert.That(motor.SpeedMultiplier, Is.EqualTo(1f));
+            Assert.That(spawner.AliveEnemyCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Spawn_WhenPooledLinkHasForeignUnit_UnbindsBeforeRegisteringEnemy()
+        {
+            SetWave((enemy, 0, 1, 0f));
+            var instance = pool.Spawn(enemy.Prefab, Vector3.zero, Quaternion.identity);
+            var link = instance.GetComponent<UnitLink>();
+            var foreignRegistry = new UnitRegistry();
+            var foreignUnit = foreignRegistry.Create(unit.ToDefinition(), Team.Enemy, Vector3.zero.ToNumerics());
+            link.Bind(foreignUnit);
+            pool.Despawn(instance);
+
+            StartMatch();
+            spawner.Tick(0.1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(1));
+            Assert.That(spawned[0], Is.SameAs(link));
+            Assert.That(link.gameObject.activeSelf, Is.True);
+            Assert.That(link.Unit.IsRemoved, Is.False);
+            Assert.That(link.Unit, Is.Not.SameAs(foreignUnit));
+            Assert.That(UnitLink.TryFind(foreignUnit, out _), Is.False);
+            Assert.That(foreignUnit.IsRemoved, Is.False);
+            Assert.That(spawner.AliveEnemyCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Spawn_WhenUnitIsRemovedDuringBinding_DoesNotNotify()
+        {
+            SetWave((enemy, 0, 1, 0f));
+            var instance = pool.Spawn(enemy.Prefab, Vector3.zero, Quaternion.identity);
+            var link = instance.GetComponent<UnitLink>();
+            link.Bound += bound => Assert.Throws<InvalidOperationException>(bound.Unit.Remove);
+            pool.Despawn(instance);
+            StartMatch();
+            // 레지스트리 리스너의 예외로 UnitLink까지 제거 알림이 전달되지 않는다.
+            matchRunner.Current.Registry.UnitRemoved += _ => throw new InvalidOperationException("유닛 제거 알림 테스트 예외");
+
+            spawner.Tick(0.1f);
+
+            Assert.That(spawned, Is.Empty);
+            Assert.That(spawner.AliveEnemyCount, Is.Zero);
+        }
+
+        [Test]
+        public void Restart_DuringPreviousUnboundNotification_KeepsReusedLinkRegistered()
+        {
+            SetWave((enemy, 0, 1, 0f));
+            var instance = pool.Spawn(enemy.Prefab, Vector3.zero, Quaternion.identity);
+            var link = instance.GetComponent<UnitLink>();
+            link.Unbound += RestartAndSpawn;
+            pool.Despawn(instance);
+            StartMatch();
+            spawner.Tick(0.1f);
+            var previousMatch = matchRunner.Current;
+            var previousUnit = link.Unit;
+
+            previousUnit.Remove();
+
+            Assert.That(matchRunner.Current, Is.Not.SameAs(previousMatch));
+            Assert.That(previousMatch.Registry.CountAlive(Team.Enemy), Is.Zero);
+            Assert.That(spawned, Has.Count.EqualTo(2));
+            Assert.That(spawned[1], Is.SameAs(link));
+            Assert.That(link.Unit, Is.Not.Null);
+            Assert.That(link.Unit, Is.Not.SameAs(previousUnit));
+            Assert.That(link.gameObject.activeSelf, Is.True);
+            Assert.That(spawner.AliveEnemyCount, Is.EqualTo(1));
+
+            void RestartAndSpawn(UnitLink unbound)
+            {
+                // 스포너보다 먼저 구독해 이전 판의 해제 알림이 끝나기 전에 같은 인스턴스를 다시 꺼낸다.
+                unbound.Unbound -= RestartAndSpawn;
+                matchRunner.Restart();
+                spawner.Tick(0.1f);
+            }
         }
 
         [Test]
@@ -260,6 +447,64 @@ namespace Game.Waves.Tests
         }
 
         [Test]
+        public void SpawnSpread_CountsSpawnsSeparatelyAtEachEntrance()
+        {
+            SetWave((enemy, 0, 1, 0f), (enemy, 1, 1, 0f), (enemy, 0, 1, 0f), (enemy, 1, 1, 0f));
+            var serialized = new SerializedObject(spawner);
+            serialized.FindProperty("spawnSpread").floatValue = 2f;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            StartMatch();
+
+            spawner.Tick(0.1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(4));
+            var firstOffset = spawned[0].transform.position - entrances[0].position;
+            var secondOffset = spawned[2].transform.position - entrances[0].position;
+            Assert.That(Vector3.Distance(firstOffset, secondOffset), Is.GreaterThan(0.001f));
+            Assert.That(Vector3.Distance(firstOffset, spawned[1].transform.position - entrances[1].position),
+                Is.LessThan(0.001f));
+            Assert.That(Vector3.Distance(secondOffset, spawned[3].transform.position - entrances[1].position),
+                Is.LessThan(0.001f));
+        }
+
+        [Test]
+        public void Tick_UsesStartedRoundAfterWaveDataChangesAndRoundIsCleared()
+        {
+            SetWave((enemy, 0, 2, 1f));
+            StartMatch();
+            SetWave((CreateEnemy("replacement", enemy.Prefab), 0, 1, 0f));
+
+            spawner.Tick(0.1f);
+            Assert.That(spawned, Has.Count.EqualTo(1));
+
+            var serialized = new SerializedObject(spawner);
+            serialized.FindProperty("round").objectReferenceValue = null;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            spawner.Tick(1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(2));
+            Assert.That(spawner.AliveEnemyCount, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void StartMatch_WarnsOnceAboutSkippedEntriesAndEntranceMismatch()
+        {
+            SetWave((null, 0, 1, 0f), (null, 1, 1, 0f), (enemy, 0, 1, 0f));
+            var serialized = new SerializedObject(round);
+            serialized.FindProperty("entranceCount").intValue = 2;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            LogAssert.Expect(LogType.Warning, "WaveSpawner: 적 종류 에셋 또는 ID가 비어 있다.");
+            LogAssert.Expect(LogType.Warning, "WaveSpawner: 웨이브 구성의 입구 수(2)와 씬의 입구 수(3)가 다르다.");
+
+            StartMatch();
+            spawner.Tick(0.1f);
+
+            Assert.That(spawner.Runner.TotalSpawnCount, Is.EqualTo(1));
+            Assert.That(spawned, Has.Count.EqualTo(1));
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
         public void MissingEntranceOrPrefab_SkipsOnlyThoseSpawns()
         {
             var missing = CreateEnemy("missing", null);
@@ -267,6 +512,7 @@ namespace Game.Waves.Tests
             serialized.FindProperty("entrances").GetArrayElementAtIndex(1).objectReferenceValue = null;
             serialized.ApplyModifiedPropertiesWithoutUndo();
             SetWave((enemy, 1, 2, 0f), (missing, 0, 2, 0f), (enemy, 2, 1, 0f));
+            LogAssert.Expect(LogType.Warning, "WaveSpawner: 적 종류 'missing'의 유닛 데이터 또는 프리팹이 비어 있다.");
             LogAssert.Expect(LogType.Warning, "WaveSpawner: 입구 1번이 비어 있다.");
             LogAssert.Expect(LogType.Warning, "WaveSpawner: 적 'missing'의 프리팹이 비어 있다.");
 
@@ -277,6 +523,55 @@ namespace Game.Waves.Tests
             Assert.That(spawned.Count, Is.EqualTo(1));
             Assert.That(spawned[0].transform.position, Is.EqualTo(entrances[2].position));
             LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void MissingUnitLink_ReturnsInstanceWithoutRegisteringEnemy()
+        {
+            var missingLink = CreateEnemy("no-link", NewObject("No UnitLink"));
+            SetWave((missingLink, 0, 1, 0f));
+            LogAssert.Expect(LogType.Warning, "WaveSpawner: 적 'no-link' 프리팹 최상위에 UnitLink가 없다.");
+            StartMatch();
+
+            spawner.Tick(0.1f);
+
+            Assert.That(spawned, Is.Empty);
+            Assert.That(spawner.AliveEnemyCount, Is.Zero);
+            var stats = new List<PoolStats>();
+            pool.GetStats(stats);
+            Assert.That(stats, Has.Count.EqualTo(1));
+            Assert.That(stats[0].Active, Is.Zero);
+            Assert.That(stats[0].Inactive, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void NullSpawn_SkipsRegistrationAndContinuesSchedule()
+        {
+            enemy.Prefab.AddComponent<PoolCallbackProbe>();
+            var instance = pool.Spawn(enemy.Prefab, Vector3.zero, Quaternion.identity);
+            var link = instance.GetComponent<UnitLink>();
+            var probe = instance.GetComponent<PoolCallbackProbe>();
+            probe.Spawning = spawning =>
+            {
+                probe.Spawning = null;
+                pool.Despawn(spawning);
+            };
+            pool.Despawn(instance);
+            SetWave((enemy, 0, 2, 1f));
+            StartMatch();
+
+            spawner.Tick(0.1f);
+
+            Assert.That(spawned, Is.Empty);
+            Assert.That(spawner.AliveEnemyCount, Is.Zero);
+            Assert.That(link.Unit, Is.Null);
+            Assert.That(instance.activeSelf, Is.False);
+
+            spawner.Tick(1f);
+
+            Assert.That(spawned, Has.Count.EqualTo(1));
+            Assert.That(spawned[0], Is.SameAs(link));
+            Assert.That(spawner.AliveEnemyCount, Is.EqualTo(1));
         }
 
         [Test]
