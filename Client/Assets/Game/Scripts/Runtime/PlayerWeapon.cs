@@ -8,7 +8,9 @@ namespace Game.Runtime
 {
     /// <summary>
     /// 플레이어 무기. UnitLink가 연결되면 그 유닛의 Attack을 만들고, Fire·Reload 입력으로 쏘고 재장전한다.
+    /// 스킬이 있는 캐릭터는 스킬 묶음이 가진 Attack(Hero.Attack)을 SetAttack으로 넘겨 그걸 쓴다. 그래야 스킬 배율이 실제 사격에 걸린다.
     /// 쏠 수 있는지와 피해량은 코어의 Attack이 정하고, 여기서는 화면 중앙 레이캐스트로 누구를 맞혔는지만 정한다.
+    /// 시간: 이 컴포넌트의 Update가 지금 Attack의 Tick을 부르는 유일한 곳이다. 다른 곳에서 같은 Attack을 Tick하지 않는다.
     /// 이동 드라이버(실행 순서 0)가 몸을 옮긴 뒤에 조준하도록 늦게 돈다.
     /// </summary>
     [DefaultExecutionOrder(10)]
@@ -53,11 +55,42 @@ namespace Game.Runtime
         /// <summary>지금 무기의 공격 상태. 연결 전·해제 후 null.</summary>
         public Attack Attack { get; private set; }
 
-        /// <summary>Attack이 새로 만들어지거나 없어졌다.</summary>
+        /// <summary>Attack이 새로 만들어지거나, SetAttack으로 바뀌거나, 없어졌다.</summary>
         public event Action<PlayerWeapon> AttackChanged;
 
         /// <summary>한 발을 쏘고 판정까지 끝났다. 빗나가도 올린다.</summary>
         public event Action<PlayerWeapon, PlayerShot> Shot;
+
+        /// <summary>
+        /// 바깥(예: EmberKit의 Hero.Attack)이 만든 Attack으로 바꾸고 AttackChanged를 올린다. 이미 그 Attack이면 아무 일도 하지 않는다.
+        /// attack의 주인은 지금 UnitLink에 연결된 유닛이어야 한다(아니면 예외). 연결이 풀리거나 다른 유닛이 연결되면
+        /// 넘긴 Attack은 버려지고(해제 시 null, 새 연결 시 이 컴포넌트가 만든 Attack), 필요하면 바깥이 다시 넘긴다.
+        /// </summary>
+        public void SetAttack(Attack attack)
+        {
+            if (attack == null)
+            {
+                throw new ArgumentNullException(nameof(attack));
+            }
+
+            var unit = Link.Unit;
+            if (unit == null || attack.Owner != unit)
+            {
+                throw new ArgumentException("무기의 주인이 연결된 유닛과 다르다.", nameof(attack));
+            }
+
+            if (ReferenceEquals(attack, Attack))
+            {
+                return;
+            }
+
+            Attack = attack;
+            triggerBlocked = false;
+            AttackChanged?.Invoke(this);
+        }
+
+        // Awake가 불리지 않는 경우(에디트 모드 테스트)에도 쓸 수 있게 처음 쓸 때 찾는다.
+        private UnitLink Link => link != null ? link : link = GetComponent<UnitLink>();
 
         private void Awake()
         {

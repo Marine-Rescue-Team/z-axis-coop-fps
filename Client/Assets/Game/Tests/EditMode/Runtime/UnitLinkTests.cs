@@ -339,6 +339,84 @@ namespace Game.Runtime.Tests
             Assert.That(link.transform.position, Is.EqualTo(new Vector3(5f, 0f, 5f)));
         }
 
+        [Test]
+        public void TryFind_AfterBind_ReturnsLink()
+        {
+            var link = CreateLink("Link");
+            var unit = CreateUnit();
+            link.Bind(unit);
+
+            Assert.That(UnitLink.TryFind(unit, out var found), Is.True);
+            Assert.That(found, Is.SameAs(link));
+        }
+
+        [Test]
+        public void TryFind_NeverBoundOrNull_ReturnsFalse()
+        {
+            Assert.That(UnitLink.TryFind(CreateUnit(), out var found), Is.False);
+            Assert.That(found, Is.Null);
+            Assert.That(UnitLink.TryFind(null, out found), Is.False);
+            Assert.That(found, Is.Null);
+        }
+
+        [Test]
+        public void TryFind_AfterUnbindOrRemoved_ReturnsFalse()
+        {
+            var link = CreateLink("Link");
+            var unbound = CreateUnit();
+            link.Bind(unbound);
+            link.Unbind();
+            Assert.That(UnitLink.TryFind(unbound, out _), Is.False);
+
+            var removed = CreateUnit();
+            link.Bind(removed);
+            removed.Remove();
+            Assert.That(UnitLink.TryFind(removed, out _), Is.False);
+        }
+
+        [Test]
+        public void TryFind_AfterRebindToAnotherUnit_FindsOnlyNewUnit()
+        {
+            var link = CreateLink("Link");
+            var first = CreateUnit();
+            var second = CreateUnit();
+            link.Bind(first);
+
+            link.Bind(second);
+
+            Assert.That(UnitLink.TryFind(first, out _), Is.False);
+            Assert.That(UnitLink.TryFind(second, out var found), Is.True);
+            Assert.That(found, Is.SameAs(link));
+        }
+
+        [Test]
+        public void TryFind_OtherLinkUnbinding_KeepsLatestBinding()
+        {
+            var older = CreateLink("Older");
+            var newer = CreateLink("Newer");
+            var unit = CreateUnit();
+            older.Bind(unit);
+            newer.Bind(unit);
+
+            older.Unbind();
+
+            Assert.That(UnitLink.TryFind(unit, out var found), Is.True);
+            Assert.That(found, Is.SameAs(newer));
+        }
+
+        [Test]
+        public void TryFind_AfterObjectDestroyed_ReturnsFalse()
+        {
+            var link = CreateLink("Link");
+            var unit = CreateUnit();
+            link.Bind(unit);
+
+            Object.DestroyImmediate(link.gameObject);
+
+            Assert.That(UnitLink.TryFind(unit, out var found), Is.False);
+            Assert.That(found, Is.Null);
+        }
+
         private static void DownUnit(Unit unit)
         {
             unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.NormalAttack));

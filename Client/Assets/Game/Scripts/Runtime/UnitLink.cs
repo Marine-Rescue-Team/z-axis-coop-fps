@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Game.Core;
 using UnityEngine;
 
@@ -16,6 +17,9 @@ namespace Game.Runtime
     [DisallowMultipleComponent]
     public sealed class UnitLink : MonoBehaviour, IDamageableSource
     {
+        // 유닛 → 그 유닛에 연결된 오브젝트. Bind에서 넣고 Unbind에서 뺀다(TryFind용).
+        private static readonly Dictionary<Unit, UnitLink> LinksByUnit = new Dictionary<Unit, UnitLink>();
+
         /// <summary>연결된 유닛. 연결 전·해제 후 null.</summary>
         public Unit Unit { get; private set; }
 
@@ -53,6 +57,7 @@ namespace Game.Runtime
             Unbind();
 
             Unit = unit;
+            LinksByUnit[unit] = this;
             unit.Removed += OnUnitRemoved;
             unit.Revived += OnUnitRevived;
 
@@ -78,8 +83,36 @@ namespace Game.Runtime
             // 상태를 먼저 바꾼 뒤에 알린다. Unbound를 듣는 쪽은 이미 Unit이 null인 상태를 본다.
             unit.Removed -= OnUnitRemoved;
             unit.Revived -= OnUnitRevived;
+            if (LinksByUnit.TryGetValue(unit, out var registered) && ReferenceEquals(registered, this))
+            {
+                LinksByUnit.Remove(unit);
+            }
+
             Unit = null;
             Unbound?.Invoke(this);
+        }
+
+        /// <summary>
+        /// 유닛에 연결된 오브젝트를 찾는다(예: 밀려날 유닛의 UnitMotorDriver를 찾을 때). 연결된 것이 없으면 false.
+        /// 한 유닛에 둘 이상 연결하면 마지막으로 Bind한 것을 돌려준다. 파괴된 오브젝트는 찾지 않는다.
+        /// </summary>
+        public static bool TryFind(Unit unit, out UnitLink link)
+        {
+            link = null;
+            if (unit == null || !LinksByUnit.TryGetValue(unit, out var found))
+            {
+                return false;
+            }
+
+            // OnDestroy 없이 파괴된 경우(에디트 모드 등)까지 거른다. Unity 오브젝트라 ==로 판정한다.
+            if (found == null)
+            {
+                LinksByUnit.Remove(unit);
+                return false;
+            }
+
+            link = found;
+            return true;
         }
 
         /// <summary>
@@ -118,6 +151,13 @@ namespace Game.Runtime
         private void LateUpdate()
         {
             SyncPosition();
+        }
+
+        // 도메인 리로드를 끈 채 플레이를 다시 시작해도 이전 플레이의 연결이 남지 않게 비운다.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            LinksByUnit.Clear();
         }
 
         private void OnDestroy()
