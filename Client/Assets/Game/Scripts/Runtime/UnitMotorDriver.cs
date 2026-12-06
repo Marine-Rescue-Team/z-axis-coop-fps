@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Game.Core;
 using Game.Data;
 using UnityEngine;
@@ -22,6 +23,13 @@ namespace Game.Runtime
         private MotorState state;
         private MoveIntent intent;
         private Vector3 pendingDisplacement;
+
+        // 이 드라이버의 Move 한 번 동안 부딪힌 벽의 법선. 매 프레임 비우고 다시 쓴다.
+        private readonly List<Vector3> wallNormals = new List<Vector3>(4);
+        private bool collectingHits;
+
+        // 법선의 Y 절댓값이 이보다 작으면 벽으로 본다(약 45도보다 가파른 면). 바닥·천장은 제외한다.
+        private const float WallNormalMaxY = 0.7f;
 
         /// <summary>상태 효과용 최고 속도 배율. 기본 1.</summary>
         public float SpeedMultiplier { get; set; } = 1f;
@@ -88,29 +96,48 @@ namespace Game.Runtime
                 displacement.y -= Mathf.Max(groundSnapDistance, horizontalStep);
             }
 
-            var before = transform.position;
+            wallNormals.Clear();
+            collectingHits = true;
             var flags = controller.Move(displacement);
-            var moved = transform.position - before;
+            collectingHits = false;
 
             if ((flags & CollisionFlags.Above) != 0 && velocity.y > 0f)
             {
                 velocity.y = 0f;
             }
 
-            if ((flags & CollisionFlags.Sides) != 0)
+            // 부딪힌 벽 쪽으로 향하는 수평 속도 성분만 없앤다. 벽을 따라가는 성분은 그대로 둔다.
+            // 두 벽이 만나는 모서리에서도 벽 안쪽 성분이 남지 않도록 두 번 돈다.
+            var horizontal = new Vector3(velocity.x, 0f, velocity.z);
+            for (var pass = 0; pass < 2; pass++)
             {
-                // 벽에 막히면 수평 속도를 실제로 간 방향과 속력으로 바꾼다(벽을 따라 미끄러짐).
-                // 원래 방향과 반대쪽이면 0으로 하고, 속력은 원래보다 커지지 않게 한다.
-                var achieved = new Vector3(moved.x - external.x, 0f, moved.z - external.z) / dt;
-                var current = new Vector3(velocity.x, 0f, velocity.z);
-                var limited = Vector3.Dot(achieved, current) <= 0f
-                    ? Vector3.zero
-                    : Vector3.ClampMagnitude(achieved, current.magnitude);
-                velocity.x = limited.x;
-                velocity.z = limited.z;
+                for (var i = 0; i < wallNormals.Count; i++)
+                {
+                    var n = wallNormals[i];
+                    horizontal -= Mathf.Min(0f, Vector3.Dot(horizontal, n)) * n;
+                }
             }
 
+            velocity.x = horizontal.x;
+            velocity.z = horizontal.z;
+
             state = new MotorState(velocity.ToNumerics(), state.IsGrounded);
+        }
+
+        private void OnControllerColliderHit(ControllerColliderHit hit)
+        {
+            if (!collectingHits || Mathf.Abs(hit.normal.y) >= WallNormalMaxY)
+            {
+                return;
+            }
+
+            var flat = new Vector3(hit.normal.x, 0f, hit.normal.z);
+            if (flat.sqrMagnitude < 1e-6f)
+            {
+                return;
+            }
+
+            wallNormals.Add(flat.normalized);
         }
 
         private static bool IsFinite(float value)
