@@ -9,6 +9,7 @@
         "Game.Pooling",
         "Game.Pooling.TestSupport",
         "Game.Waves",
+        "Game.Enemies",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

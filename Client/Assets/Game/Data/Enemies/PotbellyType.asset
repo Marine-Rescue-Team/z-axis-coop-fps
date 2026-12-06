@@ -10,9 +10,11 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 27b679954172377499653e0e927120c9, type: 3}
-  m_Name: DummyEnemyType
+  m_Name: PotbellyType
   m_EditorClassIdentifier: Game.Data::Game.Data.EnemyTypeAsset
-  id: dummy-enemy
-  displayName: "\uB354\uBBF8 \uC801"
-  unit: {fileID: 11400000, guid: dea14859d5f406d43a623a87db6ac372, type: 2}
-  prefab: {fileID: 7156462915100216804, guid: bfc3eb8c4aa41fa4f978c3db77e408a0, type: 3}
+  id: potbelly
+  displayName: "\uC2EC\uC220\uAD82\uC740 \uBC30\uBD88\uB69D\uC774"
+  unit: {fileID: 11400000, guid: c55ca9b2500bdca41b0e1e0e1bfd6987, type: 2}
+  prefab: {fileID: 8172400370668950755, guid: 30777ae3b89c766468837c7e01dea07f, type: 3}
+  attack: {fileID: 11400000, guid: ec6dfebf03aca894f8d5e72ee610cdea, type: 2}
+  gateArrivalDelay: 1.5

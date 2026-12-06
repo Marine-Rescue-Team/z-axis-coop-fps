@@ -6,7 +6,8 @@
         "Game.Data",
         "Game.Runtime",
         "Game.MatchFlow",
-        "Game.Pooling"
+        "Game.Pooling",
+        "Game.Enemies"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
