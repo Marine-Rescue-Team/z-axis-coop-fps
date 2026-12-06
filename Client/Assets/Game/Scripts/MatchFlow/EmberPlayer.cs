@@ -1,0 +1,266 @@
+using System;
+using System.Collections.Generic;
+using Game.Core;
+using Game.Data;
+using Game.Runtime;
+using UnityEngine;
+
+namespace Game.MatchFlow
+{
+    /// <summary>
+    /// 엠버 플레이어 오브젝트를 한 판(MatchRunner)에 잇는 연결부. 규칙은 코어(EmberKit, Attack, Match)에 있다.
+    /// 새 판이 만들어질 때마다(MatchRunner.MatchCreated) 오브젝트를 판의 플레이어 유닛에 잇고(UnitLink.Bind),
+    /// 그 유닛으로 EmberKit을 새로 만들어 무기(PlayerWeapon.SetAttack)와 스킬(EmberKitDriver.Bind)에 넘긴다.
+    /// 무기와 스킬이 같은 Attack(Hero.Attack)을 쓰므로 붉은 코 폭주와 방울 호령의 배율이 실제 사격과 재장전에 걸린다.
+    /// 재시작하면 유닛과 EmberKit이 새것이라 게이지, 재사용 대기, 효과가 모두 처음부터다. 오브젝트도 출발 위치로 옮긴다.
+    /// <para>
+    /// 시간은 각자 한 곳에서만 흐른다.
+    /// MatchRunner.LateUpdate → Match.Tick → UnitRegistry.Tick (자동 부활, 부활 직후 무적).
+    /// EmberKitDriver.Update → EmberKit.Tick (스킬 재사용 대기·지속, 돌진). EmberKit.Tick은 Attack을 Tick하지 않는다.
+    /// PlayerWeapon.Update → Attack.Tick (발사 간격, 재장전).
+    /// </para>
+    /// <para>
+    /// 판이 끝나면(Match.IsEnded) 이동 입력, 무기, 스킬 입력, EmberKitDriver를 끈다(스킬 시간도 멈춘다). 시점(PlayerLook)은 그대로 둔다.
+    /// 새 판이 만들어지면 다시 켠다.
+    /// </para>
+    /// </summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(UnitLink), typeof(UnitMotorDriver), typeof(PlayerWeapon))]
+    [RequireComponent(typeof(EmberKitDriver))]
+    public sealed class EmberPlayer : MonoBehaviour
+    {
+        [Tooltip("한 판을 만드는 MatchRunner. 비우면 씬에서 찾는다.")]
+        [SerializeField] private MatchRunner runner;
+
+        [Tooltip("엠버 돌격소총 수치. Data/Attacks/EmberRifle.")]
+        [SerializeField] private AttackDefinitionAsset rifle;
+
+        [Tooltip("엠버 게이지와 스킬 수치. Data/Heroes/EmberKit.")]
+        [SerializeField] private EmberKitAsset kit;
+
+        // 방울 호령 대상 후보(이 판의 플레이어 캐릭터들). M1은 혼자라 엠버 하나다.
+        private readonly List<Hero> heroes = new List<Hero>();
+
+        private MatchRunner attachedRunner;
+        private UnitLink link;
+        private UnitMotorDriver motor;
+        private PlayerWeapon weapon;
+        private EmberKitDriver kitDriver;
+        private PlayerMoveInput moveInput;
+        private PlayerSkillInput skillInput;
+
+        /// <summary>지금 판의 엠버 스킬. 판에 붙기 전에는 null. HUD가 게이지와 스킬 상태를 읽는다.</summary>
+        public EmberKit Kit { get; private set; }
+
+        /// <summary>지금 붙어 있는 판. 판에 붙기 전에는 null.</summary>
+        public Match Match { get; private set; }
+
+        /// <summary>새 판에 붙어 Kit이 바뀌었다. 스킬 에셋이 없으면 Kit은 null로 바뀐다.</summary>
+        public event Action<EmberPlayer> KitChanged;
+
+        private void Awake()
+        {
+            var target = runner != null ? runner : FindAnyObjectByType<MatchRunner>();
+            if (target == null)
+            {
+                Debug.LogError("EmberPlayer: MatchRunner를 찾지 못했다.", this);
+                return;
+            }
+
+            // 여기서는 듣기만 한다. 판에 잇는 일은 같은 오브젝트의 다른 컴포넌트(PlayerWeapon 등)의 Awake가 끝난 뒤에 한다.
+            // 보통은 MatchRunner.Start가 판을 만들며 MatchCreated로 부른다.
+            Subscribe(target);
+        }
+
+        private void Start()
+        {
+            // 판이 이미 있는데 아직 붙지 않았으면(판보다 나중에 만든 오브젝트) 지금 붙는다.
+            if (attachedRunner != null && attachedRunner.Current != null && Match != attachedRunner.Current)
+            {
+                OnMatchCreated(attachedRunner);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (attachedRunner != null)
+            {
+                attachedRunner.MatchCreated -= OnMatchCreated;
+            }
+
+            DetachMatch();
+        }
+
+        /// <summary>
+        /// MatchRunner에 붙는다. 이후 새 판마다 다시 잇고, 판이 이미 있으면 바로 잇는다.
+        /// 씬에서는 Awake·Start가 같은 일을 하므로 부르지 않는다(EditMode 테스트용).
+        /// </summary>
+        internal void Attach(MatchRunner target)
+        {
+            Subscribe(target);
+            if (target.Current != null)
+            {
+                OnMatchCreated(target);
+            }
+        }
+
+        private void Subscribe(MatchRunner target)
+        {
+            if (target == null)
+            {
+                throw new ArgumentNullException(nameof(target));
+            }
+
+            if (attachedRunner != null)
+            {
+                attachedRunner.MatchCreated -= OnMatchCreated;
+            }
+
+            runner = target;
+            attachedRunner = target;
+            target.MatchCreated += OnMatchCreated;
+        }
+
+        private void OnMatchCreated(MatchRunner createdBy)
+        {
+            var match = createdBy.Current;
+            var player = createdBy.Player;
+            if (match == null || player == null)
+            {
+                return;
+            }
+
+            CacheComponents();
+            DetachMatch();
+
+            // 잇기 전에 오브젝트를 유닛의 출발 위치로 옮긴다. Bind는 오브젝트 위치를 유닛에 쓰기 때문이다.
+            // 스킬 에셋이 없어도 이동과 무기(PlayerWeapon이 스스로 만든 Attack)는 쓸 수 있게 먼저 잇는다.
+            Teleport(player.Position);
+            link.Bind(player);
+            Match = match;
+            match.StateChanged += OnMatchStateChanged;
+
+            var newKit = CreateKit(match, player);
+            if (newKit != null)
+            {
+                weapon.SetAttack(newKit.Hero.Attack);
+                kitDriver.Bind(newKit, motor, FindMotor);
+            }
+            else
+            {
+                // 이전 판의 스킬이 남지 않게 비우고, 이전 스킬이 걸어 둔 이동 속도 배율도 되돌린다.
+                kitDriver.Unbind();
+                motor.SpeedMultiplier = 1f;
+            }
+
+            Kit = newKit;
+            SetActionInputEnabled(!match.IsEnded);
+            KitChanged?.Invoke(this);
+        }
+
+        /// <summary>이 판의 EmberKit을 만든다. 에셋이 비었거나 값이 범위를 벗어나면 로그를 남기고 null.</summary>
+        private EmberKit CreateKit(Match match, Unit player)
+        {
+            if (rifle == null || kit == null)
+            {
+                Debug.LogError("EmberPlayer: rifle 또는 kit 에셋이 비어 있다. 스킬 없이 진행한다.", this);
+                return null;
+            }
+
+            AttackDefinition rifleDefinition;
+            EmberKitDefinition kitDefinition;
+            try
+            {
+                rifleDefinition = rifle.ToDefinition();
+                kitDefinition = kit.ToDefinition();
+            }
+            catch (ArgumentException exception)
+            {
+                Debug.LogError("EmberPlayer: 에셋 값이 범위를 벗어났다. 스킬 없이 진행한다. " + exception.Message, this);
+                return null;
+            }
+
+            heroes.Clear();
+            var newKit = new EmberKit(match.Registry, player, rifleDefinition, kitDefinition, () => heroes);
+            heroes.Add(newKit.Hero);
+            return newKit;
+        }
+
+        private void OnMatchStateChanged(Match changed, MatchState state)
+        {
+            // 알림은 이전 상태일 수 있어(Match.StateChanged 설명) 인자가 아니라 지금 상태로 정한다.
+            if (changed == Match)
+            {
+                SetActionInputEnabled(!changed.IsEnded);
+            }
+        }
+
+        private void DetachMatch()
+        {
+            if (Match != null)
+            {
+                Match.StateChanged -= OnMatchStateChanged;
+            }
+
+            Match = null;
+        }
+
+        /// <summary>이동 입력, 무기, 스킬 입력, 스킬 시간을 켜거나 끈다. 시점은 건드리지 않는다.</summary>
+        private void SetActionInputEnabled(bool enabledNow)
+        {
+            if (moveInput != null)
+            {
+                moveInput.enabled = enabledNow;
+            }
+
+            if (skillInput != null)
+            {
+                skillInput.enabled = enabledNow;
+            }
+
+            weapon.enabled = enabledNow;
+            kitDriver.enabled = enabledNow;
+        }
+
+        private void Teleport(System.Numerics.Vector3 position)
+        {
+            // CharacterController가 켜져 있으면 transform을 직접 옮겨도 이전 위치로 되돌릴 수 있어 잠깐 끈다.
+            var controller = GetComponent<CharacterController>();
+            var controllerWasEnabled = controller != null && controller.enabled;
+            if (controllerWasEnabled)
+            {
+                controller.enabled = false;
+            }
+
+            transform.position = new Vector3(position.X, position.Y, position.Z);
+
+            if (controllerWasEnabled)
+            {
+                controller.enabled = true;
+            }
+
+            motor.ResetMotion();
+        }
+
+        private static UnitMotorDriver FindMotor(Unit unit)
+        {
+            return UnitLink.TryFind(unit, out var found) ? found.GetComponent<UnitMotorDriver>() : null;
+        }
+
+        // Awake가 불리지 않는 경우(에디트 모드 테스트)에도 쓸 수 있게 판에 붙을 때 찾는다.
+        private void CacheComponents()
+        {
+            if (link != null)
+            {
+                return;
+            }
+
+            link = GetComponent<UnitLink>();
+            motor = GetComponent<UnitMotorDriver>();
+            weapon = GetComponent<PlayerWeapon>();
+            kitDriver = GetComponent<EmberKitDriver>();
+            moveInput = GetComponent<PlayerMoveInput>();
+            skillInput = GetComponent<PlayerSkillInput>();
+        }
+    }
+}

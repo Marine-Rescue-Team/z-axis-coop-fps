@@ -1,5 +1,7 @@
 using System;
 using Game.Core;
+using Game.Data;
+using Game.Runtime;
 using UnityEngine;
 using NumericsVector3 = System.Numerics.Vector3;
 
@@ -8,13 +10,21 @@ namespace Game.MatchFlow
     /// <summary>
     /// 씬에서 한 판(Match)을 만들고 시간을 흘리는 얇은 계층. 판정은 모두 Match가 한다.
     /// 재시작은 Match를 새로 만드는 것이다. 이전 Match는 버리고, 화면 쪽은 MatchCreated를 듣고 새 판에 다시 붙는다.
+    /// 시간: LateUpdate에서 Match.Tick을 부르고, Match.Tick이 UnitRegistry.Tick(자동 부활, 부활 직후 무적)을 부른다.
+    /// 판이 끝나면 Match.Tick은 아무 일도 하지 않는다.
     /// </summary>
     public sealed class MatchRunner : MonoBehaviour
     {
         [Tooltip("거점(창고 문) 최대 체력. 기획서 v0.6.2의 임시 값 5000.")]
         [SerializeField, Min(1)] private int baseDurability = 5000;
 
+        [Tooltip("거점 오브젝트. 지정하면 새 판마다 그 판의 거점(Match.Base)에 잇는다. 비우면 잇지 않는다.")]
+        [SerializeField] private GateLink baseLink;
+
         [Header("플레이어")]
+        [Tooltip("플레이어 유닛 데이터(엠버는 Data/Heroes/Ember). 지정하면 아래의 체력·부활 값 대신 이 에셋을 쓴다. 비우면 아래 값으로 만든다.")]
+        [SerializeField] private UnitDefinitionAsset playerDefinition;
+
         [SerializeField, Min(1)] private int playerMaxHealth = 100;
 
         [Tooltip("쓰러진 뒤 팀 부활 지점에서 자동 부활하기까지의 초.")]
@@ -36,6 +46,12 @@ namespace Game.MatchFlow
 
         /// <summary>지금 판의 플레이어. M1은 혼자 하는 판이라 한 명이다.</summary>
         public Unit Player { get; private set; }
+
+        /// <summary>
+        /// 거점 오브젝트(인스펙터의 baseLink). 지정하지 않았으면 null. 적이 거점의 위치와 콜라이더를 찾을 때 쓴다.
+        /// 지정돼 있으면 새 판마다 그 판의 거점(Current.Base)에 이어져 있다.
+        /// </summary>
+        public GateLink BaseLink => baseLink;
 
         /// <summary>새 판을 만들어 시작한 직후 불린다. 처음 판과 재시작한 판 모두에서 불린다.</summary>
         public event Action<MatchRunner> MatchCreated;
@@ -60,13 +76,20 @@ namespace Game.MatchFlow
 
         private void StartNewMatch()
         {
-            var definition = new UnitDefinition(playerMaxHealth, removeOnDowned: false, autoRevive: true,
-                autoReviveDelay: playerReviveDelay, revivePoint: RevivePointRule.TeamRevivePoint,
-                reviveHealthRatio: playerReviveHealthRatio,
-                reviveInvincibleDuration: playerReviveInvincibleDuration);
+            var definition = playerDefinition != null
+                ? playerDefinition.ToDefinition()
+                : new UnitDefinition(playerMaxHealth, removeOnDowned: false, autoRevive: true,
+                    autoReviveDelay: playerReviveDelay, revivePoint: RevivePointRule.TeamRevivePoint,
+                    reviveHealthRatio: playerReviveHealthRatio,
+                    reviveInvincibleDuration: playerReviveInvincibleDuration);
 
             // M1에는 승리 조건이 없다. 승리 조건이 생기면 여기서 넘긴다.
             var match = new Match(baseDurability);
+            if (baseLink != null)
+            {
+                baseLink.Bind(match.Base);
+            }
+
             match.Registry.SetRevivePoint(Team.Player, ToNumerics(playerRevivePoint));
             Player = match.AddPlayer(definition, ToNumerics(playerSpawnPosition));
             Current = match;
