@@ -27,6 +27,9 @@ namespace Game.Data
         [Tooltip("부활 시 체력. 최대 체력에 대한 비율.")]
         [SerializeField, Range(0.01f, 1f)] private float reviveHealthRatio = 1f;
 
+        [Tooltip("부활 직후 피해를 받지 않는 초. 0이면 부활 즉시 피해를 받는다.")]
+        [SerializeField, Min(0f)] private float reviveInvincibleDuration;
+
         [Header("이동")]
         [Tooltip("지면 최고 수평 속도(m/s).")]
         [SerializeField, Min(0f)] private float maxSpeed = 5.5f;
@@ -55,7 +58,7 @@ namespace Game.Data
             var movement = new MotorSettings(maxSpeed, acceleration, friction, airControl, gravity, jumpSpeed,
                 maxFallSpeed);
             return new UnitDefinition(maxHealth, removeOnDowned, autoRevive, autoReviveDelay, revivePoint,
-                reviveHealthRatio, movement);
+                reviveHealthRatio, movement, reviveInvincibleDuration);
         }
     }
 }

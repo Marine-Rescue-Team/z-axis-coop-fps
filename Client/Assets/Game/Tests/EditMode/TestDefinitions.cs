@@ -14,6 +14,16 @@ namespace Game.Core.Tests
                 reviveHealthRatio: 0.5f);
         }
 
+        public const float PlayerReviveInvincibleDuration = 3f;
+
+        /// <summary>부활 직후 무적이 있는 플레이어: Player()와 같고, 부활하면 3초 동안 피해를 받지 않는다.</summary>
+        public static UnitDefinition InvinciblePlayer()
+        {
+            return new UnitDefinition(MaxHealth, removeOnDowned: false, autoRevive: true,
+                autoReviveDelay: PlayerReviveDelay, revivePoint: RevivePointRule.TeamRevivePoint,
+                reviveHealthRatio: 0.5f, reviveInvincibleDuration: PlayerReviveInvincibleDuration);
+        }
+
         /// <summary>보스: 쓰러진 채 남고, 바깥에서 부활시키면 쓰러진 자리에서 최대 체력으로 부활.</summary>
         public static UnitDefinition Boss()
         {

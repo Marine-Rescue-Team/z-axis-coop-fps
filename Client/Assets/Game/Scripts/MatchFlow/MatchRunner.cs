@@ -23,7 +23,10 @@ namespace Game.MatchFlow
         [Tooltip("부활 시 체력. 최대 체력에 대한 비율.")]
         [SerializeField, Range(0.01f, 1f)] private float playerReviveHealthRatio = 1f;
 
-        [SerializeField] private Vector3 playerSpawnPosition = Vector3.zero;
+        [Tooltip("부활 직후 피해를 받지 않는 초. 기획서의 3초.")]
+        [SerializeField, Min(0f)] private float playerReviveInvincibleDuration = 3f;
+
+        [SerializeField] private Vector3 playerSpawnPosition = new Vector3(0f, 0f, 10f);
 
         [Tooltip("플레이어 팀 부활 지점(거점 앞).")]
         [SerializeField] private Vector3 playerRevivePoint = Vector3.zero;
@@ -59,7 +62,8 @@ namespace Game.MatchFlow
         {
             var definition = new UnitDefinition(playerMaxHealth, removeOnDowned: false, autoRevive: true,
                 autoReviveDelay: playerReviveDelay, revivePoint: RevivePointRule.TeamRevivePoint,
-                reviveHealthRatio: playerReviveHealthRatio);
+                reviveHealthRatio: playerReviveHealthRatio,
+                reviveInvincibleDuration: playerReviveInvincibleDuration);
 
             // M1에는 승리 조건이 없다. 승리 조건이 생기면 여기서 넘긴다.
             var match = new Match(baseDurability);

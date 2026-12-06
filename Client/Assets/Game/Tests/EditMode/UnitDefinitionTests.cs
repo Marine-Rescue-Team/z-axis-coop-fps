@@ -6,11 +6,11 @@ namespace Game.Core.Tests
     public class UnitDefinitionTests
     {
         private static UnitDefinition Create(int maxHealth = 100, float autoReviveDelay = 10f,
-            float reviveHealthRatio = 1f)
+            float reviveHealthRatio = 1f, float reviveInvincibleDuration = 0f)
         {
             return new UnitDefinition(maxHealth, removeOnDowned: false, autoRevive: true,
                 autoReviveDelay: autoReviveDelay, revivePoint: RevivePointRule.DownedPosition,
-                reviveHealthRatio: reviveHealthRatio);
+                reviveHealthRatio: reviveHealthRatio, reviveInvincibleDuration: reviveInvincibleDuration);
         }
 
         [Test]
@@ -26,6 +26,14 @@ namespace Game.Core.Tests
             Assert.AreEqual(RevivePointRule.TeamRevivePoint, definition.RevivePoint);
             Assert.AreEqual(0.4f, definition.ReviveHealthRatio);
             Assert.AreEqual(100, definition.ReviveHealth);
+            Assert.AreEqual(0f, definition.ReviveInvincibleDuration, "생략하면 부활 직후 무적은 없다.");
+        }
+
+        [Test]
+        public void Constructor_KeepsReviveInvincibleDuration()
+        {
+            Assert.AreEqual(3f, Create(reviveInvincibleDuration: 3f).ReviveInvincibleDuration);
+            Assert.DoesNotThrow(() => Create(reviveInvincibleDuration: 0f));
         }
 
         [Test]
@@ -44,6 +52,8 @@ namespace Game.Core.Tests
             Assert.Throws<ArgumentOutOfRangeException>(() => Create(reviveHealthRatio: 0f));
             Assert.Throws<ArgumentOutOfRangeException>(() => Create(reviveHealthRatio: 1.5f));
             Assert.Throws<ArgumentOutOfRangeException>(() => Create(reviveHealthRatio: float.NaN));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Create(reviveInvincibleDuration: -1f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Create(reviveInvincibleDuration: float.NaN));
         }
 
         [Test]
