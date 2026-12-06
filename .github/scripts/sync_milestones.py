@@ -2,7 +2,10 @@
 """Planning/milestones.yml -> GitHub 마일스톤 (한 방향 반영).
 
 - 제목이 "<id>."로 시작하는 마일스톤을 찾아 제목, 마감일, 설명을 덮어씁니다. 없으면 만듭니다.
-- 마일스톤마다 종료 티켓(라벨: milestone-end)이 없으면 하나 만듭니다. 있는 티켓은 건드리지 않습니다.
+- 마일스톤마다 종료 티켓(라벨: milestone-end, 제목: "[<id>] 마일스톤 종료")이 없으면 하나 만듭니다.
+  있는 티켓은 열려 있든 닫혀 있든 건드리지 않습니다.
+- 종료 티켓 목록은 마일스톤을 고치기 전에 한 번만 조회합니다. 마일스톤 제목을 고친 직후에는
+  마일스톤으로 거르는 이슈 조회가 빈 결과를 돌려줄 수 있어, 그 조회에 기대면 티켓이 중복으로 생깁니다.
 - DRY_RUN=1 이면 GitHub에 요청하지 않고 보낼 내용만 출력합니다.
 """
 import json, os, sys, urllib.request, urllib.error
@@ -52,6 +55,26 @@ def end_issue_body(m):
     ])
 
 
+def end_title(mid):
+    return f"[{mid}] 마일스톤 종료"
+
+
+def has_end_ticket(issues, mid):
+    """issues(milestone-end 라벨 이슈 목록)에 mid의 종료 티켓이 있는지. 열림/닫힘을 가리지 않습니다."""
+    return any(i.get("title") == end_title(mid) for i in issues)
+
+
+def list_end_tickets():
+    """milestone-end 라벨이 붙은 이슈를 열림/닫힘 모두 끝까지 가져옵니다. PR은 뺍니다."""
+    out, page = [], 1
+    while True:
+        batch = api("GET", f"/issues?state=all&labels={LABEL}&per_page=100&page={page}") or []
+        out += [i for i in batch if "pull_request" not in i]
+        if len(batch) < 100:
+            return out
+        page += 1
+
+
 def main():
     data = yaml.safe_load(open(SRC, encoding="utf-8"))
     items = data["milestones"]
@@ -63,6 +86,7 @@ def main():
         assert str(m["start"]) <= str(m["due"]), f"{m['id']}: start가 due보다 늦습니다"
 
     existing = [] if DRY else api("GET", "/milestones?state=all&per_page=100")
+    end_tickets = [] if DRY else list_end_tickets()  # 마일스톤을 고치기 전에 조회해 둡니다
     if not DRY:
         api("POST", "/labels", {"name": LABEL, "color": "5ed6c6", "description": "마일스톤 종료 티켓"})
     for m in items:
@@ -76,9 +100,8 @@ def main():
             ms = api("PATCH", f"/milestones/{found['number']}", payload); print("갱신:", ms["title"])
         else:
             ms = api("POST", "/milestones", payload); print("생성:", ms["title"])
-        tickets = api("GET", f"/issues?state=all&labels={LABEL}&milestone={ms['number']}&per_page=5")
-        if not tickets:
-            t = api("POST", "/issues", {"title": f"[{m['id']}] 마일스톤 종료", "body": end_issue_body(m),
+        if not has_end_ticket(end_tickets, m["id"]):
+            t = api("POST", "/issues", {"title": end_title(m["id"]), "body": end_issue_body(m),
                                         "milestone": ms["number"], "labels": [LABEL]})
             print("  종료 티켓 생성: #%d" % t["number"])
 
