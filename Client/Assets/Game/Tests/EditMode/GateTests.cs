@@ -32,13 +32,28 @@ namespace Game.Core.Tests
             var received = new List<DamageInfo>();
             gate.Damaged += (_, damage) => received.Add(damage);
 
-            gate.TakeDamage(new DamageInfo(120));
-            gate.TakeDamage(new DamageInfo(0));
+            gate.TakeDamage(new DamageInfo(120, DamageKind.NormalAttack));
+            gate.TakeDamage(new DamageInfo(0, DamageKind.NormalAttack));
 
             Assert.AreEqual(380, gate.CurrentDurability);
             Assert.AreEqual(1, received.Count);
             Assert.AreEqual(120, received[0].Amount);
             Assert.IsNull(received[0].Attacker);
+        }
+
+        [Test]
+        public void TakeDamage_PassesDamageKindToDamaged()
+        {
+            var gate = new Gate(Team.Player, 500);
+            var received = new List<DamageInfo>();
+            gate.Damaged += (_, damage) => received.Add(damage);
+
+            gate.TakeDamage(new DamageInfo(10, DamageKind.Skill));
+            gate.TakeDamage(new DamageInfo(10, DamageKind.TerrainDevice));
+
+            Assert.AreEqual(2, received.Count);
+            Assert.AreEqual(DamageKind.Skill, received[0].Kind);
+            Assert.AreEqual(DamageKind.TerrainDevice, received[1].Kind);
         }
 
         [Test]
@@ -49,7 +64,7 @@ namespace Game.Core.Tests
             gate.Damaged += (_, _) => events.Add("Damaged");
             gate.Destroyed += _ => events.Add("Destroyed");
 
-            gate.TakeDamage(new DamageInfo(9999));
+            gate.TakeDamage(new DamageInfo(9999, DamageKind.NormalAttack));
 
             Assert.AreEqual(0, gate.CurrentDurability);
             Assert.IsTrue(gate.IsDestroyed);
@@ -64,8 +79,8 @@ namespace Game.Core.Tests
             gate.Damaged += (_, _) => eventCount++;
             gate.Destroyed += _ => eventCount++;
 
-            gate.TakeDamage(new DamageInfo(0));
-            gate.TakeDamage(new DamageInfo(-50));
+            gate.TakeDamage(new DamageInfo(0, DamageKind.NormalAttack));
+            gate.TakeDamage(new DamageInfo(-50, DamageKind.NormalAttack));
 
             Assert.AreEqual(500, gate.CurrentDurability);
             Assert.AreEqual(0, eventCount);
@@ -82,12 +97,12 @@ namespace Game.Core.Tests
                 if (!nested)
                 {
                     nested = true;
-                    gate.TakeDamage(new DamageInfo(100));
+                    gate.TakeDamage(new DamageInfo(100, DamageKind.NormalAttack));
                 }
             };
             gate.Destroyed += _ => destroyedCount++;
 
-            gate.TakeDamage(new DamageInfo(10));
+            gate.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack));
 
             Assert.IsTrue(gate.IsDestroyed);
             Assert.AreEqual(1, destroyedCount);
@@ -104,11 +119,11 @@ namespace Game.Core.Tests
                 damagedCount++;
                 Assert.IsTrue(gate.IsDestroyed);
                 Assert.IsFalse(gate.CanBeDamaged);
-                gate.TakeDamage(new DamageInfo(10));
+                gate.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack));
             };
             gate.Destroyed += _ => destroyedCount++;
 
-            gate.TakeDamage(new DamageInfo(100));
+            gate.TakeDamage(new DamageInfo(100, DamageKind.NormalAttack));
 
             Assert.AreEqual(1, damagedCount);
             Assert.AreEqual(1, destroyedCount);
@@ -122,7 +137,7 @@ namespace Game.Core.Tests
             gate.Damaged += (_, _) => throw new InvalidOperationException("handler bug");
             gate.Destroyed += _ => destroyedCount++;
 
-            Assert.Throws<InvalidOperationException>(() => gate.TakeDamage(new DamageInfo(100)));
+            Assert.Throws<InvalidOperationException>(() => gate.TakeDamage(new DamageInfo(100, DamageKind.NormalAttack)));
 
             Assert.IsTrue(gate.IsDestroyed);
             Assert.AreEqual(1, destroyedCount);
@@ -132,12 +147,12 @@ namespace Game.Core.Tests
         public void DestroyedGate_TakesNoDamage()
         {
             var gate = new Gate(Team.Player, 500);
-            gate.TakeDamage(new DamageInfo(500));
+            gate.TakeDamage(new DamageInfo(500, DamageKind.NormalAttack));
             var eventCount = 0;
             gate.Damaged += (_, _) => eventCount++;
             gate.Destroyed += _ => eventCount++;
 
-            gate.TakeDamage(new DamageInfo(10));
+            gate.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack));
 
             Assert.IsFalse(gate.CanBeDamaged);
             Assert.AreEqual(0, gate.CurrentDurability);
@@ -156,10 +171,10 @@ namespace Game.Core.Tests
             Assert.AreEqual(Team.Environment, target.Team);
             Assert.IsTrue(target.CanBeDamaged);
 
-            target.TakeDamage(new DamageInfo(40));
+            target.TakeDamage(new DamageInfo(40, DamageKind.NormalAttack));
             Assert.AreEqual(60, gate.CurrentDurability);
 
-            target.TakeDamage(new DamageInfo(60));
+            target.TakeDamage(new DamageInfo(60, DamageKind.NormalAttack));
             Assert.IsTrue(gate.IsDestroyed);
             Assert.IsFalse(target.CanBeDamaged);
             CollectionAssert.AreEqual(new[] { "Damaged", "Damaged", "Destroyed" }, events);
@@ -178,7 +193,7 @@ namespace Game.Core.Tests
             {
                 if (target.Team == Team.Player && target.CanBeDamaged)
                 {
-                    target.TakeDamage(new DamageInfo(25));
+                    target.TakeDamage(new DamageInfo(25, DamageKind.NormalAttack));
                 }
             }
 

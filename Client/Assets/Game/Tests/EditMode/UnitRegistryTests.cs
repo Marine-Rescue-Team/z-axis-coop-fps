@@ -20,7 +20,7 @@ namespace Game.Core.Tests
 
         private static void Kill(Unit unit)
         {
-            unit.TakeDamage(new DamageInfo(unit.CurrentHealth));
+            unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.NormalAttack));
         }
 
         [Test]
@@ -36,7 +36,7 @@ namespace Game.Core.Tests
                 {
                     nested = true;
                     boss.Revive(Vector3.Zero, 50);
-                    boss.TakeDamage(new DamageInfo(50));
+                    boss.TakeDamage(new DamageInfo(50, DamageKind.NormalAttack));
                 }
             };
             boss.Revived += _ => events.Add("Revived");

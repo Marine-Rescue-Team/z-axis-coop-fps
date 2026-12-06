@@ -16,7 +16,7 @@ namespace Game.Core.Tests
 
         private static void Kill(Unit unit)
         {
-            unit.TakeDamage(new DamageInfo(unit.CurrentHealth));
+            unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.NormalAttack));
         }
 
         [Test]
@@ -41,7 +41,7 @@ namespace Game.Core.Tests
             var received = new List<DamageInfo>();
             unit.Damaged += (_, damage) => received.Add(damage);
 
-            unit.TakeDamage(new DamageInfo(30, attacker));
+            unit.TakeDamage(new DamageInfo(30, DamageKind.NormalAttack, attacker));
 
             Assert.AreEqual(70, unit.CurrentHealth);
             Assert.AreEqual(UnitLifeState.Alive, unit.State);
@@ -51,14 +51,29 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void TakeDamage_PassesDamageKindToDamaged()
+        {
+            var unit = registry.Create(TestDefinitions.Boss(), Team.Enemy, Vector3.Zero);
+            var received = new List<DamageInfo>();
+            unit.Damaged += (_, damage) => received.Add(damage);
+
+            unit.TakeDamage(new DamageInfo(10, DamageKind.Skill));
+            unit.TakeDamage(new DamageInfo(10, DamageKind.TerrainDevice));
+
+            Assert.AreEqual(2, received.Count);
+            Assert.AreEqual(DamageKind.Skill, received[0].Kind);
+            Assert.AreEqual(DamageKind.TerrainDevice, received[1].Kind);
+        }
+
+        [Test]
         public void TakeDamage_ZeroOrNegative_DoesNothing()
         {
             var unit = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
             var damagedCount = 0;
             unit.Damaged += (_, _) => damagedCount++;
 
-            unit.TakeDamage(new DamageInfo(0));
-            unit.TakeDamage(new DamageInfo(-50));
+            unit.TakeDamage(new DamageInfo(0, DamageKind.NormalAttack));
+            unit.TakeDamage(new DamageInfo(-50, DamageKind.NormalAttack));
 
             Assert.AreEqual(TestDefinitions.MaxHealth, unit.CurrentHealth);
             Assert.AreEqual(0, damagedCount);
@@ -73,7 +88,7 @@ namespace Game.Core.Tests
             unit.Damaged += (_, _) => events.Add("Damaged");
             unit.Downed += _ => events.Add("Downed");
 
-            unit.TakeDamage(new DamageInfo(TestDefinitions.MaxHealth + 999));
+            unit.TakeDamage(new DamageInfo(TestDefinitions.MaxHealth + 999, DamageKind.NormalAttack));
 
             Assert.AreEqual(0, unit.CurrentHealth);
             Assert.AreEqual(UnitLifeState.Downed, unit.State);
@@ -100,10 +115,10 @@ namespace Game.Core.Tests
                 Assert.AreEqual(1, registry.CountDowned(Team.Enemy));
                 Assert.AreEqual(0, downedCount);
 
-                unit.TakeDamage(new DamageInfo(10));
+                unit.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack));
             };
 
-            unit.TakeDamage(new DamageInfo(TestDefinitions.MaxHealth));
+            unit.TakeDamage(new DamageInfo(TestDefinitions.MaxHealth, DamageKind.NormalAttack));
 
             Assert.AreEqual(1, damagedCount);
             Assert.AreEqual(1, downedCount);
@@ -125,7 +140,7 @@ namespace Game.Core.Tests
             registry.UnitDowned += _ => events.Add("RegistryDowned");
             registry.UnitRemoved += _ => events.Add("RegistryRemoved");
 
-            unit.TakeDamage(new DamageInfo(TestDefinitions.MaxHealth));
+            unit.TakeDamage(new DamageInfo(TestDefinitions.MaxHealth, DamageKind.NormalAttack));
 
             // 제거된 유닛에는 Downed를 올리지 않는다. 상태 값은 쓰러짐으로 남는다.
             CollectionAssert.AreEqual(new[] { "Damaged", "RegistryRemoved", "Removed" }, events);
@@ -145,7 +160,7 @@ namespace Game.Core.Tests
             unit.Damaged += (_, _) => eventCount++;
             unit.Downed += _ => eventCount++;
 
-            unit.TakeDamage(new DamageInfo(10));
+            unit.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack));
 
             Assert.IsFalse(unit.CanBeDamaged);
             Assert.AreEqual(0, unit.CurrentHealth);
@@ -189,7 +204,7 @@ namespace Game.Core.Tests
         public void Revive_WhenAlive_DoesNothing()
         {
             var unit = registry.Create(TestDefinitions.Boss(), Team.Enemy, new Vector3(1, 0, 1));
-            unit.TakeDamage(new DamageInfo(30));
+            unit.TakeDamage(new DamageInfo(30, DamageKind.NormalAttack));
             var revivedCount = 0;
             unit.Revived += _ => revivedCount++;
 
@@ -225,7 +240,7 @@ namespace Game.Core.Tests
             var unit = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
 
             unit.Remove();
-            unit.TakeDamage(new DamageInfo(10));
+            unit.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack));
 
             Assert.IsTrue(unit.IsRemoved);
             Assert.IsFalse(unit.CanBeDamaged);
