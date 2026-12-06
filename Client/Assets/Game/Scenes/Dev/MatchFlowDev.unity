@@ -305,7 +305,7 @@ MonoBehaviour:
   playerMaxHealth: 100
   playerReviveDelay: 10
   playerReviveHealthRatio: 1
-  playerSpawnPosition: {x: 0, y: 0, z: 0}
+  playerSpawnPosition: {x: 0, y: 0, z: 10}
   playerRevivePoint: {x: 0, y: 0, z: 0}
 --- !u!114 &1200000004
 MonoBehaviour:

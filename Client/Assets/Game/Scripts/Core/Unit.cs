@@ -23,7 +23,15 @@ namespace Game.Core
         /// <summary>게임에서 완전히 빠졌는지. 한 번 빠지면 되돌릴 수 없다.</summary>
         public bool IsRemoved { get; private set; }
 
-        public bool CanBeDamaged => State == UnitLifeState.Alive && !IsRemoved;
+        /// <summary>
+        /// 부활 직후 무적의 남은 시간, 초. 0이면 무적이 아니다.
+        /// 부활할 때 Definition.ReviveInvincibleDuration으로 시작하고 UnitRegistry.Tick으로 줄어든다.
+        /// </summary>
+        public float InvincibleRemaining { get; private set; }
+
+        public bool IsInvincible => InvincibleRemaining > 0f;
+
+        public bool CanBeDamaged => State == UnitLifeState.Alive && !IsRemoved && !IsInvincible;
 
         /// <summary>
         /// 피해를 받아 체력이 깎였다. 쓰러뜨린 피해에도 Downed보다 먼저 불리며, 그때 유닛은 이미 쓰러진 상태다.
@@ -109,8 +117,20 @@ namespace Game.Core
             State = UnitLifeState.Alive;
             Position = position;
             CurrentHealth = Math.Clamp(health, 1, MaxHealth);
+            InvincibleRemaining = Definition.ReviveInvincibleDuration;
             Revived?.Invoke(this);
             return true;
+        }
+
+        /// <summary>
+        /// 무적 시간을 흘린다. UnitRegistry.Tick에서만 부른다. 남은 시간이 정확히 0이 되면 그 순간부터 피해를 받는다.
+        /// </summary>
+        internal void TickInvincibility(float deltaTime)
+        {
+            if (InvincibleRemaining > 0f)
+            {
+                InvincibleRemaining = Math.Max(0f, InvincibleRemaining - deltaTime);
+            }
         }
 
         /// <summary>게임에서 완전히 뺀다. 살아 있든 쓰러져 있든 가능하다.</summary>

@@ -27,6 +27,7 @@ namespace Game.Core.Tests
                 serialized.FindProperty("gravity").floatValue = 9.8f;
                 serialized.FindProperty("jumpSpeed").floatValue = 4f;
                 serialized.FindProperty("maxFallSpeed").floatValue = 25f;
+                serialized.FindProperty("reviveInvincibleDuration").floatValue = 3f;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
 
                 var definition = asset.ToDefinition();
@@ -44,6 +45,7 @@ namespace Game.Core.Tests
                 Assert.AreEqual(9.8f, definition.Movement.Gravity);
                 Assert.AreEqual(4f, definition.Movement.JumpSpeed);
                 Assert.AreEqual(25f, definition.Movement.MaxFallSpeed);
+                Assert.AreEqual(3f, definition.ReviveInvincibleDuration);
             }
             finally
             {
@@ -71,6 +73,7 @@ namespace Game.Core.Tests
                 Assert.AreEqual(20f, definition.Movement.Gravity);
                 Assert.AreEqual(7f, definition.Movement.JumpSpeed);
                 Assert.AreEqual(30f, definition.Movement.MaxFallSpeed);
+                Assert.AreEqual(0f, definition.ReviveInvincibleDuration);
             }
             finally
             {

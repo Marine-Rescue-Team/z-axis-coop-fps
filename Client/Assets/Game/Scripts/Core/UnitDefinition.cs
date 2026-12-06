@@ -30,9 +30,13 @@ namespace Game.Core
         /// <summary>이동 수치. 이동 규칙은 모든 유닛이 같고 이 값만 다르다.</summary>
         public MotorSettings Movement { get; }
 
+        /// <summary>부활 직후 피해를 받지 않는 시간, 초. 0이면 부활 즉시 피해를 받는다(적은 보통 0).</summary>
+        public float ReviveInvincibleDuration { get; }
+
         /// <param name="movement">이동 수치. null이면 MotorSettings.Default를 쓴다.</param>
         public UnitDefinition(int maxHealth, bool removeOnDowned, bool autoRevive, float autoReviveDelay,
-            RevivePointRule revivePoint, float reviveHealthRatio, MotorSettings movement = null)
+            RevivePointRule revivePoint, float reviveHealthRatio, MotorSettings movement = null,
+            float reviveInvincibleDuration = 0f)
         {
             if (maxHealth < 1)
             {
@@ -50,6 +54,11 @@ namespace Game.Core
                 throw new ArgumentOutOfRangeException(nameof(reviveHealthRatio));
             }
 
+            if (!(reviveInvincibleDuration >= 0f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(reviveInvincibleDuration));
+            }
+
             MaxHealth = maxHealth;
             RemoveOnDowned = removeOnDowned;
             AutoRevive = autoRevive;
@@ -57,6 +66,7 @@ namespace Game.Core
             RevivePoint = revivePoint;
             ReviveHealthRatio = reviveHealthRatio;
             Movement = movement ?? MotorSettings.Default;
+            ReviveInvincibleDuration = reviveInvincibleDuration;
         }
     }
 }
