@@ -10,7 +10,7 @@ namespace Game.Core
     /// <para>
     /// 판정 순서: 패배는 일어나는 즉시(거점 파괴, 쓰러짐, 접속 끊김 이벤트 안에서) 확정한다.
     /// 승리는 Tick에서만 확인한다. 그래서 승리와 패배가 같은 순간(다음 Tick 전)에 일어나면 항상 패배다.
-    /// Unity 쪽에서는 한 프레임의 피해 처리가 모두 끝난 뒤에 Tick을 부르도록 LateUpdate에서 부른다.
+    /// Unity 쪽에서는 Update의 피해 처리 뒤에 오도록 Tick을 LateUpdate에서 부른다.
     /// </para>
     /// <para>
     /// 재시작 메서드는 없다. 재시작은 Match를 새로 만드는 것이다. 새 Match는 유닛 목록, 유닛 id, 거점, 상태가 모두 새것이다.
@@ -38,9 +38,11 @@ namespace Game.Core
         public int ConnectedPlayerCount => connectedPlayers.Count;
 
         /// <summary>
-        /// 상태가 바뀌었다. 인자는 그 전환의 새 상태이고, 전환마다 한 번씩 순서대로 불린다.
-        /// 듣는 쪽이 다시 상태를 바꾸면(예: 시작 알림 안에서 거점을 파괴) 그 알림은 지금 알림이 모든 듣는 쪽에 간 뒤에 불린다.
+        /// 상태가 바뀌었다. 인자는 그 전환의 새 상태이고, 전환마다 한 번씩 순서대로 올린다.
+        /// 듣는 쪽이 다시 상태를 바꾸면(예: 시작 알림 안에서 거점을 파괴) 그 알림은 지금 알림을 마친 뒤에 올린다.
         /// 그래서 알림을 받을 때 State는 인자보다 더 진행돼 있을 수 있다.
+        /// 다른 코어 이벤트처럼 보통의 멀티캐스트 호출이라, 듣는 쪽이 예외를 던지면 그 뒤의 듣는 쪽은 그 알림을 못 받을 수 있다.
+        /// 그래도 대기 중인 다음 전환들은 계속 올린다.
         /// </summary>
         public event Action<Match, MatchState> StateChanged;
 
@@ -115,15 +117,37 @@ namespace Game.Core
                 throw new InvalidOperationException("이미 시작한 판이다.");
             }
 
-            ChangeState(MatchState.InProgress, MatchEndReason.None);
-
-            if (Base.IsDestroyed)
+            // 시작 알림을 듣는 쪽이 예외를 던져도 시작 전부터 있던 패배 조건은 판정한다.
+            // 예외가 여러 번 나면 ChangeState와 같이 첫 예외를 호출자에게 보낸다.
+            Exception firstException = null;
+            try
             {
-                Lose(MatchEndReason.BaseDestroyed);
+                ChangeState(MatchState.InProgress, MatchEndReason.None);
             }
-            else
+            catch (Exception exception)
             {
-                CheckAllPlayersDowned();
+                firstException = exception;
+            }
+
+            try
+            {
+                if (Base.IsDestroyed)
+                {
+                    Lose(MatchEndReason.BaseDestroyed);
+                }
+                else
+                {
+                    CheckAllPlayersDowned();
+                }
+            }
+            catch (Exception) when (firstException != null)
+            {
+                // 첫 예외를 지키기 위해 이 예외는 버린다. 첫 예외가 없으면 걸러지지 않고 그대로 호출자에게 간다.
+            }
+
+            if (firstException != null)
+            {
+                ExceptionDispatchInfo.Capture(firstException).Throw();
             }
         }
 
@@ -140,15 +164,21 @@ namespace Game.Core
 
             // 패배는 이벤트에서 이미 확정됐으므로, 여기까지 왔다면 같은 순간의 패배는 없다.
             // 거점이 남아 있다는 승리 조건의 전제도 여기서 함께 보장된다.
-            if (victoryCondition != null && victoryCondition.IsMet(this))
+            if (victoryCondition != null)
             {
-                // IsMet 안에서 상태가 바뀌었을 수 있으므로 다시 확인한다.
-                if (State == MatchState.InProgress)
+                var met = victoryCondition.IsMet(this);
+
+                // IsMet 안에서 판이 끝났을 수 있다(답과 관계없이). 그러면 승리도 자동 부활도 하지 않는다.
+                if (State != MatchState.InProgress)
                 {
-                    ChangeState(MatchState.Won, MatchEndReason.Victory);
+                    return;
                 }
 
-                return;
+                if (met)
+                {
+                    ChangeState(MatchState.Won, MatchEndReason.Victory);
+                    return;
+                }
             }
 
             Registry.Tick(deltaTime);

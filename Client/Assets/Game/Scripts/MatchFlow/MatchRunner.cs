@@ -42,7 +42,8 @@ namespace Game.MatchFlow
             StartNewMatch();
         }
 
-        // 한 프레임의 피해 처리가 모두 끝난 뒤에 Tick을 불러, 같은 프레임의 승리와 패배가 겹치면 패배가 되게 한다.
+        // Update에서 일어난 피해 처리 뒤에 Tick을 불러, 같은 프레임의 승리와 패배가 겹치면 패배가 되게 한다.
+        // 다른 스크립트가 자기 LateUpdate에서 피해를 주면 그 피해는 이 Tick보다 늦을 수 있다(실행 순서는 정하지 않았다).
         private void LateUpdate()
         {
             Current?.Tick(Time.deltaTime);

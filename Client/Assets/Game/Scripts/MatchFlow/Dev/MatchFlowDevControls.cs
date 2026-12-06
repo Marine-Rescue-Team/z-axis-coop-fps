@@ -48,7 +48,8 @@ namespace Game.MatchFlow.Dev
         /// <summary>DamageInfo는 여기서만 만든다. 생성자가 바뀌면 이곳만 고친다.</summary>
         private static DamageInfo Damage(int amount)
         {
-            return new DamageInfo(amount);
+            // 피해 종류는 임시로 일반 공격. 실제로 거점을 깎는 것은 적의 공격이다.
+            return new DamageInfo(amount, DamageKind.NormalAttack);
         }
 
         private void OnGUI()

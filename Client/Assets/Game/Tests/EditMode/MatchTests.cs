@@ -35,7 +35,8 @@ namespace Game.Core.Tests
         /// <summary>DamageInfo는 여기서만 만든다. 생성자가 바뀌면 이곳만 고친다.</summary>
         private static DamageInfo Damage(int amount)
         {
-            return new DamageInfo(amount);
+            // 판정은 피해 종류와 관계없으므로 일반 공격으로 통일한다.
+            return new DamageInfo(amount, DamageKind.NormalAttack);
         }
 
         private static Unit AddPlayer(Match match)
@@ -511,6 +512,25 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void VictoryConditionCausingDefeatButNotMet_DoesNotAutoRevive()
+        {
+            var victory = new FakeVictory { Met = false };
+            var match = NewMatch(victory);
+            var first = AddPlayer(match);
+            var second = AddPlayer(match);
+            match.Start();
+            Down(first);
+            victory.OnAsked = () => DestroyBase(match);
+
+            match.Tick(TestDefinitions.PlayerReviveDelay);
+
+            Assert.AreEqual(MatchState.Lost, match.State);
+            Assert.AreEqual(MatchEndReason.BaseDestroyed, match.EndReason);
+            Assert.AreEqual(UnitLifeState.Downed, first.State, "끝난 판에서는 자동 부활하지 않는다.");
+            Assert.AreEqual(UnitLifeState.Alive, second.State);
+        }
+
+        [Test]
         public void VictoryWon_SkipsAutoReviveOnThatTick()
         {
             var victory = new FakeVictory();
@@ -612,6 +632,74 @@ namespace Game.Core.Tests
 
             Assert.AreEqual(MatchState.Lost, match.State);
             CollectionAssert.AreEqual(new[] { MatchState.InProgress, MatchState.Lost }, states);
+        }
+
+        [Test]
+        public void StartListenerThrows_BaseDestroyedWhileWaiting_StillLoses()
+        {
+            var match = NewMatch();
+            AddPlayer(match);
+            DestroyBase(match);
+            var states = new List<MatchState>();
+            match.StateChanged += (_, state) =>
+            {
+                states.Add(state);
+                if (state == MatchState.InProgress)
+                {
+                    throw new InvalidOperationException("listener");
+                }
+            };
+
+            Assert.Throws<InvalidOperationException>(() => match.Start());
+
+            Assert.AreEqual(MatchState.Lost, match.State);
+            Assert.AreEqual(MatchEndReason.BaseDestroyed, match.EndReason);
+            CollectionAssert.AreEqual(new[] { MatchState.InProgress, MatchState.Lost }, states);
+        }
+
+        [Test]
+        public void StartListenerThrowsOnBothNotifications_CallerGetsFirstException()
+        {
+            var match = NewMatch();
+            AddPlayer(match);
+            DestroyBase(match);
+            var first = new InvalidOperationException("Ex1");
+            var second = new ArgumentException("Ex2");
+            match.StateChanged += (_, state) =>
+            {
+                if (state == MatchState.InProgress)
+                {
+                    throw first;
+                }
+
+                throw second;
+            };
+
+            var thrown = Assert.Throws<InvalidOperationException>(() => match.Start());
+
+            Assert.AreSame(first, thrown);
+            Assert.AreEqual(MatchState.Lost, match.State);
+            Assert.AreEqual(MatchEndReason.BaseDestroyed, match.EndReason);
+        }
+
+        [Test]
+        public void StartListenerThrows_AllPlayersDownedWhileWaiting_StillLoses()
+        {
+            var match = NewMatch();
+            Down(AddPlayer(match));
+            Down(AddPlayer(match));
+            match.StateChanged += (_, state) =>
+            {
+                if (state == MatchState.InProgress)
+                {
+                    throw new InvalidOperationException("listener");
+                }
+            };
+
+            Assert.Throws<InvalidOperationException>(() => match.Start());
+
+            Assert.AreEqual(MatchState.Lost, match.State);
+            Assert.AreEqual(MatchEndReason.AllPlayersDowned, match.EndReason);
         }
 
         [Test]
