@@ -1,0 +1,148 @@
+using System.Collections.Generic;
+using Game.Core;
+using Game.MatchFlow;
+using Game.Runtime;
+using UnityEngine;
+
+namespace Game.Dev.PlayerControl
+{
+    /// <summary>
+    /// 플레이어 조작 시험 씬(#25)의 연결부. MatchRunner가 판을 만들면 플레이어 오브젝트를 runner.Player에 잇고,
+    /// 표적마다 적 유닛을 그 판의 유닛 목록에 만들어 잇는다. 표적은 쓰러지면 3초 뒤 제자리에서 되살아난다.
+    /// 시험용 표시(탄, 재장전, 마지막 명중, 표적 체력, 조준점)를 OnGUI로 그린다.
+    /// </summary>
+    public sealed class PlayerControlBootstrap : MonoBehaviour
+    {
+        private static readonly Color AliveColor = new Color(0.85f, 0.25f, 0.2f);
+        private static readonly Color DownedColor = new Color(0.3f, 0.3f, 0.3f);
+
+        [SerializeField] private MatchRunner runner;
+        [SerializeField] private UnitLink player;
+        [SerializeField] private PlayerWeapon weapon;
+        [SerializeField] private PlayerLook look;
+        [SerializeField] private List<UnitLink> targets = new List<UnitLink>();
+
+        [Tooltip("표적이 쓰러진 뒤 되살아나기까지의 초.")]
+        [SerializeField, Min(0f)] private float targetReviveDelay = 3f;
+
+        private string lastShot = "-";
+        private int shotCount;
+
+        private void Awake()
+        {
+            // MatchRunner는 자기 Start에서 판을 만든다. 그보다 먼저 듣기 시작한다.
+            runner.MatchCreated += OnMatchCreated;
+            weapon.Shot += OnShot;
+            if (runner.Current != null)
+            {
+                OnMatchCreated(runner);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (runner != null)
+            {
+                runner.MatchCreated -= OnMatchCreated;
+            }
+
+            if (weapon != null)
+            {
+                weapon.Shot -= OnShot;
+            }
+        }
+
+        private void OnMatchCreated(MatchRunner matchRunner)
+        {
+            // 플레이어 정의의 이동 수치는 MatchRunner가 넘기지 않아 MotorSettings.Default(엠버 기본값)다.
+            player.Bind(matchRunner.Player);
+
+            var targetDefinition = new UnitDefinition(100, removeOnDowned: false, autoRevive: true,
+                autoReviveDelay: targetReviveDelay, revivePoint: RevivePointRule.DownedPosition,
+                reviveHealthRatio: 1f);
+            var registry = matchRunner.Current.Registry;
+            foreach (var target in targets)
+            {
+                var position = target.transform.position;
+                var unit = registry.Create(targetDefinition, Team.Enemy,
+                    new System.Numerics.Vector3(position.x, position.y, position.z));
+                target.Bind(unit);
+
+                var renderers = target.GetComponentsInChildren<Renderer>();
+                unit.Downed += _ => SetColor(renderers, DownedColor);
+                unit.Revived += _ => SetColor(renderers, AliveColor);
+                SetColor(renderers, AliveColor);
+            }
+        }
+
+        private void OnShot(PlayerWeapon shooter, PlayerShot shot)
+        {
+            shotCount++;
+            if (!shot.HitPoint.HasValue)
+            {
+                lastShot = "miss";
+                return;
+            }
+
+            var result = shot.Result.HasValue ? shot.Result.Value.ToString() : "no target";
+            lastShot = result + "  " + shot.Collider.name + " at " + shot.Distance.ToString("0.0") + "m";
+        }
+
+        private static void SetColor(Renderer[] renderers, Color color)
+        {
+            foreach (var targetRenderer in renderers)
+            {
+                if (targetRenderer != null)
+                {
+                    targetRenderer.material.color = color;
+                }
+            }
+        }
+
+        private void OnGUI()
+        {
+            DrawCrosshair();
+
+            GUILayout.BeginArea(new Rect(10f, 10f, 460f, 420f), GUI.skin.box);
+            GUILayout.Label("WASD/Arrows: move   Space: jump   Mouse: look   LMB: fire   R: reload");
+            GUILayout.Label("Esc: unlock cursor   Click: lock again"
+                            + (look != null && !look.IsCursorLocked ? "   [CURSOR UNLOCKED]" : string.Empty));
+
+            var attack = weapon.Attack;
+            if (attack != null)
+            {
+                GUILayout.Label("Ammo: " + attack.Ammo + " / " + attack.Definition.MagazineSize
+                                + (attack.IsReloading ? "   RELOADING" : string.Empty)
+                                + "   Range: " + attack.Definition.Range + "m");
+            }
+
+            GUILayout.Label("Shots: " + shotCount + "   Last: " + lastShot);
+            foreach (var target in targets)
+            {
+                var unit = target.Unit;
+                if (unit == null)
+                {
+                    continue;
+                }
+
+                var distance = Vector3.Distance(player.transform.position, target.transform.position);
+                GUILayout.Label(target.name + "  HP " + unit.CurrentHealth + " / " + unit.MaxHealth
+                                + (unit.State == UnitLifeState.Downed ? "  DOWNED" : string.Empty)
+                                + "   " + distance.ToString("0") + "m");
+            }
+
+            GUILayout.EndArea();
+        }
+
+        private static void DrawCrosshair()
+        {
+            const float size = 12f;
+            const float thickness = 2f;
+            var center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            GUI.DrawTexture(new Rect(center.x - size * 0.5f, center.y - thickness * 0.5f, size, thickness),
+                Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(center.x - thickness * 0.5f, center.y - size * 0.5f, thickness, size),
+                Texture2D.whiteTexture);
+        }
+    }
+}
