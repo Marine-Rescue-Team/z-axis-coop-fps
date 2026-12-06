@@ -18,16 +18,29 @@ namespace Game.Runtime
         /// <summary>피해 대상. 연결된 거점과 같다.</summary>
         public IDamageable Damageable => Gate;
 
-        /// <summary>연결한다. 이미 다른 Gate에 연결돼 있으면 바꾼다.</summary>
+        /// <summary>Bind 직후(같은 Gate를 다시 Bind해도). 표시(GateFeedback)가 이걸 듣고 새 거점에 붙는다.</summary>
+        public event Action<GateLink> Bound;
+
+        /// <summary>Unbind 직후. 연결돼 있었을 때만 올린다. 듣는 쪽은 이미 Gate가 null인 상태를 본다.</summary>
+        public event Action<GateLink> Unbound;
+
+        /// <summary>연결한다. 이미 다른 Gate에 연결돼 있으면 바꾼다(이때 Unbound는 올리지 않고 Bound만 올린다).</summary>
         public void Bind(Gate gate)
         {
             Gate = gate ?? throw new ArgumentNullException(nameof(gate));
+            Bound?.Invoke(this);
         }
 
         /// <summary>연결을 푼다. 연결돼 있지 않으면 아무 일도 하지 않는다.</summary>
         public void Unbind()
         {
+            if (Gate == null)
+            {
+                return;
+            }
+
             Gate = null;
+            Unbound?.Invoke(this);
         }
     }
 }

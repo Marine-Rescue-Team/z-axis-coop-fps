@@ -26,6 +26,12 @@ namespace Game.Runtime
 
         public EmberKit Kit { get; private set; }
 
+        /// <summary>
+        /// Bind나 Unbind로 Kit이 바뀐 직후(Bind는 한 번만 올린다). 이미 연결이 없는데 Unbind하면 올리지 않는다.
+        /// 표시(EmberKitFeedback)가 이걸 듣고 새 Kit에 붙는다.
+        /// </summary>
+        public event Action<EmberKitDriver> KitChanged;
+
         private readonly List<Push> pushes = new List<Push>();
         private UnitMotorDriver motor;
         private Func<Unit, UnitMotorDriver> findMotor;
@@ -35,11 +41,13 @@ namespace Game.Runtime
         /// <param name="motorOf">밀려날 유닛의 이동을 찾는다. 못 찾으면 null을 돌려주고, 그 유닛은 밀지 않는다.</param>
         public void Bind(EmberKit kit, UnitMotorDriver emberMotor, Func<Unit, UnitMotorDriver> motorOf)
         {
-            Unbind();
+            // 이전 연결은 알리지 않고 풀고, 새 연결을 마친 뒤 한 번만 알린다.
+            Release();
             Kit = kit ?? throw new ArgumentNullException(nameof(kit));
             motor = emberMotor ? emberMotor : throw new ArgumentNullException(nameof(emberMotor));
             findMotor = motorOf ?? throw new ArgumentNullException(nameof(motorOf));
             Kit.ChargePushed += OnChargePushed;
+            KitChanged?.Invoke(this);
         }
 
         /// <summary>뿔 들이받기. 방향의 Y는 버린다. 쓰면 true.</summary>
@@ -127,7 +135,17 @@ namespace Game.Runtime
         /// <summary>연결을 푼다. Kit이 null이 되고 진행 중인 밀어내기도 버린다. 연결돼 있지 않으면 아무 일도 하지 않는다.</summary>
         public void Unbind()
         {
-            if (Kit != null)
+            if (Release())
+            {
+                KitChanged?.Invoke(this);
+            }
+        }
+
+        // 연결을 풀기만 하고 알리지 않는다. 연결돼 있었으면 true.
+        private bool Release()
+        {
+            var hadKit = Kit != null;
+            if (hadKit)
             {
                 Kit.ChargePushed -= OnChargePushed;
             }
@@ -136,6 +154,7 @@ namespace Game.Runtime
             motor = null;
             findMotor = null;
             pushes.Clear();
+            return hadKit;
         }
 
         private void OnDestroy()
