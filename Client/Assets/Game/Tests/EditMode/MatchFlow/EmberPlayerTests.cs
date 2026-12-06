@@ -1,8 +1,10 @@
 using Game.Core;
 using Game.Data;
 using Game.Runtime;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Game.MatchFlow.Tests
 {
@@ -170,6 +172,29 @@ namespace Game.MatchFlow.Tests
 
             Assert.That(weapon.enabled, Is.True);
             Assert.That(moveInput.enabled, Is.True);
+        }
+
+        [Test]
+        public void KitAssetMissingOnRestart_ClearsKit_ButStillBindsPlayer()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+            var changed = 0;
+            ember.KitChanged += e => changed++;
+            MatchFlowTestObjects.Set(ember, "kit", null);
+            LogAssert.Expect(LogType.Error, new Regex("EmberPlayer"));
+
+            runner.Restart();
+
+            Assert.That(changed, Is.EqualTo(1));
+            Assert.That(ember.Kit, Is.Null);
+            Assert.That(kitDriver.Kit, Is.Null);
+            Assert.That(kitDriver.UseSkill2(), Is.False);
+            Assert.That(ember.Match, Is.SameAs(runner.Current));
+            Assert.That(ember.GetComponent<UnitLink>().Unit, Is.SameAs(runner.Player));
+            Assert.That(ember.GetComponent<UnitMotorDriver>().SpeedMultiplier, Is.EqualTo(1f));
+            Assert.That(weapon.enabled, Is.True);
         }
     }
 }

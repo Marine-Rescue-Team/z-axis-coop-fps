@@ -55,7 +55,7 @@ namespace Game.MatchFlow
         /// <summary>지금 붙어 있는 판. 판에 붙기 전에는 null.</summary>
         public Match Match { get; private set; }
 
-        /// <summary>새 판에 붙어 Kit이 바뀌었다.</summary>
+        /// <summary>새 판에 붙어 Kit이 바뀌었다. 스킬 에셋이 없으면 Kit은 null로 바뀐다.</summary>
         public event Action<EmberPlayer> KitChanged;
 
         private void Awake()
@@ -133,10 +133,38 @@ namespace Game.MatchFlow
             CacheComponents();
             DetachMatch();
 
+            // 잇기 전에 오브젝트를 유닛의 출발 위치로 옮긴다. Bind는 오브젝트 위치를 유닛에 쓰기 때문이다.
+            // 스킬 에셋이 없어도 이동과 무기(PlayerWeapon이 스스로 만든 Attack)는 쓸 수 있게 먼저 잇는다.
+            Teleport(player.Position);
+            link.Bind(player);
+            Match = match;
+            match.StateChanged += OnMatchStateChanged;
+
+            var newKit = CreateKit(match, player);
+            if (newKit != null)
+            {
+                weapon.SetAttack(newKit.Hero.Attack);
+                kitDriver.Bind(newKit, motor, FindMotor);
+            }
+            else
+            {
+                // 이전 판의 스킬이 남지 않게 비우고, 이전 스킬이 걸어 둔 이동 속도 배율도 되돌린다.
+                kitDriver.Unbind();
+                motor.SpeedMultiplier = 1f;
+            }
+
+            Kit = newKit;
+            SetActionInputEnabled(!match.IsEnded);
+            KitChanged?.Invoke(this);
+        }
+
+        /// <summary>이 판의 EmberKit을 만든다. 에셋이 비었거나 값이 범위를 벗어나면 로그를 남기고 null.</summary>
+        private EmberKit CreateKit(Match match, Unit player)
+        {
             if (rifle == null || kit == null)
             {
-                Debug.LogError("EmberPlayer: rifle 또는 kit 에셋이 비어 있다.", this);
-                return;
+                Debug.LogError("EmberPlayer: rifle 또는 kit 에셋이 비어 있다. 스킬 없이 진행한다.", this);
+                return null;
             }
 
             AttackDefinition rifleDefinition;
@@ -148,26 +176,14 @@ namespace Game.MatchFlow
             }
             catch (ArgumentException exception)
             {
-                Debug.LogError("EmberPlayer: 에셋 값이 범위를 벗어났다. " + exception.Message, this);
-                return;
+                Debug.LogError("EmberPlayer: 에셋 값이 범위를 벗어났다. 스킬 없이 진행한다. " + exception.Message, this);
+                return null;
             }
-
-            // 잇기 전에 오브젝트를 유닛의 출발 위치로 옮긴다. Bind는 오브젝트 위치를 유닛에 쓰기 때문이다.
-            Teleport(player.Position);
-            link.Bind(player);
 
             heroes.Clear();
             var newKit = new EmberKit(match.Registry, player, rifleDefinition, kitDefinition, () => heroes);
             heroes.Add(newKit.Hero);
-
-            weapon.SetAttack(newKit.Hero.Attack);
-            kitDriver.Bind(newKit, motor, FindMotor);
-
-            Kit = newKit;
-            Match = match;
-            match.StateChanged += OnMatchStateChanged;
-            SetActionInputEnabled(!match.IsEnded);
-            KitChanged?.Invoke(this);
+            return newKit;
         }
 
         private void OnMatchStateChanged(Match changed, MatchState state)

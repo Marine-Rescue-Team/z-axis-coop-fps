@@ -124,7 +124,8 @@ namespace Game.Runtime
             pushes.Add(new Push { Motor = targetMotor, Displacement = displacement.ToUnity(), Remaining = duration });
         }
 
-        private void Unbind()
+        /// <summary>연결을 푼다. Kit이 null이 되고 진행 중인 밀어내기도 버린다. 연결돼 있지 않으면 아무 일도 하지 않는다.</summary>
+        public void Unbind()
         {
             if (Kit != null)
             {

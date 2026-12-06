@@ -99,6 +99,18 @@ namespace Game.MatchFlow.Tests
         }
 
         [Test]
+        public void BaseLink_ReturnsAssignedObject_OrNull()
+        {
+            var runner = objects.NewGameObject("Match").AddComponent<MatchRunner>();
+            Assert.That(runner.BaseLink, Is.Null);
+
+            var baseLink = objects.NewGameObject("Base").AddComponent<GateLink>();
+            MatchFlowTestObjects.Set(runner, "baseLink", baseLink);
+
+            Assert.That(runner.BaseLink, Is.SameAs(baseLink));
+        }
+
+        [Test]
         public void WithoutBaseLink_StillCreatesMatch()
         {
             var runner = objects.NewGameObject("Match").AddComponent<MatchRunner>();

@@ -47,6 +47,12 @@ namespace Game.MatchFlow
         /// <summary>지금 판의 플레이어. M1은 혼자 하는 판이라 한 명이다.</summary>
         public Unit Player { get; private set; }
 
+        /// <summary>
+        /// 거점 오브젝트(인스펙터의 baseLink). 지정하지 않았으면 null. 적이 거점의 위치와 콜라이더를 찾을 때 쓴다.
+        /// 지정돼 있으면 새 판마다 그 판의 거점(Current.Base)에 이어져 있다.
+        /// </summary>
+        public GateLink BaseLink => baseLink;
+
         /// <summary>새 판을 만들어 시작한 직후 불린다. 처음 판과 재시작한 판 모두에서 불린다.</summary>
         public event Action<MatchRunner> MatchCreated;
 
