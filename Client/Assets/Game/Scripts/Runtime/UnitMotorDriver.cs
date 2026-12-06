@@ -50,6 +50,16 @@ namespace Game.Runtime
             intent = moveIntent;
         }
 
+        /// <summary>
+        /// 쌓인 움직임을 버린다. 속도를 0으로, 아직 적용하지 않은 바깥 이동을 비운다. 접지는 다음 스텝에 다시 판정한다.
+        /// 순간이동(부활 등) 직후에 불러 이전 낙하·이동 속도가 이어지지 않게 한다. 이동 의도는 그대로 둔다.
+        /// </summary>
+        public void ResetMotion()
+        {
+            state = default;
+            pendingDisplacement = Vector3.zero;
+        }
+
         /// <summary>다음 스텝 이동에 더할 바깥 이동(유닛끼리 밀어내기, 컨베이어 등). 여러 번 부르면 합쳐진다.</summary>
         public void AddDisplacement(Vector3 displacement)
         {

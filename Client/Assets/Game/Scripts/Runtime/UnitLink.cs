@@ -1,0 +1,158 @@
+using System;
+using Game.Core;
+using UnityEngine;
+
+namespace Game.Runtime
+{
+    /// <summary>
+    /// 오브젝트 하나와 코어 Unit 하나를 잇는다. 플레이어, 적, 표적이 함께 쓴다.
+    /// Unit을 만들지는 않는다. 만드는 쪽이 Bind한다.
+    /// <para>
+    /// 위치 방향: 매 LateUpdate 오브젝트 위치 → Unit.Position. 반대 방향은 부활 한 가지뿐이다.
+    /// Unit.Revived를 들으면 그 즉시 오브젝트를 Unit.Position(부활 지점)으로 옮긴다. 이벤트가 동기라
+    /// 다음 LateUpdate는 옮겨진 위치를 그대로 Unit에 다시 쓴다(덮어쓰지 않는다).
+    /// </para>
+    /// </summary>
+    [DisallowMultipleComponent]
+    public sealed class UnitLink : MonoBehaviour, IDamageableSource
+    {
+        /// <summary>연결된 유닛. 연결 전·해제 후 null.</summary>
+        public Unit Unit { get; private set; }
+
+        /// <summary>피해 대상. 연결된 유닛과 같다.</summary>
+        public IDamageable Damageable => Unit;
+
+        /// <summary>Bind 직후. 무기·입력·보기 컴포넌트가 이걸 듣고 붙는다.</summary>
+        public event Action<UnitLink> Bound;
+
+        /// <summary>Unbind 직후, 또는 Unit이 Removed 돼 연결이 풀렸을 때.</summary>
+        public event Action<UnitLink> Unbound;
+
+        /// <summary>
+        /// 연결한다. 같은 오브젝트에 UnitMotorDriver가 있으면 unit.Definition.Movement로 Initialize한다.
+        /// 이미 다른 Unit에 연결돼 있으면 먼저 Unbind한다. 같은 Unit이면 아무 일도 하지 않는다.
+        /// 위치는 즉시 오브젝트 → Unit.Position으로 맞춘다. 이미 제거된 유닛은 연결할 수 없다(예외).
+        /// </summary>
+        public void Bind(Unit unit)
+        {
+            if (unit == null)
+            {
+                throw new ArgumentNullException(nameof(unit));
+            }
+
+            if (unit.IsRemoved)
+            {
+                throw new ArgumentException("이미 제거된 유닛은 연결할 수 없다.", nameof(unit));
+            }
+
+            if (ReferenceEquals(unit, Unit))
+            {
+                return;
+            }
+
+            Unbind();
+
+            Unit = unit;
+            unit.Removed += OnUnitRemoved;
+            unit.Revived += OnUnitRevived;
+
+            var driver = GetComponent<UnitMotorDriver>();
+            if (driver != null)
+            {
+                driver.Initialize(unit.Definition.Movement);
+            }
+
+            SyncPosition();
+            Bound?.Invoke(this);
+        }
+
+        /// <summary>연결을 푼다. 연결돼 있지 않으면 아무 일도 하지 않는다.</summary>
+        public void Unbind()
+        {
+            var unit = Unit;
+            if (unit == null)
+            {
+                return;
+            }
+
+            // 상태를 먼저 바꾼 뒤에 알린다. Unbound를 듣는 쪽은 이미 Unit이 null인 상태를 본다.
+            unit.Removed -= OnUnitRemoved;
+            unit.Revived -= OnUnitRevived;
+            Unit = null;
+            Unbound?.Invoke(this);
+        }
+
+        /// <summary>
+        /// 콜라이더(자식 콜라이더 포함)에서 피해 대상을 찾는다. 부모 쪽으로 IDamageableSource를 찾고,
+        /// 없거나 아직 연결 전이면 false.
+        /// </summary>
+        public static bool TryGetDamageable(Collider collider, out IDamageable damageable)
+        {
+            damageable = null;
+            if (collider == null)
+            {
+                return false;
+            }
+
+            var source = collider.GetComponentInParent<IDamageableSource>();
+            if (source == null)
+            {
+                return false;
+            }
+
+            damageable = source.Damageable;
+            return damageable != null;
+        }
+
+        /// <summary>오브젝트 위치를 Unit.Position에 옮긴다. 연결 전이거나 제거된 유닛이면 아무 일도 하지 않는다.</summary>
+        internal void SyncPosition()
+        {
+            if (Unit == null || Unit.IsRemoved)
+            {
+                return;
+            }
+
+            Unit.Position = transform.position.ToNumerics();
+        }
+
+        private void LateUpdate()
+        {
+            SyncPosition();
+        }
+
+        private void OnDestroy()
+        {
+            Unbind();
+        }
+
+        private void OnUnitRemoved(Unit unit)
+        {
+            Unbind();
+        }
+
+        private void OnUnitRevived(Unit unit)
+        {
+            // CharacterController가 켜져 있으면 transform을 직접 옮겨도 컨트롤러가 이전 위치로 되돌릴 수 있어 잠깐 끈다.
+            var controller = GetComponent<CharacterController>();
+            var controllerWasEnabled = controller != null && controller.enabled;
+            if (controllerWasEnabled)
+            {
+                controller.enabled = false;
+            }
+
+            transform.position = unit.Position.ToUnity();
+
+            if (controllerWasEnabled)
+            {
+                controller.enabled = true;
+            }
+
+            // 쓰러지기 전의 낙하·이동 속도가 부활 지점에서 이어지지 않게 한다.
+            var driver = GetComponent<UnitMotorDriver>();
+            if (driver != null)
+            {
+                driver.ResetMotion();
+            }
+        }
+    }
+}
