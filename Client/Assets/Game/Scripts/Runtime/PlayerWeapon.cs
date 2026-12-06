@@ -173,7 +173,7 @@ namespace Game.Runtime
         {
             if (viewCamera == null)
             {
-                Shot?.Invoke(this, new PlayerShot(null, null, 0f, null));
+                Shot?.Invoke(this, new PlayerShot(Vector3.zero, Vector3.zero, null, null, 0f, null));
                 return;
             }
 
@@ -197,7 +197,7 @@ namespace Game.Runtime
 
             if (nearest < 0)
             {
-                Shot?.Invoke(this, new PlayerShot(null, null, 0f, null));
+                Shot?.Invoke(this, new PlayerShot(ray.origin, ray.direction, null, null, 0f, null));
                 return;
             }
 
@@ -208,7 +208,7 @@ namespace Game.Runtime
                 result = attack.ApplyHit(damageable, hit.distance);
             }
 
-            Shot?.Invoke(this, new PlayerShot(hit.point, hit.collider, hit.distance, result));
+            Shot?.Invoke(this, new PlayerShot(ray.origin, ray.direction, hit.point, hit.collider, hit.distance, result));
         }
 
         private void OnLinkBound(UnitLink boundLink)

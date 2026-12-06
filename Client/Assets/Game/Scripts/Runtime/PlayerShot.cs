@@ -6,6 +6,15 @@ namespace Game.Runtime
     /// <summary>PlayerWeapon이 한 발 쏜 결과. 효과와 HUD가 쓴다.</summary>
     public readonly struct PlayerShot
     {
+        /// <summary>사격 레이의 원점(조준 카메라 위치). 카메라가 없으면 Vector3.zero.</summary>
+        public Vector3 Origin { get; }
+
+        /// <summary>
+        /// 사격 레이의 방향(길이 1). 빗나가도 카메라 레이 방향이 들어 있어, 표시가 궤적 끝(원점 + 방향 × 길이)을 정할 수 있다.
+        /// 카메라가 없으면 Vector3.zero.
+        /// </summary>
+        public Vector3 Direction { get; }
+
         /// <summary>맞은 지점. 아무것도 맞지 않았으면 null.</summary>
         public Vector3? HitPoint { get; }
 
@@ -18,8 +27,11 @@ namespace Game.Runtime
         /// <summary>피해 대상을 맞혔을 때 코어가 돌려준 결과. 벽처럼 피해 대상이 아니거나 빗나갔으면 null.</summary>
         public AttackHitResult? Result { get; }
 
-        public PlayerShot(Vector3? hitPoint, Collider collider, float distance, AttackHitResult? result)
+        public PlayerShot(Vector3 origin, Vector3 direction, Vector3? hitPoint, Collider collider, float distance,
+            AttackHitResult? result)
         {
+            Origin = origin;
+            Direction = direction;
             HitPoint = hitPoint;
             Collider = collider;
             Distance = distance;

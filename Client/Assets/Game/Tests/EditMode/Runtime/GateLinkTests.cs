@@ -59,6 +59,39 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void Bind_RaisesBound_AfterGateIsSet()
+        {
+            var link = CreateLink();
+            var gate = new Gate(Team.Player, 100);
+            Gate seen = null;
+            link.Bound += l => seen = l.Gate;
+
+            link.Bind(gate);
+
+            Assert.That(seen, Is.SameAs(gate));
+        }
+
+        [Test]
+        public void Unbind_RaisesUnboundOnlyWhenBound()
+        {
+            var link = CreateLink();
+            var raised = 0;
+            link.Unbound += l =>
+            {
+                Assert.That(l.Gate, Is.Null);
+                raised++;
+            };
+
+            link.Unbind();
+            Assert.That(raised, Is.Zero);
+
+            link.Bind(new Gate(Team.Player, 100));
+            link.Unbind();
+            link.Unbind();
+            Assert.That(raised, Is.EqualTo(1));
+        }
+
+        [Test]
         public void TryGetDamageable_ChildCollider_ReturnsGate()
         {
             var link = CreateLink();
