@@ -8,8 +8,9 @@ namespace Game.Runtime
     /// 오브젝트 하나와 코어 Unit 하나를 잇는다. 플레이어, 적, 표적이 함께 쓴다.
     /// Unit을 만들지는 않는다. 만드는 쪽이 Bind한다.
     /// <para>
-    /// 위치 방향: 매 LateUpdate 오브젝트 위치 → Unit.Position. Unit → 오브젝트 이동(예: 부활 순간이동)은
-    /// Unit.Revived를 들은 쪽이 오브젝트를 옮긴다. 이벤트가 동기라 다음 LateUpdate가 덮어쓰지 않는다.
+    /// 위치 방향: 매 LateUpdate 오브젝트 위치 → Unit.Position. 반대 방향은 부활 한 가지뿐이다.
+    /// Unit.Revived를 들으면 그 즉시 오브젝트를 Unit.Position(부활 지점)으로 옮긴다. 이벤트가 동기라
+    /// 다음 LateUpdate는 옮겨진 위치를 그대로 Unit에 다시 쓴다(덮어쓰지 않는다).
     /// </para>
     /// </summary>
     [DisallowMultipleComponent]
@@ -53,6 +54,7 @@ namespace Game.Runtime
 
             Unit = unit;
             unit.Removed += OnUnitRemoved;
+            unit.Revived += OnUnitRevived;
 
             var driver = GetComponent<UnitMotorDriver>();
             if (driver != null)
@@ -75,6 +77,7 @@ namespace Game.Runtime
 
             // 상태를 먼저 바꾼 뒤에 알린다. Unbound를 듣는 쪽은 이미 Unit이 null인 상태를 본다.
             unit.Removed -= OnUnitRemoved;
+            unit.Revived -= OnUnitRevived;
             Unit = null;
             Unbound?.Invoke(this);
         }
@@ -125,6 +128,31 @@ namespace Game.Runtime
         private void OnUnitRemoved(Unit unit)
         {
             Unbind();
+        }
+
+        private void OnUnitRevived(Unit unit)
+        {
+            // CharacterController가 켜져 있으면 transform을 직접 옮겨도 컨트롤러가 이전 위치로 되돌릴 수 있어 잠깐 끈다.
+            var controller = GetComponent<CharacterController>();
+            var controllerWasEnabled = controller != null && controller.enabled;
+            if (controllerWasEnabled)
+            {
+                controller.enabled = false;
+            }
+
+            transform.position = unit.Position.ToUnity();
+
+            if (controllerWasEnabled)
+            {
+                controller.enabled = true;
+            }
+
+            // 쓰러지기 전의 낙하·이동 속도가 부활 지점에서 이어지지 않게 한다.
+            var driver = GetComponent<UnitMotorDriver>();
+            if (driver != null)
+            {
+                driver.ResetMotion();
+            }
         }
     }
 }

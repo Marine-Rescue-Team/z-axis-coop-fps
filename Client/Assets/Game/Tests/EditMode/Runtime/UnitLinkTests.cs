@@ -242,6 +242,109 @@ namespace Game.Runtime.Tests
             Assert.That(damageable, Is.Null);
         }
 
+        [Test]
+        public void Revived_MovesObjectToUnitPosition()
+        {
+            var link = CreateLink("Link");
+            link.transform.position = new Vector3(5f, 0f, 5f);
+            var unit = CreateUnit();
+            link.Bind(unit);
+            DownUnit(unit);
+
+            Assert.That(unit.Revive(new System.Numerics.Vector3(-6f, 1f, -8f), unit.MaxHealth), Is.True);
+
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(-6f, 1f, -8f)));
+        }
+
+        [Test]
+        public void Revived_ThroughRegistryRevivePoint_MovesObjectAndSyncKeepsIt()
+        {
+            var link = CreateLink("Link");
+            link.transform.position = new Vector3(5f, 0f, 5f);
+            var definition = new UnitDefinition(100, removeOnDowned: false, autoRevive: false,
+                autoReviveDelay: 0f, revivePoint: RevivePointRule.TeamRevivePoint, reviveHealthRatio: 1f);
+            var unit = registry.Create(definition, Team.Player, System.Numerics.Vector3.Zero);
+            registry.SetRevivePoint(Team.Player, new System.Numerics.Vector3(-6f, 0f, -8f));
+            link.Bind(unit);
+            DownUnit(unit);
+
+            Assert.That(registry.Revive(unit), Is.True);
+            link.SyncPosition();
+
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(-6f, 0f, -8f)));
+            Assert.That(unit.Position, Is.EqualTo(new System.Numerics.Vector3(-6f, 0f, -8f)));
+        }
+
+        [Test]
+        public void Revived_WithCharacterControllerAndMotor_MovesAndLeavesControllerEnabled()
+        {
+            var link = CreateLink("Player");
+            var controller = link.gameObject.AddComponent<CharacterController>();
+            var driver = link.gameObject.AddComponent<UnitMotorDriver>();
+            link.transform.position = new Vector3(5f, 0f, 5f);
+            var unit = CreateUnit();
+            link.Bind(unit);
+            DownUnit(unit);
+
+            unit.Revive(new System.Numerics.Vector3(-6f, 0f, -8f), unit.MaxHealth);
+
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(-6f, 0f, -8f)));
+            Assert.That(controller.enabled, Is.True);
+            Assert.That(driver.Velocity, Is.EqualTo(Vector3.zero));
+        }
+
+        [Test]
+        public void Revived_WithDisabledCharacterController_KeepsItDisabled()
+        {
+            var link = CreateLink("Player");
+            var controller = link.gameObject.AddComponent<CharacterController>();
+            controller.enabled = false;
+            var unit = CreateUnit();
+            link.Bind(unit);
+            DownUnit(unit);
+
+            unit.Revive(new System.Numerics.Vector3(1f, 2f, 3f), unit.MaxHealth);
+
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(1f, 2f, 3f)));
+            Assert.That(controller.enabled, Is.False);
+        }
+
+        [Test]
+        public void Revived_AfterUnbind_DoesNotMoveObject()
+        {
+            var link = CreateLink("Link");
+            link.transform.position = new Vector3(5f, 0f, 5f);
+            var unit = CreateUnit();
+            link.Bind(unit);
+            link.Unbind();
+            DownUnit(unit);
+
+            unit.Revive(new System.Numerics.Vector3(-6f, 0f, -8f), unit.MaxHealth);
+
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(5f, 0f, 5f)));
+        }
+
+        [Test]
+        public void Revived_PreviouslyBoundUnit_DoesNotMoveObject()
+        {
+            var link = CreateLink("Link");
+            link.transform.position = new Vector3(5f, 0f, 5f);
+            var first = CreateUnit();
+            link.Bind(first);
+            link.Bind(CreateUnit());
+            DownUnit(first);
+
+            first.Revive(new System.Numerics.Vector3(-6f, 0f, -8f), first.MaxHealth);
+
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(5f, 0f, 5f)));
+        }
+
+        private static void DownUnit(Unit unit)
+        {
+            unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.NormalAttack));
+            Assert.That(unit.State, Is.EqualTo(UnitLifeState.Downed));
+        }
+
         private UnitLink CreateLink(string name)
         {
             var gameObject = new GameObject(name);

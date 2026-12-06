@@ -4,6 +4,7 @@ using Game.Core;
 using Game.MatchFlow;
 using Game.Runtime;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace Game.Dev.PlayerControl
 {
@@ -11,6 +12,7 @@ namespace Game.Dev.PlayerControl
     /// 플레이어 조작 시험 씬(#25)의 연결부. MatchRunner가 판을 만들면 플레이어 오브젝트를 runner.Player에 잇고,
     /// 표적마다 적 유닛을 그 판의 유닛 목록에 만들어 잇는다. 표적은 쓰러지면 3초 뒤 제자리에서 되살아난다.
     /// 시험용 표시(탄, 재장전, 마지막 명중, 표적 체력, 조준점)를 OnGUI로 그린다.
+    /// K: 플레이어를 쓰러뜨린다. 팀 부활 지점(MatchRunner의 playerRevivePoint)에서 되살아나며 오브젝트도 그리로 옮겨진다.
     /// </summary>
     public sealed class PlayerControlBootstrap : MonoBehaviour
     {
@@ -56,6 +58,17 @@ namespace Game.Dev.PlayerControl
             }
 
             RemoveColorHandlers();
+        }
+
+        private void Update()
+        {
+            var keyboard = Keyboard.current;
+            var unit = player.Unit;
+            if (keyboard != null && keyboard.kKey.wasPressedThisFrame && unit != null)
+            {
+                // 시험용 피해. 종류는 임시로 일반 공격.
+                unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.NormalAttack));
+            }
         }
 
         private void OnMatchCreated(MatchRunner matchRunner)
@@ -127,6 +140,15 @@ namespace Game.Dev.PlayerControl
 
             GUILayout.BeginArea(new Rect(10f, 10f, 460f, 420f), GUI.skin.box);
             GUILayout.Label("WASD/Arrows: move   Space: jump   Mouse: look   LMB: fire   R: reload");
+            GUILayout.Label("K: down player (auto revive at team revive point)");
+            var playerUnit = player.Unit;
+            if (playerUnit != null)
+            {
+                GUILayout.Label("Player HP " + playerUnit.CurrentHealth + " / " + playerUnit.MaxHealth
+                                + "   " + playerUnit.State
+                                + (playerUnit.IsInvincible ? "   INVINCIBLE" : string.Empty));
+            }
+
             GUILayout.Label("Esc: unlock cursor   Click: lock again"
                             + (look != null && !look.IsCursorLocked ? "   [CURSOR UNLOCKED]" : string.Empty));
 

@@ -661,10 +661,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Game.MatchFlow::Game.MatchFlow.MatchRunner
   baseDurability: 5000
   playerMaxHealth: 100
-  playerReviveDelay: 10
+  playerReviveDelay: 5
   playerReviveHealthRatio: 1
   playerSpawnPosition: {x: 0, y: 0, z: 0}
-  playerRevivePoint: {x: 0, y: 0, z: 0}
+  playerRevivePoint: {x: -6, y: 0, z: -8}
 --- !u!4 &451866611
 Transform:
   m_ObjectHideFlags: 0

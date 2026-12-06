@@ -4,7 +4,8 @@
     "references": [
         "Game.Core",
         "Game.Runtime",
-        "Game.MatchFlow"
+        "Game.MatchFlow",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
