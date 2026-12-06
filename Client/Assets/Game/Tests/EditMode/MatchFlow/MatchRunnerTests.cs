@@ -111,6 +111,29 @@ namespace Game.MatchFlow.Tests
         }
 
         [Test]
+        public void Destructibles_AreRevivedOnEachNewMatch()
+        {
+            var runner = objects.NewGameObject("Match").AddComponent<MatchRunner>();
+            var crateObject = objects.NewGameObject("Crate");
+            var collider = crateObject.AddComponent<BoxCollider>();
+            var crate = crateObject.AddComponent<DestructibleLink>();
+
+            runner.Restart();
+            var first = crate.Destructible;
+            Assert.That(first, Is.Not.Null);
+            Assert.That(first.IsBroken, Is.False);
+
+            first.Break();
+            Assert.That(collider.enabled, Is.False);
+
+            runner.Restart();
+
+            Assert.That(crate.Destructible, Is.Not.SameAs(first));
+            Assert.That(crate.Destructible.IsBroken, Is.False);
+            Assert.That(collider.enabled, Is.True);
+        }
+
+        [Test]
         public void WithoutBaseLink_StillCreatesMatch()
         {
             var runner = objects.NewGameObject("Match").AddComponent<MatchRunner>();

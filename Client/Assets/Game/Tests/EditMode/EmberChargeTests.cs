@@ -232,9 +232,10 @@ namespace Game.Core.Tests
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             kit.Tick(0.1f);
 
+            // 옆(+X)에서 닿은 대상도 돌진 방향(+Z)으로 밀린다.
             Assert.AreEqual(2, pushes.Count);
             Assert.AreEqual(near, pushes[0].target);
-            AssertVector(new Vector3(TestDefinitions.PushDistance, 0, 0), pushes[0].displacement);
+            AssertVector(new Vector3(0, 0, TestDefinitions.PushDistance), pushes[0].displacement);
             Assert.AreEqual(edge, pushes[1].target);
             AssertVector(new Vector3(0, 0, TestDefinitions.PushDistance), pushes[1].displacement);
             Assert.AreNotEqual(far, pushes[0].target);
@@ -266,6 +267,26 @@ namespace Game.Core.Tests
             kit.Tick(0.1f);
             Assert.AreEqual(3, pushes.Count);
             Assert.AreEqual(near, pushes[2].target);
+        }
+
+        [Test]
+        public void Charge_PushesAlongChargeDirection_FromAnySide()
+        {
+            var kit = Kit();
+            var front = Enemy(new Vector3(1, 0, 0));
+            var behind = Enemy(new Vector3(-1, 0, 0));
+            var left = Enemy(new Vector3(0, 0, 1));
+            var right = Enemy(new Vector3(0.5f, 0, -1));
+            Assert.IsTrue(kit.TryCharge(new Vector3(2, 0, 0)));
+
+            kit.Tick(0.1f);
+
+            Assert.AreEqual(4, pushes.Count);
+            CollectionAssert.AreEquivalent(new[] { front, behind, left, right }, pushes.ConvertAll(p => p.target));
+            foreach (var push in pushes)
+            {
+                AssertVector(new Vector3(TestDefinitions.PushDistance, 0, 0), push.displacement);
+            }
         }
 
         [Test]
@@ -344,6 +365,80 @@ namespace Game.Core.Tests
 
             Assert.AreEqual(1, pushes.Count);
             Assert.AreEqual(health, enemy.CurrentHealth);
+        }
+
+        // ---- 파괴 가능한 물체 ----
+
+        [Test]
+        public void EmberKit_IsChargeWithItsBreaker()
+        {
+            var kit = Kit();
+            ICharge charge = kit;
+
+            Assert.IsNotNull(kit.Breaker);
+            Assert.AreSame(kit.Breaker, charge.Breaker);
+        }
+
+        [Test]
+        public void Breaker_DuringCharge_BreaksManyRegardlessOfHealth_GaugeUnchanged()
+        {
+            var kit = Kit();
+            var first = new Destructible(10000);
+            var second = new Destructible(50);
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.1f);
+
+            Assert.IsTrue(kit.Breaker.TryBreak(first));
+            Assert.IsTrue(kit.Breaker.TryBreak(second));
+            Assert.IsFalse(kit.Breaker.TryBreak(second));
+
+            Assert.IsTrue(first.IsBroken);
+            Assert.IsTrue(second.IsBroken);
+            Assert.IsTrue(kit.IsCharging);
+            Assert.AreEqual(0, kit.Hero.Gauge.Current);
+        }
+
+        [Test]
+        public void Breaker_NotCharging_DoesNotBreak()
+        {
+            var kit = Kit();
+            var crate = new Destructible(50);
+
+            Assert.IsFalse(kit.Breaker.TryBreak(crate));
+
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(TestDefinitions.ChargeDuration);
+            kit.Tick(0.1f);
+            Assert.IsFalse(kit.Breaker.TryBreak(crate));
+            Assert.IsFalse(crate.IsBroken);
+        }
+
+        [Test]
+        public void Breaker_LastTickOfCharge_StillBreaksBeforeThatStepMoves()
+        {
+            var kit = Kit();
+            var crate = new Destructible(50);
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+
+            // 지속이 이 Tick에 끝나도 남은 이동이 있다. 그 이동을 하기 전에 부술 수 있어야 막히지 않는다.
+            kit.Tick(TestDefinitions.ChargeDuration);
+            Assert.IsFalse(kit.IsCharging);
+            Assert.AreNotEqual(Vector3.Zero, kit.ChargeStep);
+
+            Assert.IsTrue(kit.Breaker.TryBreak(crate));
+        }
+
+        [Test]
+        public void Breaker_EmberDownedDuringCharge_DoesNotBreak()
+        {
+            var kit = Kit();
+            var crate = new Destructible(50);
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+
+            Kill(emberUnit);
+
+            Assert.IsFalse(kit.Breaker.TryBreak(crate));
+            Assert.IsFalse(crate.IsBroken);
         }
 
         // ---- 쓰러짐 ----

@@ -9,6 +9,8 @@ namespace Game.Runtime
     /// 엠버의 스킬(EmberKit)을 이동(UnitMotorDriver)에 잇는 얇은 연결부. 규칙은 EmberKit에 있다.
     /// 시간: 이 컴포넌트의 Update가 kit.Tick을 부르는 유일한 곳이다. 다른 곳에서 kit.Tick이나 Hero.Abilities.Tick을 부르지 않는다.
     /// 매 프레임 motor.SpeedMultiplier를 kit.EffectiveMoveSpeedMultiplier로 맞추고, 돌진 이동(kit.ChargeStep)과 밀려나는 이동을 AddDisplacement로 넣는다.
+    /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴 닿을 파괴 가능한 물체를 부수고, 쓰러진 적과의 충돌을 끈다(지나간다).
+    /// 엠버에 CharacterController가 없으면 살피지 않는다.
     /// motor.SpeedMultiplier를 매 프레임 덮어쓴다. 다른 효과가 같은 값을 쓰려면 이 컴포넌트를 거쳐야 한다.
     /// 입력은 읽지 않는다(바깥이 UseSkill1/UseSkill2/UseUltimate를 부른다).
     /// 오브젝트 위치를 Unit.Position에 옮기는 일은 하지 않는다(판정은 Unit.Position으로 하므로 바깥이 맞춰야 한다).
@@ -33,7 +35,9 @@ namespace Game.Runtime
         public event Action<EmberKitDriver> KitChanged;
 
         private readonly List<Push> pushes = new List<Push>();
+        private readonly ChargeSweep sweep = new ChargeSweep();
         private UnitMotorDriver motor;
+        private CharacterController controller;
         private Func<Unit, UnitMotorDriver> findMotor;
 
         /// <param name="kit">엠버 스킬.</param>
@@ -45,6 +49,7 @@ namespace Game.Runtime
             Release();
             Kit = kit ?? throw new ArgumentNullException(nameof(kit));
             motor = emberMotor ? emberMotor : throw new ArgumentNullException(nameof(emberMotor));
+            controller = motor.GetComponent<CharacterController>();
             findMotor = motorOf ?? throw new ArgumentNullException(nameof(motorOf));
             Kit.ChargePushed += OnChargePushed;
             KitChanged?.Invoke(this);
@@ -81,6 +86,9 @@ namespace Game.Runtime
             if (motor)
             {
                 motor.SpeedMultiplier = Kit.EffectiveMoveSpeedMultiplier;
+
+                // 옮기기 전에 살펴야 같은 프레임의 이동(UnitMotorDriver.Update)이 부서진 물체나 쓰러진 적에 막히지 않는다.
+                sweep.BeforeMove(Kit, controller);
                 motor.AddDisplacement(Kit.ChargeStep.ToUnity());
             }
 
@@ -150,8 +158,10 @@ namespace Game.Runtime
                 Kit.ChargePushed -= OnChargePushed;
             }
 
+            sweep.RestoreAll();
             Kit = null;
             motor = null;
+            controller = null;
             findMotor = null;
             pushes.Clear();
             return hadKit;

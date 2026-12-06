@@ -50,6 +50,13 @@ namespace Game.Runtime.Tests
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
+        public static void Set(Object target, string property, int value)
+        {
+            var serialized = new SerializedObject(target);
+            serialized.FindProperty(property).intValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         /// <summary>지금 남아 있는 prefab의 인스턴스들.</summary>
         public static List<GameObject> InstancesOf(GameObject prefab)
         {
