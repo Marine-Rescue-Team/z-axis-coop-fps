@@ -12,6 +12,7 @@ namespace Game.MatchFlow
     /// 재시작은 Match를 새로 만드는 것이다. 이전 Match는 버리고, 화면 쪽은 MatchCreated를 듣고 새 판에 다시 붙는다.
     /// 시간: LateUpdate에서 Match.Tick을 부르고, Match.Tick이 UnitRegistry.Tick(자동 부활, 부활 직후 무적)을 부른다.
     /// 판이 끝나면 Match.Tick은 아무 일도 하지 않는다.
+    /// 새 판마다 씬의 파괴 가능한 물체(켜져 있는 DestructibleLink 모두)를 새 Destructible로 되살린다(ResetNew).
     /// </summary>
     public sealed class MatchRunner : MonoBehaviour
     {
@@ -88,6 +89,12 @@ namespace Game.MatchFlow
             if (baseLink != null)
             {
                 baseLink.Bind(match.Base);
+            }
+
+            // 부서진 물체도 새 판에서는 처음 상태로 돌아온다. 물체는 씬에 놓기만 하면 되고 따로 등록하지 않는다.
+            foreach (var destructible in FindObjectsByType<DestructibleLink>(FindObjectsSortMode.None))
+            {
+                destructible.ResetNew();
             }
 
             match.Registry.SetRevivePoint(Team.Player, ToNumerics(playerRevivePoint));

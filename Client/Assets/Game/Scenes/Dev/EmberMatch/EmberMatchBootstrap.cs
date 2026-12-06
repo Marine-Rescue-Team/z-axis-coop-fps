@@ -12,6 +12,8 @@ namespace Game.Dev.EmberMatch
     /// 엠버 한 판 개발용 씬(#70)의 연결부. 플레이어(EmberPlayer)와 거점(GateLink)은 MatchRunner와 EmberPlayer가 잇고,
     /// 여기서는 표적만 잇는다. 새 판마다 표적을 처음 자리로 옮기고 그 판의 유닛 목록에 적 유닛을 만들어 잇는다.
     /// 표적은 쓰러지면 몇 초 뒤 제자리(쓰러진 자리)에서 되살아난다.
+    /// 적 표적은 붉은 사람 크기 캡슐(CharacterController와 UnitMotorDriver가 있어 돌진에 밀린다), 파괴 가능한 물체는 갈색 상자다(#77).
+    /// 상자(DestructibleLink)는 MatchRunner가 새 판마다 되살린다. 여기서는 목록에 보이기만 한다.
     /// 개발용 키: K 플레이어 쓰러뜨림, B 거점 체력 0, Enter 재시작, G 궁극기 게이지 가득(일반 공격 피해를 넣은 것으로 친다). 시험용 표시와 조준점을 OnGUI로 그린다.
     /// 맵, 적, 웨이브, HUD가 들어오면 이 씬에 붙이고 이 표시는 지운다.
     /// </summary>
@@ -33,6 +35,9 @@ namespace Game.Dev.EmberMatch
         private readonly List<TargetColorHandlers> colorHandlers = new List<TargetColorHandlers>();
         private readonly List<Vector3> targetStartPositions = new List<Vector3>();
 
+        // 목록 표시용. 씬의 파괴 가능한 물체를 이름 순으로 들고 있는다.
+        private readonly List<DestructibleLink> crates = new List<DestructibleLink>();
+
         private UnitLink playerLink;
         private PlayerWeapon weapon;
         private PlayerLook look;
@@ -52,6 +57,9 @@ namespace Game.Dev.EmberMatch
             {
                 targetStartPositions.Add(target.transform.position);
             }
+
+            crates.AddRange(FindObjectsByType<DestructibleLink>(FindObjectsSortMode.None));
+            crates.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
 
             // MatchRunner는 자기 Start에서 판을 만든다. 그보다 먼저 듣기 시작한다.
             runner.MatchCreated += OnMatchCreated;
@@ -230,7 +238,7 @@ namespace Game.Dev.EmberMatch
                 return;
             }
 
-            GUILayout.BeginArea(new Rect(10f, 10f, 620f, 700f), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(10f, 10f, 620f, 900f), GUI.skin.box);
             GUILayout.Label("WASD: move   Space: jump   Mouse: look   LMB: fire   R: reload");
             GUILayout.Label("LShift: horn charge   E: horn call   Q: frenzy (full gauge)");
             GUILayout.Label("Dev: K down player   B base HP to 0   G fill gauge   Enter restart   Esc unlock cursor"
@@ -296,8 +304,21 @@ namespace Game.Dev.EmberMatch
                     continue;
                 }
 
-                GUILayout.Label(target.name + "  HP " + targetUnit.CurrentHealth + " / " + targetUnit.MaxHealth
+                GUILayout.Label("Enemy  " + target.name + "  HP " + targetUnit.CurrentHealth + " / "
+                                + targetUnit.MaxHealth
                                 + (targetUnit.State == UnitLifeState.Downed ? "  DOWNED" : string.Empty));
+            }
+
+            foreach (var crate in crates)
+            {
+                var destructible = crate != null ? crate.Destructible : null;
+                if (destructible == null)
+                {
+                    continue;
+                }
+
+                GUILayout.Label("Crate(destructible)  " + crate.name + "  HP " + destructible.CurrentHealth + " / "
+                                + destructible.MaxHealth + (destructible.IsBroken ? "  BROKEN" : string.Empty));
             }
 
             GUILayout.EndArea();

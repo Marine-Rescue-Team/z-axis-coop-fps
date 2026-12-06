@@ -6,14 +6,15 @@ namespace Game.Core
 {
     /// <summary>
     /// 엠버의 전투 묶음(Hero)을 만들고 스킬 효과를 낸다.
-    /// 스킬 1 뿔 들이받기: 지속 시간 동안 정한 방향으로 돌진하며, 닿은 적을 한 번씩 밀어낸다(TryCharge로 쓴다).
+    /// 스킬 1 뿔 들이받기: 지속 시간 동안 정한 방향으로 돌진하며, 닿은 적을 한 번씩 돌진 방향으로 밀어낸다(TryCharge로 쓴다).
+    /// 닿은 파괴 가능한 물체는 돌진 공통 규칙(Breaker)으로 부수고 지나간다. 물체가 닿았는지는 바깥 계층이 알려 준다(ICharge).
     /// 스킬 2 방울 호령: 지속 시간 동안 반경 안 아군(엠버 포함)의 이동 속도와 재장전 속도를 올린다.
     /// 궁극기 붉은 코 폭주: 지속 시간 동안 엠버 무기의 피해와 연사를 올린다.
     /// 배율은 효과가 켜질 때 곱하고 꺼질 때 같은 값으로 나눈다.
     /// 시간은 EmberKit.Tick 한 곳으로만 흘린다(돌진 판정 후 Hero.Abilities.Tick을 부른다). Hero.Abilities.Tick을 따로 부르지 않는다.
     /// 실제 이동(돌진 이동, 밀려나는 이동)은 바깥 계층이 IsCharging, ChargeDirection, ChargePushed를 보고 한다.
     /// </summary>
-    public sealed class EmberKit
+    public sealed class EmberKit : ICharge
     {
         public Hero Hero { get; }
         public EmberKitDefinition Definition { get; }
@@ -41,7 +42,14 @@ namespace Game.Core
         public Vector3 ChargeStep { get; private set; }
 
         /// <summary>
-        /// 돌진이 적을 밀어냈다. (대상, 밀어낼 수평 변위 m). 한 번의 돌진에 대상마다 한 번만 올린다.
+        /// 뿔 들이받기가 닿은 파괴 가능한 물체를 부순다. 돌진 중이거나, 마지막 Tick에 돌진 이동이 있었으면(지속이 그 Tick에 끝나
+        /// 남은 만큼 움직이는 마지막 이동 포함) 부술 수 있다. 바깥 계층은 ChargeStep만큼 옮기기 전에 앞을 살펴 TryBreak를 부른다.
+        /// </summary>
+        public ChargeBreaker Breaker { get; }
+
+        /// <summary>
+        /// 돌진이 적을 밀어냈다. (대상, 밀어낼 수평 변위 m). 변위는 닿은 위치와 상관없이 ChargeDirection × PushDistance다.
+        /// 한 번의 돌진에 대상마다 한 번만 올린다.
         /// 실제로 옮기는 일(PushDuration 동안 나눠 밀기)은 듣는 쪽이 한다.
         /// </summary>
         public event Action<Unit, Vector3> ChargePushed;
@@ -67,6 +75,7 @@ namespace Game.Core
             var gauge = new UltimateGauge(registry, unit, definition.UltimateMax);
             this.registry = registry;
             charge = new Ability(definition.Charge);
+            Breaker = new ChargeBreaker(() => IsCharging || ChargeStep != Vector3.Zero);
             var hornCall = new Ability(definition.HornCall);
             var frenzy = new Ability(definition.Frenzy);
             var abilities = new AbilitySet(unit, gauge, charge, hornCall, frenzy, definition.SharedGap);
@@ -190,14 +199,9 @@ namespace Game.Core
 
         private void PushAndHit(Unit target)
         {
-            // 밀 방향: 엠버에서 대상으로 가는 수평 방향. 둘이 수평으로 겹쳐 방향이 없으면 돌진 방향.
+            // 밀 방향: 닿은 위치(앞, 옆, 뒤)와 상관없이 돌진 방향.
             var ember = Hero.Unit;
-            var away = target.Position - ember.Position;
-            away.Y = 0f;
-            var length = away.Length();
-            var direction = length > 1e-4f ? away / length : ChargeDirection;
-
-            ChargePushed?.Invoke(target, direction * Definition.PushDistance);
+            ChargePushed?.Invoke(target, ChargeDirection * Definition.PushDistance);
             if (Definition.ChargeDamage > 0)
             {
                 target.TakeDamage(new DamageInfo(Definition.ChargeDamage, DamageKind.Skill, ember));
