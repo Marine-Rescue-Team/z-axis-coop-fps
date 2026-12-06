@@ -10,7 +10,7 @@ namespace Game.Dev.EmberSkills
     /// <summary>
     /// 엠버 스킬 시험 씬(#28). 씬에는 이 컴포넌트 하나만 두고, 카메라, 바닥, 빛, 엠버, 표적, 아군은 실행할 때 만든다.
     /// WASD 이동(월드 기준, W = +Z), 마우스 왼쪽을 누르고 있으면 연사, R 재장전,
-    /// 1 뿔 들이받기(카메라 정면), 2 방울 호령, Q 붉은 코 폭주.
+    /// Left Shift 뿔 들이받기(카메라 정면), E 방울 호령, Q 붉은 코 폭주.
     /// 개발용: G 게이지 가득, F 아군을 반경 안/밖으로 옮기기, K 아군 쓰러뜨리기/되살리기, B 엠버 쓰러뜨리기/되살리기.
     /// 엠버와 적 표적은 UnitMotorDriver(CharacterController)로 움직인다. 아군은 움직이지 않는다.
     /// 스킬 시간은 EmberKitDriver가 흘린다. 이 부트스트랩은 kit.Tick을 부르지 않는다.
@@ -154,12 +154,12 @@ namespace Game.Dev.EmberSkills
                 ember.Attack.StartReload();
             }
 
-            if (keyboard.digit1Key.wasPressedThisFrame)
+            if (keyboard.leftShiftKey.wasPressedThisFrame)
             {
                 lastResult = "Charge: " + (kitDriver.UseSkill1(viewCamera.transform.forward) ? "used" : "blocked");
             }
 
-            if (keyboard.digit2Key.wasPressedThisFrame)
+            if (keyboard.eKey.wasPressedThisFrame)
             {
                 lastResult = "Horn call: " + (kitDriver.UseSkill2() ? "used" : "blocked");
             }
@@ -242,14 +242,14 @@ namespace Game.Dev.EmberSkills
 
             var abilities = ember.Abilities;
             GUILayout.BeginArea(new Rect(10f, 10f, 560f, 640f), GUI.skin.box);
-            GUILayout.Label("WASD: move   Hold LMB: fire   R: reload   1: charge   2: horn call   Q: frenzy");
+            GUILayout.Label("WASD: move   Hold LMB: fire   R: reload   LShift: charge   E: horn call   Q: frenzy");
             GUILayout.Label("Dev: G fill gauge   F ally near/far   K ally down/up   B ember down/up");
             GUILayout.Label("Gauge: " + ember.Gauge.Current + " / " + ember.Gauge.Max
                             + (ember.Gauge.ChargeBlocked ? "   (blocked)" : string.Empty));
             GUILayout.Label("Shared gap: " + abilities.SharedGapRemaining.ToString("0.00") + " / "
                             + abilities.SharedGap.ToString("0.00"));
-            AbilityLabel("Charge (1)", abilities, AbilitySlot.Skill1);
-            AbilityLabel("Horn call (2)", abilities, AbilitySlot.Skill2);
+            AbilityLabel("Charge (LShift)", abilities, AbilitySlot.Skill1);
+            AbilityLabel("Horn call (E)", abilities, AbilitySlot.Skill2);
             AbilityLabel("Frenzy (Q)", abilities, AbilitySlot.Ultimate);
             GUILayout.Label("Charging: " + (kit.IsCharging ? "YES" : "no")
                             + "   direction (" + kit.ChargeDirection.X.ToString("0.00") + ", "

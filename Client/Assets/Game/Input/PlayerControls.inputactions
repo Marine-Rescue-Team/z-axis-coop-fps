@@ -225,7 +225,7 @@
                 {
                     "name": "",
                     "id": "dc71e87e-617b-4165-9b6b-16c51aa3e5ea",
-                    "path": "<Keyboard>/1",
+                    "path": "<Keyboard>/leftShift",
                     "interactions": "",
                     "processors": "",
                     "groups": ";Keyboard&Mouse",
@@ -236,7 +236,7 @@
                 {
                     "name": "",
                     "id": "1334e179-f1b5-40bd-9fcb-20a471b54c5b",
-                    "path": "<Keyboard>/2",
+                    "path": "<Keyboard>/e",
                     "interactions": "",
                     "processors": "",
                     "groups": ";Keyboard&Mouse",
