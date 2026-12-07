@@ -13,6 +13,9 @@ namespace Game.Core
     /// 스킬 2 방울 호령: 지속 시간 동안 반경 안 아군(엠버 포함)의 이동 속도와 재장전 속도를 올린다.
     /// 궁극기 붉은 코 폭주: 지속 시간 동안 엠버 무기의 피해와 연사를 올리고, 쏴도 탄창의 탄을 쓰지 않는다.
     /// 배율은 효과가 켜질 때 곱하고 꺼질 때 같은 값으로 나눈다. 탄을 쓰지 않는 효과(Attack.AmmoFreeCount)도 켜질 때 1 올리고 꺼질 때 1 내린다.
+    /// 호령과 폭주가 대상에게 거는 효과는 대상 유닛의 효과(Unit.AddEffect)로 등록해 되돌린다. 대상이 쓰러지거나 빠지면 그 대상의 효과만
+    /// 바로 끝나고(기획서: 쓰러지면 본인에게 걸린 효과는 모두 사라짐), 뒤에 지속 시간이 끝나도 다시 나누지 않는다.
+    /// 폭주는 엠버 자신에게만 거는 효과라 효과가 끝나면 궁극기도 끝난다(Ended). 호령은 남은 대상이 있어도 지속 시간까지 켜져 있다.
     /// 시간은 EmberKit.Tick 한 곳으로만 흘린다(돌진 판정 후 Hero.Abilities.Tick을 부른다). Hero.Abilities.Tick을 따로 부르지 않는다.
     /// 실제 이동(돌진 이동, 밀려나는 이동)은 바깥 계층이 IsCharging, ChargeDirection, ChargePushed를 보고 한다.
     /// </summary>
@@ -21,7 +24,10 @@ namespace Game.Core
         public Hero Hero { get; }
         public EmberKitDefinition Definition { get; }
 
-        /// <summary>지금 켜진 방울 호령의 대상. 켜질 때 정하고, 꺼질 때 이 대상만 되돌린 뒤 비운다.</summary>
+        /// <summary>
+        /// 지금 방울 호령 효과를 받고 있는 대상. 켜질 때 정하고, 꺼질 때 남은 대상을 되돌린 뒤 비운다.
+        /// 도중에 쓰러지거나 빠진 대상은 그때 되돌리고 뺀다.
+        /// </summary>
         public IReadOnlyList<Hero> HornCallTargets => hornCallTargets;
 
         /// <summary>돌진 중인지. 돌진 Ability의 효과가 켜져 있는 동안이다.</summary>
@@ -70,7 +76,12 @@ namespace Game.Core
         private readonly UnitRegistry registry;
         private readonly Func<IEnumerable<Hero>> heroes;
         private readonly List<Hero> hornCallTargets = new List<Hero>();
+
+        // hornCallTargets와 같은 순서로, 각 대상에게 건 효과.
+        private readonly List<UnitEffect> hornCallEffects = new List<UnitEffect>();
         private readonly Ability charge;
+        private readonly Ability frenzy;
+        private UnitEffect frenzyEffect;
         private readonly HashSet<Unit> chargePushed = new HashSet<Unit>();
         private readonly List<Unit> chargeCandidates = new List<Unit>();
         private Vector3 nextChargeDirection = Vector3.UnitZ;
@@ -91,7 +102,7 @@ namespace Game.Core
             charge = new Ability(definition.Charge);
             Breaker = new ChargeBreaker(() => IsCharging || chargeMoved, StopChargeAt);
             var hornCall = new Ability(definition.HornCall);
-            var frenzy = new Ability(definition.Frenzy);
+            frenzy = new Ability(definition.Frenzy);
             var abilities = new AbilitySet(unit, gauge, charge, hornCall, frenzy, definition.SharedGap);
             Hero = new Hero(unit, new Attack(unit, weapon), gauge, abilities);
 
@@ -101,10 +112,11 @@ namespace Game.Core
             unit.Downed += _ => charge.Cancel();
             unit.Removed += _ => charge.Cancel();
 
+            // 호령과 폭주의 효과는 대상 유닛의 효과로 걸어, 쓰러지거나 빠지면 Unit이 끝낸다.
             hornCall.Started += _ => StartHornCall();
             hornCall.Ended += _ => EndHornCall();
             frenzy.Started += _ => StartFrenzy();
-            frenzy.Ended += _ => EndFrenzy();
+            frenzy.Ended += _ => frenzyEffect?.End();
         }
 
         /// <summary>
@@ -267,10 +279,15 @@ namespace Game.Core
                 Hero.Gauge.ChargeBlocked = true;
                 frenzyBlockedGauge = true;
             }
+
+            frenzyEffect = Hero.Unit.AddEffect(EndFrenzy);
         }
 
+        // 폭주 효과를 되돌린다. 지속이 끝나 Ended에서 불리거나, 엠버가 쓰러지거나 빠져 Unit이 효과를 끝낼 때 한 번만 불린다.
+        // 쓰러져 끝난 경우 궁극기도 끝낸다(Ended). 재사용 대기는 그대로 흐르고 게이지는 건드리지 않는다.
         private void EndFrenzy()
         {
+            frenzyEffect = null;
             var attack = Hero.Attack;
             attack.DamageMultiplier /= Definition.FrenzyDamageMultiplier;
             attack.FireRateMultiplier /= Definition.FrenzyFireRateMultiplier;
@@ -280,11 +297,14 @@ namespace Game.Core
                 Hero.Gauge.ChargeBlocked = false;
                 frenzyBlockedGauge = false;
             }
+
+            frenzy.Cancel();
         }
 
         private void StartHornCall()
         {
             hornCallTargets.Clear();
+            hornCallEffects.Clear();
             AddHornCallTarget(Hero);
             foreach (var hero in heroes())
             {
@@ -295,19 +315,28 @@ namespace Game.Core
             {
                 target.MoveSpeedMultiplier *= Definition.HornCallMoveSpeedMultiplier;
                 target.Attack.ReloadSpeedMultiplier *= Definition.HornCallReloadSpeedMultiplier;
+                hornCallEffects.Add(target.Unit.AddEffect(() => EndHornCallOn(target)));
             }
         }
 
         private void EndHornCall()
         {
-            // 도중에 쓰러지거나 멀어진 대상도 켤 때 올린 만큼 그대로 되돌린다.
-            foreach (var target in hornCallTargets)
+            // 남은 대상(도중에 멀어진 대상 포함)을 켤 때 올린 만큼 되돌린다. 쓰러지거나 빠진 대상은 이미 되돌리고 뺐다.
+            while (hornCallEffects.Count > 0)
             {
-                target.MoveSpeedMultiplier /= Definition.HornCallMoveSpeedMultiplier;
-                target.Attack.ReloadSpeedMultiplier /= Definition.HornCallReloadSpeedMultiplier;
+                hornCallEffects[hornCallEffects.Count - 1].End();
             }
+        }
 
-            hornCallTargets.Clear();
+        // 대상 하나의 호령 효과를 되돌리고 대상에서 뺀다. 그 대상의 UnitEffect가 끝날 때 한 번만 불린다.
+        // 목록에서 먼저 빼므로, 되돌리다 예외가 나도 EndHornCall의 반복은 끝난다.
+        private void EndHornCallOn(Hero target)
+        {
+            var index = hornCallTargets.IndexOf(target);
+            hornCallTargets.RemoveAt(index);
+            hornCallEffects.RemoveAt(index);
+            target.MoveSpeedMultiplier /= Definition.HornCallMoveSpeedMultiplier;
+            target.Attack.ReloadSpeedMultiplier /= Definition.HornCallReloadSpeedMultiplier;
         }
 
         private void AddHornCallTarget(Hero hero)

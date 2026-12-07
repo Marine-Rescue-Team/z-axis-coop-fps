@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 
 namespace Game.Core
 {
@@ -41,6 +43,10 @@ namespace Game.Core
         public event Action<Unit> Revived;
         public event Action<Unit> Removed;
 
+        /// <summary>지금 걸려 있는 효과의 수(UnitEffect).</summary>
+        public int EffectCount => effects.Count;
+
+        private readonly List<UnitEffect> effects = new List<UnitEffect>();
         private int downedCount;
 
         internal Unit(int id, Team team, UnitDefinition definition, Vector3 position)
@@ -95,11 +101,26 @@ namespace Game.Core
                 return;
             }
 
-            Downed?.Invoke(this);
-
-            if (Definition.RemoveOnDowned && State == UnitLifeState.Downed)
+            // 기획서: 쓰러지면 본인에게 걸려 있던 효과는 모두 사라진다. Downed를 듣는 쪽은 효과가 끝난 상태를 본다.
+            // 효과를 되돌리다 예외가 나도 쓰러짐 처리는 끝내고, 그 첫 예외를 마지막에 호출자에게 던진다.
+            var effectException = EndAllEffects();
+            try
             {
-                Remove();
+                Downed?.Invoke(this);
+
+                if (Definition.RemoveOnDowned && State == UnitLifeState.Downed)
+                {
+                    Remove();
+                }
+            }
+            catch (Exception) when (effectException != null)
+            {
+                // 첫 예외(효과)를 지키기 위해 이 예외는 버린다. 효과 예외가 없으면 걸러지지 않고 그대로 호출자에게 간다.
+            }
+
+            if (effectException != null)
+            {
+                ExceptionDispatchInfo.Capture(effectException).Throw();
             }
         }
 
@@ -142,7 +163,70 @@ namespace Game.Core
             }
 
             IsRemoved = true;
-            Removed?.Invoke(this);
+
+            // 효과를 되돌리다 예외가 나도 Removed는 올리고, 그 첫 예외를 마지막에 호출자에게 던진다.
+            var effectException = EndAllEffects();
+            try
+            {
+                Removed?.Invoke(this);
+            }
+            catch (Exception) when (effectException != null)
+            {
+                // 첫 예외(효과)를 지키기 위해 이 예외는 버린다.
+            }
+
+            if (effectException != null)
+            {
+                ExceptionDispatchInfo.Capture(effectException).Throw();
+            }
+        }
+
+        /// <summary>
+        /// 이 유닛에게 효과를 건다. end는 효과를 되돌리는 동작이고, 효과는 이미 낸 상태여야 한다.
+        /// 효과는 돌려받은 UnitEffect.End로 끝내며, 유닛이 쓰러지거나 빠지면 Downed, Removed를 올리기 전에 모두 끝난다.
+        /// 쓰러졌거나 빠진 유닛에는 걸 수 없다(InvalidOperationException). 거는 쪽이 먼저 살아 있는지 본다.
+        /// </summary>
+        public UnitEffect AddEffect(Action end)
+        {
+            if (end == null)
+            {
+                throw new ArgumentNullException(nameof(end));
+            }
+
+            if (State != UnitLifeState.Alive || IsRemoved)
+            {
+                throw new InvalidOperationException("쓰러졌거나 빠진 유닛에는 효과를 걸 수 없다.");
+            }
+
+            var effect = new UnitEffect(this, end);
+            effects.Add(effect);
+            return effect;
+        }
+
+        internal void ForgetEffect(UnitEffect effect)
+        {
+            effects.Remove(effect);
+        }
+
+        // 걸린 효과를 모두 끝낸다. 되돌리는 동작이 예외를 던져도 나머지를 끝내고, 첫 예외를 돌려준다(없으면 null).
+        private Exception EndAllEffects()
+        {
+            Exception firstException = null;
+
+            // End는 되돌리는 동작을 부르기 전에 목록에서 스스로 빠지므로, 예외가 나도 반복은 끝난다.
+            while (effects.Count > 0)
+            {
+                try
+                {
+                    effects[effects.Count - 1].End();
+                }
+                catch (Exception exception)
+                {
+                    firstException ??= exception;
+                }
+            }
+
+            return firstException;
         }
     }
 }

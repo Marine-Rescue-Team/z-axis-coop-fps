@@ -83,14 +83,14 @@ namespace Game.Core.Tests
         /// <summary>기획서에 없는 임시 값(벽에 막혀 돌진이 끝나는 각도).</summary>
         public const float ChargeWallStopAngle = 45f;
 
-        /// <summary>엠버 스킬: 기획서 v0.9.1 수치. 공용 간격, 폭주 중 게이지 충전, 돌진 피해만 바꿀 수 있다.</summary>
+        /// <summary>엠버 스킬: 기획서 v0.9.1 수치. 공용 간격, 폭주 중 게이지 충전, 돌진 피해, 폭주 재사용 대기만 바꿀 수 있다.</summary>
         public static EmberKitDefinition EmberKit(float sharedGap = EmberSharedGap, bool frenzyChargesGauge = false,
-            int chargeDamage = ChargeDamage)
+            int chargeDamage = ChargeDamage, float frenzyCooldown = FrenzyCooldown)
         {
             return new EmberKitDefinition(EmberUltimateMax, sharedGap,
                 new AbilityDefinition(ChargeCooldown, ChargeDuration), ChargeSpeed, ChargeHitRadius, PushDistance,
                 PushDuration, chargeDamage,
-                new AbilityDefinition(FrenzyCooldown, FrenzyDuration), FrenzyDamageMultiplier,
+                new AbilityDefinition(frenzyCooldown, FrenzyDuration), FrenzyDamageMultiplier,
                 FrenzyFireRateMultiplier, frenzyChargesGauge,
                 new AbilityDefinition(HornCallCooldown, HornCallDuration), HornCallMoveSpeedMultiplier,
                 HornCallReloadSpeedMultiplier, HornCallRadius, ChargeWallStopAngle);
