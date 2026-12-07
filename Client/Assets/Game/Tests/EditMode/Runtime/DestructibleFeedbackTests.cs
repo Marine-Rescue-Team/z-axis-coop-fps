@@ -104,6 +104,29 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void Respawn_ClearsAndListensToTheNewDestructible()
+        {
+            var feedback = CreateFeedback(out var link);
+            var damagedPrefab = objects.NewPrefab("CrateDamaged");
+            var brokenPrefab = objects.NewPrefab("CrateBroken");
+            FeedbackTestObjects.Set(feedback, "damagedPrefab", damagedPrefab);
+            FeedbackTestObjects.Set(feedback, "brokenPrefab", brokenPrefab);
+            link.ResetNew();
+            link.Destructible.TakeDamage(new DamageInfo(100, DamageKind.NormalAttack));
+            Assert.That(feedback.InstanceCount, Is.EqualTo(2));
+
+            link.Tick(DestructibleLink.DefaultRespawnDelay);
+
+            Assert.That(link.Destructible.IsBroken, Is.False);
+            Assert.That(feedback.InstanceCount, Is.Zero);
+
+            link.Destructible.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack));
+            Assert.That(FeedbackTestObjects.InstancesOf(damagedPrefab), Has.Count.EqualTo(1));
+            link.Destructible.Break();
+            Assert.That(FeedbackTestObjects.InstancesOf(brokenPrefab), Has.Count.EqualTo(1));
+        }
+
+        [Test]
         public void Initialize_AlreadyBound_Listens()
         {
             var gameObject = objects.NewGameObject("Crate");

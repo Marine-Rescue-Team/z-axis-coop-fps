@@ -13,7 +13,8 @@ namespace Game.Dev.EmberMatch
     /// 여기서는 표적만 잇는다. 새 판마다 표적을 처음 자리로 옮기고 그 판의 유닛 목록에 적 유닛을 만들어 잇는다.
     /// 표적은 쓰러지면 몇 초 뒤 제자리(쓰러진 자리)에서 되살아난다.
     /// 적 표적은 붉은 사람 크기 캡슐(CharacterController와 UnitMotorDriver가 있어 돌진에 밀린다), 파괴 가능한 물체는 갈색 상자다(#77).
-    /// 상자(DestructibleLink)는 MatchRunner가 새 판마다 되살린다. 여기서는 목록에 보이기만 한다.
+    /// 상자는 Prefabs/Crates/의 나무상자(WoodenCrate)와 선물 상자(GiftCrate) 프리팹이다(#97). 부서지면 5초 뒤 제자리에 다시 생기고(DestructibleLink),
+    /// 새 판마다 MatchRunner가 되살린다. 여기서는 목록에 체력과 재생성까지 남은 시간을 보이기만 한다.
     /// 개발용 키: K 플레이어 쓰러뜨림, B 거점 체력 0, Enter 재시작, G 궁극기 게이지 가득(일반 공격 피해를 넣은 것으로 친다). 시험용 표시와 조준점을 OnGUI로 그린다.
     /// 맵, 적, 웨이브, HUD가 들어오면 이 씬에 붙이고 이 표시는 지운다.
     /// </summary>
@@ -317,8 +318,12 @@ namespace Game.Dev.EmberMatch
                     continue;
                 }
 
+                var respawnText = !crate.IsRespawnPending ? string.Empty
+                    : crate.RespawnRemaining > 0f ? "  respawn in " + crate.RespawnRemaining.ToString("0.0") + "s"
+                    : "  respawn waiting (spot occupied)";
                 GUILayout.Label("Crate(destructible)  " + crate.name + "  HP " + destructible.CurrentHealth + " / "
-                                + destructible.MaxHealth + (destructible.IsBroken ? "  BROKEN" : string.Empty));
+                                + destructible.MaxHealth + (destructible.IsBroken ? "  BROKEN" : string.Empty)
+                                + respawnText);
             }
 
             GUILayout.EndArea();
