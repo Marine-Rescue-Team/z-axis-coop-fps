@@ -22,3 +22,4 @@
 1. 맨 위 오브젝트에 `UnitLink`, `CharacterController`, `UnitMotorDriver`를 단다. 셋이 다 있어야 돌진에 밀린다(밀리는 방향은 돌진 방향). 쓰러진 적은 밀리지 않고 돌진이 그대로 지나간다.
 2. 적의 `CharacterController`가 몸 콜라이더다. 높이·반경을 몸에 맞추고, 보이는 모델은 콜라이더 없는 자식으로 둔다.
 3. 적 표시는 `UnitFeedback`을 단다(`Feedback/README_UnitFeedback.md`). 유닛을 잇는 일(`UnitLink.Bind`)은 스폰하는 쪽이 한다.
+4. 머리 판정(머리 피해 배율)은 `README_HeadHitbox.md`대로 자식 `Head`에 콜라이더와 `HeadHitbox`를 단다.

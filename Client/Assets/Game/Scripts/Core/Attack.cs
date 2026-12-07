@@ -6,7 +6,8 @@ namespace Game.Core
     /// 유닛 하나가 가진 공격 하나의 진행 상태(발사 간격, 탄, 재장전). 플레이어 무기와 적 공격이 같이 쓴다.
     /// 시간은 Tick으로만 흐른다.
     /// 누구를 맞혔는지(판정)는 호출하는 쪽이 정하고, 이 클래스는 쏠 수 있는지와 피해를 얼마나 줄지만 정한다.
-    /// 흐름: <c>if (attack.TryFire()) { /* 판정 */ attack.ApplyHit(target, distance); }</c>
+    /// 흐름: <c>if (attack.TryFire()) { /* LastShotSpread로 방향을 흩뜨려 판정 */ attack.ApplyHit(target, distance, zone); }</c>
+    /// 탄 퍼짐(Definition.Spread)의 크기도 여기서 진행하고, 그 각도 안에서 실제 방향을 고르는 일은 판정하는 쪽이 한다.
     /// </summary>
     public sealed class Attack
     {
@@ -17,6 +18,15 @@ namespace Game.Core
         public int Ammo { get; private set; }
 
         public bool IsReloading { get; private set; }
+
+        /// <summary>다음 발이 쓸 탄 퍼짐, 도(조준선에서 벗어날 수 있는 최대 각도). 퍼짐이 없는 공격이면 늘 0.</summary>
+        public float CurrentSpread { get; private set; }
+
+        /// <summary>
+        /// 마지막으로 성공한 TryFire가 쓴 탄 퍼짐, 도. 그 발을 쏘기 전의 CurrentSpread다(첫 발은 0).
+        /// 판정하는 쪽은 TryFire가 true를 돌려준 직후 이 각도 안에서 방향을 고른다. 아직 쏘지 않았으면 0.
+        /// </summary>
+        public float LastShotSpread { get; private set; }
 
         /// <summary>피해 배율. 기본 1, 0 초과.</summary>
         public float DamageMultiplier
@@ -81,6 +91,9 @@ namespace Game.Core
         private float cooldownRemaining;
         private float reloadRemaining;
 
+        // 마지막 발 뒤 흐른 시간, 초. 퍼짐이 남아 있는 동안만 센다(회복 시작 시점을 정하는 데만 쓴다).
+        private float timeSinceLastShot;
+
         public Attack(Unit owner, AttackDefinition definition)
         {
             Owner = owner ?? throw new ArgumentNullException(nameof(owner));
@@ -113,6 +126,7 @@ namespace Game.Core
                 Ammo--;
             }
 
+            AdvanceSpreadOnShot();
             Fired?.Invoke(this);
             return true;
         }
@@ -135,8 +149,8 @@ namespace Game.Core
         }
 
         /// <summary>
-        /// 시간을 흘려 발사 간격과 재장전을 진행한다. 0 이하나 NaN은 무시한다.
-        /// 재장전은 주인이 쓰러져도 멈추지 않는다.
+        /// 시간을 흘려 발사 간격, 재장전, 탄 퍼짐 회복을 진행한다. 0 이하나 NaN은 무시한다.
+        /// 재장전과 퍼짐 회복은 주인이 쓰러져도 멈추지 않는다.
         /// </summary>
         public void Tick(float deltaTime)
         {
@@ -152,6 +166,8 @@ namespace Game.Core
                 cooldownRemaining = Math.Max(cooldownRemaining - deltaTime, -CurrentFireInterval);
             }
 
+            RecoverSpread(deltaTime);
+
             if (IsReloading)
             {
                 reloadRemaining -= deltaTime;
@@ -166,12 +182,22 @@ namespace Game.Core
         }
 
         /// <summary>
-        /// 판정 결과를 받아 피해를 준다. 피해 정보는 (Damage × DamageMultiplier, NormalAttack, Owner)이다.
-        /// distance는 주인에서 명중 지점(범위 공격이면 터진 지점)까지의 거리, m.
+        /// 몸(HitZone.Body)을 맞힌 것으로 피해를 준다. ApplyHit(target, distance, HitZone.Body)와 같다.
+        /// 범위 공격처럼 부위가 없는 공격은 이것을 쓴다. 머리 배율은 부위를 가린 판정만 ApplyHit(…, HitZone.Head)로 받는다.
+        /// </summary>
+        public AttackHitResult ApplyHit(IDamageable target, float distance)
+        {
+            return ApplyHit(target, distance, HitZone.Body);
+        }
+
+        /// <summary>
+        /// 판정 결과를 받아 피해를 준다. 피해 정보는 (실제 피해, NormalAttack, Owner)이다. 실제 피해는 ScaledDamage 참고.
+        /// distance는 주인에서 명중 지점(범위 공격이면 터진 지점)까지의 거리, m. 사거리 검사와 거리별 피해 감소에 쓴다.
+        /// zone은 맞은 부위. Head면 Definition.HeadshotMultiplier를 곱한다.
         /// 발사 간격, 탄, 주인의 상태는 보지 않는다. 투척물처럼 쏜 뒤 날아가서 맞는 공격은
         /// 맞는 순간 주인이 쓰러졌거나 다음 발사 간격 중일 수 있기 때문이다. 쏠 수 있는지는 TryFire가 정한다.
         /// </summary>
-        public AttackHitResult ApplyHit(IDamageable target, float distance)
+        public AttackHitResult ApplyHit(IDamageable target, float distance, HitZone zone)
         {
             if (target == null)
             {
@@ -194,19 +220,24 @@ namespace Game.Core
                 return AttackHitResult.OutOfRange;
             }
 
-            target.TakeDamage(new DamageInfo(ScaledDamage(), DamageKind.NormalAttack, Owner));
+            target.TakeDamage(new DamageInfo(ScaledDamage(zone, distance), DamageKind.NormalAttack, Owner));
             return AttackHitResult.Applied;
         }
 
         /// <summary>
-        /// 실제로 줄 피해. Damage × DamageMultiplier를 반올림한다(.5는 올림). 1보다 작으면 1.
+        /// 실제로 줄 피해. Damage × DamageMultiplier × 부위 배율 × 거리 배율을 모두 곱한 뒤 한 번만 반올림한다(.5는 올림). 1보다 작으면 1.
+        /// 배율마다 반올림하면 곱하는 순서에 따라 값이 달라지고(15 × 1.3 = 19.5 → 20, × 1.5 = 30 이지만 한 번에 하면 29.25 → 29) 오차가 쌓인다.
         /// 배율이 곱해진 피해의 반올림 규칙은 여기 한 곳에만 둔다.
         /// </summary>
-        private int ScaledDamage()
+        private int ScaledDamage(HitZone zone, float distance)
         {
+            var zoneMultiplier = zone == HitZone.Head ? Definition.HeadshotMultiplier : 1f;
+            var falloffMultiplier = Definition.Falloff != null ? Definition.Falloff.MultiplierAt(distance) : 1f;
+
             // 아주 큰 배율은 먼저 double로 걸러낸다. 배율은 유한한 양수면 다 받으므로(1e30 등) 그대로 decimal로 바꾸면
-            // 약 7.9e28을 넘을 때 OverflowException이 난다. Damage가 1 이상이라 곱이 int.MaxValue보다 작으면 배율도 decimal 범위 안이다.
-            if ((double)Definition.Damage * damageMultiplier >= int.MaxValue)
+            // 약 7.9e28을 넘을 때 OverflowException이 난다. 부위 배율은 0.0001~100, 거리 배율은 0.0001~1이고 Damage는 1 이상이라,
+            // 곱이 int.MaxValue보다 작으면 각 배율도 decimal 범위 안이다.
+            if ((double)Definition.Damage * damageMultiplier * zoneMultiplier * falloffMultiplier >= int.MaxValue)
             {
                 return int.MaxValue;
             }
@@ -215,7 +246,12 @@ namespace Game.Core
             // 소수 자리에서 반올림한 double도 0.29처럼 십진수로 정확히 나타낼 수 없어 50 × 0.29가 14.4999…가 된다.
             // 그래서 decimal로 계산한다. (decimal)float는 유효숫자 7자리로 바꾸므로 1.29999995f가 정확히 1.3이 되고,
             // 기획 배율은 소수 넷째 자리까지라 넷째 자리 반올림이 곱하고 나누며 쌓인 오차를 없앤다. 그러면 .5가 정확히 .5다.
-            var multiplier = Math.Round((decimal)damageMultiplier, 4);
+            // 배율 하나하나를 넷째 자리로 반올림한 뒤 decimal로 정확히 곱한다. 곱한 배율을 다시 넷째 자리로 자르지 않는다
+            // (1.3 × 0.75 = 0.975처럼 자릿수가 늘어도 그대로 둬야 15 × 1.3 × 0.75 = 14.625가 정확히 나온다).
+            // 거리 배율은 계산한 float라(48m에서 0.69999…) 이 반올림으로 기획 값(0.7)에 맞춰진다.
+            var multiplier = Math.Round((decimal)damageMultiplier, 4)
+                             * Math.Round((decimal)zoneMultiplier, 4)
+                             * Math.Round((decimal)falloffMultiplier, 4);
 
             // .5는 0에서 먼 쪽으로 올린다(기본값인 은행가 반올림이면 4.5가 4, 12.5가 12가 된다).
             var scaled = Math.Round(Definition.Damage * multiplier, MidpointRounding.AwayFromZero);
@@ -228,6 +264,38 @@ namespace Game.Core
             }
 
             return Math.Max(1, (int)scaled);
+        }
+
+        // 쏜 발은 쏘기 전의 퍼짐을 쓰고(첫 발 0도), 그 뒤에 한 발만큼 커진다.
+        private void AdvanceSpreadOnShot()
+        {
+            LastShotSpread = CurrentSpread;
+            var spread = Definition.Spread;
+            if (spread == null)
+            {
+                return;
+            }
+
+            CurrentSpread = Math.Min(spread.Max, CurrentSpread + spread.PerShot);
+            timeSinceLastShot = 0f;
+        }
+
+        // 마지막 발에서 RecoveryDelay가 지난 시간만큼만 줄인다. 한 Tick이 그 경계에 걸쳐도 넘은 부분만 회복에 쓴다.
+        private void RecoverSpread(float deltaTime)
+        {
+            var spread = Definition.Spread;
+            if (spread == null || CurrentSpread <= 0f)
+            {
+                return;
+            }
+
+            var before = timeSinceLastShot;
+            timeSinceLastShot += deltaTime;
+            var recovering = timeSinceLastShot - Math.Max(before, spread.RecoveryDelay);
+            if (recovering > 0f)
+            {
+                CurrentSpread = Math.Max(0f, CurrentSpread - spread.RecoveryRate * recovering);
+            }
         }
 
         private static float CheckMultiplier(float value)
