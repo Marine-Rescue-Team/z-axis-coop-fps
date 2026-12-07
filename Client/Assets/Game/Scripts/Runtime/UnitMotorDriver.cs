@@ -52,6 +52,9 @@ namespace Game.Runtime
         /// <summary>상태 효과용 최고 속도 배율. 기본 1.</summary>
         public float SpeedMultiplier { get; set; } = 1f;
 
+        /// <summary>true인 동안 이동 의도의 점프를 무시한다(엠버의 돌진 중 등). 기본 false.</summary>
+        public bool JumpBlocked { get; set; }
+
         public Vector3 Velocity => state.Velocity.ToUnity();
 
         public bool IsGrounded => state.IsGrounded;
@@ -137,7 +140,8 @@ namespace Game.Runtime
 
             // 앉아 있을 때만 머리 위를 살핀다. 서 있으면 볼 필요가 없다.
             var canStand = !state.IsCrouched || HasHeadroom();
-            state = UnitMotor.Step(state, intent, settings, new GroundInfo(controller.isGrounded, canStand), dt,
+            var stepIntent = JumpBlocked ? new MoveIntent(intent.Direction, false, intent.Crouch) : intent;
+            state = UnitMotor.Step(state, stepIntent, settings, new GroundInfo(controller.isGrounded, canStand), dt,
                 SpeedMultiplier);
             ApplyCrouchShape(state.IsCrouched);
 

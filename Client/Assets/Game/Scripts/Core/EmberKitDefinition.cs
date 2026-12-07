@@ -31,6 +31,12 @@ namespace Game.Core
         /// <summary>돌진에 맞은 적에게 주는 피해(스킬 피해). 0이면 주지 않는다. 0 이상.</summary>
         public int ChargeDamage { get; }
 
+        /// <summary>
+        /// 돌진이 벽에 막혀 끝나는 각도, 도. 0~90. 돌진 방향과 벽면이 마주 보는 각도가 이 이하일 때 끝난다(ChargeWallRule).
+        /// 기획서에 없는 임시 값이다. 기본 45.
+        /// </summary>
+        public float ChargeWallStopAngle { get; }
+
         /// <summary>붉은 코 폭주(궁극기)의 재사용 대기와 지속 시간.</summary>
         public AbilityDefinition Frenzy { get; }
 
@@ -61,7 +67,7 @@ namespace Game.Core
             AbilityDefinition frenzy, float frenzyDamageMultiplier, float frenzyFireRateMultiplier,
             bool frenzyChargesGauge,
             AbilityDefinition hornCall, float hornCallMoveSpeedMultiplier, float hornCallReloadSpeedMultiplier,
-            float hornCallRadius)
+            float hornCallRadius, float chargeWallStopAngle = 45f)
         {
             if (ultimateMax < 1)
             {
@@ -91,6 +97,12 @@ namespace Game.Core
             HornCallReloadSpeedMultiplier = CheckPositive(hornCallReloadSpeedMultiplier,
                 nameof(hornCallReloadSpeedMultiplier));
             HornCallRadius = CheckNonNegative(hornCallRadius, nameof(hornCallRadius));
+            if (!(chargeWallStopAngle >= 0f && chargeWallStopAngle <= 90f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(chargeWallStopAngle));
+            }
+
+            ChargeWallStopAngle = chargeWallStopAngle;
         }
 
         private static float CheckPositive(float value, string name)

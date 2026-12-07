@@ -397,22 +397,109 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void Breaker_DuringCharge_BreaksManyRegardlessOfHealth_GaugeUnchanged()
+        public void Breaker_DuringCharge_BreaksCrate_EmberStopsWhereItTouched()
         {
             var kit = Kit();
-            var first = new Destructible(10000);
-            var second = new Destructible(50);
+            var crate = new Destructible(10000);
+            var ended = 0;
+            kit.Hero.Abilities.Get(AbilitySlot.Skill1).Ended += _ => ended++;
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.1f);
+            Assert.AreEqual(TestDefinitions.ChargeSpeed * 0.1f, kit.ChargeStep.Length(), 1e-5f);
+
+            Assert.IsTrue(kit.Breaker.TryBreak(crate, 0.5f));
+
+            // 체력과 상관없이 부서지고, 돌진은 바로 끝나며 이번 이동은 닿은 자리(0.5m)까지만 간다.
+            Assert.IsTrue(crate.IsBroken);
+            Assert.IsFalse(kit.IsCharging);
+            Assert.AreEqual(1, ended);
+            AssertVector(new Vector3(0, 0, 0.5f), kit.ChargeStep);
+            Assert.AreEqual(1f, kit.EffectiveMoveSpeedMultiplier);
+
+            // 닿은 자리까지 가는 이번 프레임의 마지막 이동 동안은 아직 뛸 수 없다.
+            Assert.IsFalse(kit.CanJump);
+            Assert.AreEqual(0, kit.Hero.Gauge.Current);
+
+            // 재사용 대기는 돌진을 시작할 때부터 그대로 흐른다(줄거나 다시 시작하지 않는다).
+            Assert.AreEqual(TestDefinitions.ChargeCooldown - 0.1f, ChargeCooldownRemaining(kit), 1e-5f);
+
+            // 다음 Tick부터 움직이지 않고 더 부수지도 않는다.
+            kit.Tick(0.1f);
+            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
+            Assert.IsTrue(kit.CanJump);
+            Assert.IsFalse(kit.Breaker.TryBreak(new Destructible(50), 0f));
+            Assert.AreEqual(TestDefinitions.ChargeCooldown - 0.2f, ChargeCooldownRemaining(kit), 1e-5f);
+        }
+
+        [Test]
+        public void Breaker_ManyCratesInSameSweep_BreaksAll_StopsAtNearest()
+        {
+            var kit = Kit();
+            var far = new Destructible(50);
+            var touching = new Destructible(50);
+            var middle = new Destructible(50);
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             kit.Tick(0.1f);
 
-            Assert.IsTrue(kit.Breaker.TryBreak(first));
-            Assert.IsTrue(kit.Breaker.TryBreak(second));
-            Assert.IsFalse(kit.Breaker.TryBreak(second));
+            // 첫 상자에서 돌진이 끝나도 같은 살핌의 다른 상자는 부술 수 있다. 처음부터 겹친 상자(거리 0)도 같다.
+            Assert.IsTrue(kit.Breaker.TryBreak(far, 1.2f));
+            Assert.IsTrue(kit.Breaker.TryBreak(touching, 0f));
+            Assert.IsTrue(kit.Breaker.TryBreak(middle, 0.8f));
 
-            Assert.IsTrue(first.IsBroken);
-            Assert.IsTrue(second.IsBroken);
+            Assert.IsTrue(far.IsBroken);
+            Assert.IsTrue(touching.IsBroken);
+            Assert.IsTrue(middle.IsBroken);
+            Assert.IsFalse(kit.IsCharging);
+            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
+        }
+
+        [Test]
+        public void Breaker_CrateBeyondThisStep_ChargeEndsAfterFullStep()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.1f);
+
+            Assert.IsTrue(kit.Breaker.TryBreak(new Destructible(50), 5f));
+
+            Assert.IsFalse(kit.IsCharging);
+            AssertVector(new Vector3(0, 0, TestDefinitions.ChargeSpeed * 0.1f), kit.ChargeStep);
+        }
+
+        [Test]
+        public void Breaker_AlreadyBrokenCrate_DoesNotStopCharge()
+        {
+            var kit = Kit();
+            var crate = new Destructible(50);
+            crate.Break();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.1f);
+
+            Assert.IsFalse(kit.Breaker.TryBreak(crate, 0f));
+
             Assert.IsTrue(kit.IsCharging);
-            Assert.AreEqual(0, kit.Hero.Gauge.Current);
+            AssertVector(new Vector3(0, 0, TestDefinitions.ChargeSpeed * 0.1f), kit.ChargeStep);
+        }
+
+        [Test]
+        public void AliveEnemiesHit_DoNotStopCharge_GoesFullDistance()
+        {
+            var kit = Kit();
+            Enemy(new Vector3(0, 0, 1));
+            Enemy(new Vector3(0, 0, 4));
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+
+            var total = Vector3.Zero;
+            for (var i = 0; i < 100 && kit.IsCharging; i++)
+            {
+                // 판정은 Unit.Position으로 하므로 엠버를 돌진만큼 옮긴다.
+                kit.Tick(0.05f);
+                total += kit.ChargeStep;
+                emberUnit.Position += kit.ChargeStep;
+            }
+
+            Assert.AreEqual(2, pushes.Count);
+            Assert.AreEqual(TestDefinitions.ChargeSpeed * TestDefinitions.ChargeDuration, total.Length(), 1e-4f);
         }
 
         [Test]
@@ -421,12 +508,12 @@ namespace Game.Core.Tests
             var kit = Kit();
             var crate = new Destructible(50);
 
-            Assert.IsFalse(kit.Breaker.TryBreak(crate));
+            Assert.IsFalse(kit.Breaker.TryBreak(crate, 0f));
 
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             kit.Tick(TestDefinitions.ChargeDuration);
             kit.Tick(0.1f);
-            Assert.IsFalse(kit.Breaker.TryBreak(crate));
+            Assert.IsFalse(kit.Breaker.TryBreak(crate, 0f));
             Assert.IsFalse(crate.IsBroken);
         }
 
@@ -442,7 +529,8 @@ namespace Game.Core.Tests
             Assert.IsFalse(kit.IsCharging);
             Assert.AreNotEqual(Vector3.Zero, kit.ChargeStep);
 
-            Assert.IsTrue(kit.Breaker.TryBreak(crate));
+            Assert.IsTrue(kit.Breaker.TryBreak(crate, 0.1f));
+            AssertVector(new Vector3(0, 0, 0.1f), kit.ChargeStep);
         }
 
         [Test]
@@ -454,8 +542,106 @@ namespace Game.Core.Tests
 
             Kill(emberUnit);
 
-            Assert.IsFalse(kit.Breaker.TryBreak(crate));
+            Assert.IsFalse(kit.Breaker.TryBreak(crate, 0f));
             Assert.IsFalse(crate.IsBroken);
+        }
+
+        // ---- 벽 (임시 규칙) ----
+
+        [Test]
+        public void Wall_HeadOn_EndsCharge_CooldownKeepsRunning()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.1f);
+
+            Assert.IsTrue(kit.TryStopAtWall(new Vector3(0, 0, -1)));
+
+            Assert.IsFalse(kit.IsCharging);
+            Assert.IsFalse(kit.CanJump);
+            Assert.AreEqual(TestDefinitions.ChargeCooldown - 0.1f, ChargeCooldownRemaining(kit), 1e-5f);
+            kit.Tick(0.1f);
+            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
+            Assert.IsTrue(kit.CanJump);
+            Assert.IsFalse(kit.TryStopAtWall(new Vector3(0, 0, -1)));
+        }
+
+        [Test]
+        public void Wall_NotCharging_DoesNothing()
+        {
+            var kit = Kit();
+
+            Assert.IsFalse(kit.TryStopAtWall(new Vector3(0, 0, -1)));
+            Assert.IsTrue(kit.Hero.Abilities.Get(AbilitySlot.Skill1).IsReady);
+        }
+
+        [TestCase(0f, 0f, -1f, true, TestName = "Wall_HeadOn")]
+        [TestCase(-1f, 0f, -1f, true, TestName = "Wall_45DegreesExactly")]
+        [TestCase(0f, 0.5f, -0.866f, true, TestName = "Wall_SteepSlopeHeadOn")]
+        [TestCase(-1.0355f, 0f, -1f, false, TestName = "Wall_46Degrees_Glancing")]
+        [TestCase(-1f, 0f, -0.2f, false, TestName = "Wall_ShallowGlancing")]
+        [TestCase(-1f, 0f, 0f, false, TestName = "Wall_Parallel")]
+        [TestCase(0f, 0f, 1f, false, TestName = "Wall_Behind")]
+        [TestCase(0f, 1f, 0f, false, TestName = "Floor")]
+        [TestCase(0f, 0.8f, -0.6f, false, TestName = "WalkableSlopeHeadOn")]
+        [TestCase(0f, -1f, 0f, false, TestName = "Ceiling")]
+        [TestCase(0f, -0.8f, -0.6f, false, TestName = "SlopedCeiling")]
+        [TestCase(0f, 0f, 0f, false, TestName = "ZeroNormal")]
+        [TestCase(float.NaN, 0f, -1f, false, TestName = "NaNNormal")]
+        public void WallRule_DefaultAngle(float x, float y, float z, bool expected)
+        {
+            Assert.AreEqual(expected, ChargeWallRule.IsBlockedHeadOn(Vector3.UnitZ, new Vector3(x, y, z),
+                TestDefinitions.ChargeWallStopAngle));
+
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            Assert.AreEqual(expected, kit.TryStopAtWall(new Vector3(x, y, z)));
+            Assert.AreEqual(!expected, kit.IsCharging);
+        }
+
+        [Test]
+        public void WallRule_UsesAngleAndDirection()
+        {
+            // 돌진 방향 (1,0,1)에 대해 정면인 면은 법선 (-1,0,-1). 높이(Y)는 방향에서 버린다.
+            var direction = new Vector3(1, 3, 1);
+            Assert.IsTrue(ChargeWallRule.IsBlockedHeadOn(direction, new Vector3(-1, 0, -1), 0f));
+            Assert.IsTrue(ChargeWallRule.IsBlockedHeadOn(direction, new Vector3(0, 0, -1), 45f));
+            Assert.IsFalse(ChargeWallRule.IsBlockedHeadOn(direction, new Vector3(0, 0, -1), 30f));
+            Assert.IsTrue(ChargeWallRule.IsBlockedHeadOn(direction, new Vector3(1, 0, -1.01f), 90f));
+            Assert.IsFalse(ChargeWallRule.IsBlockedHeadOn(direction, new Vector3(1, 0, -1), 90f));
+            Assert.IsFalse(ChargeWallRule.IsBlockedHeadOn(Vector3.UnitY, new Vector3(0, 0, -1), 90f));
+        }
+
+        // ---- 점프 ----
+
+        [Test]
+        public void CanJump_FalseOnlyWhileCharging()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.CanJump);
+
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            Assert.IsFalse(kit.CanJump);
+            kit.Tick(0.2f);
+            Assert.IsFalse(kit.CanJump);
+
+            // 지속이 끝나는 Tick에도 남은 돌진 이동이 있어 그 프레임은 뛸 수 없다. 다음 Tick부터 뛸 수 있다.
+            kit.Tick(0.2f);
+            Assert.IsFalse(kit.IsCharging);
+            Assert.IsFalse(kit.CanJump);
+            kit.Tick(0.1f);
+            Assert.IsTrue(kit.CanJump);
+        }
+
+        [Test]
+        public void CanJump_TrueAfterEmberDownedDuringCharge()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+
+            Kill(emberUnit);
+
+            Assert.IsTrue(kit.CanJump);
         }
 
         // ---- 쓰러짐 ----

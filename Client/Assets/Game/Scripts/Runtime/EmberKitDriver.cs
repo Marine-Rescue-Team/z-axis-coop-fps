@@ -8,10 +8,12 @@ namespace Game.Runtime
     /// <summary>
     /// 엠버의 스킬(EmberKit)을 이동(UnitMotorDriver)에 잇는 얇은 연결부. 규칙은 EmberKit에 있다.
     /// 시간: 이 컴포넌트의 Update가 kit.Tick을 부르는 유일한 곳이다. 다른 곳에서 kit.Tick이나 Hero.Abilities.Tick을 부르지 않는다.
-    /// 매 프레임 motor.SpeedMultiplier를 kit.EffectiveMoveSpeedMultiplier로 맞추고, 돌진 이동(kit.ChargeStep)과 밀려나는 이동을 AddDisplacement로 넣는다.
-    /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴 닿을 파괴 가능한 물체를 부순다(쓰러진 적은 UnitLink가 늘 판정에서 빼 두어 그대로 지나간다).
+    /// 매 프레임 motor.SpeedMultiplier를 kit.EffectiveMoveSpeedMultiplier로, motor.JumpBlocked를 !kit.CanJump(돌진 중 점프 불가)로 맞추고,
+    /// 돌진 이동(kit.ChargeStep)과 밀려나는 이동을 AddDisplacement로 넣는다.
+    /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴, 닿을 파괴 가능한 물체를 부수고(돌진이 끝나고 엠버는 닿은 자리까지만 간다)
+    /// 정면으로 막아선 벽이 있으면 돌진을 끝낸다(쓰러진 적은 UnitLink가 늘 판정에서 빼 두어 그대로 지나간다).
     /// 엠버에 CharacterController가 없으면 살피지 않는다.
-    /// motor.SpeedMultiplier를 매 프레임 덮어쓴다. 다른 효과가 같은 값을 쓰려면 이 컴포넌트를 거쳐야 한다.
+    /// motor.SpeedMultiplier와 motor.JumpBlocked를 매 프레임 덮어쓴다. 다른 효과가 같은 값을 쓰려면 이 컴포넌트를 거쳐야 한다.
     /// 입력은 읽지 않는다(바깥이 UseSkill1/UseSkill2/UseUltimate를 부른다).
     /// 오브젝트 위치를 Unit.Position에 옮기는 일은 하지 않는다(판정은 Unit.Position으로 하므로 바깥이 맞춰야 한다).
     /// 이번 프레임에 넣은 이동이 같은 프레임에 반영되도록 UnitMotorDriver(기본 순서 0)보다 먼저 돈다.
@@ -76,20 +78,26 @@ namespace Game.Runtime
 
         private void Update()
         {
+            Step(Time.deltaTime);
+        }
+
+        /// <summary>한 프레임 진행한다. Update가 부른다. 테스트에서 직접 부를 수 있게 internal로 둔다.</summary>
+        internal void Step(float dt)
+        {
             if (Kit == null)
             {
                 return;
             }
 
-            var dt = Time.deltaTime;
             Kit.Tick(dt);
 
             if (motor)
             {
-                motor.SpeedMultiplier = Kit.EffectiveMoveSpeedMultiplier;
-
                 // 옮기기 전에 살펴야 같은 프레임의 이동(UnitMotorDriver.Update)이 부서진 물체에 막히지 않는다.
+                // 부수면 돌진이 여기서 끝나므로, 속도 배율과 점프는 살핀 뒤의 상태로 맞춘다.
                 sweep.BeforeMove(Kit, controller);
+                motor.SpeedMultiplier = Kit.EffectiveMoveSpeedMultiplier;
+                motor.JumpBlocked = !Kit.CanJump;
                 motor.AddDisplacement(Kit.ChargeStep.ToUnity());
             }
 
@@ -162,6 +170,11 @@ namespace Game.Runtime
             if (hadKit)
             {
                 Kit.ChargePushed -= OnChargePushed;
+            }
+
+            if (motor)
+            {
+                motor.JumpBlocked = false;
             }
 
             Kit = null;

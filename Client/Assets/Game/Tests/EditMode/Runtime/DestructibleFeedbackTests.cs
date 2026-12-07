@@ -60,7 +60,7 @@ namespace Game.Runtime.Tests
 
             var charged = new Destructible(50);
             link.Bind(charged);
-            new ChargeBreaker(() => true).TryBreak(charged);
+            new ChargeBreaker(() => true, _ => { }).TryBreak(charged, 0f);
 
             Assert.That(FeedbackTestObjects.InstancesOf(prefab), Has.Count.EqualTo(1));
             Assert.That(instance == null, Is.True);

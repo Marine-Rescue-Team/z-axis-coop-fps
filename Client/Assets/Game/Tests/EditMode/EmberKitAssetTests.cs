@@ -25,6 +25,7 @@ namespace Game.Core.Tests
                 serialized.FindProperty("pushDistance").floatValue = 3f;
                 serialized.FindProperty("pushDuration").floatValue = 0.5f;
                 serialized.FindProperty("chargeDamage").intValue = 20;
+                serialized.FindProperty("chargeWallStopAngle").floatValue = 30f;
                 serialized.FindProperty("frenzyCooldown").floatValue = 1f;
                 serialized.FindProperty("frenzyDuration").floatValue = 7f;
                 serialized.FindProperty("frenzyDamageMultiplier").floatValue = 1.1f;
@@ -48,6 +49,7 @@ namespace Game.Core.Tests
                 Assert.AreEqual(3f, definition.PushDistance);
                 Assert.AreEqual(0.5f, definition.PushDuration);
                 Assert.AreEqual(20, definition.ChargeDamage);
+                Assert.AreEqual(30f, definition.ChargeWallStopAngle);
                 Assert.AreEqual(1f, definition.Frenzy.Cooldown);
                 Assert.AreEqual(7f, definition.Frenzy.Duration);
                 Assert.AreEqual(1.1f, definition.FrenzyDamageMultiplier);
@@ -106,6 +108,7 @@ namespace Game.Core.Tests
             Assert.AreEqual(TestDefinitions.HornCallMoveSpeedMultiplier, definition.HornCallMoveSpeedMultiplier);
             Assert.AreEqual(TestDefinitions.HornCallReloadSpeedMultiplier, definition.HornCallReloadSpeedMultiplier);
             Assert.AreEqual(TestDefinitions.HornCallRadius, definition.HornCallRadius);
+            Assert.AreEqual(TestDefinitions.ChargeWallStopAngle, definition.ChargeWallStopAngle);
         }
     }
 }

@@ -21,6 +21,7 @@ MonoBehaviour:
   pushDistance: 3
   pushDuration: 0.25
   chargeDamage: 30
+  chargeWallStopAngle: 45
   frenzyCooldown: 0
   frenzyDuration: 8
   frenzyDamageMultiplier: 1.3

@@ -56,7 +56,7 @@ namespace Game.Runtime.Tests
             var link = CreateCrate(out var collider, out _, out _);
             link.ResetNew();
 
-            Assert.That(new ChargeBreaker(() => true).TryBreak(link.Destructible), Is.True);
+            Assert.That(new ChargeBreaker(() => true, _ => { }).TryBreak(link.Destructible, 0f), Is.True);
 
             Assert.That(collider.enabled, Is.False);
         }
