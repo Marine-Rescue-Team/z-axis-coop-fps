@@ -196,5 +196,89 @@ namespace Game.MatchFlow.Tests
             Assert.That(ember.GetComponent<UnitMotorDriver>().SpeedMultiplier, Is.EqualTo(1f));
             Assert.That(weapon.enabled, Is.True);
         }
+
+        [Test]
+        public void AddAlly_BeforeKit_Throws()
+        {
+            ember.Attach(runner);
+            var registry = new UnitRegistry();
+            var unit = registry.Create(TestAllyDefinition(), Team.Player, System.Numerics.Vector3.Zero);
+
+            Assert.Throws<System.InvalidOperationException>(() => ember.AddAlly(CreateAllyHero(registry, unit)));
+        }
+
+        [Test]
+        public void AddAlly_InRange_ReceivesHornCall_AndIsClearedOnNewMatch()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var ally = CreateAllyHero(runner.Current.Registry, CreateAllyUnit(runner.Current, 3f));
+
+            Assert.That(ember.AddAlly(ally), Is.True);
+            Assert.That(ember.AddAlly(ally), Is.False);
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+
+            var definition = kitAsset.ToDefinition();
+            Assert.That(ember.Kit.HornCallTargets, Has.Member(ally));
+            Assert.That(ally.MoveSpeedMultiplier, Is.EqualTo(definition.HornCallMoveSpeedMultiplier));
+            Assert.That(ally.Attack.ReloadSpeedMultiplier, Is.EqualTo(definition.HornCallReloadSpeedMultiplier));
+
+            // 새 판에서는 후보가 엠버 하나로 돌아간다. 이전 판의 아군(반경 안, 살아 있음)도 다시 더하지 않으면 걸리지 않는다.
+            runner.Restart();
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+            Assert.That(ember.Kit.HornCallTargets, Has.No.Member(ally));
+            Assert.That(ember.Kit.HornCallTargets, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void AddAlly_DoesNotCountAsConnectedPlayer()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var allyUnit = CreateAllyUnit(runner.Current, 3f);
+            ember.AddAlly(CreateAllyHero(runner.Current.Registry, allyUnit));
+
+            allyUnit.TakeDamage(new DamageInfo(allyUnit.CurrentHealth, DamageKind.TerrainDevice));
+            runner.Player.TakeDamage(new DamageInfo(runner.Player.CurrentHealth, DamageKind.TerrainDevice));
+
+            Assert.That(runner.Current.ConnectedPlayerCount, Is.EqualTo(1));
+            Assert.That(runner.Current.State, Is.EqualTo(MatchState.InProgress));
+        }
+
+        [Test]
+        public void AddAlly_OutOfHornCallRadius_IsNotBuffed()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var radius = kitAsset.ToDefinition().HornCallRadius;
+            var ally = CreateAllyHero(runner.Current.Registry, CreateAllyUnit(runner.Current, radius + 1f));
+            ember.AddAlly(ally);
+
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+
+            Assert.That(ember.Kit.HornCallTargets, Has.No.Member(ally));
+            Assert.That(ally.MoveSpeedMultiplier, Is.EqualTo(1f));
+        }
+
+        private static UnitDefinition TestAllyDefinition()
+        {
+            return new UnitDefinition(100, removeOnDowned: false, autoRevive: false, autoReviveDelay: 0f,
+                revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+        }
+
+        // 플레이어(판의 출발 위치)에서 +x로 offset만큼 떨어진 플레이어 편 유닛. 접속한 플레이어로 넣지 않는다.
+        private Unit CreateAllyUnit(Game.Core.Match match, float offset)
+        {
+            var position = runner.Player.Position + new System.Numerics.Vector3(offset, 0f, 0f);
+            return match.Registry.Create(TestAllyDefinition(), Team.Player, position);
+        }
+
+        // 엠버와 같은 수치의 EmberKit에서 Hero만 쓴다(시험 씬의 서 있는 아군과 같다).
+        private Hero CreateAllyHero(UnitRegistry registry, Unit unit)
+        {
+            return new EmberKit(registry, unit,
+                objects.Add(ScriptableObject.CreateInstance<AttackDefinitionAsset>()).ToDefinition(),
+                kitAsset.ToDefinition(), System.Array.Empty<Hero>).Hero;
+        }
     }
 }

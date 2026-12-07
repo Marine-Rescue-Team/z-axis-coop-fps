@@ -6,19 +6,35 @@ using Game.Runtime;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-namespace Game.Dev.EmberMatch
+namespace Game.Dev.CharacterTest
 {
     /// <summary>
-    /// 엠버 한 판 개발용 씬(#70)의 연결부. 플레이어(EmberPlayer)와 거점(GateLink)은 MatchRunner와 EmberPlayer가 잇고,
-    /// 여기서는 표적만 잇는다. 새 판마다 표적을 처음 자리로 옮기고 그 판의 유닛 목록에 적 유닛을 만들어 잇는다.
-    /// 표적은 쓰러지면 몇 초 뒤 제자리(쓰러진 자리)에서 되살아난다.
-    /// 적 표적은 붉은 사람 크기 캡슐(CharacterController와 UnitMotorDriver가 있어 돌진에 밀린다), 파괴 가능한 물체는 갈색 상자다(#77).
+    /// 캐릭터 시험 씬(#70, #112)의 연결부. 이동, 사격, 스킬, 수치를 하나씩 확인하는 곳이다.
+    /// 실제 한 판은 Scenes/Match/Match.unity에서 한다. 이 씬의 시험용 키, 표적, 표시는 그 씬에 넣지 않는다.
+    /// 플레이어(EmberPlayer)와 거점(GateLink)은 MatchRunner와 EmberPlayer가 잇고, 여기서는 표적과 아군만 잇는다.
+    /// <para>
+    /// 표적: 새 판마다 처음 자리로 옮기고 그 판의 유닛 목록에 적 유닛을 만들어 잇는다. 쓰러지면 몇 초 뒤 제자리(쓰러진 자리)에서 되살아난다.
+    /// 적 표적은 붉은 사람 크기 캡슐(CharacterController와 UnitMotorDriver가 있어 돌진에 밀린다)이다.
+    /// 사격장의 Range_10m, Range_30m, Range_60m 표적은 바닥의 노란 사격 지점(firingSpot)에서 그 거리에 있다(거리별 피해 #99 확인용). 서로 가리지 않게 방향을 조금씩 틀어 두었다.
+    /// 60m 표적은 소총 사거리(60m) 끝이라, 사격 지점 판을 0.4m로 작게 해 판 위 어디서 쏘아도 명중 거리가 사거리 안(약 59.8m 이하)이 되게 했다.
+    /// 마지막 한 발의 결과, 맞은 부위, 거리, 실제 피해를 표시한다.
+    /// </para>
+    /// <para>
+    /// 아군: 서 있는 아군 한 명(ally). 새 판마다(EmberPlayer.KitChanged) 플레이어 편 유닛을 만들어 잇고, 엠버와 같은 무기·스킬 수치로 만든
+    /// Hero를 EmberPlayer.AddAlly로 방울 호령 대상 후보에 더한다. 접속한 플레이어가 아니라서(Match.AddPlayer를 쓰지 않는다)
+    /// 패배 판정(전원 쓰러짐)에 들어가지 않는다. 스스로 움직이거나 쏘지 않는다. 호령이 걸린 동안의 이동·재장전 배율을 표시한다.
+    /// </para>
+    /// <para>
+    /// 지형 시험물: 계단(한 칸 0.2m × 0.35m, 2m 단상까지), 0.6m 턱과 2m 턱(떨어지기), 앉아야 지나가는 낮은 천장(밑면 1.5m).
+    /// 씬에 놓인 상자일 뿐 여기서 잇지 않는다. 플레이어의 높이, 땅에 닿음, 앉음 상태를 표시한다.
+    /// </para>
+    /// <para>
     /// 상자는 Prefabs/Crates/의 나무상자(WoodenCrate)와 선물 상자(GiftCrate) 프리팹이다(#97). 부서지면 5초 뒤 제자리에 다시 생기고(DestructibleLink),
     /// 새 판마다 MatchRunner가 되살린다. 여기서는 목록에 체력과 재생성까지 남은 시간을 보이기만 한다.
-    /// 개발용 키: K 플레이어 쓰러뜨림, B 거점 체력 0, Enter 재시작, G 궁극기 게이지 가득(일반 공격 피해를 넣은 것으로 친다). 시험용 표시와 조준점을 OnGUI로 그린다.
-    /// 맵, 적, 웨이브, HUD가 들어오면 이 씬에 붙이고 이 표시는 지운다.
+    /// </para>
+    /// 시험용 키: K 플레이어 쓰러뜨림, B 거점 체력 0, Enter 재시작, G 궁극기 게이지 가득(일반 공격 피해를 넣은 것으로 친다). 시험용 표시와 조준점을 OnGUI로 그린다.
     /// </summary>
-    public sealed class EmberMatchBootstrap : MonoBehaviour
+    public sealed class CharacterTestBootstrap : MonoBehaviour
     {
         private static readonly Color AliveColor = new Color(0.85f, 0.25f, 0.2f);
         private static readonly Color DownedColor = new Color(0.3f, 0.3f, 0.3f);
@@ -32,6 +48,15 @@ namespace Game.Dev.EmberMatch
         [Tooltip("표적이 쓰러진 뒤 되살아나기까지의 초.")]
         [SerializeField, Min(0f)] private float targetReviveDelay = 3f;
 
+        [Tooltip("사격장의 사격 지점. 거리별 표적은 여기서 10m, 30m, 60m에 있다. 표시에 플레이어와의 거리를 보인다.")]
+        [SerializeField] private Transform firingSpot;
+
+        [Tooltip("서 있는 아군(방울 호령 확인용). 비우면 아군 없이 진행한다.")]
+        [SerializeField] private UnitLink ally;
+
+        [Tooltip("아군 유닛의 최대 체력. 임시 값.")]
+        [SerializeField, Min(1)] private int allyHealth = 100;
+
         // 지금 판의 표적 유닛에 붙인 색 바꾸기 핸들러. 재시작하면 이전 판 유닛에서 떼어낸다.
         private readonly List<TargetColorHandlers> colorHandlers = new List<TargetColorHandlers>();
         private readonly List<Vector3> targetStartPositions = new List<Vector3>();
@@ -40,10 +65,18 @@ namespace Game.Dev.EmberMatch
         private readonly List<DestructibleLink> crates = new List<DestructibleLink>();
 
         private UnitLink playerLink;
+        private UnitMotorDriver playerMotor;
         private PlayerWeapon weapon;
         private PlayerLook look;
         private string lastShot = "-";
         private int shotCount;
+
+        // 표적이 받은 마지막 피해. 사격(PlayerWeapon.Shot)은 피해를 준 뒤에 알리므로 그 한 발의 피해를 표시에 붙인다.
+        private Unit lastDamagedTarget;
+        private int lastDamageAmount;
+
+        // 지금 판의 아군 Hero. 판에 붙기 전이거나 ally를 비웠으면 null.
+        private Hero allyHero;
 
         // 자동 부활까지 남은 시간을 보이려고 플레이어가 마지막으로 쓰러진 시각을 기록한다(판이 끝나면 판의 타이머는 멈춘다).
         private float playerDownedTime;
@@ -52,6 +85,7 @@ namespace Game.Dev.EmberMatch
         private void Awake()
         {
             playerLink = player.GetComponent<UnitLink>();
+            playerMotor = player.GetComponent<UnitMotorDriver>();
             weapon = player.GetComponent<PlayerWeapon>();
             look = player.GetComponent<PlayerLook>();
             foreach (var target in targets)
@@ -64,10 +98,16 @@ namespace Game.Dev.EmberMatch
 
             // MatchRunner는 자기 Start에서 판을 만든다. 그보다 먼저 듣기 시작한다.
             runner.MatchCreated += OnMatchCreated;
+            player.KitChanged += OnKitChanged;
             weapon.Shot += OnShot;
             if (runner.Current != null)
             {
                 OnMatchCreated(runner);
+            }
+
+            if (player.Kit != null)
+            {
+                OnKitChanged(player);
             }
         }
 
@@ -81,6 +121,11 @@ namespace Game.Dev.EmberMatch
             if (weapon != null)
             {
                 weapon.Shot -= OnShot;
+            }
+
+            if (player != null)
+            {
+                player.KitChanged -= OnKitChanged;
             }
 
             RemoveColorHandlers();
@@ -144,12 +189,45 @@ namespace Game.Dev.EmberMatch
                 var renderers = target.GetComponentsInChildren<Renderer>();
                 var handlers = new TargetColorHandlers(unit,
                     _ => SetColor(renderers, DownedColor),
-                    _ => SetColor(renderers, AliveColor));
+                    _ => SetColor(renderers, AliveColor),
+                    OnTargetDamaged);
                 unit.Downed += handlers.Downed;
                 unit.Revived += handlers.Revived;
+                unit.Damaged += handlers.Damaged;
                 colorHandlers.Add(handlers);
                 SetColor(renderers, AliveColor);
             }
+        }
+
+        /// <summary>
+        /// 새 판의 Kit이 만들어졌다(방울 호령 후보가 엠버 하나로 비워진 뒤). 아군 유닛을 새로 만들어 잇고 후보에 더한다.
+        /// 아군의 Hero는 엠버와 같은 무기·스킬 수치로 만든 EmberKit의 것이다. 그 Kit은 시간을 흘리지 않아 스킬을 쓰지 않는다.
+        /// </summary>
+        private void OnKitChanged(EmberPlayer changed)
+        {
+            allyHero = null;
+            var kit = changed.Kit;
+            var match = changed.Match;
+            if (ally == null || kit == null || match == null)
+            {
+                return;
+            }
+
+            var position = ally.transform.position;
+            var definition = new UnitDefinition(allyHealth, removeOnDowned: false, autoRevive: false,
+                autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            var unit = match.Registry.Create(definition, Team.Player,
+                new System.Numerics.Vector3(position.x, position.y, position.z));
+            ally.Bind(unit);
+            allyHero = new EmberKit(match.Registry, unit, kit.Hero.Attack.Definition, kit.Definition,
+                Array.Empty<Hero>).Hero;
+            changed.AddAlly(allyHero);
+        }
+
+        private void OnTargetDamaged(Unit unit, DamageInfo damage)
+        {
+            lastDamagedTarget = unit;
+            lastDamageAmount = damage.Amount;
         }
 
         private void SubscribePlayer(Unit unit)
@@ -200,6 +278,7 @@ namespace Game.Dev.EmberMatch
             {
                 handlers.Unit.Downed -= handlers.Downed;
                 handlers.Unit.Revived -= handlers.Revived;
+                handlers.Unit.Damaged -= handlers.Damaged;
             }
 
             colorHandlers.Clear();
@@ -208,6 +287,9 @@ namespace Game.Dev.EmberMatch
         private void OnShot(PlayerWeapon shooter, PlayerShot shot)
         {
             shotCount++;
+            var damagedTarget = lastDamagedTarget;
+            var damage = lastDamageAmount;
+            lastDamagedTarget = null;
             if (!shot.HitPoint.HasValue)
             {
                 lastShot = "miss";
@@ -215,7 +297,18 @@ namespace Game.Dev.EmberMatch
             }
 
             var result = shot.Result.HasValue ? shot.Result.Value.ToString() : "no target";
-            lastShot = result + "  " + shot.Collider.name + " at " + shot.Distance.ToString("0.0") + "m";
+            var damageText = shot.Result == AttackHitResult.Applied && damagedTarget != null
+                ? "  DAMAGE " + damage + " (" + shot.Zone + ")"
+                : string.Empty;
+            lastShot = result + damageText + "  " + ColliderOwnerName(shot.Collider) + " at "
+                       + shot.Distance.ToString("0.0") + "m";
+        }
+
+        // 머리·몸 콜라이더는 자식 오브젝트라 이름이 같다(Head, Body). 표적 이름을 앞에 붙인다.
+        private static string ColliderOwnerName(Collider hit)
+        {
+            var link = hit.GetComponentInParent<UnitLink>();
+            return link != null && link.gameObject != hit.gameObject ? link.name + "/" + hit.name : hit.name;
         }
 
         private static void SetColor(Renderer[] renderers, Color color)
@@ -239,8 +332,8 @@ namespace Game.Dev.EmberMatch
                 return;
             }
 
-            GUILayout.BeginArea(new Rect(10f, 10f, 620f, 900f), GUI.skin.box);
-            GUILayout.Label("WASD: move   Space: jump   Mouse: look   LMB: fire   R: reload");
+            GUILayout.BeginArea(new Rect(10f, 10f, 680f, 1000f), GUI.skin.box);
+            GUILayout.Label("Character test scene   WASD: move   Space: jump   LCtrl: crouch   Mouse: look   LMB: fire   R: reload");
             GUILayout.Label("LShift: horn charge   E: horn call   Q: frenzy (full gauge)");
             GUILayout.Label("Dev: K down player   B base HP to 0   G fill gauge   Enter restart   Esc unlock cursor"
                             + (look != null && !look.IsCursorLocked ? "   [CURSOR UNLOCKED]" : string.Empty));
@@ -266,6 +359,15 @@ namespace Game.Dev.EmberMatch
                                     ? "   INVINCIBLE " + unit.InvincibleRemaining.ToString("0.0") + "s"
                                     : string.Empty)
                                 + reviveText);
+            }
+
+            if (playerMotor != null)
+            {
+                var position = player.transform.position;
+                GUILayout.Label("Player pos (" + position.x.ToString("0.0") + ", " + position.y.ToString("0.00") + ", "
+                                + position.z.ToString("0.0") + ")   grounded " + (playerMotor.IsGrounded ? "yes" : "no")
+                                + "   crouched " + (playerMotor.IsCrouched ? "YES" : "no")
+                                + "   (stairs 0.2x0.35m, ledges 0.6m / 2m, low ceiling 1.5m)");
             }
 
             var attack = weapon.Attack;
@@ -295,7 +397,22 @@ namespace Game.Dev.EmberMatch
                                 + "   move x" + kit.EffectiveMoveSpeedMultiplier.ToString("0.00"));
             }
 
+            if (ally != null)
+            {
+                GUILayout.Label(AllyLabel(kit));
+            }
+
             GUILayout.Space(4f);
+            if (firingSpot != null)
+            {
+                var offset = player.transform.position - firingSpot.position;
+                offset.y = 0f;
+                var rangeText = attack != null ? attack.Definition.Range.ToString("0.#") + "m" : "-";
+                GUILayout.Label("Firing spot (yellow pad): player " + offset.magnitude.ToString("0.0")
+                                + "m away   targets Range_10m / Range_30m / Range_60m   rifle max range " + rangeText
+                                + " (beyond: OutOfRange, no damage)");
+            }
+
             GUILayout.Label("Shots: " + shotCount + "   Last: " + lastShot);
             foreach (var target in targets)
             {
@@ -329,6 +446,39 @@ namespace Game.Dev.EmberMatch
             GUILayout.EndArea();
         }
 
+        private string AllyLabel(EmberKit kit)
+        {
+            var allyUnit = ally.Unit;
+            if (allyHero == null || allyUnit == null)
+            {
+                return ally.name + "  (not bound)";
+            }
+
+            var buffed = kit != null && Contains(kit.HornCallTargets, allyHero);
+            var distance = kit != null
+                ? System.Numerics.Vector3.Distance(allyUnit.Position, kit.Hero.Unit.Position).ToString("0.0") + "m"
+                : "-";
+            return ally.name + "  HP " + allyUnit.CurrentHealth + " / " + allyUnit.MaxHealth
+                   + "   distance " + distance
+                   + (kit != null ? " (horn call radius " + kit.Definition.HornCallRadius.ToString("0.#") + "m)" : string.Empty)
+                   + "   horn call " + (buffed ? "ON" : "off")
+                   + "   move x" + allyHero.MoveSpeedMultiplier.ToString("0.00")
+                   + "   reload x" + allyHero.Attack.ReloadSpeedMultiplier.ToString("0.00");
+        }
+
+        private static bool Contains(IReadOnlyList<Hero> heroes, Hero hero)
+        {
+            for (var i = 0; i < heroes.Count; i++)
+            {
+                if (heroes[i] == hero)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static void AbilityLabel(string label, AbilitySet abilities, AbilitySlot slot)
         {
             var ability = abilities.Get(slot);
@@ -353,12 +503,15 @@ namespace Game.Dev.EmberMatch
             public readonly Unit Unit;
             public readonly Action<Unit> Downed;
             public readonly Action<Unit> Revived;
+            public readonly Action<Unit, DamageInfo> Damaged;
 
-            public TargetColorHandlers(Unit unit, Action<Unit> downed, Action<Unit> revived)
+            public TargetColorHandlers(Unit unit, Action<Unit> downed, Action<Unit> revived,
+                Action<Unit, DamageInfo> damaged)
             {
                 Unit = unit;
                 Downed = downed;
                 Revived = revived;
+                Damaged = damaged;
             }
         }
     }

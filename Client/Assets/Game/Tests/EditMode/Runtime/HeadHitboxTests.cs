@@ -6,9 +6,9 @@ namespace Game.Runtime.Tests
 {
     /// <summary>
     /// 머리 판정(HeadHitbox, 콜라이더 없는 구)과 PlayerWeapon의 부위 판정, 탄 퍼짐 방향(#99). 실제 콜라이더에 Physics.RaycastNonAlloc을 쏴서 본다.
-    /// 적은 EmberMatch 씬과 같은 모양이다: 높이 2·반경 0.4 몸 캡슐, 그 안 (0, 1.65, 0)에 반경 0.3 머리 구.
+    /// 적은 CharacterTest 씬과 같은 모양이다: 높이 2·반경 0.4 몸 캡슐, 그 안 (0, 1.65, 0)에 반경 0.3 머리 구.
     /// 에디트 모드에서는 CharacterController가 레이캐스트에 잡히지 않아 같은 크기의 CapsuleCollider를 몸으로 쓴다.
-    /// 실제 CharacterController 몸으로는 PlayMode(EmberMatch 씬)에서 확인했다.
+    /// 실제 CharacterController 몸으로는 PlayMode(CharacterTest 씬)에서 확인했다.
     /// </summary>
     public class HeadHitboxTests
     {

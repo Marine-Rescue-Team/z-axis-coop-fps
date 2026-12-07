@@ -38,7 +38,7 @@ namespace Game.MatchFlow
         [Tooltip("엠버 게이지와 스킬 수치. Data/Heroes/EmberKit.")]
         [SerializeField] private EmberKitAsset kit;
 
-        // 방울 호령 대상 후보(이 판의 플레이어 캐릭터들). M1은 혼자라 엠버 하나다.
+        // 방울 호령 대상 후보(이 판의 플레이어 캐릭터들). M1은 혼자라 엠버 하나에, 씬이 AddAlly로 더한 아군이 붙는다.
         private readonly List<Hero> heroes = new List<Hero>();
 
         private MatchRunner attachedRunner;
@@ -57,6 +57,33 @@ namespace Game.MatchFlow
 
         /// <summary>새 판에 붙어 Kit이 바뀌었다. 스킬 에셋이 없으면 Kit은 null로 바뀐다.</summary>
         public event Action<EmberPlayer> KitChanged;
+
+        /// <summary>
+        /// 지금 판의 방울 호령 대상 후보에 아군 캐릭터를 더한다. 후보는 새 판마다 엠버 하나로 비워지므로(KitChanged 전),
+        /// 씬은 KitChanged를 듣고 그 판의 아군을 다시 더한다. 지금은 시험 씬의 서 있는 아군이 쓴다.
+        /// 후보에 더할 뿐이고 호령의 거리·편·생존 조건은 EmberKit이 정한다. 판의 접속 플레이어(패배 판정)와는 관계없다.
+        /// Kit이 없으면(판에 붙기 전, 스킬 에셋 없음) 예외. 이미 후보인 Hero면 아무 일도 하지 않고 false.
+        /// </summary>
+        public bool AddAlly(Hero ally)
+        {
+            if (ally == null)
+            {
+                throw new ArgumentNullException(nameof(ally));
+            }
+
+            if (Kit == null)
+            {
+                throw new InvalidOperationException("판에 붙어 Kit이 있을 때만 아군을 더할 수 있다.");
+            }
+
+            if (heroes.Contains(ally))
+            {
+                return false;
+            }
+
+            heroes.Add(ally);
+            return true;
+        }
 
         private void Awake()
         {
