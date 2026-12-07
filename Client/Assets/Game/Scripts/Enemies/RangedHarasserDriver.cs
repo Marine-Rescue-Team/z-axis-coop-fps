@@ -1,0 +1,314 @@
+using System;
+using System.Collections.Generic;
+using Game.Core;
+using Game.Pooling;
+using Game.Runtime;
+using UnityEngine;
+
+namespace Game.Enemies
+{
+    /// <summary>
+    /// 피폐한 키다리의 연결부. 두뇌가 고른 방향으로 움직이고, 다가갈 때만 길찾기를 쓴다.
+    /// Initialize와 유닛 연결의 순서는 상관없다. 연결이 풀리면 두뇌를 버린다.
+    /// 풀에 돌아가면 이번 스폰의 설정도 버린다. 판이 진행 중이 아니면 멈추고 두뇌를 돌리지 않는다.
+    /// </summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(UnitLink), typeof(UnitMotorDriver), typeof(EnemyNavigator))]
+    public sealed class RangedHarasserDriver : MonoBehaviour, IPoolable
+    {
+        [Tooltip("플레이어 쪽으로 몸을 돌리는 속도, 도/초.")]
+        [SerializeField, Min(0f)] private float turnSpeed = 540f;
+
+        private readonly List<Unit> players = new List<Unit>(4);
+        private UnitLink link;
+        private UnitMotorDriver motor;
+        private EnemyNavigator navigator;
+        private bool listening;
+        private bool approaching;
+        private bool waitingForBind;
+
+        private EnemyContext context;
+        private AttackDefinition attackDefinition;
+        private RangedHarasserSettings settings;
+        private GameObject projectilePrefab;
+        private IObjectSpawner spawner;
+        private Attack currentAttack;
+
+        /// <summary>지금 두뇌. 유닛 연결 전이나 Initialize 전이면 null.</summary>
+        public RangedHarasserBrain Brain { get; private set; }
+
+        public EnemyContext Context => context;
+
+        /// <summary>마지막으로 UnitMotorDriver에 넣은 의도(테스트용).</summary>
+        internal MoveIntent LastIntent { get; private set; }
+
+        /// <summary>스폰할 때 대상과 공격 수치, 투척물의 생성·회수 창구를 넣는다.</summary>
+        public void Initialize(EnemyContext enemyContext, AttackDefinition attack, RangedHarasserSettings harasserSettings,
+            GameObject projectilePrefab, IObjectSpawner spawner)
+        {
+            if (enemyContext == null)
+            {
+                throw new ArgumentNullException(nameof(enemyContext));
+            }
+
+            if (attack == null)
+            {
+                throw new ArgumentNullException(nameof(attack));
+            }
+
+            if (harasserSettings == null)
+            {
+                throw new ArgumentNullException(nameof(harasserSettings));
+            }
+
+            if (projectilePrefab == null)
+            {
+                throw new ArgumentNullException(nameof(projectilePrefab));
+            }
+
+            if (spawner == null)
+            {
+                throw new ArgumentNullException(nameof(spawner));
+            }
+
+            context = enemyContext;
+            attackDefinition = attack;
+            settings = harasserSettings;
+            this.projectilePrefab = projectilePrefab;
+            this.spawner = spawner;
+
+            EnsureComponents();
+            RebuildBrain();
+        }
+
+        public void OnSpawned()
+        {
+            EnsureComponents();
+        }
+
+        public void OnDespawned()
+        {
+            EnsureComponents();
+            DropBrain();
+            waitingForBind = true;
+            context = null;
+            attackDefinition = null;
+            settings = null;
+            projectilePrefab = null;
+            spawner = null;
+            SetIntent(MoveIntent.None);
+        }
+
+        private void Awake()
+        {
+            EnsureComponents();
+        }
+
+        private void OnDisable()
+        {
+            SetIntent(MoveIntent.None);
+        }
+
+        private void OnDestroy()
+        {
+            if (listening && link != null)
+            {
+                link.Bound -= OnBound;
+                link.Unbound -= OnUnbound;
+            }
+
+            listening = false;
+            DropBrain();
+        }
+
+        private void Update()
+        {
+            Step(Time.deltaTime);
+        }
+
+        /// <summary>한 스텝. 가장 가까운 플레이어를 골라 두뇌의 결정을 이동과 회전에 옮긴다.</summary>
+        internal void Step(float deltaTime)
+        {
+            EnsureComponents();
+            var brain = Brain;
+            var enemyContext = context;
+            if (brain == null || enemyContext == null || !enemyContext.IsMatchInProgress)
+            {
+                StopApproach();
+                SetIntent(MoveIntent.None);
+                return;
+            }
+
+            var generation = enemyContext.MatchGeneration;
+            var registry = enemyContext.Registry;
+            var target = registry == null ? null : TargetSelector.NearestAlivePlayer(registry, brain.Owner.Position, players);
+            var targetPosition = target?.Position;
+            var decision = brain.Tick(deltaTime, targetPosition);
+            // 피격 알림에서 연결이 바뀌었으면 이전 유닛의 이동 결정을 버린다.
+            if (!ReferenceEquals(Brain, brain))
+            {
+                return;
+            }
+
+            if (!enabled || !gameObject.activeInHierarchy || enemyContext == null || generation != enemyContext.MatchGeneration
+                || !enemyContext.IsMatchInProgress || !targetPosition.HasValue || decision.State == RangedHarasserState.Idle)
+            {
+                StopApproach();
+                SetIntent(MoveIntent.None);
+                return;
+            }
+
+            var position = transform.position;
+            var destination = targetPosition.Value.ToUnity();
+            if (decision.State == RangedHarasserState.Approach)
+            {
+                approaching = true;
+                var direction = navigator.Steer(position, destination, deltaTime);
+                SetIntent(new MoveIntent(direction.ToNumerics(), false));
+            }
+            else
+            {
+                StopApproach();
+                SetIntent(new MoveIntent(decision.Direction, false));
+            }
+
+            Face(EnemyNavigator.HorizontalDirection(position, destination), deltaTime);
+        }
+
+        // 에디트 모드 테스트에서는 Awake가 불리지 않으므로 처음 쓸 때 찾는다.
+        private void EnsureComponents()
+        {
+            if (listening)
+            {
+                return;
+            }
+
+            link = GetComponent<UnitLink>();
+            motor = GetComponent<UnitMotorDriver>();
+            navigator = GetComponent<EnemyNavigator>();
+            if (link != null)
+            {
+                link.Bound += OnBound;
+                link.Unbound += OnUnbound;
+                listening = true;
+            }
+        }
+
+        private void RebuildBrain()
+        {
+            DropBrain();
+            SetIntent(MoveIntent.None);
+
+            var unit = link != null ? link.Unit : null;
+            // 풀에 반환된 뒤에는 링크에 남아 있는 이전 유닛으로 두뇌를 세우지 않는다.
+            if (waitingForBind || unit == null || context == null || attackDefinition == null || settings == null
+                || projectilePrefab == null || spawner == null)
+            {
+                return;
+            }
+
+            currentAttack = new Attack(unit, attackDefinition);
+            Brain = new RangedHarasserBrain(unit, currentAttack, settings);
+            Brain.Thrown += OnThrown;
+        }
+
+        private void DropBrain()
+        {
+            if (Brain != null)
+            {
+                Brain.Thrown -= OnThrown;
+                Brain = null;
+            }
+
+            currentAttack = null;
+            players.Clear();
+            StopApproach();
+        }
+
+        private void StopApproach()
+        {
+            if (approaching && navigator != null)
+            {
+                navigator.ResetPath();
+            }
+
+            approaching = false;
+        }
+
+        private void SetIntent(MoveIntent intent)
+        {
+            LastIntent = intent;
+            if (motor != null)
+            {
+                motor.SetIntent(intent);
+            }
+        }
+
+        private void Face(Vector3 direction, float deltaTime)
+        {
+            if (direction == Vector3.zero || !(deltaTime > 0f) || float.IsInfinity(deltaTime))
+            {
+                return;
+            }
+
+            var target = Quaternion.LookRotation(direction, Vector3.up);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, target, turnSpeed * deltaTime);
+        }
+
+        private void OnBound(UnitLink boundLink)
+        {
+            waitingForBind = false;
+            RebuildBrain();
+        }
+
+        private void OnUnbound(UnitLink unboundLink)
+        {
+            // 앞선 구독자가 이미 새 유닛에 묶었으면 이전 유닛의 해제 알림은 무시한다.
+            var current = link != null ? link.Unit : null;
+            if (current != null && Brain != null && ReferenceEquals(Brain.Owner, current))
+            {
+                return;
+            }
+
+            DropBrain();
+            SetIntent(MoveIntent.None);
+        }
+
+        private void OnThrown(System.Numerics.Vector3 from, System.Numerics.Vector3 to, float flightTime)
+        {
+            var enemyContext = context;
+            if (projectilePrefab == null || enemyContext == null || !enemyContext.IsMatchInProgress)
+            {
+                return;
+            }
+
+            var generation = enemyContext.MatchGeneration;
+            var projectileSpawner = spawner;
+            var attack = currentAttack;
+            var projectileSettings = settings;
+            var origin = from.ToUnity();
+            var instance = projectileSpawner.Spawn(projectilePrefab, origin, Quaternion.identity);
+            if (instance == null)
+            {
+                return;
+            }
+
+            // 풀에서 꺼내는 중에 판이 바뀔 수 있다.
+            if (enemyContext == null || generation != enemyContext.MatchGeneration || !enemyContext.IsMatchInProgress)
+            {
+                projectileSpawner.Despawn(instance);
+                return;
+            }
+
+            if (instance.TryGetComponent<EnemyProjectile>(out var projectile))
+            {
+                projectile.Launch(attack, origin, to.ToUnity(), flightTime, projectileSettings, projectileSpawner, enemyContext);
+            }
+            else
+            {
+                projectileSpawner.Despawn(instance);
+                Debug.LogWarning("RangedHarasserDriver: 투척물 프리팹에 EnemyProjectile이 없다.", this);
+            }
+        }
+    }
+}

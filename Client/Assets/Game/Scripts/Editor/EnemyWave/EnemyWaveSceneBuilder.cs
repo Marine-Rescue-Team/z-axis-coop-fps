@@ -19,7 +19,7 @@ using Object = UnityEngine.Object;
 namespace Game.EnemyWave.Editor
 {
     /// <summary>
-    /// 배불뚝이 적(에셋, 프리팹)과 세 입구가 있는 개발 씬을 만든다. 여러 번 돌려도 같은 결과를 낸다.
+    /// 배불뚝이와 키다리의 에셋·프리팹, 세 입구가 있는 개발 씬을 만든다. 여러 번 돌려도 같은 결과를 낸다.
     /// NavMesh는 굽지 않는다. 씬의 부트스트랩이 플레이를 시작할 때 굽는다(구운 데이터를 커밋하지 않기 위해).
     /// </summary>
     public static class EnemyWaveSceneBuilder
@@ -37,6 +37,11 @@ namespace Game.EnemyWave.Editor
         private const string PotbellyAttackPath = EnemyDataFolder + "/PotbellyAttack.asset";
         private const string PotbellyTypePath = EnemyDataFolder + "/PotbellyType.asset";
         private const string PotbellyPrefabPath = EnemyPrefabFolder + "/Potbelly.prefab";
+        private const string LankyUnitPath = EnemyDataFolder + "/LankyUnit.asset";
+        private const string LankyAttackPath = EnemyDataFolder + "/LankyAttack.asset";
+        private const string LankyTypePath = EnemyDataFolder + "/LankyType.asset";
+        private const string LankyPrefabPath = EnemyPrefabFolder + "/Lanky.prefab";
+        private const string LankyProjectilePath = EnemyPrefabFolder + "/LankyProjectile.prefab";
 
         // #35의 임시 더미. 더 만들지 않고, 남아 있으면 지운다.
         private static readonly string[] ObsoleteAssetPaths =
@@ -49,6 +54,9 @@ namespace Game.EnemyWave.Editor
         // 배불뚝이 몸: 가로로 넓은 캡슐. CharacterController와 보이는 모양을 같은 치수로 맞춘다.
         private const float PotbellyRadius = 0.65f;
         private const float PotbellyHeight = 1.9f;
+        private const float LankyRadius = 0.3f;
+        private const float LankyHeight = 2.8f;
+        private const float LankyProjectileDiameter = 0.35f;
 
         private const string EmberMatchFolder = GameFolder + "/Scenes/Dev/EmberMatch";
         private const string FloorMaterialPath = EmberMatchFolder + "/EmberMatch_Floor.mat";
@@ -81,7 +89,8 @@ namespace Game.EnemyWave.Editor
             EnsureFolder(DataFolder, "Enemies");
             EnsureFolder(PrefabFolder, "Enemies");
             var potbellyType = BuildPotbelly(enemyMaterial);
-            var round = BuildRound(potbellyType);
+            var lankyType = BuildLanky(enemyMaterial);
+            var round = BuildRound(potbellyType, lankyType);
             DeleteObsoleteAssets();
 
             var light = new GameObject("Directional Light").AddComponent<Light>();
@@ -134,7 +143,8 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("magazineSize").intValue = 0;
                 data.FindProperty("reloadTime").floatValue = 0f;
             });
-            var prefab = BuildPotbellyPrefab(unit, material);
+            var prefab = BuildEnemyPrefab<GateAttackerDriver>(PotbellyPrefabPath, unit, material,
+                PotbellyRadius, PotbellyHeight);
             return WriteAsset<EnemyTypeAsset>(PotbellyTypePath, data =>
             {
                 data.FindProperty("id").stringValue = "potbelly";
@@ -168,42 +178,102 @@ namespace Game.EnemyWave.Editor
             return prefab != null ? prefab : throw new InvalidOperationException($"표시 프리팹이 없다. {path}");
         }
 
-        private static GameObject BuildPotbellyPrefab(UnitDefinitionAsset unit, Material material)
+        /// <summary>키다리와 투척물의 프리팹, 유닛·공격·적 종류 에셋을 만든다.</summary>
+        private static EnemyTypeAsset BuildLanky(Material material)
         {
-            var root = new GameObject("Potbelly");
+            var unit = WriteAsset<UnitDefinitionAsset>(LankyUnitPath, data =>
+            {
+                data.FindProperty("maxHealth").intValue = 60;
+                data.FindProperty("removeOnDowned").boolValue = true;
+                data.FindProperty("maxSpeed").floatValue = 3f;
+                data.FindProperty("jumpSpeed").floatValue = 0f;
+            });
+            var attack = WriteAsset<AttackDefinitionAsset>(LankyAttackPath, data =>
+            {
+                // 기획서 v0.9.1: 거점 피해 15. 플레이어 피해는 따로 정해지지 않아 같은 폭발 피해를 쓴다.
+                data.FindProperty("damage").intValue = 15;
+                data.FindProperty("fireInterval").floatValue = 2.5f;
+                data.FindProperty("range").floatValue = 16f;
+                data.FindProperty("magazineSize").intValue = 0;
+                data.FindProperty("reloadTime").floatValue = 0f;
+            });
+            var prefab = BuildEnemyPrefab<RangedHarasserDriver>(LankyPrefabPath, unit, material,
+                LankyRadius, LankyHeight);
+            var projectile = BuildLankyProjectilePrefab(material);
+            return WriteAsset<EnemyTypeAsset>(LankyTypePath, data =>
+            {
+                data.FindProperty("id").stringValue = "lanky";
+                data.FindProperty("displayName").stringValue = "피폐한 키다리";
+                data.FindProperty("unit").objectReferenceValue = unit;
+                data.FindProperty("prefab").objectReferenceValue = prefab;
+                data.FindProperty("attack").objectReferenceValue = attack;
+                data.FindProperty("preferredDistance").floatValue = 12f;
+                data.FindProperty("distanceTolerance").floatValue = 1.5f;
+                data.FindProperty("strafeSwitchInterval").floatValue = 2f;
+                data.FindProperty("projectileFlightTime").floatValue = 0.8f;
+                data.FindProperty("blastRadius").floatValue = 2f;
+                data.FindProperty("knockbackDistance").floatValue = 1.5f;
+                data.FindProperty("knockbackDuration").floatValue = 0.2f;
+                data.FindProperty("projectilePrefab").objectReferenceValue = projectile;
+            });
+        }
+
+        private static GameObject BuildEnemyPrefab<T>(string path, UnitDefinitionAsset unit, Material material,
+            float radius, float height) where T : MonoBehaviour
+        {
+            var root = new GameObject(Path.GetFileNameWithoutExtension(path));
             try
             {
-                var bodyCenter = new Vector3(0f, PotbellyHeight * 0.5f, 0f);
+                var bodyCenter = new Vector3(0f, height * 0.5f, 0f);
 
                 // 플레이어 무기의 레이캐스트(트리거 제외)는 CharacterController도 맞히므로 피격 판정은 이것 하나로 한다.
                 var controller = root.AddComponent<CharacterController>();
                 controller.center = bodyCenter;
-                controller.height = PotbellyHeight;
-                controller.radius = PotbellyRadius;
+                controller.height = height;
+                controller.radius = radius;
                 var motor = new SerializedObject(root.AddComponent<UnitMotorDriver>());
                 motor.FindProperty("definition").objectReferenceValue = unit;
                 motor.ApplyModifiedPropertiesWithoutUndo();
                 root.AddComponent<UnitLink>();
-                AddUnitFeedback(root, PotbellyHeight);
+                AddUnitFeedback(root, height);
                 root.AddComponent<EnemyNavigator>();
                 root.AddComponent<EnemyBody>();
-                root.AddComponent<GateAttackerDriver>();
+                root.AddComponent<T>();
 
                 // 기본 캡슐은 반지름 0.5, 높이 2다. 치수를 CharacterController와 같게 늘린다.
                 var visual = PlacePrimitive(PrimitiveType.Capsule, "Visual", bodyCenter,
-                    new Vector3(PotbellyRadius * 2f, PotbellyHeight * 0.5f, PotbellyRadius * 2f), material);
+                    new Vector3(radius * 2f, height * 0.5f, radius * 2f), material);
                 Object.DestroyImmediate(visual.GetComponent<Collider>());
                 visual.transform.SetParent(root.transform, false);
 
-                var prefab = PrefabUtility.SaveAsPrefabAsset(root, PotbellyPrefabPath);
-                return prefab != null
-                    ? prefab
-                    : throw new InvalidOperationException($"프리팹을 저장하지 못했다. {PotbellyPrefabPath}");
+                return SavePrefab(root, path);
             }
             finally
             {
                 Object.DestroyImmediate(root);
             }
+        }
+
+        private static GameObject BuildLankyProjectilePrefab(Material material)
+        {
+            var root = PlacePrimitive(PrimitiveType.Sphere, Path.GetFileNameWithoutExtension(LankyProjectilePath),
+                Vector3.zero, Vector3.one * LankyProjectileDiameter, material);
+            try
+            {
+                Object.DestroyImmediate(root.GetComponent<Collider>());
+                root.AddComponent<EnemyProjectile>();
+                return SavePrefab(root, LankyProjectilePath);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        private static GameObject SavePrefab(GameObject root, string path)
+        {
+            var prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
+            return prefab != null ? prefab : throw new InvalidOperationException($"프리팹을 저장하지 못했다. {path}");
         }
 
         private static void DeleteObsoleteAssets()
@@ -225,7 +295,7 @@ namespace Game.EnemyWave.Editor
             }
         }
 
-        private static RoundWavesAsset BuildRound(EnemyTypeAsset enemy)
+        private static RoundWavesAsset BuildRound(EnemyTypeAsset potbelly, EnemyTypeAsset lanky)
         {
             return WriteAsset<RoundWavesAsset>(RoundPath, data =>
             {
@@ -233,14 +303,17 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("entranceCount").intValue = 3;
                 var waves = data.FindProperty("waves");
                 waves.arraySize = 3;
-                var first = SetWave(waves, 0, "세 입구 동시 스폰", 3f, 1);
-                SetEntry(first, 0, enemy, WaveSpawnEntry.AllEntrances, 3, 0f, 0f);
-                var second = SetWave(waves, 1, "순환 스폰", 22f, 1);
-                SetEntry(second, 0, enemy, WaveSpawnEntry.AllEntrances, 6, 0.65f, 0f);
-                var third = SetWave(waves, 2, "입구별 스폰", 44f, 3);
-                SetEntry(third, 0, enemy, 0, 2, 1.5f, 0f);
-                SetEntry(third, 1, enemy, 1, 2, 1.5f, 1f);
-                SetEntry(third, 2, enemy, 2, 2, 1.5f, 2f);
+                var first = SetWave(waves, 0, "세 입구 동시 스폰", 3f, 2);
+                SetEntry(first, 0, potbelly, WaveSpawnEntry.AllEntrances, 3, 0f, 0f);
+                SetEntry(first, 1, lanky, 1, 1, 0f, 3f);
+                var second = SetWave(waves, 1, "순환 스폰", 22f, 2);
+                SetEntry(second, 0, potbelly, WaveSpawnEntry.AllEntrances, 6, 0.65f, 0f);
+                SetEntry(second, 1, lanky, 2, 1, 0f, 1.5f);
+                var third = SetWave(waves, 2, "입구별 스폰", 44f, 4);
+                SetEntry(third, 0, potbelly, 0, 2, 1.5f, 0f);
+                SetEntry(third, 1, potbelly, 1, 2, 1.5f, 1f);
+                SetEntry(third, 2, potbelly, 2, 2, 1.5f, 2f);
+                SetEntry(third, 3, lanky, 0, 1, 0f, 3f);
             });
         }
 
@@ -334,6 +407,7 @@ namespace Game.EnemyWave.Editor
             initializerData.FindProperty("spawner").objectReferenceValue = spawner;
             initializerData.FindProperty("runner").objectReferenceValue = runner;
             initializerData.FindProperty("context").objectReferenceValue = context;
+            initializerData.FindProperty("pool").objectReferenceValue = pool;
             initializerData.ApplyModifiedPropertiesWithoutUndo();
 
             var bootData = new SerializedObject(bootstrap);

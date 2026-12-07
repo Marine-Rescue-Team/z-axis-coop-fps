@@ -23,6 +23,11 @@ MonoBehaviour:
       count: 3
       interval: 0
       startDelay: 0
+    - enemy: {fileID: 11400000, guid: 311fe45a3a789624382a0b309c1e7f16, type: 2}
+      entrance: 1
+      count: 1
+      interval: 0
+      startDelay: 3
   - name: "\uC21C\uD658 \uC2A4\uD3F0"
     startTime: 22
     entries:
@@ -31,6 +36,11 @@ MonoBehaviour:
       count: 6
       interval: 0.65
       startDelay: 0
+    - enemy: {fileID: 11400000, guid: 311fe45a3a789624382a0b309c1e7f16, type: 2}
+      entrance: 2
+      count: 1
+      interval: 0
+      startDelay: 1.5
   - name: "\uC785\uAD6C\uBCC4 \uC2A4\uD3F0"
     startTime: 44
     entries:
@@ -49,3 +59,8 @@ MonoBehaviour:
       count: 2
       interval: 1.5
       startDelay: 2
+    - enemy: {fileID: 11400000, guid: 311fe45a3a789624382a0b309c1e7f16, type: 2}
+      entrance: 0
+      count: 1
+      interval: 0
+      startDelay: 3

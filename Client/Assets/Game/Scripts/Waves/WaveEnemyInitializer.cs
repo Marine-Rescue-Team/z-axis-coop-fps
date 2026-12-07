@@ -4,6 +4,7 @@ using Game.Core;
 using Game.Data;
 using Game.Enemies;
 using Game.MatchFlow;
+using Game.Pooling;
 using Game.Runtime;
 using UnityEngine;
 
@@ -19,14 +20,19 @@ namespace Game.Waves
         [Tooltip("적을 내보내는 스포너. EnemySpawned를 듣는다.")]
         [SerializeField] private WaveSpawner spawner;
 
-        [Tooltip("새 판을 알리는 MatchRunner. 판마다 그 판을 EnemyContext에 넣는다.")]
+        [Tooltip("새 판을 알리는 MatchRunner. EnemyContext에 새 판을 넣고 판 세대를 올린다.")]
         [SerializeField] private MatchRunner runner;
 
         [Tooltip("적이 향할 거점과 지금 판의 유닛 목록을 든 씬 컴포넌트.")]
         [SerializeField] private EnemyContext context;
 
+        [Tooltip("원거리 적의 투척물을 꺼내고 돌려보내는 풀.")]
+        [SerializeField] private PoolService pool;
+
         private readonly Dictionary<EnemyTypeAsset, (AttackDefinition Attack, GateAttackerSettings Settings)> gateAttackers =
             new Dictionary<EnemyTypeAsset, (AttackDefinition Attack, GateAttackerSettings Settings)>();
+        private readonly Dictionary<EnemyTypeAsset, (AttackDefinition Attack, RangedHarasserSettings Settings)> rangedHarassers =
+            new Dictionary<EnemyTypeAsset, (AttackDefinition Attack, RangedHarasserSettings Settings)>();
         private readonly HashSet<string> warnings = new HashSet<string>();
 
         // 링크마다 마지막으로 초기화한 유닛. 한 유닛의 스폰 알림을 두 번 처리하지 않게 한다.
@@ -37,7 +43,7 @@ namespace Game.Waves
 
         private void Awake()
         {
-            Attach(spawner, runner, context);
+            Attach(spawner, runner, context, pool);
         }
 
         private void OnDestroy()
@@ -49,12 +55,14 @@ namespace Game.Waves
         /// 스포너와 MatchRunner를 듣기 시작한다. 이전에 듣던 것은 놓는다.
         /// MatchRunner에 이미 판이 있으면(이 컴포넌트가 늦게 깨어난 경우) 바로 그 판을 넣는다.
         /// </summary>
-        internal void Attach(WaveSpawner targetSpawner, MatchRunner targetRunner, EnemyContext targetContext)
+        internal void Attach(WaveSpawner targetSpawner, MatchRunner targetRunner, EnemyContext targetContext,
+            PoolService targetPool = null)
         {
             Detach();
             spawner = targetSpawner;
             runner = targetRunner;
             context = targetContext;
+            pool = targetPool;
 
             if (targetContext == null)
             {
@@ -102,7 +110,7 @@ namespace Game.Waves
         }
 
         /// <summary>
-        /// 적 하나를 초기화한다. 오브젝트에 GateAttackerDriver가 있으면 적 종류의 공격 수치와 도착 지연으로 Initialize한다.
+        /// 적 하나를 초기화한다. 오브젝트에 붙은 행동 드라이버에 적 종류의 공격과 행동 수치를 넘긴다.
         /// 공격 데이터가 비었거나 값이 잘못됐으면 그 적 종류에 대해 경고를 한 번 남기고 초기화하지 않는다.
         /// <para>
         /// 링크에 살아 있는 유닛이 없거나, 지금 유닛으로 이미 초기화했으면 아무 일도 하지 않는다.
@@ -126,8 +134,9 @@ namespace Game.Waves
 
             initializedUnits[link] = unit;
 
-            var driver = link.GetComponent<GateAttackerDriver>();
-            if (driver == null)
+            var gateAttacker = link.GetComponent<GateAttackerDriver>();
+            var rangedHarasser = link.GetComponent<RangedHarasserDriver>();
+            if (gateAttacker == null && rangedHarasser == null)
             {
                 return;
             }
@@ -138,9 +147,14 @@ namespace Game.Waves
                 return;
             }
 
-            if (TryGetGateAttacker(enemy, out var gateAttacker))
+            if (gateAttacker != null && TryGetGateAttacker(enemy, out var gateConfig))
             {
-                driver.Initialize(context, gateAttacker.Attack, gateAttacker.Settings);
+                gateAttacker.Initialize(context, gateConfig.Attack, gateConfig.Settings);
+            }
+
+            if (rangedHarasser != null)
+            {
+                InitializeRangedHarasser(rangedHarasser, enemy);
             }
         }
 
@@ -170,6 +184,51 @@ namespace Game.Waves
 
             gateAttackers.Add(enemy, gateAttacker);
             return true;
+        }
+
+        private void InitializeRangedHarasser(RangedHarasserDriver driver, EnemyTypeAsset enemy)
+        {
+            if (pool == null)
+            {
+                WarnOnce("투척물 PoolService가 비어 있다.");
+                return;
+            }
+
+            var projectile = enemy.ProjectilePrefab;
+            if (projectile == null)
+            {
+                WarnOnce($"적 '{enemy.Id}'의 투척물 프리팹이 비어 있다.");
+                return;
+            }
+
+            if (projectile.GetComponent<EnemyProjectile>() == null)
+            {
+                WarnOnce($"적 '{enemy.Id}'의 투척물 프리팹 최상위에 EnemyProjectile이 없다.");
+                return;
+            }
+
+            if (!rangedHarassers.TryGetValue(enemy, out var rangedConfig))
+            {
+                if (enemy.Attack == null)
+                {
+                    WarnOnce($"적 '{enemy.Id}'의 공격 데이터가 비어 있다.");
+                    return;
+                }
+
+                try
+                {
+                    rangedConfig = (enemy.Attack.ToDefinition(), enemy.ToRangedHarasserSettings());
+                }
+                catch (ArgumentException exception)
+                {
+                    WarnOnce($"적 '{enemy.Id}'의 원거리 공격 수치를 읽을 수 없다. {exception.Message}");
+                    return;
+                }
+
+                rangedHarassers.Add(enemy, rangedConfig);
+            }
+
+            driver.Initialize(context, rangedConfig.Attack, rangedConfig.Settings, projectile, pool);
         }
 
         private void OnEnemySpawned(WaveSpawner source, UnitLink link, EnemyTypeAsset enemy)

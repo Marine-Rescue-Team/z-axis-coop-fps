@@ -9,7 +9,7 @@ using UnityEngine.InputSystem;
 namespace Game.Dev.EnemyWave
 {
     /// <summary>
-    /// 개발 씬에서 웨이브, 거점 체력, 풀 상태를 표시하고 Enter로 판을 다시 시작한다.
+    /// 개발 씬에서 웨이브, 플레이어와 거점 체력, 풀 상태를 표시하고 Enter로 판을 다시 시작한다.
     /// 구운 NavMesh를 커밋하지 않도록 시작할 때 NavMeshSurface를 굽는다.
     /// </summary>
     public sealed class EnemyWaveBootstrap : MonoBehaviour
@@ -63,12 +63,14 @@ namespace Game.Dev.EnemyWave
             var waveRunner = spawner != null ? spawner.Runner : null;
             var duration = waveRunner?.Duration ?? 0f;
             var elapsed = Mathf.Min(waveRunner?.Elapsed ?? 0f, duration);
+            var player = runner != null ? runner.Player : null;
             var gate = runner != null ? runner.Current?.Base : null;
-            GUILayout.BeginArea(new Rect(10f, 10f, 390f, 210f), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(10f, 10f, 390f, 240f), GUI.skin.box);
             GUILayout.Label("Enter: restart");
             GUILayout.Label($"Elapsed: {elapsed:0.0} / {duration:0.0} s");
             GUILayout.Label($"Wave: {waveRunner?.CurrentWave ?? 0} / {waveRunner?.WaveCount ?? 0}");
             GUILayout.Label($"Alive enemies: {(spawner != null ? spawner.AliveEnemyCount : 0)}");
+            GUILayout.Label(player != null ? $"Player HP: {player.CurrentHealth} / {player.MaxHealth}" : "Player HP: -");
             GUILayout.Label(gate != null
                 ? $"Base: {gate.CurrentDurability} / {gate.MaxDurability}{(gate.IsDestroyed ? " (destroyed)" : string.Empty)}"
                 : "Base: -");
