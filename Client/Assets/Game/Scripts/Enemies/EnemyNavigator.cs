@@ -140,7 +140,8 @@ namespace Game.Enemies
         /// <summary>
         /// 다음에 향할 모퉁이를 고른다. 순수 함수.
         /// nextIndex(같은 길에서 지난번에 고른 번호, 새 길이면 1)부터 보며, position에서 수평 거리가 reachDistance 안인
-        /// 모퉁이는 지난 것으로 보고 건너뛴다. 처음으로 먼 모퉁이를 고르고 nextIndex를 그 번호로 옮긴다.
+        /// 모퉁이는 지난 것으로 보고 건너뛴다. 반경 밖이어도 이미 지나친 모퉁이(마지막 모퉁이 제외, <see cref="HasPassedCorner"/>)는
+        /// 건너뛴다. 처음으로 남은 모퉁이를 고르고 nextIndex를 그 번호로 옮긴다.
         /// nextIndex는 커지기만 한다. 그래서 지나친 모퉁이로 되돌아가지 않는다(corners[0]은 출발점이라 늘 건너뛴다).
         /// 남은 모퉁이가 모두 가까우면(길 끝에 다 왔으면) nextIndex를 끝으로 옮기고 false.
         /// </summary>
@@ -158,16 +159,72 @@ namespace Game.Enemies
             var i = Math.Max(1, nextIndex);
             for (; i < limit; i++)
             {
-                if (HorizontalSqrDistance(corners[i], position) > reachSqr)
+                if (HorizontalSqrDistance(corners[i], position) <= reachSqr)
                 {
-                    nextIndex = i;
-                    corner = corners[i];
-                    return true;
+                    continue;
                 }
+
+                // 조향으로 옆으로 돌다 도달 반경을 밟지 못하고 지나친 모퉁이는 지난 것으로 본다(마지막 모퉁이는 제외).
+                if (i + 1 < limit
+                    && HasPassedCorner(corners[i - 1], corners[i], corners[i + 1], position, reachDistance))
+                {
+                    continue;
+                }
+
+                nextIndex = i;
+                corner = corners[i];
+                return true;
             }
 
             nextIndex = Math.Max(nextIndex, i);
             return false;
+        }
+
+        /// <summary>
+        /// 모퉁이를 이미 지나쳤는지(수평). 둘 중 하나면 지나친 것이다.
+        /// <list type="bullet">
+        /// <item>모퉁이에서 position으로의 변위가 들어오는 선분(previous → corner) 방향으로도,
+        /// 나가는 선분(corner → following) 방향으로도 앞쪽(내적 &gt; 0)이다.</item>
+        /// <item>나가는 선분 위로 이미 나아갔다: 나가는 방향으로 앞쪽이고, 나가는 선분이 놓인 직선까지의 수직 거리가
+        /// reachDistance 이하이며, 들어오는 방향으로 모퉁이보다 reachDistance 넘게 앞(모퉁이 전)에 있지 않다.
+        /// 직각 모퉁이를 돌아 나가는 선분 위에 선 경우(들어오는 방향 내적이 0이거나 아주 작은 음수)를 잡는다.</item>
+        /// </list>
+        /// 나가는 방향만 보면 아직 모퉁이에 닿기 전인 안쪽 위치(나가는 직선에서 멀다)나, 되돌아 꺾는 길에서 들어오는 선분 위
+        /// (나가는 직선에 가까워도 모퉁이보다 한참 전이다)를 지난 것으로 잘못 보므로 위 조건을 함께 본다.
+        /// 선분 길이가 0이면 지나치지 않은 것으로 본다.
+        /// </summary>
+        private static bool HasPassedCorner(Vector3 previous, Vector3 corner, Vector3 following, Vector3 position,
+            float reachDistance)
+        {
+            var offsetX = position.x - corner.x;
+            var offsetZ = position.z - corner.z;
+            var incomingX = corner.x - previous.x;
+            var incomingZ = corner.z - previous.z;
+            var outgoingX = following.x - corner.x;
+            var outgoingZ = following.z - corner.z;
+            var pastIncoming = offsetX * incomingX + offsetZ * incomingZ;
+            var pastOutgoing = offsetX * outgoingX + offsetZ * outgoingZ;
+            if (!(pastOutgoing > 0f))
+            {
+                return false;
+            }
+
+            if (pastIncoming > 0f)
+            {
+                return true;
+            }
+
+            var incomingLength = Mathf.Sqrt(incomingX * incomingX + incomingZ * incomingZ);
+            var outgoingLength = Mathf.Sqrt(outgoingX * outgoingX + outgoingZ * outgoingZ);
+            if (!(incomingLength > 0f) || !(outgoingLength > 0f) || !(reachDistance >= 0f))
+            {
+                return false;
+            }
+
+            // 들어오는 방향으로 모퉁이까지 남은 거리와 나가는 직선까지의 수직 거리.
+            var beforeCorner = -pastIncoming / incomingLength;
+            var offLine = Mathf.Abs(offsetX * outgoingZ - offsetZ * outgoingX) / outgoingLength;
+            return beforeCorner <= reachDistance && offLine <= reachDistance;
         }
 
         /// <summary>from에서 to로 향하는 수평 단위 방향. 수평으로 거의 같은 점이면 0. 순수 함수.</summary>

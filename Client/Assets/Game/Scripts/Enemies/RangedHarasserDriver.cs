@@ -23,6 +23,7 @@ namespace Game.Enemies
         private UnitLink link;
         private UnitMotorDriver motor;
         private EnemyNavigator navigator;
+        private BlockAvoidance avoidance;
         private bool listening;
         private bool approaching;
         private bool waitingForBind;
@@ -106,6 +107,8 @@ namespace Game.Enemies
 
         private void OnDisable()
         {
+            // 컴포넌트만 꺼졌다 켜져도 이전 길과 비켜 가던 쪽을 이어 가지 않게 접근을 정리한다.
+            StopApproach();
             SetIntent(MoveIntent.None);
         }
 
@@ -164,6 +167,11 @@ namespace Game.Enemies
             {
                 approaching = true;
                 var direction = navigator.Steer(position, destination, deltaTime);
+                if (avoidance != null && avoidance.enabled)
+                {
+                    // 다가가는 길을 다른 유닛이 막고 있으면 옆으로 비켜 간다.
+                    direction = avoidance.Steer(direction, deltaTime);
+                }
                 SetIntent(new MoveIntent(direction.ToNumerics(), false));
             }
             else
@@ -186,6 +194,7 @@ namespace Game.Enemies
             link = GetComponent<UnitLink>();
             motor = GetComponent<UnitMotorDriver>();
             navigator = GetComponent<EnemyNavigator>();
+            avoidance = GetComponent<BlockAvoidance>();
             if (link != null)
             {
                 link.Bound += OnBound;
@@ -230,6 +239,12 @@ namespace Game.Enemies
             if (approaching && navigator != null)
             {
                 navigator.ResetPath();
+            }
+
+            // 다가가지 않는 동안(좌우 이동, 물러남, 정지)은 조향을 거치지 않으므로 고른 쪽을 남기지 않는다.
+            if (avoidance != null)
+            {
+                avoidance.ResetState();
             }
 
             approaching = false;

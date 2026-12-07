@@ -147,6 +147,90 @@ namespace Game.Enemies.Tests
             }
         }
 
+        [Test]
+        public void TryPickNextCorner_OvershotCorner_SkipsToNext()
+        {
+            // ㄱ자 길. 옆으로 비켜 가다 1번 모퉁이의 도달 반경을 밟지 못하고 지나쳤다(들어오는 +Z, 나가는 +X 모두 앞쪽).
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(5f, 0f, 5f) };
+            var next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, new Vector3(0.4f, 0f, 5.5f), 0.3f, ref next,
+                out var corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(5f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(2));
+        }
+
+        [TestCase(0.8f, 5f)]
+        [TestCase(0.8f, 4.9999f)]
+        [TestCase(2f, 4.8f)]
+        public void TryPickNextCorner_AlreadyOnOutgoingSegment_SkipsToNext(float x, float z)
+        {
+            // ㄱ자 길. 비켜 가다 1번 모퉁이를 돌아 이미 나가는 선분(z = 5) 위로 나아갔다. 들어오는 +Z로는 앞쪽이
+            // 아니지만(내적이 0이거나 아주 작은 음수) 지난 모퉁이로 되돌아가지 않는다.
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(5f, 0f, 5f) };
+            var next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, new Vector3(x, 0f, z), 0.3f, ref next,
+                out var corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(5f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void TryPickNextCorner_NearOutgoingLineButBeforeCorner_IsNotSkipped()
+        {
+            // ㄱ자 길에서 나가는 방향으로는 앞쪽이지만 모퉁이보다 0.5 앞(모퉁이 전)이고 나가는 직선에서도 0.5 떨어졌다.
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(5f, 0f, 5f) };
+            var next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, new Vector3(0.8f, 0f, 4.5f), 0.3f, ref next,
+                out var corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(1));
+
+            // 되돌아 꺾는 길. 들어오는 선분 위(모퉁이 3m 전)는 나가는 직선에 가깝고 나가는 방향으로도 앞쪽이지만
+            // 모퉁이를 건너뛰어 벽을 가로지르지 않는다.
+            var hairpin = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(0.6f, 0f, 0f) };
+            next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(hairpin, 3, new Vector3(0.3f, 0f, 2f), 0.3f, ref next,
+                out corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TryPickNextCorner_NotYetReachedCorner_IsNotSkipped()
+        {
+            // 나가는 방향(+X)으로는 앞쪽이지만 아직 모퉁이에 닿기 전(들어오는 +Z로는 뒤쪽)이면 그 모퉁이로 간다.
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(5f, 0f, 5f) };
+            var next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, new Vector3(0.4f, 0f, 4f), 0.3f, ref next,
+                out var corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(1));
+
+            // 들어오는 방향으로는 지나쳤어도 나가는 방향으로 뒤쪽(바깥으로 밀려남)이면 그 모퉁이로 돌아간다.
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, new Vector3(-0.6f, 0f, 5.4f), 0.3f, ref next,
+                out corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TryPickNextCorner_LastCornerOvershot_StillTargeted()
+        {
+            // 마지막 모퉁이(목적지)는 지나쳤어도 건너뛰지 않는다.
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f) };
+            var next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 2, new Vector3(0.4f, 0f, 5.5f), 0.3f, ref next,
+                out var corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(1));
+        }
+
         // ---- 방향 ----
 
         [Test]
