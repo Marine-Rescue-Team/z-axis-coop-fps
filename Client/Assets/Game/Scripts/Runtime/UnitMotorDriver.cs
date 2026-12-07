@@ -235,7 +235,7 @@ namespace Game.Runtime
             var scale = transform.lossyScale.y;
             var probeRadius = Mathf.Max(0.01f, radius - HeadroomSideMargin) * Mathf.Abs(scale);
             var count = Physics.OverlapCapsuleNonAlloc(transform.TransformPoint(from), transform.TransformPoint(to),
-                probeRadius, HeadroomHits, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                probeRadius, HeadroomHits, Physics.AllLayers, QueryTriggerInteraction.Ignore);
             var blocked = false;
             for (var i = 0; i < count; i++)
             {
