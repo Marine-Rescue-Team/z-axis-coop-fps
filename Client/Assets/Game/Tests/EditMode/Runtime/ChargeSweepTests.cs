@@ -76,118 +76,25 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void DownedEnemyAhead_ColliderOffWhileCharging_AliveEnemyUntouched()
+        public void DownedEnemyAhead_LeftToUnitLink_CrateBehindStillBroken_AliveEnemyUntouched()
         {
             var controller = CreateController();
             var registry = new UnitRegistry();
             var downed = CreateEnemy(registry, new Vector3(0f, 0f, 0.9f), out var downedCollider);
             var alive = CreateEnemy(registry, new Vector3(0.5f, 0f, 1.0f), out var aliveCollider);
+            var crate = CreateCrate(new Vector3(-0.3f, 1f, 1.3f));
             downed.TakeDamage(new DamageInfo(downed.CurrentHealth, DamageKind.NormalAttack));
             Physics.SyncTransforms();
-            var sweep = new ChargeSweep();
             var charge = new TestCharge { ChargeStep = new System.Numerics.Vector3(0f, 0f, 0.25f) };
 
-            Assert.That(sweep.BeforeMove(charge, controller), Is.Zero);
+            Assert.That(new ChargeSweep().BeforeMove(charge, controller), Is.EqualTo(1));
 
-            Assert.That(sweep.PassedCount, Is.EqualTo(1));
+            // 쓰러진 적의 몸은 UnitLink가 이미 꺼 두었다. 돌진은 그 상태를 바꾸지 않는다.
             Assert.That(downedCollider.enabled, Is.False);
             Assert.That(aliveCollider.enabled, Is.True);
+            Assert.That(crate.Destructible.IsBroken, Is.True);
             Assert.That(downed.State, Is.EqualTo(UnitLifeState.Downed));
-
-            // 같은 쌍을 다시 넣지 않는다.
-            sweep.BeforeMove(charge, controller);
-            Assert.That(sweep.PassedCount, Is.EqualTo(1));
-        }
-
-        [Test]
-        public void ChargeEndsWhileOverlappingDowned_StaysOffUntilSeparated()
-        {
-            var controller = CreateController();
-            var registry = new UnitRegistry();
-            var downed = CreateEnemy(registry, new Vector3(0f, 0f, 0.3f), out var downedCollider);
-            downed.TakeDamage(new DamageInfo(downed.CurrentHealth, DamageKind.NormalAttack));
-            Physics.SyncTransforms();
-            var sweep = new ChargeSweep();
-            var charge = new TestCharge { ChargeStep = new System.Numerics.Vector3(0f, 0f, 0.25f) };
-            sweep.BeforeMove(charge, controller);
-            Assert.That(sweep.PassedCount, Is.EqualTo(1));
-
-            // 돌진이 끝났지만 겹쳐 있다.
-            charge.ChargeStep = System.Numerics.Vector3.Zero;
-            sweep.BeforeMove(charge, controller);
-            Assert.That(downedCollider.enabled, Is.False);
-
-            // 걸어서 빠져나왔다.
-            controller.transform.position = new Vector3(0f, 0f, -3f);
-            Physics.SyncTransforms();
-            sweep.BeforeMove(charge, controller);
-            Assert.That(sweep.PassedCount, Is.Zero);
-            Assert.That(downedCollider.enabled, Is.True);
-        }
-
-        [Test]
-        public void DownedEnemyRevivedDuringCharge_ColliderBackWhenNotOverlapping()
-        {
-            var controller = CreateController();
-            var registry = new UnitRegistry();
-            var enemy = CreateEnemy(registry, new Vector3(0f, 0f, 1.0f), out var enemyCollider);
-            enemy.TakeDamage(new DamageInfo(enemy.CurrentHealth, DamageKind.NormalAttack));
-            Physics.SyncTransforms();
-            var sweep = new ChargeSweep();
-            var charge = new TestCharge { ChargeStep = new System.Numerics.Vector3(0f, 0f, 0.25f) };
-            sweep.BeforeMove(charge, controller);
-            Assert.That(sweep.PassedCount, Is.EqualTo(1));
-
-            Assert.That(registry.Revive(enemy), Is.True);
-            sweep.BeforeMove(charge, controller);
-
-            Assert.That(enemyCollider.enabled, Is.True);
-            Assert.That(sweep.PassedCount, Is.Zero);
-        }
-
-        [Test]
-        public void RestoreAll_RestoresEvenWhenOverlapping()
-        {
-            var controller = CreateController();
-            var registry = new UnitRegistry();
-            var downed = CreateEnemy(registry, new Vector3(0f, 0f, 0.3f), out var downedCollider);
-            downed.TakeDamage(new DamageInfo(downed.CurrentHealth, DamageKind.NormalAttack));
-            Physics.SyncTransforms();
-            var sweep = new ChargeSweep();
-            sweep.BeforeMove(new TestCharge { ChargeStep = new System.Numerics.Vector3(0f, 0f, 0.25f) }, controller);
-
-            sweep.RestoreAll();
-
-            Assert.That(sweep.PassedCount, Is.Zero);
-            Assert.That(downedCollider.enabled, Is.True);
-        }
-
-        [Test]
-        public void DownedEnemyWithController_MotorOffTogether_BackAfterCharge()
-        {
-            var controller = CreateController();
-            var registry = new UnitRegistry();
-            var gameObject = objects.NewGameObject("EnemyCC");
-            gameObject.transform.position = new Vector3(0f, 0f, 1.0f);
-            var motor = gameObject.AddComponent<UnitMotorDriver>();
-            var enemyController = gameObject.GetComponent<CharacterController>();
-            enemyController.center = new Vector3(0f, 1f, 0f);
-            var unit = registry.Create(FeedbackTestObjects.UnitDefinition(), Team.Enemy,
-                new System.Numerics.Vector3(0f, 0f, 1f));
-            gameObject.AddComponent<UnitLink>().Bind(unit);
-            unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.NormalAttack));
-            Physics.SyncTransforms();
-            var sweep = new ChargeSweep();
-            var charge = new TestCharge { ChargeStep = new System.Numerics.Vector3(0f, 0f, 0.25f) };
-
-            sweep.BeforeMove(charge, controller);
-            Assert.That(enemyController.enabled, Is.False);
-            Assert.That(motor.enabled, Is.False);
-
-            charge.ChargeStep = System.Numerics.Vector3.Zero;
-            sweep.BeforeMove(charge, controller);
-            Assert.That(enemyController.enabled, Is.True);
-            Assert.That(motor.enabled, Is.True);
+            Assert.That(alive.State, Is.EqualTo(UnitLifeState.Alive));
         }
 
         private Unit CreateEnemy(UnitRegistry registry, Vector3 position, out Collider collider)

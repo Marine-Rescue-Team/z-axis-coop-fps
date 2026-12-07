@@ -8,6 +8,7 @@ namespace Game.Runtime
     /// <summary>
     /// UnitMotor의 계산 결과를 CharacterController로 옮겨 벽·바닥 충돌을 푸는 얇은 연결부.
     /// 두뇌(플레이어 입력, AI)는 SetIntent로 의도만 넣는다. 이동 규칙은 여기가 아니라 UnitMotor에 있다.
+    /// CharacterController가 꺼져 있는 동안(쓰러진 적의 몸을 판정에서 뺄 때 등)은 움직이지 않고, 그동안 들어온 바깥 이동은 버린다.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class UnitMotorDriver : MonoBehaviour
@@ -60,7 +61,10 @@ namespace Game.Runtime
             pendingDisplacement = Vector3.zero;
         }
 
-        /// <summary>다음 스텝 이동에 더할 바깥 이동(유닛끼리 밀어내기, 컨베이어 등). 여러 번 부르면 합쳐진다.</summary>
+        /// <summary>
+        /// 다음 스텝 이동에 더할 바깥 이동(유닛끼리 밀어내기, 컨베이어 등). 여러 번 부르면 합쳐진다.
+        /// CharacterController가 꺼져 있는 동안 들어온 것은 다음 스텝에 버린다(나중에 켜졌을 때 몰아서 움직이지 않는다).
+        /// </summary>
         public void AddDisplacement(Vector3 displacement)
         {
             // 숫자가 아닌 값이 섞이면 위치가 망가지므로 통째로 버린다.
@@ -83,9 +87,27 @@ namespace Game.Runtime
 
         private void Update()
         {
-            var dt = Time.deltaTime;
+            Step(Time.deltaTime);
+        }
+
+        /// <summary>한 스텝 움직인다. Update가 부른다. 테스트에서 직접 부를 수 있게 internal로 둔다.</summary>
+        internal void Step(float dt)
+        {
             if (dt <= 0f)
             {
+                return;
+            }
+
+            // Awake가 돌지 않은 경우(에디트 모드 테스트)에도 쓸 수 있게 한다.
+            if (controller == null)
+            {
+                controller = GetComponent<CharacterController>();
+            }
+
+            // 꺼진 컨트롤러로 Move하면 경고가 난다. 멈춰 있는 동안의 바깥 이동(진행 중이던 밀어내기 등)은 버린다.
+            if (!controller.enabled)
+            {
+                pendingDisplacement = Vector3.zero;
                 return;
             }
 
