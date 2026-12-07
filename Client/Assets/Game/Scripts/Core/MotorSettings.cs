@@ -10,7 +10,11 @@ namespace Game.Core
     {
         /// <summary>UnitDefinition에 이동 수치를 주지 않았을 때 쓰는 값. 플레이어 캐릭터 엠버 기준이다.</summary>
         public static MotorSettings Default { get; } = new MotorSettings(maxSpeed: 5.5f, acceleration: 50f,
-            friction: 40f, airControl: 0.3f, gravity: 20f, jumpSpeed: 7f, maxFallSpeed: 30f);
+            friction: 40f, airControl: 0.3f, gravity: 20f, jumpSpeed: 7f, maxFallSpeed: 30f,
+            crouchSpeedMultiplier: DefaultCrouchSpeedMultiplier);
+
+        /// <summary>앉았을 때 최고 속도 배율의 기본값. 기획서에 수치가 없어 임시로 정한 값이다(#98).</summary>
+        public const float DefaultCrouchSpeedMultiplier = 0.5f;
 
         /// <summary>지면 최고 수평 속도(m/s).</summary>
         public float MaxSpeed { get; }
@@ -33,8 +37,11 @@ namespace Game.Core
         /// <summary>낙하 속도 상한(m/s). 0보다 크다.</summary>
         public float MaxFallSpeed { get; }
 
+        /// <summary>앉아 있는 동안 최고 속도에 곱하는 비율(0 이상 1 이하). 상태 효과 배율과 곱해진다.</summary>
+        public float CrouchSpeedMultiplier { get; }
+
         public MotorSettings(float maxSpeed, float acceleration, float friction, float airControl, float gravity,
-            float jumpSpeed, float maxFallSpeed)
+            float jumpSpeed, float maxFallSpeed, float crouchSpeedMultiplier = DefaultCrouchSpeedMultiplier)
         {
             // 조건을 뒤집어 써서 NaN도 걸러낸다. 무한대는 따로 막는다.
             if (!(maxSpeed >= 0f) || float.IsInfinity(maxSpeed))
@@ -72,6 +79,11 @@ namespace Game.Core
                 throw new ArgumentOutOfRangeException(nameof(maxFallSpeed));
             }
 
+            if (!(crouchSpeedMultiplier >= 0f && crouchSpeedMultiplier <= 1f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(crouchSpeedMultiplier));
+            }
+
             MaxSpeed = maxSpeed;
             Acceleration = acceleration;
             Friction = friction;
@@ -79,6 +91,7 @@ namespace Game.Core
             Gravity = gravity;
             JumpSpeed = jumpSpeed;
             MaxFallSpeed = maxFallSpeed;
+            CrouchSpeedMultiplier = crouchSpeedMultiplier;
         }
     }
 }

@@ -13,6 +13,9 @@ namespace Game.Core
         /// 다음 상태를 계산한다(semi-implicit Euler: 속도를 먼저 갱신하고, 이번 스텝 이동량은 결과.Velocity * dt).
         /// speedMultiplier는 감속·가속 상태 효과용으로 최고 속도에만 곱한다. 음수는 0으로 보고,
         /// NaN이나 무한대는 잘못 들어온 값으로 보고 1(효과 없음)로 본다.
+        /// 앉기: intent.Crouch이면 앉고, 아니면 일어선다. 단 이미 앉아 있고 머리 위가 막혀 있으면(ground.CanStand가 false)
+        /// 앉은 채로 있는다. 땅과 공중 모두 같고, 점프도 앉은 채로 할 수 있다.
+        /// 앉아 있는 동안은 최고 속도에 settings.CrouchSpeedMultiplier를 speedMultiplier와 함께 곱한다.
         /// dt가 0 이하이거나 NaN이면 상태를 그대로 돌려준다.
         /// </summary>
         public static MotorState Step(MotorState state, MoveIntent intent, MotorSettings settings,
@@ -39,7 +42,13 @@ namespace Game.Core
             }
 
             // 숫자가 아닌 속도 성분은 0으로 본다. 한 번 망가져도 다음 스텝부터 회복한다.
-            state = new MotorState(Sanitize(state.Velocity), state.IsGrounded);
+            state = new MotorState(Sanitize(state.Velocity), state.IsGrounded, state.IsCrouched);
+
+            var crouched = intent.Crouch || (state.IsCrouched && !ground.CanStand);
+            if (crouched)
+            {
+                speedMultiplier *= settings.CrouchSpeedMultiplier;
+            }
 
             // 땅에 닿아 있어도 위로 올라가는 중(방금 점프)이면 공중으로 본다. 연속 점프도 이걸로 막는다.
             var grounded = ground.IsGrounded && state.Velocity.Y <= 0f;
@@ -67,7 +76,7 @@ namespace Game.Core
                 resultGrounded = false;
             }
 
-            return new MotorState(new Vector3(horizontal.X, vy, horizontal.Y), resultGrounded);
+            return new MotorState(new Vector3(horizontal.X, vy, horizontal.Y), resultGrounded, crouched);
         }
 
         private static Vector2 StepHorizontal(Vector2 current, Vector3 direction, MotorSettings settings,

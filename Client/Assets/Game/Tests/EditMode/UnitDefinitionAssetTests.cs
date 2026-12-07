@@ -28,6 +28,7 @@ namespace Game.Core.Tests
                 serialized.FindProperty("jumpSpeed").floatValue = 4f;
                 serialized.FindProperty("maxFallSpeed").floatValue = 25f;
                 serialized.FindProperty("reviveInvincibleDuration").floatValue = 3f;
+                serialized.FindProperty("crouchSpeedMultiplier").floatValue = 0.4f;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
 
                 var definition = asset.ToDefinition();
@@ -46,11 +47,33 @@ namespace Game.Core.Tests
                 Assert.AreEqual(4f, definition.Movement.JumpSpeed);
                 Assert.AreEqual(25f, definition.Movement.MaxFallSpeed);
                 Assert.AreEqual(3f, definition.ReviveInvincibleDuration);
+                Assert.AreEqual(0.4f, definition.Movement.CrouchSpeedMultiplier);
             }
             finally
             {
                 Object.DestroyImmediate(asset);
             }
+        }
+
+        [Test]
+        public void EmberAsset_CrouchSpeedMultiplierIsTemporaryHalf()
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<UnitDefinitionAsset>("Assets/Game/Data/Heroes/Ember.asset");
+
+            Assert.IsNotNull(asset);
+            Assert.AreEqual(0.5f, asset.ToDefinition().Movement.CrouchSpeedMultiplier);
+        }
+
+        [Test]
+        public void OlderAssetWithoutCrouchField_UsesDefault()
+        {
+            // 앉기(#98) 전에 만들어져 crouchSpeedMultiplier 항목이 없는 에셋.
+            var asset = AssetDatabase.LoadAssetAtPath<UnitDefinitionAsset>(
+                "Assets/Game/Scenes/Dev/UnitMotorTest_Player.asset");
+
+            Assert.IsNotNull(asset);
+            Assert.AreEqual(MotorSettings.DefaultCrouchSpeedMultiplier,
+                asset.ToDefinition().Movement.CrouchSpeedMultiplier);
         }
 
         [Test]
@@ -74,6 +97,7 @@ namespace Game.Core.Tests
                 Assert.AreEqual(7f, definition.Movement.JumpSpeed);
                 Assert.AreEqual(30f, definition.Movement.MaxFallSpeed);
                 Assert.AreEqual(0f, definition.ReviveInvincibleDuration);
+                Assert.AreEqual(0.5f, definition.Movement.CrouchSpeedMultiplier);
             }
             finally
             {

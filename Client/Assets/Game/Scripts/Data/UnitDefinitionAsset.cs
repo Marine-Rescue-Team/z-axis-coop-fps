@@ -52,11 +52,15 @@ namespace Game.Data
         [Tooltip("낙하 속도 상한(m/s).")]
         [SerializeField, Min(0.01f)] private float maxFallSpeed = 30f;
 
+        [Header("앉기")]
+        [Tooltip("앉아 있는 동안 최고 속도에 곱하는 비율. 임시 값(#98). 몸 판정 높이와 눈높이는 프리팹의 UnitMotorDriver와 PlayerLook에 있다.")]
+        [SerializeField, Range(0f, 1f)] private float crouchSpeedMultiplier = MotorSettings.DefaultCrouchSpeedMultiplier;
+
         /// <summary>지금 값으로 UnitDefinition을 새로 만든다. 값이 범위를 벗어나 있으면 예외가 난다.</summary>
         public UnitDefinition ToDefinition()
         {
             var movement = new MotorSettings(maxSpeed, acceleration, friction, airControl, gravity, jumpSpeed,
-                maxFallSpeed);
+                maxFallSpeed, crouchSpeedMultiplier);
             return new UnitDefinition(maxHealth, removeOnDowned, autoRevive, autoReviveDelay, revivePoint,
                 reviveHealthRatio, movement, reviveInvincibleDuration);
         }

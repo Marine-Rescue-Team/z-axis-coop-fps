@@ -26,6 +26,22 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void CrouchSpeedMultiplier_DefaultsToHalf_AndKeepsGivenValue()
+        {
+            Assert.AreEqual(0.5f, MotorSettings.Default.CrouchSpeedMultiplier);
+            Assert.AreEqual(0.5f, Create().CrouchSpeedMultiplier);
+            Assert.AreEqual(0.3f, new MotorSettings(5.5f, 50f, 40f, 0.3f, 20f, 7f, 30f, 0.3f).CrouchSpeedMultiplier);
+            Assert.DoesNotThrow(() => new MotorSettings(5.5f, 50f, 40f, 0.3f, 20f, 7f, 30f, 0f));
+            Assert.DoesNotThrow(() => new MotorSettings(5.5f, 50f, 40f, 0.3f, 20f, 7f, 30f, 1f));
+
+            foreach (var bad in new[] { -0.1f, 1.1f, float.NaN, float.PositiveInfinity })
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(
+                    () => new MotorSettings(5.5f, 50f, 40f, 0.3f, 20f, 7f, 30f, bad), $"crouch={bad}");
+            }
+        }
+
+        [Test]
         public void Default_IsEmberSpeed()
         {
             Assert.AreEqual(5.5f, MotorSettings.Default.MaxSpeed);
