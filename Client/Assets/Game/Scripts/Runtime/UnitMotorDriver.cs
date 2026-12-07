@@ -16,6 +16,8 @@ namespace Game.Runtime
     /// CharacterController는 Move 한 번에 stepOffset까지만 올라서므로, 빠른 이동(돌진)이 낮은 프레임에서 턱 여러 개를 한 번에 넘다 막히지 않게 한다.
     /// 땅에 붙이는 거리도 같은 비율로 나눠(조각마다 수평 이동과 아래로 붙이는 거리의 비율이 나누기 전과 같다) 내리막에서 떨어지지 않는다.
     /// 부딪힌 벽과 천장은 모든 조각을 합쳐 보고, 접지는 마지막 조각의 결과다. 보통 속도(걷기, 적, 점프)는 한 조각이라 나누기 전과 똑같다.
+    /// 바깥 이동은 두 가지다. 밀려남(AddDisplacement)은 땅에 붙이는 거리에 넣지 않아 밀려서 턱을 넘으면 그대로 떨어진다(#24).
+    /// 스스로 하는 이동(AddSelfPropelledDisplacement, 돌진)은 조각마다 발밑 땅을 살펴 stepOffset 이하 낙차의 계단·걸을 수 있는 내리막을 따라 내려간다(#109).
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class UnitMotorDriver : MonoBehaviour
@@ -42,6 +44,7 @@ namespace Game.Runtime
         private MotorState state;
         private MoveIntent intent;
         private Vector3 pendingDisplacement;
+        private Vector3 pendingSelfDisplacement;
 
         // 이 드라이버의 한 스텝(나눠 옮긴 Move 전부) 동안 부딪힌 벽의 법선. 매 스텝 비우고 다시 쓴다.
         private readonly List<Vector3> wallNormals = new List<Vector3>(4);
@@ -57,6 +60,20 @@ namespace Game.Runtime
 
         // 나눠 옮기던 중 한 조각에서 이보다 덜 움직이면 막힌 것으로 보고 남은 조각을 옮기지 않는다, m.
         private const float StuckDistance = 1e-4f;
+
+        // 땅을 따라가기(#109): 스스로 하는 바깥 이동이 이보다 짧으면 따라가지 않는다, m.
+        private const float FollowGroundMinStep = 1e-4f;
+
+        // 땅을 따라가기: 붙일 낙차의 한도(stepOffset)에 더하는 여유, m. 임시 값. 계단 한 단이 stepOffset과 같아도 붙도록 조금 둔다.
+        private const float FollowGroundMargin = 0.05f;
+
+        // 땅을 따라가기: 발밑을 살피는 광선을 발보다 이만큼 위에서 쏜다, m. 발이 땅에 살짝 닿아 있어도 그 땅을 찾는다.
+        private const float FollowGroundProbeLift = 0.05f;
+
+        // 땅을 따라가기: 발과 땅 사이가 접촉 여유보다 이만큼 이하로 크면 이미 땅 위로 보고 움직이지 않는다, m.
+        private const float FollowGroundTolerance = 0.005f;
+
+        private static readonly RaycastHit[] GroundHits = new RaycastHit[8];
 
         private bool standingShapeCaptured;
         private float standingHeight;
@@ -97,10 +114,12 @@ namespace Game.Runtime
         {
             state = new MotorState(System.Numerics.Vector3.Zero, false, state.IsCrouched);
             pendingDisplacement = Vector3.zero;
+            pendingSelfDisplacement = Vector3.zero;
         }
 
         /// <summary>
-        /// 다음 스텝 이동에 더할 바깥 이동(유닛끼리 밀어내기, 컨베이어 등). 여러 번 부르면 합쳐진다.
+        /// 다음 스텝 이동에 더할 바깥 이동(유닛끼리 밀어내기, 컨베이어 등). 여러 번 부르면 합쳐진다. 땅을 따라가지 않는다
+        /// (밀려서 턱을 넘으면 그대로 떨어진다). 유닛이 스스로 하는 이동(돌진)은 AddSelfPropelledDisplacement를 쓴다.
         /// CharacterController가 꺼져 있는 동안 들어온 것은 다음 스텝에 버린다(나중에 켜졌을 때 몰아서 움직이지 않는다).
         /// </summary>
         public void AddDisplacement(Vector3 displacement)
@@ -112,6 +131,24 @@ namespace Game.Runtime
             }
 
             pendingDisplacement += displacement;
+        }
+
+        /// <summary>
+        /// 다음 스텝 이동에 더할, 유닛이 스스로 하는 바깥 이동(엠버의 돌진 등). 여러 번 부르면 합쳐진다. 꺼진 컨트롤러일 때는 AddDisplacement와 같이 버린다.
+        /// AddDisplacement(밀려남)와 달리 땅을 따라간다(#109, 임시 규칙): 스텝을 시작할 때 땅에 있었고 이 이동이 수평으로 움직이면,
+        /// 나눠 옮긴 조각마다 캡슐 중심 바로 아래의 땅을 살펴 발밑 낙차가 stepOffset(+약간의 여유) 이하이고 걸을 수 있는 면(slopeLimit 이하)이면
+        /// 그 땅까지 내려 붙인다. 그래서 계단과 걸을 수 있는 내리막을 따라 내려간다.
+        /// 낙차가 그보다 크거나(난간 없는 고지대 끝) 걸을 수 없는 면이면 붙이지 않고, 그 스텝의 남은 조각에서도 더 붙이지 않는다(그대로 나가 떨어진다).
+        /// 위쪽 성분이 있으면 붙이지 않는다.
+        /// </summary>
+        public void AddSelfPropelledDisplacement(Vector3 displacement)
+        {
+            if (!IsFinite(displacement.x) || !IsFinite(displacement.y) || !IsFinite(displacement.z))
+            {
+                return;
+            }
+
+            pendingSelfDisplacement += displacement;
         }
 
         private void Awake()
@@ -149,6 +186,7 @@ namespace Game.Runtime
             if (!controller.enabled)
             {
                 pendingDisplacement = Vector3.zero;
+                pendingSelfDisplacement = Vector3.zero;
                 return;
             }
 
@@ -160,8 +198,14 @@ namespace Game.Runtime
             ApplyCrouchShape(state.IsCrouched);
 
             var velocity = state.Velocity.ToUnity();
-            var external = pendingDisplacement;
+            var self = pendingSelfDisplacement;
+            var external = pendingDisplacement + self;
             pendingDisplacement = Vector3.zero;
+            pendingSelfDisplacement = Vector3.zero;
+
+            // 스스로 하는 바깥 이동(돌진)은 스텝을 시작할 때 땅에 있었고 위로 가지 않을 때만 땅을 따라간다(#109).
+            var followGround = state.IsGrounded && external.y <= 0f
+                && new Vector2(self.x, self.z).sqrMagnitude > FollowGroundMinStep * FollowGroundMinStep;
 
             var own = velocity * dt;
             var displacement = own + external;
@@ -193,6 +237,17 @@ namespace Game.Runtime
                 {
                     break;
                 }
+
+                // 땅을 따라가는 중이면 이 조각 끝에서 발밑 땅으로 내려 붙인다. 붙일 땅이 없으면 남은 조각에서도 붙이지 않는다.
+                // 붙이는 Move의 부딪힌 면 처리 중에 컨트롤러가 꺼졌으면 더 옮기지 않는다.
+                if (followGround)
+                {
+                    followGround = SnapToGroundBelow(ref flags);
+                    if (!controller.enabled)
+                    {
+                        break;
+                    }
+                }
             }
 
             collectingHits = false;
@@ -218,6 +273,55 @@ namespace Game.Runtime
             velocity.z = horizontal.z;
 
             state = new MotorState(velocity.ToNumerics(), state.IsGrounded, state.IsCrouched);
+        }
+
+        /// <summary>
+        /// 캡슐 중심 바로 아래의 땅을 살펴, 발(캡슐 바닥)에서 그 땅까지의 낙차(접촉 여유 제외)가 stepOffset + FollowGroundMargin 이하이고
+        /// 걸을 수 있는 면(법선이 slopeLimit 안)이면 그 땅까지 내려 붙인다(컨트롤러가 접촉 여유에서 멈춘다). 붙였거나 이미 땅 위면 true.
+        /// 땅이 없거나 더 멀거나 걸을 수 없는 면이면 움직이지 않고 false. 자기 몸(자식 포함)의 콜라이더와 트리거는 보지 않는다.
+        /// 중심 아래만 보므로 모서리에 걸쳐 선 동안(중심은 이미 턱 밖)에는 그 아래 땅으로 낙차를 잰다. 그래서 큰 낙차의 끝에서 모서리를 타고 끌려 내려가지 않는다.
+        /// 유닛은 크기를 바꾸지 않는다고 보고(lossyScale.y로 높이만 맞춘다) 단순하게 계산한다.
+        /// </summary>
+        private bool SnapToGroundBelow(ref CollisionFlags flags)
+        {
+            var scale = Mathf.Abs(transform.lossyScale.y);
+            var foot = transform.TransformPoint(controller.center)
+                - Vector3.up * (controller.height * 0.5f * scale);
+            var skin = controller.skinWidth * scale;
+            var maxDrop = (controller.stepOffset + FollowGroundMargin) * scale;
+            var origin = foot + Vector3.up * FollowGroundProbeLift;
+            var count = Physics.RaycastNonAlloc(origin, Vector3.down, GroundHits,
+                FollowGroundProbeLift + skin + maxDrop, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            var found = false;
+            var nearest = default(RaycastHit);
+            for (var i = 0; i < count; i++)
+            {
+                var hit = GroundHits[i];
+                GroundHits[i] = default;
+                // 다른 유닛의 몸(머리 위 등)은 땅으로 보지 않는다.
+                if (hit.collider == null || hit.transform.IsChildOf(transform) || (found && hit.distance >= nearest.distance)
+                    || hit.collider.GetComponentInParent<UnitLink>() != null)
+                {
+                    continue;
+                }
+
+                nearest = hit;
+                found = true;
+            }
+
+            if (!found || nearest.normal.y < Mathf.Cos(controller.slopeLimit * Mathf.Deg2Rad) - 1e-4f)
+            {
+                return false;
+            }
+
+            // 발과 땅 사이(접촉 여유 포함). 이미 땅 위면 움직이지 않는다.
+            var gap = foot.y - nearest.point.y;
+            if (gap > skin + FollowGroundTolerance)
+            {
+                flags |= controller.Move(Vector3.down * gap);
+            }
+
+            return true;
         }
 
         // 수평 이동 길이를 maxSubstepDistance 이하 조각으로 나눌 횟수. 1 이상 maxSubstepsPerStep 이하.

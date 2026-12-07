@@ -9,7 +9,7 @@ namespace Game.Runtime
     /// 엠버의 스킬(EmberKit)을 이동(UnitMotorDriver)에 잇는 얇은 연결부. 규칙은 EmberKit에 있다.
     /// 시간: 이 컴포넌트의 Update가 kit.Tick을 부르는 유일한 곳이다. 다른 곳에서 kit.Tick이나 Hero.Abilities.Tick을 부르지 않는다.
     /// 매 프레임 motor.SpeedMultiplier를 kit.EffectiveMoveSpeedMultiplier로, motor.JumpBlocked를 !kit.CanJump(돌진 중 점프 불가)로 맞추고,
-    /// 돌진 이동(kit.ChargeStep)과 밀려나는 이동을 AddDisplacement로 넣는다.
+    /// 돌진 이동(kit.ChargeStep)은 AddSelfPropelledDisplacement(땅을 따라간다)로, 밀려나는 이동은 AddDisplacement로 넣는다.
     /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴, 닿을 파괴 가능한 물체를 부수고(돌진이 끝나고 엠버는 닿은 자리까지만 간다)
     /// 정면으로 막아선 벽이 있으면 돌진을 끝낸다(쓰러진 적은 UnitLink가 늘 판정에서 빼 두어 그대로 지나간다).
     /// 엠버에 CharacterController가 없으면 살피지 않는다.
@@ -98,7 +98,8 @@ namespace Game.Runtime
                 sweep.BeforeMove(Kit, controller);
                 motor.SpeedMultiplier = Kit.EffectiveMoveSpeedMultiplier;
                 motor.JumpBlocked = !Kit.CanJump;
-                motor.AddDisplacement(Kit.ChargeStep.ToUnity());
+                // 돌진은 스스로 하는 이동이라 계단·내리막을 따라 땅에 붙어 내려간다(#109). 밀려나는 이동(아래)은 붙이지 않는다.
+                motor.AddSelfPropelledDisplacement(Kit.ChargeStep.ToUnity());
             }
 
             StepPushes(dt);
