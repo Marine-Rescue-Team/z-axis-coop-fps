@@ -239,6 +239,10 @@ namespace Game.Runtime.Tests
         [TestCase(0.2f, 0.35f, 30, TestName = "Stairs_Rise20_Tread35_30fps_FullCharge")]
         [TestCase(0.15f, 0.3f, 60, TestName = "Stairs_Rise15_Tread30_60fps_FullCharge")]
         [TestCase(0.15f, 0.3f, 30, TestName = "Stairs_Rise15_Tread30_30fps_FullCharge")]
+        [TestCase(0.2f, 0.25f, 60, TestName = "Stairs_Rise20_Tread25_60fps_FullCharge")]
+        [TestCase(0.2f, 0.25f, 30, TestName = "Stairs_Rise20_Tread25_30fps_FullCharge")]
+        [TestCase(0.25f, 0.3f, 60, TestName = "Stairs_Rise25_Tread30_60fps_FullCharge")]
+        [TestCase(0.25f, 0.3f, 30, TestName = "Stairs_Rise25_Tread30_30fps_FullCharge")]
         public void Charge_UpStairs_RealSpeed_GoesFullDuration(float rise, float tread, int fps)
         {
             var driver = CreateGroundedEmber(out var motor, out var kit, 20f, 0.4f);
@@ -264,26 +268,27 @@ namespace Game.Runtime.Tests
             // 지속(0.4초) 동안 끝나지 않는다. 부동소수점 때문에 마지막 남은 아주 짧은 시간으로 한 프레임 더 갈 수 있다.
             Assert.That(frames, Is.GreaterThanOrEqualTo(Mathf.RoundToInt(0.4f / dt)), info);
 
-            // 30fps(한 프레임 0.67m)에서는 CharacterController가 Move 한 번에 stepOffset만큼만 올라서서 계단 앞에서 막힌다.
-            // #95 이전부터 있던 이동의 한계라 여기서는 돌진이 끊기지 않는 것만 본다. 거리와 높이는 60fps에서만 본다.
+            // 30fps(한 프레임 0.67m)에서도 이동을 나눠 옮겨(#104) 돌진 거리(8m)를 다 오른다.
+            // 올라간 높이는 지나간 계단 수와 맞는다(계단 위에 서 있다). 가파른 계단에서는 캡슐 아래 반구(반지름 0.4)가
+            // 앞 계단 모서리에 걸쳐 서므로, 발밑 계단 높이부터 캡슐 앞끝 아래 계단 높이(접촉 여유만큼 더)까지를 본다.
             TestContext.WriteLine(fps + "fps rise " + rise + " tread " + tread + ": " + info);
-            if (fps < 60)
-            {
-                return;
-            }
-
-            // 올라간 높이는 지나간 계단 수와 맞는다(계단 위에 서 있다).
-            Assert.That(position.z, Is.GreaterThan(5f), info);
-            var stepsPassed = Mathf.FloorToInt((position.z - firstZ) / tread) + 1;
-            Assert.That(position.y, Is.EqualTo(stepsPassed * rise).Within(rise + 0.1f), info);
+            Assert.That(position.z, Is.GreaterThan(7.9f), info);
+            var under = (Mathf.FloorToInt((position.z - firstZ) / tread) + 1) * rise;
+            var front = (Mathf.FloorToInt((position.z + 0.4f - firstZ) / tread) + 1) * rise;
+            Assert.That(position.y, Is.InRange(under - 0.05f, front + 0.1f), info);
         }
 
-        [TestCase(0.25f, 0.03f, false, TestName = "ThinCurb_25cmTall_3cmThick_ClimbsFullCharge")]
-        [TestCase(0.25f, 0.3f, false, TestName = "Curb_25cmTall_30cmThick_ClimbsFullCharge")]
-        [TestCase(0.45f, 0.3f, true, TestName = "LowWall_45cm_ChargeEnds")]
-        [TestCase(1.0f, 0.03f, true, TestName = "ThinRailing_1m_3cmThick_ChargeEnds")]
-        [TestCase(2.0f, 0.5f, true, TestName = "TallWall_ChargeEnds")]
-        public void Charge_IntoObstacle_RealSpeed(float height, float thickness, bool ends)
+        [TestCase(0.25f, 0.03f, false, 60, TestName = "ThinCurb_25cmTall_3cmThick_ClimbsFullCharge")]
+        [TestCase(0.25f, 0.3f, false, 60, TestName = "Curb_25cmTall_30cmThick_ClimbsFullCharge")]
+        [TestCase(0.45f, 0.3f, true, 60, TestName = "LowWall_45cm_ChargeEnds")]
+        [TestCase(1.0f, 0.03f, true, 60, TestName = "ThinRailing_1m_3cmThick_ChargeEnds")]
+        [TestCase(2.0f, 0.5f, true, 60, TestName = "TallWall_ChargeEnds")]
+        [TestCase(0.25f, 0.03f, false, 30, TestName = "ThinCurb_25cmTall_3cmThick_30fps_ClimbsFullCharge")]
+        [TestCase(0.25f, 0.3f, false, 30, TestName = "Curb_25cmTall_30cmThick_30fps_ClimbsFullCharge")]
+        [TestCase(0.45f, 0.3f, true, 30, TestName = "LowWall_45cm_30fps_ChargeEnds")]
+        [TestCase(1.0f, 0.03f, true, 30, TestName = "ThinRailing_1m_3cmThick_30fps_ChargeEnds")]
+        [TestCase(2.0f, 0.5f, true, 30, TestName = "TallWall_30fps_ChargeEnds")]
+        public void Charge_IntoObstacle_RealSpeed(float height, float thickness, bool ends, int fps)
         {
             var driver = CreateGroundedEmber(out var motor, out var kit, 20f, 0.4f);
 
@@ -292,20 +297,22 @@ namespace Game.Runtime.Tests
                 new Vector3(6f, height, thickness));
             Physics.SyncTransforms();
 
-            var dt = 1f / 60f;
+            var dt = 1f / fps;
             Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
             var frames = RunWhileCharging(driver, motor, kit, dt);
 
             var position = motor.transform.position;
-            var info = "frames=" + frames + " z=" + position.z + " y=" + position.y;
+            var info = fps + "fps frames=" + frames + " z=" + position.z + " y=" + position.y;
+            TestContext.WriteLine(info);
             if (ends)
             {
-                Assert.That(frames, Is.LessThan(12), info);
+                // 지속(0.4초)의 절반보다 일찍 끝난다.
+                Assert.That(frames, Is.LessThan(Mathf.RoundToInt(0.2f / dt)), info);
                 Assert.That(position.z, Is.LessThan(1.5f), info);
             }
             else
             {
-                Assert.That(frames, Is.GreaterThanOrEqualTo(24), info);
+                Assert.That(frames, Is.GreaterThanOrEqualTo(Mathf.RoundToInt(0.4f / dt)), info);
                 Assert.That(position.z, Is.GreaterThan(7f), info);
             }
         }
