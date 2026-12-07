@@ -84,7 +84,8 @@ namespace Game.MatchFlow
             }
         }
 
-        private static bool IsEnabled()
+        /// <summary>"[Match]" 같은 확인용 로그를 남길지. 개발 빌드(에디터 포함)이거나 실행 인자에 -matchLog가 있으면 true.</summary>
+        public static bool IsEnabled()
         {
             if (Debug.isDebugBuild)
             {
