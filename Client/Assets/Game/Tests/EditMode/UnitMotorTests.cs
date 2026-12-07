@@ -328,6 +328,105 @@ namespace Game.Core.Tests
             Assert.AreEqual(playerFirst.Velocity, enemyFirst.Velocity);
         }
 
+        private static MoveIntent Crouch(float x, float z, bool jump = false)
+        {
+            return new MoveIntent(new Vector3(x, 0f, z), jump, crouch: true);
+        }
+
+        [Test]
+        public void Crouch_HalvesMaxSpeed_AndReleasingRestores()
+        {
+            var settings = Settings();
+            var crouched = Run(new MotorState(Vector3.Zero, true), Crouch(1f, 0f), settings, 120, Grounded);
+
+            Assert.IsTrue(crouched.IsCrouched);
+            Assert.AreEqual(5.5f * 0.5f, crouched.Velocity.X, Tolerance);
+
+            var standing = Run(crouched, Move(1f, 0f), settings, 120, Grounded);
+            Assert.IsFalse(standing.IsCrouched);
+            Assert.AreEqual(5.5f, standing.Velocity.X, Tolerance);
+        }
+
+        [Test]
+        public void Crouch_StacksWithSpeedMultiplier()
+        {
+            var settings = Settings();
+            var state = Run(new MotorState(Vector3.Zero, true), Crouch(0f, 1f), settings, 120, Grounded, 1.2f);
+
+            Assert.AreEqual(5.5f * 1.2f * 0.5f, state.Velocity.Z, Tolerance);
+
+            // 돌진처럼 배율이 0이면 앉아 있어도 0이다.
+            var stopped = Run(state, Crouch(0f, 1f), settings, 120, Grounded, 0f);
+            Assert.AreEqual(0f, stopped.Velocity.Z, Tolerance);
+            Assert.IsTrue(stopped.IsCrouched);
+        }
+
+        [Test]
+        public void Crouch_UsesSettingsMultiplier()
+        {
+            var settings = new MotorSettings(4f, 50f, 40f, 0.3f, 20f, 7f, 30f, crouchSpeedMultiplier: 0.25f);
+            var state = Run(new MotorState(Vector3.Zero, true), Crouch(1f, 0f), settings, 120, Grounded);
+
+            Assert.AreEqual(1f, state.Velocity.X, Tolerance);
+        }
+
+        [Test]
+        public void Crouch_ReleasedUnderLowCeiling_StaysCrouchedUntilRoom()
+        {
+            var settings = Settings();
+            var blocked = new GroundInfo(true, canStand: false);
+            var state = Run(new MotorState(Vector3.Zero, true), Crouch(1f, 0f), settings, 10, Grounded);
+
+            state = Run(state, Move(1f, 0f), settings, 120, blocked);
+            Assert.IsTrue(state.IsCrouched);
+            Assert.AreEqual(5.5f * 0.5f, state.Velocity.X, Tolerance);
+
+            state = UnitMotor.Step(state, Move(1f, 0f), settings, Grounded, Dt);
+            Assert.IsFalse(state.IsCrouched);
+        }
+
+        [Test]
+        public void Crouch_CanStandFalseWhileStanding_DoesNotCrouch()
+        {
+            var state = UnitMotor.Step(new MotorState(Vector3.Zero, true), Move(1f, 0f), Settings(),
+                new GroundInfo(true, canStand: false), Dt);
+
+            Assert.IsFalse(state.IsCrouched);
+        }
+
+        [Test]
+        public void Crouch_InAir_AppliesAndJumpStillWorks()
+        {
+            var settings = Settings();
+            var airborne = UnitMotor.Step(new MotorState(new Vector3(0f, 2f, 0f), false), Crouch(0f, 0f), settings,
+                Airborne, Dt);
+            Assert.IsTrue(airborne.IsCrouched);
+            Assert.IsFalse(airborne.IsGrounded);
+
+            var jumped = UnitMotor.Step(new MotorState(Vector3.Zero, true), Crouch(0f, 0f, jump: true), settings,
+                Grounded, Dt);
+            Assert.IsTrue(jumped.IsCrouched);
+            Assert.Greater(jumped.Velocity.Y, 0f);
+        }
+
+        [Test]
+        public void Crouch_DefaultsAreStandingAndNoBlock()
+        {
+            Assert.IsFalse(MoveIntent.None.Crouch);
+            Assert.IsFalse(new MoveIntent(Vector3.Zero, false).Crouch);
+            Assert.IsFalse(new MotorState(Vector3.Zero, true).IsCrouched);
+            Assert.IsTrue(default(GroundInfo).CanStand);
+            Assert.IsTrue(new GroundInfo(true).CanStand);
+        }
+
+        [Test]
+        public void ZeroDt_KeepsCrouchState()
+        {
+            var state = new MotorState(Vector3.Zero, true, isCrouched: true);
+
+            Assert.IsTrue(UnitMotor.Step(state, Move(1f, 0f), Settings(), Grounded, 0f).IsCrouched);
+        }
+
         [Test]
         public void NullSettings_Throws()
         {

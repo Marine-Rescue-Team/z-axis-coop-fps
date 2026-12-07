@@ -9,6 +9,9 @@ namespace Game.Runtime
     /// UnitMotor의 계산 결과를 CharacterController로 옮겨 벽·바닥 충돌을 푸는 얇은 연결부.
     /// 두뇌(플레이어 입력, AI)는 SetIntent로 의도만 넣는다. 이동 규칙은 여기가 아니라 UnitMotor에 있다.
     /// CharacterController가 꺼져 있는 동안(쓰러진 적의 몸을 판정에서 뺄 때 등)은 움직이지 않고, 그동안 들어온 바깥 이동은 버린다.
+    /// 앉기: 앉을지는 UnitMotor가 정하고, 여기서는 머리 위가 막혔는지 살펴 넘기고 결과에 맞춰 컨트롤러 높이를 바꾼다.
+    /// 높이는 발 위치(캡슐 바닥)를 그대로 두고 바꾼다. 그래서 앉고 설 때 땅에서 뜨거나 바닥에 묻히지 않는다(공중에서도 같다).
+    /// 서 있는 높이와 중심은 처음 스텝 때의 컨트롤러 값이다.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class UnitMotorDriver : MonoBehaviour
@@ -18,6 +21,10 @@ namespace Game.Runtime
 
         [Tooltip("땅에 있을 때 매 스텝 아래로 붙이는 최소 거리(m). 경사·계단에서 접지가 끊기지 않게 한다.")]
         [SerializeField, Min(0f)] private float groundSnapDistance = 0.1f;
+
+        [Tooltip("앉았을 때 몸 판정(CharacterController) 높이(m). 임시 값(#98): 서 있는 1.8에서 눈높이가 낮아지는 만큼(0.6) 뺀 값. " +
+            "반지름의 두 배보다 낮거나 서 있는 높이보다 높으면 그 범위로 자른다.")]
+        [SerializeField, Min(0f)] private float crouchHeight = 1.2f;
 
         private CharacterController controller;
         private MotorSettings settings;
@@ -32,12 +39,25 @@ namespace Game.Runtime
         // 법선의 Y 절댓값이 이보다 작으면 벽으로 본다(약 45도보다 가파른 면). 바닥·천장은 제외한다.
         private const float WallNormalMaxY = 0.7f;
 
+        // 일어설 공간을 살필 때 캡슐 반지름에서 빼는 여유(m). 옆에 붙은 벽이 머리 위를 막은 것으로 잡히지 않게 한다.
+        private const float HeadroomSideMargin = 0.02f;
+
+        private static readonly Collider[] HeadroomHits = new Collider[16];
+
+        private bool standingShapeCaptured;
+        private float standingHeight;
+        private Vector3 standingCenter;
+        private bool controllerCrouched;
+
         /// <summary>상태 효과용 최고 속도 배율. 기본 1.</summary>
         public float SpeedMultiplier { get; set; } = 1f;
 
         public Vector3 Velocity => state.Velocity.ToUnity();
 
         public bool IsGrounded => state.IsGrounded;
+
+        /// <summary>앉아 있는지. 몸 판정은 이미 낮아져 있다. 눈높이(PlayerLook)가 이걸 본다.</summary>
+        public bool IsCrouched => state.IsCrouched;
 
         /// <summary>UnitDefinitionAsset 없이 이동 수치를 직접 넣는다. Awake 전후 언제 불러도 된다.</summary>
         public void Initialize(MotorSettings motorSettings)
@@ -53,11 +73,12 @@ namespace Game.Runtime
 
         /// <summary>
         /// 쌓인 움직임을 버린다. 속도를 0으로, 아직 적용하지 않은 바깥 이동을 비운다. 접지는 다음 스텝에 다시 판정한다.
-        /// 순간이동(부활 등) 직후에 불러 이전 낙하·이동 속도가 이어지지 않게 한다. 이동 의도는 그대로 둔다.
+        /// 순간이동(부활 등) 직후에 불러 이전 낙하·이동 속도가 이어지지 않게 한다. 이동 의도와 앉은 자세는 그대로 둔다
+        /// (낮은 곳에 내려놓였을 때 머리 위를 살피지 않고 일어서지 않게 한다).
         /// </summary>
         public void ResetMotion()
         {
-            state = default;
+            state = new MotorState(System.Numerics.Vector3.Zero, false, state.IsCrouched);
             pendingDisplacement = Vector3.zero;
         }
 
@@ -79,6 +100,7 @@ namespace Game.Runtime
         private void Awake()
         {
             controller = GetComponent<CharacterController>();
+            CaptureStandingShape();
             if (settings == null)
             {
                 settings = definition != null ? definition.ToDefinition().Movement : MotorSettings.Default;
@@ -104,6 +126,8 @@ namespace Game.Runtime
                 controller = GetComponent<CharacterController>();
             }
 
+            CaptureStandingShape();
+
             // 꺼진 컨트롤러로 Move하면 경고가 난다. 멈춰 있는 동안의 바깥 이동(진행 중이던 밀어내기 등)은 버린다.
             if (!controller.enabled)
             {
@@ -111,8 +135,11 @@ namespace Game.Runtime
                 return;
             }
 
-            state = UnitMotor.Step(state, intent, settings, new GroundInfo(controller.isGrounded), dt,
+            // 앉아 있을 때만 머리 위를 살핀다. 서 있으면 볼 필요가 없다.
+            var canStand = !state.IsCrouched || HasHeadroom();
+            state = UnitMotor.Step(state, intent, settings, new GroundInfo(controller.isGrounded, canStand), dt,
                 SpeedMultiplier);
+            ApplyCrouchShape(state.IsCrouched);
 
             var velocity = state.Velocity.ToUnity();
             var external = pendingDisplacement;
@@ -153,7 +180,76 @@ namespace Game.Runtime
             velocity.x = horizontal.x;
             velocity.z = horizontal.z;
 
-            state = new MotorState(velocity.ToNumerics(), state.IsGrounded);
+            state = new MotorState(velocity.ToNumerics(), state.IsGrounded, state.IsCrouched);
+        }
+
+        private void CaptureStandingShape()
+        {
+            if (standingShapeCaptured || controller == null)
+            {
+                return;
+            }
+
+            standingShapeCaptured = true;
+            standingHeight = controller.height;
+            standingCenter = controller.center;
+        }
+
+        private float CrouchedHeight()
+        {
+            var min = Mathf.Min(controller.radius * 2f, standingHeight);
+            return Mathf.Clamp(crouchHeight, min, standingHeight);
+        }
+
+        // 발 위치(캡슐 바닥)를 그대로 두고 높이만 바꾼다. 바뀔 때만 건드린다.
+        private void ApplyCrouchShape(bool crouched)
+        {
+            if (crouched == controllerCrouched)
+            {
+                return;
+            }
+
+            controllerCrouched = crouched;
+            var height = crouched ? CrouchedHeight() : standingHeight;
+            var bottom = standingCenter.y - standingHeight * 0.5f;
+            controller.height = height;
+            controller.center = new Vector3(standingCenter.x, bottom + height * 0.5f, standingCenter.z);
+        }
+
+        /// <summary>
+        /// 지금 자리에서 서 있는 높이로 펼 공간이 있는지. 앉은 캡슐의 위쪽 반구에서 선 캡슐의 위쪽 반구(접촉 여유만큼 더)까지를
+        /// 조금 가는 캡슐로 살핀다. 자기 몸(자식 포함)의 콜라이더와 트리거는 보지 않는다.
+        /// 유닛은 크기를 바꾸지 않는다고 보고(lossyScale.y로 높이만 맞춘다) 단순하게 계산한다.
+        /// </summary>
+        private bool HasHeadroom()
+        {
+            var radius = controller.radius;
+            var bottom = standingCenter - Vector3.up * (standingHeight * 0.5f);
+            var from = bottom + Vector3.up * (CrouchedHeight() - radius);
+            var to = bottom + Vector3.up * (standingHeight - radius + controller.skinWidth);
+            if (to.y <= from.y)
+            {
+                return true;
+            }
+
+            var scale = transform.lossyScale.y;
+            var probeRadius = Mathf.Max(0.01f, radius - HeadroomSideMargin) * Mathf.Abs(scale);
+            var count = Physics.OverlapCapsuleNonAlloc(transform.TransformPoint(from), transform.TransformPoint(to),
+                probeRadius, HeadroomHits, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            var blocked = false;
+            for (var i = 0; i < count; i++)
+            {
+                var hit = HeadroomHits[i];
+                if (hit != null && !hit.transform.IsChildOf(transform))
+                {
+                    blocked = true;
+                }
+
+                // 다 본 칸은 비운다(지워진 콜라이더를 붙잡아 두지 않게).
+                HeadroomHits[i] = null;
+            }
+
+            return !blocked;
         }
 
         private void OnControllerColliderHit(ControllerColliderHit hit)

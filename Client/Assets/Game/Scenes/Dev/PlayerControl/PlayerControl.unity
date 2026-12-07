@@ -1417,6 +1417,8 @@ MonoBehaviour:
   cameraPivot: {fileID: 205700942}
   sensitivity: 0.1
   pitchLimit: 85
+  crouchEyeHeight: 1
+  eyeHeightSpeed: 6
 --- !u!4 &1234821238
 Transform:
   m_ObjectHideFlags: 0
@@ -1480,6 +1482,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.PlayerMoveInput
   move: {fileID: -6356264497582475475, guid: f215a156d11d64042945ea300e56dd65, type: 3}
   jump: {fileID: -8611640821711924900, guid: f215a156d11d64042945ea300e56dd65, type: 3}
+  crouch: {fileID: 4890117138313376433, guid: f215a156d11d64042945ea300e56dd65, type: 3}
 --- !u!114 &1234821242
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1494,6 +1497,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.UnitMotorDriver
   definition: {fileID: 0}
   groundSnapDistance: 0.1
+  crouchHeight: 1.2
 --- !u!143 &1234821243
 CharacterController:
   m_ObjectHideFlags: 0

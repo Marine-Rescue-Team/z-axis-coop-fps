@@ -8,10 +8,14 @@ namespace Game.Core
         public Vector3 Velocity { get; }
         public bool IsGrounded { get; }
 
-        public MotorState(Vector3 velocity, bool isGrounded)
+        /// <summary>앉아 있는지. 몸 판정과 눈높이를 낮추는 일은 바깥 계층이 이 값을 보고 한다.</summary>
+        public bool IsCrouched { get; }
+
+        public MotorState(Vector3 velocity, bool isGrounded, bool isCrouched = false)
         {
             Velocity = velocity;
             IsGrounded = isGrounded;
+            IsCrouched = isCrouched;
         }
     }
 }

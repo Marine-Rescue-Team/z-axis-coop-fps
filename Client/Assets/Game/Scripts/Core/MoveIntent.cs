@@ -15,10 +15,16 @@ namespace Game.Core
         /// <summary>이번 스텝에 점프하고 싶음. 땅에 있을 때만 적용된다.</summary>
         public bool Jump { get; }
 
-        public MoveIntent(Vector3 direction, bool jump)
+        /// <summary>
+        /// 앉고 싶음(누르고 있는 동안 true). false여도 머리 위가 막혀 있으면 공간이 생길 때까지 앉은 채로 있다.
+        /// </summary>
+        public bool Crouch { get; }
+
+        public MoveIntent(Vector3 direction, bool jump, bool crouch = false)
         {
             Direction = direction;
             Jump = jump;
+            Crouch = crouch;
         }
     }
 }
