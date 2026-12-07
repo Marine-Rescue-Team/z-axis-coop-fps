@@ -9,7 +9,7 @@ namespace Game.Runtime
     /// 엠버의 스킬(EmberKit)을 이동(UnitMotorDriver)에 잇는 얇은 연결부. 규칙은 EmberKit에 있다.
     /// 시간: 이 컴포넌트의 Update가 kit.Tick을 부르는 유일한 곳이다. 다른 곳에서 kit.Tick이나 Hero.Abilities.Tick을 부르지 않는다.
     /// 매 프레임 motor.SpeedMultiplier를 kit.EffectiveMoveSpeedMultiplier로 맞추고, 돌진 이동(kit.ChargeStep)과 밀려나는 이동을 AddDisplacement로 넣는다.
-    /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴 닿을 파괴 가능한 물체를 부수고, 쓰러진 적과의 충돌을 끈다(지나간다).
+    /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴 닿을 파괴 가능한 물체를 부순다(쓰러진 적은 UnitLink가 늘 판정에서 빼 두어 그대로 지나간다).
     /// 엠버에 CharacterController가 없으면 살피지 않는다.
     /// motor.SpeedMultiplier를 매 프레임 덮어쓴다. 다른 효과가 같은 값을 쓰려면 이 컴포넌트를 거쳐야 한다.
     /// 입력은 읽지 않는다(바깥이 UseSkill1/UseSkill2/UseUltimate를 부른다).
@@ -21,6 +21,7 @@ namespace Game.Runtime
     {
         private struct Push
         {
+            public Unit Target;
             public UnitMotorDriver Motor;
             public Vector3 Displacement;
             public float Remaining;
@@ -87,7 +88,7 @@ namespace Game.Runtime
             {
                 motor.SpeedMultiplier = Kit.EffectiveMoveSpeedMultiplier;
 
-                // 옮기기 전에 살펴야 같은 프레임의 이동(UnitMotorDriver.Update)이 부서진 물체나 쓰러진 적에 막히지 않는다.
+                // 옮기기 전에 살펴야 같은 프레임의 이동(UnitMotorDriver.Update)이 부서진 물체에 막히지 않는다.
                 sweep.BeforeMove(Kit, controller);
                 motor.AddDisplacement(Kit.ChargeStep.ToUnity());
             }
@@ -101,7 +102,9 @@ namespace Game.Runtime
             for (var i = pushes.Count - 1; i >= 0; i--)
             {
                 var push = pushes[i];
-                if (!push.Motor)
+                // 밀리던 유닛이 쓰러지거나 빠지면 남은 밀어내기를 버린다(살아 있는 유닛만 민다는 규칙과 같다).
+                // 그러지 않으면 밀리는 도중 쓰러졌다가 밀어내기가 끝나기 전에 되살아날 때 남은 만큼 마저 밀린다.
+                if (!push.Motor || push.Target.State != UnitLifeState.Alive || push.Target.IsRemoved)
                 {
                     pushes.RemoveAt(i);
                     continue;
@@ -137,7 +140,10 @@ namespace Game.Runtime
                 return;
             }
 
-            pushes.Add(new Push { Motor = targetMotor, Displacement = displacement.ToUnity(), Remaining = duration });
+            pushes.Add(new Push
+            {
+                Target = target, Motor = targetMotor, Displacement = displacement.ToUnity(), Remaining = duration,
+            });
         }
 
         /// <summary>연결을 푼다. Kit이 null이 되고 진행 중인 밀어내기도 버린다. 연결돼 있지 않으면 아무 일도 하지 않는다.</summary>
@@ -158,7 +164,6 @@ namespace Game.Runtime
                 Kit.ChargePushed -= OnChargePushed;
             }
 
-            sweep.RestoreAll();
             Kit = null;
             motor = null;
             controller = null;

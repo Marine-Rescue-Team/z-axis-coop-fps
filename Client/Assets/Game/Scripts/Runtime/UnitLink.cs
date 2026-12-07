@@ -13,12 +13,19 @@ namespace Game.Runtime
     /// Unit.Revived를 들으면 그 즉시 오브젝트를 Unit.Position(부활 지점)으로 옮긴다. 이벤트가 동기라
     /// 다음 LateUpdate는 옮겨진 위치를 그대로 Unit에 다시 쓴다(덮어쓰지 않는다).
     /// </para>
+    /// <para>
+    /// 쓰러진 적의 몸: 연결된 유닛이 쓰러진 적이면 몸 콜라이더를 판정에서 뺀다(규칙은 DownedBodyColliders 한 곳).
+    /// 되살아나거나 연결이 풀리면(Unbind, Removed, 다른 유닛 Bind, 파괴) 되돌린다. 이미 쓰러진 유닛을 Bind하면 바로 뺀다.
+    /// 적은 모두 UnitLink를 달므로 따로 붙이지 않아도 적용된다.
+    /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class UnitLink : MonoBehaviour, IDamageableSource
     {
         // 유닛 → 그 유닛에 연결된 오브젝트. Bind에서 넣고 Unbind에서 뺀다(TryFind용).
         private static readonly Dictionary<Unit, UnitLink> LinksByUnit = new Dictionary<Unit, UnitLink>();
+
+        private readonly DownedBodyColliders downedBody = new DownedBodyColliders();
 
         /// <summary>연결된 유닛. 연결 전·해제 후 null.</summary>
         public Unit Unit { get; private set; }
@@ -59,6 +66,7 @@ namespace Game.Runtime
             Unit = unit;
             LinksByUnit[unit] = this;
             unit.Removed += OnUnitRemoved;
+            unit.Downed += OnUnitDowned;
             unit.Revived += OnUnitRevived;
 
             var driver = GetComponent<UnitMotorDriver>();
@@ -68,6 +76,7 @@ namespace Game.Runtime
             }
 
             SyncPosition();
+            downedBody.Refresh(this);
             Bound?.Invoke(this);
         }
 
@@ -82,6 +91,7 @@ namespace Game.Runtime
 
             // 상태를 먼저 바꾼 뒤에 알린다. Unbound를 듣는 쪽은 이미 Unit이 null인 상태를 본다.
             unit.Removed -= OnUnitRemoved;
+            unit.Downed -= OnUnitDowned;
             unit.Revived -= OnUnitRevived;
             if (LinksByUnit.TryGetValue(unit, out var registered) && ReferenceEquals(registered, this))
             {
@@ -89,6 +99,7 @@ namespace Game.Runtime
             }
 
             Unit = null;
+            downedBody.Refresh(this);
             Unbound?.Invoke(this);
         }
 
@@ -170,8 +181,14 @@ namespace Game.Runtime
             Unbind();
         }
 
+        private void OnUnitDowned(Unit unit)
+        {
+            downedBody.Refresh(this);
+        }
+
         private void OnUnitRevived(Unit unit)
         {
+            // 쓰러진 적이면 몸 콜라이더(CharacterController 포함)가 꺼져 있어 아래는 위치만 옮긴다. 옮긴 뒤에 몸을 되돌린다.
             // CharacterController가 켜져 있으면 transform을 직접 옮겨도 컨트롤러가 이전 위치로 되돌릴 수 있어 잠깐 끈다.
             var controller = GetComponent<CharacterController>();
             var controllerWasEnabled = controller != null && controller.enabled;
@@ -186,6 +203,8 @@ namespace Game.Runtime
             {
                 controller.enabled = true;
             }
+
+            downedBody.Refresh(this);
 
             // 쓰러지기 전의 낙하·이동 속도가 부활 지점에서 이어지지 않게 한다.
             var driver = GetComponent<UnitMotorDriver>();
