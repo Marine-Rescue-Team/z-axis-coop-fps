@@ -105,6 +105,7 @@ GameObject:
   - component: {fileID: 5393126749942554291}
   - component: {fileID: 4730427348736434869}
   - component: {fileID: 255242065498875897}
+  - component: {fileID: 2119900016836105193}
   - component: {fileID: 743763429511369939}
   m_Layer: 0
   m_Name: Potbelly
@@ -227,6 +228,26 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 17182d53607a8b34ca1d9988f83837eb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Enemies::Game.Enemies.EnemyBody
+--- !u!114 &2119900016836105193
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8172400370668950755}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 903e6ecf1672dda43bf75f1509749d6d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Enemies::Game.Enemies.BlockAvoidance
+  lookAhead: 2
+  sideHoldTime: 0.5
+  clearance: 0.2
+  layerMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  defaultRadius: 0.5
+  bufferSize: 32
 --- !u!114 &743763429511369939
 MonoBehaviour:
   m_ObjectHideFlags: 0

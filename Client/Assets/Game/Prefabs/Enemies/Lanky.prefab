@@ -105,6 +105,7 @@ GameObject:
   - component: {fileID: 6668166349077345447}
   - component: {fileID: 8631105224377118632}
   - component: {fileID: 4480294709448670047}
+  - component: {fileID: 4588767889563908003}
   - component: {fileID: 4391846950417004753}
   m_Layer: 0
   m_Name: Lanky
@@ -227,6 +228,26 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 17182d53607a8b34ca1d9988f83837eb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Enemies::Game.Enemies.EnemyBody
+--- !u!114 &4588767889563908003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8160684096104716791}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 903e6ecf1672dda43bf75f1509749d6d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Enemies::Game.Enemies.BlockAvoidance
+  lookAhead: 2
+  sideHoldTime: 0.5
+  clearance: 0.2
+  layerMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  defaultRadius: 0.5
+  bufferSize: 32
 --- !u!114 &4391846950417004753
 MonoBehaviour:
   m_ObjectHideFlags: 0

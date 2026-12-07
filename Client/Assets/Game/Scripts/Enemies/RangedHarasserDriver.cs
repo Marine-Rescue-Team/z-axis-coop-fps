@@ -23,6 +23,7 @@ namespace Game.Enemies
         private UnitLink link;
         private UnitMotorDriver motor;
         private EnemyNavigator navigator;
+        private BlockAvoidance avoidance;
         private bool listening;
         private bool approaching;
         private bool waitingForBind;
@@ -164,6 +165,11 @@ namespace Game.Enemies
             {
                 approaching = true;
                 var direction = navigator.Steer(position, destination, deltaTime);
+                if (avoidance != null)
+                {
+                    // 다가가는 길을 다른 유닛이 막고 있으면 옆으로 비켜 간다.
+                    direction = avoidance.Steer(direction, deltaTime);
+                }
                 SetIntent(new MoveIntent(direction.ToNumerics(), false));
             }
             else
@@ -186,6 +192,7 @@ namespace Game.Enemies
             link = GetComponent<UnitLink>();
             motor = GetComponent<UnitMotorDriver>();
             navigator = GetComponent<EnemyNavigator>();
+            avoidance = GetComponent<BlockAvoidance>();
             if (link != null)
             {
                 link.Bound += OnBound;
