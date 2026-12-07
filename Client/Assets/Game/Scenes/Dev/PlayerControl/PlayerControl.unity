@@ -659,7 +659,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5302c1d03c9149119acda7a681bee686, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.MatchFlow::Game.MatchFlow.MatchRunner
-  baseDurability: 5000
+  baseDurability: 2500
   playerMaxHealth: 100
   playerReviveDelay: 5
   playerReviveHealthRatio: 1

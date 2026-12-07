@@ -319,7 +319,7 @@ namespace Game.Core.Tests
         [Test]
         public void ZeroDamage_KeepsHealth()
         {
-            var kit = Kit();
+            var kit = Kit(chargeDamage: 0);
             var enemy = Enemy(new Vector3(1, 0, 0));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
 
@@ -347,6 +347,23 @@ namespace Game.Core.Tests
             Assert.AreEqual(TestDefinitions.MaxHealth - 20, enemy.CurrentHealth);
             CollectionAssert.AreEqual(new[] { DamageKind.Skill }, kinds);
             Assert.AreEqual(0, kit.Hero.Gauge.Current);
+        }
+
+        [Test]
+        public void EmberChargeDamage_DoesNotChargeGauge_RifleStillDoes()
+        {
+            var kit = Kit();
+            var enemy = Enemy(new Vector3(1, 0, 0));
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+
+            kit.Tick(0.1f);
+
+            Assert.AreEqual(TestDefinitions.MaxHealth - TestDefinitions.ChargeDamage, enemy.CurrentHealth);
+            Assert.AreEqual(0, kit.Hero.Gauge.Current);
+
+            // 같은 엠버의 소총 피해는 찬다(게이지가 살아 있음을 확인).
+            Assert.AreEqual(AttackHitResult.Applied, kit.Hero.Attack.ApplyHit(enemy, 1f));
+            Assert.AreEqual(TestDefinitions.RifleDamage, kit.Hero.Gauge.Current);
         }
 
         [Test]

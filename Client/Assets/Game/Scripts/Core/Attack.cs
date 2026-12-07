@@ -42,11 +42,22 @@ namespace Game.Core
             set => reloadSpeedMultiplier = CheckMultiplier(value);
         }
 
-        /// <summary>주인이 살아 있고, 발사 간격이 지났고, 재장전 중이 아니고, 탄이 있는지.</summary>
+        /// <summary>
+        /// 탄을 쓰지 않게 하는 효과의 수. 0이면 쏠 때마다 탄 1발을 쓴다. 1 이상이면 탄을 쓰지 않고, 탄이 0이어도 쏠 수 있으며,
+        /// 빈 탄창으로 쏘려 해도 재장전을 시작하지 않는다. 재장전 중에는 여전히 쏘지 못한다.
+        /// 배율처럼 효과가 켜질 때 1 올리고 꺼질 때 1 내린다(겹쳐도 되돌릴 수 있다). 기본 0, 0 이상.
+        /// </summary>
+        public int AmmoFreeCount
+        {
+            get => ammoFreeCount;
+            set => ammoFreeCount = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value));
+        }
+
+        /// <summary>주인이 살아 있고, 발사 간격이 지났고, 재장전 중이 아니고, 탄이 있는지(탄을 쓰지 않는 중이면 탄은 보지 않는다).</summary>
         public bool CanFire => IsOwnerAlive
                                && cooldownRemaining <= 0f
                                && !IsReloading
-                               && (!HasMagazine || Ammo > 0);
+                               && (!UsesAmmo || Ammo > 0);
 
         /// <summary>한 발을 쐈다. 탄과 발사 간격은 이미 쓴 상태다.</summary>
         public event Action<Attack> Fired;
@@ -57,12 +68,14 @@ namespace Game.Core
         public event Action<Attack> Reloaded;
 
         private bool HasMagazine => Definition.MagazineSize > 0;
+        private bool UsesAmmo => HasMagazine && ammoFreeCount == 0;
         private bool IsOwnerAlive => Owner.State == UnitLifeState.Alive && !Owner.IsRemoved;
         private float CurrentFireInterval => Definition.FireInterval / fireRateMultiplier;
 
         private float damageMultiplier = 1f;
         private float fireRateMultiplier = 1f;
         private float reloadSpeedMultiplier = 1f;
+        private int ammoFreeCount;
 
         // 다음 발사까지 남은 시간. 0 이하이면 쏠 수 있다. 음수는 지난 프레임에서 넘친 시간으로, 다음 발사에 이월된다.
         private float cooldownRemaining;
@@ -76,8 +89,8 @@ namespace Game.Core
         }
 
         /// <summary>
-        /// 한 발을 쏜다. 쏠 수 있으면 탄 1발과 발사 간격을 쓰고 Fired를 올린 뒤 true.
-        /// 쏠 수 없으면 false. 이때 탄창이 비어 있으면 재장전을 시작한다.
+        /// 한 발을 쏜다. 쏠 수 있으면 탄 1발(AmmoFreeCount가 1 이상이면 쓰지 않는다)과 발사 간격을 쓰고 Fired를 올린 뒤 true.
+        /// 쏠 수 없으면 false. 이때 탄을 쓰는 중이고 탄창이 비어 있으면 재장전을 시작한다.
         /// 한 번에 한 발만 쏜다. 누르고 있는 동안 프레임마다 한 번 부른다.
         /// </summary>
         public bool TryFire()
@@ -85,7 +98,7 @@ namespace Game.Core
             if (!CanFire)
             {
                 // 마지막 탄을 쏜 직후가 아니라, 빈 탄창으로 다시 쏘려 할 때 재장전을 시작한다.
-                if (HasMagazine && Ammo == 0)
+                if (UsesAmmo && Ammo == 0)
                 {
                     StartReload();
                 }
@@ -95,7 +108,7 @@ namespace Game.Core
 
             // 넘친 시간(음수)에 더하므로, 누르고 있으면 프레임 속도와 상관없이 평균 연사 속도가 맞는다.
             cooldownRemaining += CurrentFireInterval;
-            if (HasMagazine)
+            if (UsesAmmo)
             {
                 Ammo--;
             }
@@ -185,10 +198,30 @@ namespace Game.Core
             return AttackHitResult.Applied;
         }
 
+        /// <summary>
+        /// 실제로 줄 피해. Damage × DamageMultiplier를 반올림한다(.5는 올림). 1보다 작으면 1.
+        /// 배율이 곱해진 피해의 반올림 규칙은 여기 한 곳에만 둔다.
+        /// </summary>
         private int ScaledDamage()
         {
+            // 아주 큰 배율은 먼저 double로 걸러낸다. 배율은 유한한 양수면 다 받으므로(1e30 등) 그대로 decimal로 바꾸면
+            // 약 7.9e28을 넘을 때 OverflowException이 난다. Damage가 1 이상이라 곱이 int.MaxValue보다 작으면 배율도 decimal 범위 안이다.
+            if ((double)Definition.Damage * damageMultiplier >= int.MaxValue)
+            {
+                return int.MaxValue;
+            }
+
+            // float 배율은 1.3f가 1.29999995이고 곱하고 나누며 오차가 더 붙는다. double로 곱하면 15 × 1.3이 19.4999…가 되고,
+            // 소수 자리에서 반올림한 double도 0.29처럼 십진수로 정확히 나타낼 수 없어 50 × 0.29가 14.4999…가 된다.
+            // 그래서 decimal로 계산한다. (decimal)float는 유효숫자 7자리로 바꾸므로 1.29999995f가 정확히 1.3이 되고,
+            // 기획 배율은 소수 넷째 자리까지라 넷째 자리 반올림이 곱하고 나누며 쌓인 오차를 없앤다. 그러면 .5가 정확히 .5다.
+            var multiplier = Math.Round((decimal)damageMultiplier, 4);
+
             // .5는 0에서 먼 쪽으로 올린다(기본값인 은행가 반올림이면 4.5가 4, 12.5가 12가 된다).
-            var scaled = MathF.Round(Definition.Damage * damageMultiplier, MidpointRounding.AwayFromZero);
+            var scaled = Math.Round(Definition.Damage * multiplier, MidpointRounding.AwayFromZero);
+
+            // 위의 double 검사를 지나도 배율을 넷째 자리로 올리면 곱이 int.MaxValue를 넘을 수 있다.
+            // decimal을 int로 바꿀 때 넘치면 예외가 나므로 한 번 더 막는다.
             if (scaled >= int.MaxValue)
             {
                 return int.MaxValue;

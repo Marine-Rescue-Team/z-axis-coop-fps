@@ -5,16 +5,16 @@ namespace Game.Data
 {
     /// <summary>
     /// 인스펙터에서 편집하는 공격 데이터. 규칙 계층은 이 에셋이 아니라 ToDefinition()이 만든 AttackDefinition을 쓴다.
-    /// 기본값은 엠버 돌격소총의 임시 수치다.
+    /// 기본값은 엠버 돌격소총의 수치다(기획서 v0.9.1, 수치는 임시).
     /// </summary>
     [CreateAssetMenu(fileName = "AttackDefinition", menuName = "Game/Attack Definition")]
     public class AttackDefinitionAsset : ScriptableObject
     {
         [Tooltip("한 번 맞힐 때의 피해량.")]
-        [SerializeField, Min(1)] private int damage = 10;
+        [SerializeField, Min(1)] private int damage = 15;
 
         [Tooltip("공격 사이 최소 간격, 초.")]
-        [SerializeField, Min(0.001f)] private float fireInterval = 0.1f;
+        [SerializeField, Min(0.001f)] private float fireInterval = 0.125f;
 
         [Tooltip("사거리, m. 이보다 먼 명중은 피해를 주지 않는다.")]
         [SerializeField, Min(0.01f)] private float range = 60f;

@@ -129,12 +129,12 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void HoldingFire_ForOneSecond_FiresAboutTenShots_AtAnyFrameRate()
+        public void HoldingFire_ForOneSecond_FiresAboutEightShots_AtAnyFrameRate()
         {
-            // 0.1초 간격이면 1초에 약 10발. 30fps처럼 간격이 프레임에 나눠떨어지지 않아도 넘친 시간이 이월되어 맞는다.
-            Assert.AreEqual(10, HoldFire(Rifle(), 1f, 0.016f));
-            Assert.AreEqual(10, HoldFire(Rifle(), 1f, 0.033f));
-            Assert.AreEqual(10, HoldFire(Rifle(), 1f, 0.007f));
+            // 0.125초 간격이면 1초에 약 8발. 30fps처럼 간격이 프레임에 나눠떨어지지 않아도 넘친 시간이 이월되어 맞는다.
+            Assert.AreEqual(8, HoldFire(Rifle(), 1f, 0.016f));
+            Assert.AreEqual(8, HoldFire(Rifle(), 1f, 0.033f));
+            Assert.AreEqual(8, HoldFire(Rifle(), 1f, 0.007f));
         }
 
         [Test]
@@ -168,9 +168,9 @@ namespace Game.Core.Tests
             attack.Tick(1f / 60f);
             Assert.IsFalse(attack.TryFire());
 
-            // 이어서 0.5초 누르고 있으면 평소 속도(0.1초에 한 발)로만 나간다.
+            // 이어서 0.5초 누르고 있으면 평소 속도(0.125초에 한 발)로만 나간다.
             var shots = HoldFire(attack, 0.5f, 1f / 60f);
-            Assert.That(shots, Is.InRange(4, 5));
+            Assert.That(shots, Is.InRange(3, 4));
         }
 
         [Test]
@@ -183,7 +183,8 @@ namespace Game.Core.Tests
             attack.Tick(5f);
             var shots = HoldFire(attack, 0.5f, 1f / 60f);
 
-            Assert.That(shots, Is.InRange(5, 6));
+            // 이월된 간격 하나로 처음 두 발이 붙어 나가고, 그 뒤는 0.125초에 한 발.
+            Assert.That(shots, Is.InRange(4, 5));
         }
 
         // ---- 탄창과 재장전 ----
@@ -305,27 +306,89 @@ namespace Game.Core.Tests
         {
             var attack = Rifle();
 
+            // 15 × 1.5 = 22.5 → 23.
             attack.DamageMultiplier = 1.5f;
             attack.ApplyHit(enemy, 10f);
-            Assert.AreEqual(TestDefinitions.MaxHealth - 15, enemy.CurrentHealth);
+            Assert.AreEqual(TestDefinitions.MaxHealth - 23, enemy.CurrentHealth);
 
+            // 15 × 0.01 = 0.15 → 최소 1.
             attack.DamageMultiplier = 0.01f;
             attack.ApplyHit(enemy, 10f);
-            Assert.AreEqual(TestDefinitions.MaxHealth - 16, enemy.CurrentHealth);
+            Assert.AreEqual(TestDefinitions.MaxHealth - 24, enemy.CurrentHealth);
         }
 
         [TestCase(3, 1.5f, 5)]
         [TestCase(5, 1.5f, 8)]
         [TestCase(25, 1.5f, 38)]
         [TestCase(5, 2.5f, 13)]
+        [TestCase(15, 1.3f, 20)]
+        [TestCase(15, 1.2f, 18)]
+        [TestCase(15, 1.29f, 19)]
+        [TestCase(50, 0.29f, 15)]
+        [TestCase(90, 0.35f, 32)]
+        [TestCase(350, 0.57f, 200)]
+        [TestCase(100, 1.265f, 127)]
         public void DamageMultiplier_RoundsHalfAwayFromZero(int damage, float multiplier, int expected)
         {
+            // 적 체력(100)보다 큰 피해도 있으므로 체력 대신 거점이 받은 피해량으로 본다.
             var attack = new Attack(ember, new AttackDefinition(damage, 0.1f, 60f, 0, 0f));
             attack.DamageMultiplier = multiplier;
+            var gate = new Gate(Team.Enemy, int.MaxValue);
+            var amounts = new List<int>();
+            gate.Damaged += (_, info) => amounts.Add(info.Amount);
+
+            attack.ApplyHit(gate, 10f);
+
+            CollectionAssert.AreEqual(new[] { expected }, amounts);
+        }
+
+        [Test]
+        public void DamageMultiplier_JustBelowHalfFromFloatError_StillRoundsUp()
+        {
+            // 1.3f보다 float 한 칸 아래. 배율을 곱하고 나누며 오차가 쌓여 15 × 배율이 19.4999…가 되어도 20이어야 한다.
+            const float drifted = 1.2999998f;
+            Assert.Less(drifted, 1.3f);
+            Assert.Less(15f * drifted, 19.5f);
+            var attack = new Attack(ember, new AttackDefinition(15, 0.1f, 60f, 0, 0f));
+            attack.DamageMultiplier = drifted;
 
             attack.ApplyHit(enemy, 10f);
 
-            Assert.AreEqual(TestDefinitions.MaxHealth - expected, enemy.CurrentHealth);
+            Assert.AreEqual(TestDefinitions.MaxHealth - 20, enemy.CurrentHealth);
+        }
+
+        [TestCase(50000, 1f, 50000)]
+        [TestCase(100000, 1f, 100000)]
+        [TestCase(50000, 1.3f, 65000)]
+        [TestCase(10, 1e30f, int.MaxValue)]
+        [TestCase(2147354806, 1.00005984f, int.MaxValue)] // 배율을 1.0001로 올리면 int.MaxValue를 넘는다.
+        public void DamageMultiplier_LargeDamage_RoundsExactly(int damage, float multiplier, int expected)
+        {
+            var attack = new Attack(ember, new AttackDefinition(damage, 0.1f, 60f, 0, 0f));
+            attack.DamageMultiplier = multiplier;
+            var gate = new Gate(Team.Enemy, int.MaxValue);
+            var amounts = new List<int>();
+            gate.Damaged += (_, info) => amounts.Add(info.Amount);
+
+            attack.ApplyHit(gate, 10f);
+
+            CollectionAssert.AreEqual(new[] { expected }, amounts);
+        }
+
+        [Test]
+        public void DamageMultiplier_Stacked_RoundsHalfUp()
+        {
+            // 1.2f × 1.15f는 float로 1.38 근처. 75 × 1.38 = 103.5 → 104.
+            var attack = new Attack(ember, new AttackDefinition(75, 0.1f, 60f, 0, 0f));
+            attack.DamageMultiplier *= 1.2f;
+            attack.DamageMultiplier *= 1.15f;
+            var gate = new Gate(Team.Enemy, int.MaxValue);
+            var amounts = new List<int>();
+            gate.Damaged += (_, info) => amounts.Add(info.Amount);
+
+            attack.ApplyHit(gate, 10f);
+
+            CollectionAssert.AreEqual(new[] { 104 }, amounts);
         }
 
         [Test]
@@ -334,7 +397,7 @@ namespace Game.Core.Tests
             var attack = Rifle();
             attack.FireRateMultiplier = 2f;
 
-            Assert.AreEqual(20, HoldFire(attack, 1f, 0.016f));
+            Assert.AreEqual(16, HoldFire(attack, 1f, 0.016f));
         }
 
         [Test]
@@ -366,6 +429,46 @@ namespace Game.Core.Tests
 
             attack.Tick(1.01f);
             Assert.IsFalse(attack.IsReloading);
+        }
+
+        // ---- 탄을 쓰지 않는 효과 ----
+
+        [Test]
+        public void AmmoFreeCount_DefaultsToZero_RejectsNegative()
+        {
+            var attack = Rifle();
+
+            Assert.AreEqual(0, attack.AmmoFreeCount);
+            Assert.Throws<ArgumentOutOfRangeException>(() => attack.AmmoFreeCount = -1);
+            Assert.AreEqual(0, attack.AmmoFreeCount);
+        }
+
+        [Test]
+        public void AmmoFreeCount_Positive_FiresWithoutUsingAmmo_EvenWhenEmpty()
+        {
+            var attack = Rifle();
+            EmptyMagazine(attack);
+            var reloadStartedCount = 0;
+            attack.ReloadStarted += _ => reloadStartedCount++;
+
+            attack.AmmoFreeCount = 2;
+            attack.Tick(TestDefinitions.RifleFireInterval);
+            Assert.IsTrue(attack.CanFire);
+            Assert.IsTrue(attack.TryFire());
+            Assert.IsFalse(attack.TryFire());
+            Assert.AreEqual(0, attack.Ammo);
+            Assert.AreEqual(0, reloadStartedCount);
+
+            // 하나가 꺼져도 남은 효과가 있으면 그대로다.
+            attack.AmmoFreeCount = 1;
+            attack.Tick(TestDefinitions.RifleFireInterval);
+            Assert.IsTrue(attack.TryFire());
+
+            attack.AmmoFreeCount = 0;
+            attack.Tick(TestDefinitions.RifleFireInterval);
+            Assert.IsFalse(attack.CanFire);
+            Assert.IsFalse(attack.TryFire());
+            Assert.AreEqual(1, reloadStartedCount);
         }
 
         // ---- 주인의 상태 ----

@@ -12,8 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e4e48c450be643e8a980dd17f2426641, type: 3}
   m_Name: EmberRifle
   m_EditorClassIdentifier: 
-  damage: 10
-  fireInterval: 0.1
+  damage: 15
+  fireInterval: 0.125
   range: 60
   magazineSize: 30
   reloadTime: 2

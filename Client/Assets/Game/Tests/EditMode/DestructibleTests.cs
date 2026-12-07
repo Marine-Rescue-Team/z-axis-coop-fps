@@ -102,7 +102,8 @@ namespace Game.Core.Tests
             var shooter = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
             var gauge = new UltimateGauge(registry, shooter, 1000);
             var attack = new Attack(shooter, TestDefinitions.Rifle());
-            var crate = new Destructible(25);
+            // 소총 피해(15) 세 발째에 부서진다.
+            var crate = new Destructible(40);
 
             Assert.AreEqual(AttackHitResult.Applied, attack.ApplyHit(crate, 5f));
             Assert.AreEqual(AttackHitResult.Applied, attack.ApplyHit(crate, 5f));

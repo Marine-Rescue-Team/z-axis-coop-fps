@@ -229,10 +229,10 @@ namespace Game.Core.Tests
             Assert.AreEqual(1f, attack.ReloadSpeedMultiplier);
             Assert.AreEqual(1f, kit.Hero.MoveSpeedMultiplier);
 
-            // 실제 피해도 오른다: 10 × 1.3 = 13.
+            // 실제 피해도 오른다: 15 × 1.3 = 19.5 → 20.
             Assert.IsTrue(attack.TryFire());
             attack.ApplyHit(enemy, 10f);
-            Assert.AreEqual(TestDefinitions.MaxHealth - 13, enemy.CurrentHealth);
+            Assert.AreEqual(TestDefinitions.MaxHealth - 20, enemy.CurrentHealth);
 
             kit.Tick(TestDefinitions.FrenzyDuration - 0.5f);
             Assert.AreEqual(TestDefinitions.FrenzyDamageMultiplier, attack.DamageMultiplier);
@@ -283,7 +283,7 @@ namespace Game.Core.Tests
             Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
             Assert.IsTrue(attack.TryFire());
             attack.ApplyHit(enemy, 10f);
-            Assert.AreEqual(13, kit.Hero.Gauge.Current);
+            Assert.AreEqual(20, kit.Hero.Gauge.Current);
         }
 
         [Test]
@@ -298,6 +298,114 @@ namespace Game.Core.Tests
             kit.Tick(TestDefinitions.FrenzyDuration);
             AssertBaseMultipliers(kit.Hero);
             Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+        }
+
+        [Test]
+        public void Frenzy_DamageIsTwenty_AndBackToFifteen_AcrossRepeatedUses()
+        {
+            var kit = Kit();
+            var attack = kit.Hero.Attack;
+            var gate = new Gate(Team.Enemy, 1000000);
+            var amounts = new List<int>();
+            gate.Damaged += (_, damage) => amounts.Add(damage.Amount);
+
+            for (var i = 0; i < 20; i++)
+            {
+                attack.ApplyHit(gate, 10f);
+                UseFrenzy(kit);
+                attack.ApplyHit(gate, 10f);
+                kit.Tick(TestDefinitions.FrenzyDuration);
+            }
+
+            attack.ApplyHit(gate, 10f);
+
+            Assert.AreEqual(41, amounts.Count);
+            for (var i = 0; i < amounts.Count; i++)
+            {
+                Assert.AreEqual(i % 2 == 0 ? TestDefinitions.RifleDamage : 20, amounts[i], "hit " + i);
+            }
+        }
+
+        [Test]
+        public void Frenzy_FiringDoesNotUseAmmo_UntilItEnds()
+        {
+            var kit = Kit();
+            var attack = kit.Hero.Attack;
+            Assert.IsTrue(attack.TryFire());
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize - 1, attack.Ammo);
+
+            UseFrenzy(kit);
+            Assert.AreEqual(1, attack.AmmoFreeCount);
+            var shots = 0;
+            for (var i = 0; i < 100; i++)
+            {
+                kit.Tick(0.05f);
+                attack.Tick(0.05f);
+                if (attack.TryFire())
+                {
+                    shots++;
+                }
+            }
+
+            // 5초 동안 탄창(30발)보다 많이 쏴도 탄은 그대로다.
+            Assert.That(shots, Is.GreaterThan(TestDefinitions.RifleMagazineSize));
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize - 1, attack.Ammo);
+            Assert.IsFalse(attack.IsReloading);
+
+            kit.Tick(TestDefinitions.FrenzyDuration);
+            Assert.AreEqual(0, attack.AmmoFreeCount);
+            attack.Tick(attack.Definition.FireInterval);
+            Assert.IsTrue(attack.TryFire());
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize - 2, attack.Ammo);
+        }
+
+        [Test]
+        public void Frenzy_StartedWithEmptyMagazine_FiresAtOnce_AndNeedsReloadAfter()
+        {
+            var kit = Kit();
+            var attack = kit.Hero.Attack;
+            while (attack.Ammo > 0)
+            {
+                attack.Tick(attack.Definition.FireInterval);
+                Assert.IsTrue(attack.TryFire());
+            }
+
+            UseFrenzy(kit);
+
+            // 빈 탄창이어도 바로 쏘고, 간격 중에 눌러도 재장전을 시작하지 않는다.
+            attack.Tick(attack.Definition.FireInterval);
+            Assert.IsTrue(attack.TryFire());
+            Assert.IsFalse(attack.TryFire());
+            Assert.IsFalse(attack.IsReloading);
+            Assert.AreEqual(0, attack.Ammo);
+
+            // 끝나면 다시 탄을 쓰므로, 빈 탄창으로 쏘려 하면 재장전을 시작한다.
+            kit.Tick(TestDefinitions.FrenzyDuration);
+            attack.Tick(attack.Definition.FireInterval);
+            Assert.IsFalse(attack.TryFire());
+            Assert.IsTrue(attack.IsReloading);
+        }
+
+        [Test]
+        public void Frenzy_StartedWhileReloading_FiresAfterReloadWithoutUsingAmmo()
+        {
+            var kit = Kit();
+            var attack = kit.Hero.Attack;
+            Assert.IsTrue(attack.TryFire());
+            Assert.IsTrue(attack.StartReload());
+
+            UseFrenzy(kit);
+
+            // 재장전은 끊기지 않고, 끝날 때까지는 쏘지 못한다.
+            attack.Tick(attack.Definition.FireInterval);
+            Assert.IsTrue(attack.IsReloading);
+            Assert.IsFalse(attack.TryFire());
+
+            attack.Tick(TestDefinitions.RifleReloadTime);
+            Assert.IsFalse(attack.IsReloading);
+            Assert.IsTrue(attack.TryFire());
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize, attack.Ammo);
         }
 
         // ---- 방울 호령 ----
