@@ -3,426 +3,277 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Z-Axis 협동 FPS 팀 모집</title>
+<title>북극 선물 창고 방어전</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* 레이아웃: 한 줄 기둥(본문 720px) + 게임 화면만 넓게. 색은 해질녘 성벽(남색) 위에 거점의 불빛(주황), 지형 장치는 청록 하나로만 표시 */
-:root{
-  color-scheme: dark;
-  --night:#161a24;
-  --wall:#20263a;
-  --stone:#2c3348;
-  --line:#3b445c;
-  --paper:#ece7dc;
-  --dim:#a4a9b8;
-  --ember:#ff8a4c;
-  --shift:#5ed6c6;
-  --danger:#f0566a;
-  --display:"Black Han Sans","IBM Plex Sans KR",system-ui,sans-serif;
-  --body:"IBM Plex Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+/* VOICE 게임 포스터. 웃기지만 어두운 크리스마스이브
+   IDEA 붉은 밤하늘 아래 창고 문을 막아선 경비대를 그린 포스터
+   PICTURE 첫 화면 아래를 가득 채우는 창고 앞 대치 장면
+   COLOUR 진홍 하늘, 눈 흰색, 검붉은 밤. 지형 장치만 얼음색
+   TYPE Black Han Sans + IBM Plex Sans KR
+   LAYOUT 제목이 위, 그림이 아래로 화면 폭 전체. 좁으면 그대로 세로로 */
+:root{color-scheme:light;--red:#b3142b;--night:#1c0c12;--wall:#2b1720;--line:#5a3f4b;--snow:#fffdfb;--ink:#21090f;--mute:#6b4b53;--fade:#d9c6ca;--ice:#8fe3f5;--rule:#e6d3d5;--disp:"Black Han Sans","Malgun Gothic",sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--snow);color:var(--ink);font:16px/1.65 "IBM Plex Sans KR",system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:break-word;overflow-x:clip}
+.band{padding:clamp(44px,6vw,84px) max(5vw,16px)}
+.in{max-width:1120px;margin:0 auto}
+h1,h2,h3{font-family:var(--disp);font-weight:400;line-height:1.12;margin:0;text-wrap:balance}
+h1{font-size:clamp(42px,8vw,84px)}
+h2{font-size:clamp(30px,4.6vw,44px);margin-bottom:14px}
+h3{font-size:24px}
+h4{font-size:20px;font-weight:600;margin:36px 0 10px}
+p{margin:0 0 14px;max-width:68ch}
+.s{font-size:14px;color:var(--mute)}
+a{color:inherit}
+a:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+.red{background:var(--red);color:#fff}
+.dark{background:var(--night);color:#fff7f0}
+.dark .s{color:var(--fade)}
+.tint{background:#f8e9e9}
+header{background:linear-gradient(#8d0d22,#c8203a);color:#fff;overflow:hidden}
+.top{padding:22px max(5vw,16px) 0}
+nav{display:flex;flex-wrap:wrap;gap:0 22px;font-size:15px;font-weight:500}
+nav a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
+nav a:hover{text-decoration:underline;text-underline-offset:5px}
+.ttl{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px 48px;align-items:end;padding-top:clamp(18px,3vw,36px)}
+.ttl p{font-size:17px;margin:0}
+.scene{display:block;overflow:visible;width:100%;height:clamp(290px,40vw,500px);margin-top:8px}
+.strip{padding-block:26px}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+.facts b{display:block;font-family:var(--disp);font-weight:400;font-size:24px;line-height:1.25}
+.facts span{font-size:14px;color:var(--fade)}
+.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 56px}
+dl{margin:0}
+.rows>div{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:14px;padding:12px 0;border-top:1px solid var(--rule)}
+.rows dt{font-weight:600}
+.rows dd{margin:0}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:26px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:20px}
+.card{background:#fff;color:var(--ink);display:flex;flex-direction:column;overflow:hidden}
+.card>svg{display:block;width:100%;height:210px;flex:none}
+.card .b{padding:20px 22px 24px}
+.card .b>p{font-size:15px;color:var(--mute);margin:4px 0 14px}
+.card dt{font-size:14px;font-weight:600;color:var(--red);margin-top:10px}
+.card dd{margin:0;font-size:15px;line-height:1.55}
+.dark .card{background:var(--wall);color:#fff7f0}
+.dark .card dt{color:#ff97a3}
+.dark .card .b>p{color:var(--fade)}
+.foe{flex-direction:row}
+.card.foe>svg{width:150px;height:auto;min-height:170px}
+.dark .foe .b>p:last-child{color:inherit;margin:8px 0 0}
+.dev{background:#2b1720}
+.dev h3{color:var(--ice)}
+.dark.dev .card{background:#3b2530}
+.dev .card>svg{height:150px;background:#4d3340}
+.dark.dev .card .b>p{color:inherit;margin:6px 0 0;font-size:16px}
+ol{list-style:none;margin:0;padding:0}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-top:14px}
+.steps li{border-top:4px solid var(--ice);padding-top:10px;font-size:15px}
+.steps b{display:block;font-size:17px}
+.scroll{overflow-x:auto;margin-top:24px}
+.screen{display:block;width:100%;height:auto;background:#12070b}
+.map{min-width:720px}
+.hud{min-width:560px}
+svg text{font-family:"IBM Plex Sans KR","Malgun Gothic",sans-serif}
+.next{margin-top:64px}
+.legend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 32px;margin-top:22px;counter-reset:n}
+.legend li{counter-increment:n;display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;font-size:15px}
+.legend li::before{content:counter(n);width:26px;height:26px;border-radius:50%;background:#fff7f0;color:var(--night);font-weight:600;font-size:14px;display:grid;place-items:center}
+.legend li.n::before{background:var(--ice)}
+.keys{display:flex;flex-wrap:wrap;gap:10px 22px}
+kbd{font:600 14px "IBM Plex Sans KR",sans-serif;border:1px solid currentColor;border-radius:4px;padding:3px 9px;margin-right:7px;white-space:nowrap}
+.curve{display:grid;grid-template-columns:4fr 2fr 4fr 2fr 4fr 4fr;gap:4px;height:280px;align-items:end;margin-top:26px}
+.curve div{background:var(--red);height:calc((100% - 30px)*var(--v)/4.5);position:relative}
+.curve .bo{background:var(--ink)}
+.curve b{position:absolute;bottom:100%;left:0;right:0;text-align:center;padding-bottom:3px}
+.ax{display:grid;grid-template-columns:4fr 2fr 4fr 2fr 4fr 4fr;gap:4px;font-size:13px;text-align:center;padding-top:6px}
+.key{display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;background:var(--red)}
+.key.bo{background:var(--ink)}
+.nw{white-space:nowrap;margin-right:10px}
+.flow{margin-top:24px;columns:2;column-gap:56px}
+.flow li{break-inside:avoid;display:grid;grid-template-columns:5em minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--rule)}
+.flow .bo b{color:var(--red)}
+ul{margin:10px 0 0;padding-left:1.1em}
+ul li{margin-bottom:7px}
+ul li::marker{color:var(--red)}
+.bar{display:grid;grid-template-columns:5em minmax(0,1fr) 3em;gap:12px;align-items:center;font-weight:600;margin-top:14px}
+.bar i{height:14px;background:#ecd2d5}
+.bar i::before{content:"";display:block;height:100%;width:var(--w);background:var(--red)}
+.bar span:last-child{text-align:right}
+.ans{margin:2px 0 0;font-size:15px;color:var(--mute)}
+footer.band{padding-block:32px;font-size:14px}
+footer p{margin:0 0 6px;max-width:none}
+.pulse{animation:p 1.6s ease-in-out infinite}
+@keyframes p{50%{opacity:.5}}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+@media(max-width:860px){
+.g3,.legend,.ttl,.split,.foes{grid-template-columns:minmax(0,1fr)}
+.g3 .card{flex-direction:row}
+.g3 .card>svg{width:34%;height:auto;min-height:200px}
+.flow{columns:1}
+.facts,.steps{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--night);color:var(--paper);font-family:var(--body);font-size:16px;line-height:1.7;word-break:keep-all}
-a{color:var(--ember)}
-a:focus-visible,button:focus-visible{outline:2px solid var(--shift);outline-offset:3px}
-.col{max-width:720px;margin:0 auto;padding:0 20px}
-.wide{max-width:980px;margin:0 auto;padding:0 20px}
-h1,h2{font-family:var(--display);font-weight:400;text-wrap:balance;margin:0}
-h1{font-size:clamp(34px,8.4vw,60px);line-height:1.12;letter-spacing:-.01em}
-h1 em{font-style:normal;color:var(--shift)}
-h2{font-size:clamp(25px,5.6vw,34px);line-height:1.2;margin-bottom:14px}
-h3{font-size:17px;font-weight:600;margin:0 0 6px}
-p{margin:0 0 14px}
-section{padding:44px 0;border-top:1px solid var(--line)}
-.kicker{font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--ember);margin:0 0 12px}
-.lead{font-size:18px;color:var(--paper)}
-.dim{color:var(--dim)}
-.small{font-size:14px;color:var(--dim)}
-
-header{padding:52px 0 40px}
-.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-top:28px}
-.facts div{background:var(--wall);padding:14px 16px}
-.facts b{display:block;font-family:var(--display);font-weight:400;font-size:22px;line-height:1.25;font-variant-numeric:tabular-nums}
-.facts span{font-size:13px;color:var(--dim)}
-
-.rows{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);margin:18px 0}
-.rows>div{background:var(--wall);padding:13px 16px;display:grid;grid-template-columns:128px 1fr;gap:12px}
-.rows dt,.rows .k{color:var(--dim);font-size:14px}
-@media (max-width:480px){.rows>div{grid-template-columns:1fr;gap:2px}}
-
-ul.plain{list-style:none;padding:0;margin:0;display:grid;gap:8px}
-ul.plain li{padding-left:18px;position:relative}
-ul.plain li::before{content:"";position:absolute;left:0;top:.72em;width:8px;height:2px;background:var(--ember)}
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin:18px 0}
-.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:18px 0}
-.three .box h3{font-family:var(--display);font-weight:400;font-size:22px;margin-bottom:2px}
-.three .box .who{font-size:14px;color:var(--dim);margin-bottom:10px}
-.three .box dl{margin:0;display:grid;gap:6px;font-size:14px}
-.three .box dt{color:var(--ember);font-weight:600;font-size:13px}
-.three .box dd{margin:0 0 4px}
-.tmp{font-size:12px;font-weight:600;color:var(--ember);opacity:.85}
-.box{background:var(--wall);border:1px solid var(--line);padding:18px}
-.box.new{border-color:var(--shift)}
-.tag{display:inline-block;font-size:12px;font-weight:600;letter-spacing:.06em;padding:2px 8px;border:1px solid currentColor;margin-bottom:10px}
-.tag.keep{color:var(--dim)}.tag.make{color:var(--ember)}.tag.add{color:var(--shift)}
-
-.bar{margin:12px 0}
-.bar .top{display:flex;justify-content:space-between;gap:12px;font-weight:600}
-.bar .top span:last-child{font-variant-numeric:tabular-nums}
-.track{height:10px;background:var(--stone);margin:6px 0}
-.track i{display:block;height:100%;background:var(--ember)}
-.bar.alt .track i{background:var(--shift)}
-.bar p{font-size:14px;color:var(--dim);margin:0}
-
-figure{margin:22px 0 0}
-.screen{border:1px solid var(--line);background:#0e1119;display:block;width:100%;height:auto}
-figcaption{font-size:14px;color:var(--dim);margin-top:10px}
-ol.legend{list-style:none;padding:0;margin:18px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px 24px;counter-reset:n}
-ol.legend li{counter-increment:n;display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start;font-size:15px}
-ol.legend li::before{content:counter(n);width:26px;height:26px;border-radius:50%;background:var(--paper);color:var(--night);font-weight:600;font-size:14px;display:grid;place-items:center;margin-top:1px}
-ol.legend li.n::before{background:var(--shift)}
-ol.legend b{font-weight:600}
-
-.stages{list-style:none;padding:0;margin:18px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
-.stages li{background:var(--wall);padding:14px 16px;font-size:14px;color:var(--dim)}
-.stages b{display:block;font-size:15px;font-weight:600;color:var(--shift);margin-bottom:4px}
-
-ol.flow{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:1px;background:var(--line);border:1px solid var(--line)}
-ol.flow li{background:var(--wall);padding:12px 16px;display:grid;grid-template-columns:86px 1fr;gap:12px;font-size:15px}
-ol.flow li b{font-weight:600;font-variant-numeric:tabular-nums}
-ol.flow li.s{background:#1c3238}
-ol.flow li.s b{color:var(--shift)}
-ol.flow li.b b{color:var(--danger)}
-
-svg text{font-family:var(--body)}
-.note{border:1px dashed var(--line);padding:14px 16px;font-size:14px;color:var(--dim);margin-top:18px}
-footer{padding:36px 0 60px;border-top:1px solid var(--line);font-size:14px;color:var(--dim)}
-@media (prefers-reduced-motion:no-preference){.pulse{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.45}}}
-header.col{padding:52px 20px 40px}
+@media(max-width:560px){
+.g3 .card{display:block}
+.g3 .card>svg{width:100%;height:190px;min-height:0}
+.card.foe>svg{width:104px}
+.devs{grid-template-columns:minmax(0,1fr)}
+.rows>div{grid-template-columns:minmax(0,1fr);gap:2px}
+.curve{height:220px}
+nav{gap:0 11px;font-size:14px}
+.ax span{white-space:nowrap;margin-inline:-6px}
+.ttl p{font-size:16px}
+}
 </style>
 </head>
 <body>
 
-<header class="col">
-  <p class="kicker">Z-AXIS AWARDS · 게임 트랙 · 팀원 모집</p>
-  <h1>문을 지키는 3인 협동 FPS,<br>무너지는 <em>창고를 무기로</em></h1>
-  <p class="lead" style="margin-top:18px">Meshy가 여는 Z-Axis Awards 게임 트랙에 함께 나갈 팀원을 찾습니다. 오버워치의 협동 모드 「정켄슈타인의 복수」가 가진 방어전 구조를 뼈대로 삼고, 세계관과 캐릭터와 맵은 전부 새로 만듭니다.</p>
-  <div class="facts">
-    <div><b>1월 25일 08:59</b><span>제출 마감 (한국 시간)</span></div>
-    <div><b>$5,000</b><span>게임 트랙 금상 상금</span></div>
-    <div><b>4명</b><span>클라이언트 2, 기획·그래픽 1, 서버 1</span></div>
-    <div><b>6단계</b><span>마일스톤으로 나눠 진행</span></div>
-  </div>
+<header>
+  <div class="top"><div class="in">
+    <nav aria-label="목차"><a href="#rule">게임</a><a href="#hero">경비대</a><a href="#foe">적과 보스</a><a href="#device">지형 장치</a><a href="#map">맵</a><a href="#flow">한 판</a><a href="#contest">대회</a><a href="#team">팀</a></nav>
+    <div class="ttl">
+      <h1>북극 선물 창고<br>방어전</h1>
+      <p>12월 24일 밤, 못된 어른들이 산타의 창고를 습격합니다. 경비대가 되어 문을 지키고, 무너지는 창고를 무기로 쓰는 1인칭 협동 슈팅 게임입니다. (HeroFPS, 가칭)</p>
+    </div>
+  </div></div>
+  <svg class="scene" viewBox="0 0 1200 500" preserveAspectRatio="xMidYMax slice" role="img" aria-label="붉은 밤, 불 켜진 창고 문 앞을 경비대 셋이 막아서고 양옆에서 도끼를 든 침입자들이 다가온다. 위에는 크레인에 매달린 상자와 고드름이 있다.">
+    <defs>
+      <linearGradient id="door" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset="1" stop-color="#ffb04d"/></linearGradient>
+      <linearGradient id="icg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6fbff"/><stop offset="1" stop-color="#8fe3f5"/></linearGradient>
+      <pattern id="snow" width="170" height="150" patternUnits="userSpaceOnUse"><g fill="#fff" opacity=".7"><circle cx="20" cy="24" r="2.5"/><circle cx="92" cy="60" r="3.5"/><circle cx="140" cy="18" r="2"/><circle cx="54" cy="110" r="2"/><circle cx="150" cy="128" r="3"/></g></pattern>
+      <g id="thug"><ellipse cx="0" cy="-62" rx="30" ry="36"/><circle cx="4" cy="-108" r="18"/><path d="M-22-38h16v40h-16zM6-38h16v40H6zM14-92l44-34 8 10-44 38z"/><path d="M46-58l12-98 7 1-12 98z"/><path d="M50-164l34-6q8 22-4 40l-32-12z"/></g>
+      <g id="lank"><path d="M-12-120h24l4 78h-8l-2 44h-8l-2-40-4 40h-8l-2-44h-6z"/><circle cx="2" cy="-138" r="15"/><path d="M8-114l38-44 8 6-36 52z"/><circle cx="54" cy="-160" r="9"/></g>
+      <g id="cran"><path d="M-3 0h6v30h-6z" fill="#3d0812"/><rect x="-52" y="26" width="104" height="50" fill="#5a1a22"/><path d="M-52 26h104v12h-104z" fill="#7a2630"/><path d="M-50 76h26l-13 62zM-26 76h28l-14 98zM0 76h26l-13 76zM24 76h26l-13 54z" fill="url(#icg)"/></g>
+    </defs>
+    <circle cx="600" cy="190" r="178" fill="#e8535f"/>
+    <path d="M0 350l120-90 110 70 150-120 130 120 170-70 160 80 130-100 120 70 110-60v250H0z" fill="#8d0d22"/>
+    <path d="M330 420V210l270-110 270 110v210z" fill="#4a0a17"/><path d="M312 222l288-122 288 122-12-40L600 66 324 182z" fill="#fffdfb"/>
+    <path d="M490 420V270q110-70 220 0v150z" fill="#2b0710"/><path d="M506 420V280q94-58 188 0v140z" fill="url(#door)"/><path d="M597 252h6v168h-6z" fill="#c87a2c"/>
+    <g fill="#ffcf73"><rect x="388" y="270" width="56" height="50"/><rect x="756" y="270" width="56" height="50"/></g>
+    <path d="M0 78h300v14H0zM900 78h300v14H900z" fill="#3d0812"/><use href="#cran" x="232" y="90"/><use href="#cran" x="968" y="90"/>
+    <path d="M0 412q300-30 600-8t600-4v120H0z" fill="#fffdfb"/><path d="M506 414h188l150 90H356z" fill="#ffd98f" opacity=".75"/>
+    <!-- 경비대: 트위그, 엠버, 보빈 (뒷모습) -->
+    <g fill="#21090f"><path d="M566 450v-70q0-34 34-34t34 34v70zM578 322q0-24 22-24t22 24-22 30-22-30z"/><path d="M584 304q-30-8-34-48M562 282l-22-4M616 304q30-8 34-48M638 282l22-4" fill="none" stroke="#21090f" stroke-width="8" stroke-linecap="round"/><path d="M622 384l58-16 2 12-56 24z"/></g>
+    <g fill="#fff" stroke="#21090f" stroke-width="5"><circle cx="494" cy="420" r="36"/><circle cx="494" cy="368" r="25"/></g><path d="M474 350h40v-24h-40zM464 350h60v7h-60zM480 404l-84-44-4 8 80 48z" fill="#21090f"/>
+    <g fill="#21090f"><path d="M692 456l6-64q18-16 36 0l6 64z"/><circle cx="715" cy="368" r="24"/><circle cx="697" cy="348" r="9"/><circle cx="733" cy="348" r="9"/><path d="M734 408l52-24 8 18-54 26z"/></g><path d="M694 386q21 14 42 0v12q-21 12-42 0z" fill="#d8283f"/>
+    <!-- 침입자 -->
+    <g fill="#12070b"><use href="#thug" transform="translate(120 480) scale(1.25)"/><use href="#lank" transform="translate(218 470) scale(1.1)"/><use href="#thug" transform="translate(308 452) scale(.8)"/><use href="#thug" transform="translate(30 470)"/><use href="#thug" transform="translate(1080 480) scale(-1.25 1.25)"/><use href="#lank" transform="translate(982 470) scale(-1.1 1.1)"/><use href="#thug" transform="translate(894 452) scale(-.8 .8)"/><use href="#thug" transform="translate(1172 470) scale(-1 1)"/></g>
+    <rect width="1200" height="500" fill="url(#snow)"/>
+  </svg>
 </header>
 
-<section><div class="col">
-  <p class="kicker">01 · 대회</p>
-  <h2>Z-Axis Awards는 어떤 대회인가</h2>
-  <p>AI 3D 생성 도구 Meshy가 주최하는 3D 창작 공모전입니다. 총상금은 $300,000이고 게임, 3D 프린팅, 영상, 보드게임, XR, 로보틱스 여섯 트랙으로 나뉩니다. 우리는 <b>게임 트랙</b>에 나갑니다. 대상은 AI 기반 3D로 만든 플레이 가능한 게임, 데모, 모드, DLC입니다.</p>
-  <div class="rows">
-    <div><span class="k">접수 기간</span><span>2026년 11월 17일 ~ 2027년 1월 24일 23:59 UTC<br><span class="small">한국 시간으로 1월 25일 오전 8:59</span></span></div>
-    <div><span class="k">심사</span><span>1차 검토 1월 25~29일, 최종 심사 2월 1~14일</span></div>
-    <div><span class="k">발표</span><span>2월 17일 전후. 시상식은 GDC 2027 기간에 현장 개최</span></div>
-    <div><span class="k">참가 자격</span><span>만 18세 이상. 팀 참가 가능, 참가비 없음. 회사나 단체 명의로는 출품 불가</span></div>
-    <div><span class="k">팀 상금</span><span>팀 대표 한 명이 출품하고 상금을 받아 팀원에게 나눔</span></div>
-  </div>
+<div class="dark band strip"><div class="in facts">
+  <div><b>1명 또는 3명</b><span>싱글, 방 코드로 모이는 3인 협동</span></div>
+  <div><b>약 20분</b><span>3라운드, 보스 3명</span></div>
+  <div><b>1인칭 PC</b><span>협동 디펜스 슈팅</span></div>
+  <div><b>1월 25일 08:59</b><span>Z-Axis Awards 제출 마감</span></div>
+</div></div>
 
-  <h3 style="margin-top:26px">상을 받는 길은 세 가지, 한 작품으로 모두 노릴 수 있음</h3>
-  <div class="rows">
-    <div><span class="k">게임 트랙상</span><span>금 $5,000 · 은 $3,000 · 동 $1,000 · 4~10위 $300<br><span class="small">금·은·동에는 시상식 초청과 여비 최대 $1,000, Meshy 연간 이용권이 따라옴</span></span></div>
-    <div><span class="k">Best Use of Meshy</span><span>1위 $5,000 · 2위 $3,000 · 3위 $1,000<br><span class="small">Meshy를 핵심적으로 쓴 작품. 작업 화면 같은 사용 증빙 필요</span></span></div>
-    <div><span class="k">제작 과정 영상</span><span>승인되면 $40, 조회수에 따라 최대 $5,000까지. 1인당 영상 10개 인정<br><span class="small">조회수는 1월 31일에 집계. 전체 재원 $150,000이 소진되면 종료</span></span></div>
+<section class="band" id="rule"><div class="in split">
+  <div>
+    <h2>산타가 깨기 전에 문을 지켜라</h2>
+    <p>산타가 깊이 잠든 사이, 평생 선물을 받지 못해 앙심을 품은 <b>무장 키덜트 약탈단</b>이 북극의 선물 창고를 습격합니다. 키덜트는 자기가 어린이라고 우기는 못된 어른들입니다.</p>
+    <p>침입자를 가장 먼저 알아챈 창고 경비대 세 명은 산타의 단잠을 깨우지 않으려고 무기를 듭니다. 총격에 창고 곳곳이 얼어붙고 무너지기 시작하고, 경비대는 부서져 가는 창고 자체를 무기로 삼아 맞섭니다.</p>
+    <p>크리스마스 배경이지만 다소 어두운 분위기입니다. 키덜트는 우스꽝스럽지만 위협적인 블랙코미디 톤으로, 성인 체형과 얼굴(수염, 주름)에 아저씨 복장을 하고 직업이나 코스프레를 입힙니다.</p>
   </div>
+  <dl class="rows">
+    <div><dt>승리</dt><dd>3라운드에서 보스 3명을 모두 처치하고 거점이 남아 있을 때</dd></div>
+    <div><dt>패배</dt><dd>거점 체력이 0이 되거나, 3인 플레이에서 전원이 동시에 쓰러졌을 때</dd></div>
+    <div><dt>거점 (창고 문)</dt><dd>체력 2500. 회복이 없고 75%, 50%, 25%로 줄 때 경고를 띄운다. 배불뚝이 30마리가 붙으면 약 8초 만에 무너진다</dd></div>
+    <div><dt>거점 소모 목표</dt><dd>1라운드 0~5%, 2라운드 15~25%, 최종전까지 누적 50~70%</dd></div>
+    <div><dt>쓰러지면</dt><dd>약 10초 뒤 거점 앞에서 부활. 혼자일 때는 쓰러져도 패배하지 않는다</dd></div>
+    <div><dt>난이도</dt><dd>선택 없음. 싱글이면 적 수와 보스 체력이 절반</dd></div>
+    <div><dt>캐릭터</dt><dd>한 판에 같은 캐릭터를 겹쳐 고를 수 없다. 아군 NPC는 없다</dd></div>
+  </dl>
 </div></section>
 
-<section><div class="col">
-  <p class="kicker">02 · 제출</p>
-  <h2>무엇을 내야 하나</h2>
-  <p>빌드 형식, 플랫폼, 엔진에 대한 제한은 규정에 없습니다. 플레이 링크가 선택 항목이라 <b>데모 영상이 사실상 본 제출물</b>입니다.</p>
-  <div class="two">
-    <div class="box">
-      <span class="tag make">필수</span>
-      <ul class="plain">
-        <li>제목, 트랙 선택, 커버 이미지, 팀원 이름</li>
-        <li>데모 영상 공개 링크(YouTube, Vimeo, Bilibili) 또는 이미지</li>
-        <li>설명문: 어떻게 플레이하는지, 작업 과정, AI와 3D를 어디에 썼는지</li>
-        <li>사용한 AI 도구와 제작 도구 신고</li>
-      </ul>
-    </div>
-    <div class="box">
-      <span class="tag keep">선택</span>
-      <ul class="plain">
-        <li>플레이 가능한 링크</li>
-        <li>모델 파일 다운로드 링크</li>
-        <li>작업 과정 스크린샷</li>
-        <li>공개 SNS 게시물</li>
-      </ul>
-    </div>
+<section class="band red" id="hero"><div class="in">
+  <h2>창고 경비대 세 명</h2>
+  <div class="g3">
+    <article class="card">
+      <svg viewBox="0 0 300 210" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><rect x="-300" y="-400" width="900" height="610" fill="#f3b04a"/><g fill="none" stroke="#5a2c18" stroke-width="11" stroke-linecap="round"><path d="M118 70Q84 62 78 18M94 50L62 46M182 70q34-8 40-52M206 50l32-4"/></g><path d="M84 210q0-60 66-60t66 60z" fill="#5f2e1b"/><path d="M106 96L70 82q6 32 40 34zM194 96l36-14q-6 32-40 34z" fill="#7a3d22"/><path d="M104 98q0-42 46-42t46 42q0 34-18 58t-28 24-28-24-18-58z" fill="#8a4a2a"/><path d="M150 56q46 0 46 42 0 34-18 58t-28 24z" fill="#743b20"/><circle cx="150" cy="152" r="36" fill="#ff4a3d" opacity=".28"/><circle cx="150" cy="152" r="20" fill="#e3192c"/><circle cx="144" cy="145" r="5" fill="#fff"/><path d="M112 92l26 10M188 92l-26 10" stroke="#21090f" stroke-width="7" stroke-linecap="round"/><circle cx="128" cy="110" r="6"/><circle cx="172" cy="110" r="6"/></svg>
+      <div class="b"><h3>엠버</h3><p>순록. 전선을 지키는 중심. 말수가 적고 묵직한 맏형, 참다가 폭발하는 타입</p>
+      <dl><dt>무기</dt><dd>방울 개조 돌격소총</dd><dt>스킬</dt><dd>뿔 들이받기: 돌진해 적을 밀어냄<br>방울 호령: 아군 이동·재장전 속도 상승</dd><dt>궁극기</dt><dd>붉은 코 폭주: 연사력과 피해 상승</dd></dl></div>
+    </article>
+    <article class="card">
+      <svg viewBox="0 0 300 210" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><rect x="-300" y="-400" width="900" height="610" fill="#4fb4cf"/><path d="M228 206l-26-62-24-12M202 144l26-10M214 172l28-2" fill="none" stroke="#5a2c18" stroke-width="9" stroke-linecap="round"/><ellipse cx="150" cy="206" rx="72" ry="52" fill="#fff"/><path d="M150 154q72 0 72 56h-72z" fill="#d9eef4"/><circle cx="150" cy="108" r="50" fill="#fff"/><path d="M150 58a50 50 0 0 1 0 100q28-50 0-100z" fill="#d9eef4"/><path d="M116 60h68V14h-68z" fill="#21090f"/><path d="M98 58h104v12H98z" fill="#21090f"/><path d="M116 44h68v14h-68z" fill="#b3142b"/><g fill="#21090f"><circle cx="132" cy="102" r="9"/><circle cx="170" cy="102" r="9"/></g><g fill="#fff"><circle cx="129" cy="102" r="1.8"/><circle cx="135" cy="102" r="1.8"/><circle cx="167" cy="102" r="1.8"/><circle cx="173" cy="102" r="1.8"/></g><path d="M150 112l-44 16 44 2z" fill="#f08a2c"/><path d="M134 142h34" stroke="#21090f" stroke-width="5" stroke-linecap="round"/></svg>
+      <div class="b"><h3>트위그</h3><p>산타가 빚은 눈사람. 먼 곳의 위험 제거. 차분한 관찰자지만 불 앞에서는 움츠러든다</p>
+      <dl><dt>무기</dt><dd>나뭇가지 거치 저격총</dd><dt>스킬</dt><dd>눈더미 은신: 즉석 엄폐물<br>서리 수류탄: 서리 바닥을 지나는 적 감속</dd><dt>궁극기</dt><dd>단춧구멍: 최대 5번 마킹한 뒤 순서대로 매우 빠르게 연속 사격 (최대 750 피해)</dd></dl></div>
+    </article>
+    <article class="card">
+      <svg viewBox="0 0 300 210" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><rect x="-300" y="-400" width="900" height="610" fill="#e9a3a0"/><circle cx="104" cy="54" r="24" fill="#c99a66"/><circle cx="196" cy="54" r="24" fill="#b98853"/><circle cx="104" cy="54" r="12" fill="#f0d3ab"/><circle cx="196" cy="54" r="12" fill="#f0d3ab"/><path d="M92 212q4-50 58-50t58 50z" fill="#b98853"/><circle cx="150" cy="104" r="62" fill="#d9ab76"/><path d="M150 42a62 62 0 0 1 0 124q36-62 0-124z" fill="#c99a66"/><path d="M150 44v34" stroke="#7a5230" stroke-width="3" stroke-dasharray="6 5"/><path d="M112 86l20 18M132 86l-20 18" stroke="#21090f" stroke-width="6" stroke-linecap="round"/><circle cx="178" cy="96" r="11" fill="#21090f"/><path d="M164 84h28" stroke="#21090f" stroke-width="6"/><path d="M126 136q24-12 50 2M134 128v12M150 124v12M166 128v12" fill="none" stroke="#21090f" stroke-width="4" stroke-linecap="round"/><path d="M94 156q56 30 112 0v26q-56 24-112 0z" fill="#b3142b"/><path d="M178 178l22-6 8 40h-24z" fill="#8d0d22"/></svg>
+      <div class="b"><h3>보빈</h3><p>솜과 천으로 된 인형. 몰린 적을 한꺼번에 처리. 게으르고 투덜대지만 끝까지 남는다</p>
+      <dl><dt>무기</dt><dd>선물 상자 유탄 발사기 (범위)</dd><dt>스킬</dt><dd>가짜 선물 상자: 일반 적을 끌어모은 뒤 폭발<br>리본 감기: 범위 안 일반 적 3초 기절</dd><dt>궁극기</dt><dd>특대 선물 폭탄: 넓은 범위 대폭발</dd></dl></div>
+    </article>
   </div>
-  <h3>지켜야 할 조건</h3>
-  <ul class="plain">
-    <li>핵심 3D 에셋 하나 이상(모델, 텍스처, 리깅, 애니메이션)을 AI로 만들거나 보조해야 함. 최소 비율은 없고 Meshy가 아닌 도구도 가능</li>
-    <li>팀의 창작물이어야 하고, 다른 프랜차이즈의 캐릭터·브랜드·로고를 허락 없이 쓰면 실격될 수 있음</li>
-    <li>완성된 형태의 작품이어야 함. 모델 하나나 에셋 묶음은 대상이 아님</li>
-  </ul>
+  <p style="margin-top:22px">궁극기는 일반 공격으로 입힌 피해 1당 1씩 차고, 가득 차는 양만 다릅니다(엠버 3000, 트위그 5000, 보빈 10000). 엠버는 약 70초, 트위그와 보빈은 약 100초에 한 번 쓰는 것이 목표입니다. 수치는 모두 임시입니다.</p>
 </div></section>
 
-<section><div class="col">
-  <p class="kicker">03 · 평가</p>
-  <h2>어떻게 평가받나</h2>
-  <h3>게임 트랙상</h3>
-  <div class="bar"><div class="top"><span>창의성</span><span>40%</span></div><div class="track"><i style="width:40%"></i></div><p>우리의 답: 전투 중에 나타나는 지형 장치를 부수고 이용해 적을 한꺼번에 처리하는 방어전</p></div>
-  <div class="bar"><div class="top"><span>완성도</span><span>30%</span></div><div class="track"><i style="width:30%"></i></div><p>우리의 답: 맵 하나에 집중해 조작감과 한 판의 흐름을 다듬기</p></div>
-  <div class="bar"><div class="top"><span>AI 혁신</span><span>30%</span></div><div class="track"><i style="width:30%"></i></div><p>우리의 답: 아군, 적, 보스, 맵 소품을 AI 3D 파이프라인으로 제작하고 과정을 기록</p></div>
-  <p class="small">동점이면 창의성 점수가 높은 쪽이 이깁니다.</p>
-
-  <h3 style="margin-top:26px">Best Use of Meshy</h3>
-  <div class="bar alt"><div class="top"><span>핵심 역할</span><span>50%</span></div><div class="track"><i style="width:50%"></i></div></div>
-  <div class="bar alt"><div class="top"><span>독창성</span><span>30%</span></div><div class="track"><i style="width:30%"></i></div></div>
-  <div class="bar alt"><div class="top"><span>전체 품질</span><span>20%</span></div><div class="track"><i style="width:20%"></i></div></div>
+<section class="band dark" id="foe"><div class="in">
+  <h2>문을 노리는 못된 어른들</h2>
+  <div class="g2 foes">
+    <article class="card foe"><svg viewBox="0 0 150 180" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><rect x="-200" y="-300" width="550" height="480" fill="#8d0d22"/><path d="M112 180l8-140h8l-6 140z" fill="#c99a66"/><path d="M112 34l34-8q8 22-2 42l-34-10z" fill="#cfd6da"/><ellipse cx="66" cy="150" rx="54" ry="56" fill="#e8d9c8"/><path d="M14 140q52 22 104 0v40H14z" fill="#3d4a63"/><circle cx="66" cy="70" r="32" fill="#e3ab8a"/><path d="M36 76q30 18 60 0-2 34-30 34t-30-34z" fill="#4a2a1c"/><path d="M34 62q4-34 32-34t32 34z" fill="#d8283f"/><path d="M48 62l14 6M84 62l-14 6" stroke="#21090f" stroke-width="5"/><circle cx="56" cy="73" r="3"/><circle cx="76" cy="73" r="3"/></svg>
+    <div class="b"><h3>심술궂은 배불뚝이</h3><p>근접형</p><p>소방도끼로 <b>거점만</b> 공격한다. 몸으로 막을 수 있지만 막히면 옆으로 돌아간다. 거점에 닿으면 약 1.5초 뒤부터 2초마다 20씩 깎는다.</p></div></article>
+    <article class="card foe"><svg viewBox="0 0 150 180" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><rect x="-200" y="-300" width="550" height="480" fill="#5c3543"/><path d="M50 180V104q26-14 50 0v76z" fill="#6d7466"/><path d="M96 112l28-54 10 6-30 66z" fill="#6d7466"/><circle cx="130" cy="50" r="15" fill="#fff7f0"/><path d="M66 106V84h18v22z" fill="#c9a08a"/><ellipse cx="75" cy="58" rx="20" ry="34" fill="#d9b5a0"/><path d="M55 46q4-28 20-24 18-4 20 24-20-12-40 0z" fill="#3b2530"/><path d="M60 58h12M80 58h12" stroke="#21090f" stroke-width="4"/><path d="M60 66q6 5 12 0M80 66q6 5 12 0" fill="none" stroke="#8a5c5c" stroke-width="3"/><path d="M68 80h16" stroke="#21090f" stroke-width="3"/></svg>
+    <div class="b"><h3>피폐한 키다리</h3><p>원거리형</p><p>플레이어에게 다가오다 멈추고, 좌우로 움직이며 투척물을 던진다. 맞으면 약하게 밀려난다. 거점 가까이에서 터지면 거점도 깎인다.</p></div></article>
+  </div>
+  <h4>보스는 라운드마다 한 명, 마지막에는 셋이 함께</h4>
+  <p>최종 보스가 등장하면 보스 1, 2가 처음 능력치 그대로 재소환되어 셋이 함께 싸웁니다.</p>
+  <div class="g3">
+    <article class="card"><svg viewBox="0 0 300 210" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><rect x="-300" y="-400" width="900" height="610" fill="#c8203a"/><path d="M74 210q0-44 76-44t76 44z" fill="#24356b"/><path d="M144 168h12v42h-12z" fill="#f2d95c"/><rect x="104" y="88" width="92" height="88" rx="20" fill="#e3ab8a"/><path d="M100 92V18q50-18 100 0v74z" fill="#21090f"/><path d="M100 78h100v14H100z" fill="#f2d95c"/><circle cx="150" cy="48" r="13" fill="#f2d95c"/><path d="M122 108l20 4M178 108l-20 4" stroke="#21090f" stroke-width="7"/><circle cx="132" cy="120" r="5"/><circle cx="168" cy="120" r="5"/><path d="M150 134q-30-10-44 10 24 8 44-2 20 10 44 2-14-20-44-10z" fill="#fff"/><rect x="124" y="148" width="52" height="18" fill="#fff"/><path d="M137 148v18M150 148v18M163 148v18" stroke="#21090f" stroke-width="2"/></svg>
+    <div class="b"><h3>장난감 병정</h3><p>1라운드. 호두까기 인형 코스프레</p><dl><dt>일반 공격</dt><dd>나팔 모양 샷건</dd><dt>스킬</dt><dd>북 소환: 북이 남아 있는 동안 일반 적의 이동 속도와 공격력이 오른다. 북은 부술 수 있다</dd><dt>궁극기</dt><dd>병정 집결: 배불뚝이 약 10마리 소환 (싱글은 5마리)</dd></dl></div></article>
+    <article class="card"><svg viewBox="0 0 300 210" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><rect x="-300" y="-400" width="900" height="610" fill="#e8a93a"/><path d="M150 26l60 70h-26l48 60h-28l44 60H52l44-60H68l48-60H90z" fill="#1f6b45"/><path d="M150 26l60 70h-26l48 60h-28l44 60h-98z" fill="#17553a"/><circle cx="150" cy="122" r="34" fill="#e3ab8a"/><path d="M118 130q32 12 64 0-4 34-32 34t-32-34z" fill="#8a8078"/><path d="M128 110l16 6M172 110l-16 6" stroke="#21090f" stroke-width="5"/><circle cx="138" cy="121" r="4"/><circle cx="162" cy="121" r="4"/><path d="M78 178q70 34 144 4" fill="none" stroke="#21090f" stroke-width="3"/><g fill="#ffe36b"><circle cx="106" cy="190" r="7"/><circle cx="196" cy="193" r="7"/></g><circle cx="150" cy="200" r="7" fill="#ff5a5a"/><path d="M150 2l7 15 17 2-13 11 4 16-15-8-15 8 4-16-13-11 17-2z" fill="#fff3b0"/></svg>
+    <div class="b"><h3>트리 맨</h3><p>2라운드. 트리 인형탈과 줄 전구</p><dl><dt>일반 공격</dt><dd>전구 던지기</dd><dt>스킬</dt><dd>전구 장식 그랩: 무작위 한 명을 보스 앞까지 끌어온다</dd><dt>궁극기</dt><dd>별 장식: 10초 안에 별을 못 부수면, 10초 동안 적과 아군이 모두 똑같은 '별'로 보인다</dd></dl></div></article>
+    <article class="card"><svg viewBox="0 0 300 210" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><rect x="-300" y="-400" width="900" height="610" fill="#6f7f8c"/><path d="M66 212q4-60 84-60t84 60z" fill="#9c1226"/><circle cx="150" cy="106" r="46" fill="#dca182"/><path d="M104 110q46 14 92 0 6 44-14 66l-12-8-10 20-12-14-14 14-8-20-12 4q-16-24-10-62z" fill="#ddd5c8"/><path d="M102 82Q112 20 160 22q50 4 64 62l-18 8q-14-28-26-34l10 24z" fill="#b3142b"/><path d="M140 40l16 4-4 14-16-4z" fill="#d98a3c"/><rect x="96" y="76" width="108" height="20" rx="10" fill="#efe8dc"/><circle cx="218" cy="96" r="14" fill="#efe8dc"/><path d="M122 100l20 8M178 100l-20 8" stroke="#21090f" stroke-width="6"/><circle cx="134" cy="113" r="4.5"/><circle cx="166" cy="113" r="4.5"/><circle cx="150" cy="122" r="9" fill="#c0604a"/><path d="M134 144q16-10 32 0" fill="none" stroke="#21090f" stroke-width="4"/></svg>
+    <div class="b"><h3>가짜 산타</h3><p>최종. 해진 산타 코스튬</p><dl><dt>일반 공격</dt><dd>전구가 감긴 돌격 소총</dd><dt>스킬</dt><dd>썰매 소환: 처음 부딪힌 플레이어를 끌고 간다. 벽이나 얼음 기둥에 부딪히면 큰 피해와 2초 기절</dd><dt>궁극기</dt><dd>루돌프 머신건: 8초 동안 보이는 플레이어를 쏘는 터렛. 부술 수 있다</dd></dl></div></article>
+  </div>
+  <p class="s" style="margin-top:20px">보스는 플레이어만 노리지만 범위 공격이 거점에 닿으면 피해가 그대로 들어갑니다. 거점에서 멀리 끌어내 싸워야 합니다. 보스는 가짜 선물 상자와 기절에 걸리지 않습니다.</p>
 </div></section>
 
-<section><div class="col">
-  <p class="kicker">04 · 기획</p>
-  <h2>무엇을 만드나</h2>
-  <p class="lead"><b>HeroFPS: 북극 선물 창고 방어전</b> (가칭). 산타의 북극 선물 창고를 습격한 무장 키덜트들로부터, 3명의 경비대가 창고 문(거점)을 지켜내는 협동 슈팅 게임입니다. 전투 중에 창고 곳곳에 크레인 고드름 같은 지형 장치가 나타나고, 플레이어는 이것을 부수고 이용해 몰려드는 적을 한꺼번에 처리합니다.</p>
-  <div class="rows">
-    <div><span class="k">장르</span><span>협동 디펜스 슈팅, 1인칭, PC</span></div>
-    <div><span class="k">인원과 모드</span><span>싱글(1명) 또는 멀티(3명, 방 코드로 입장). 2명 플레이는 없다. 아군 NPC는 없고, 엠버·트위그·보빈 중 같은 캐릭터는 겹쳐 고를 수 없음</span></div>
-    <div><span class="k">난이도</span><span>선택 없음. 싱글이면 적 수와 보스 체력이 절반으로 줄어듦</span></div>
-    <div><span class="k">한 판 길이</span><span>약 20분. 3라운드로 이뤄지고 라운드가 오를수록 적과 보스가 강해짐</span></div>
-    <div><span class="k">승리</span><span>3라운드에서 보스 3명을 모두 처치하고 거점이 남아 있을 때</span></div>
-    <div><span class="k">패배</span><span>거점 체력이 0이 되거나, 3인 플레이에서 전원이 동시에 쓰러졌을 때. 혼자일 때는 쓰러져도 10초 뒤 부활</span></div>
-    <div><span class="k">차별점</span><span>전투 중에 지형을 부수고 이용하는 전략 (지형 장치)</span></div>
+<section class="band dark dev" id="device"><div class="in">
+  <h2>무너지는 창고가 곧 무기</h2>
+  <p>레퍼런스는 맵이 좁고 고정되어 있어 판마다 비슷하게 흘러갑니다. 우리는 맵은 하나로 두고, 전투 중에 나타나는 <b>지형 장치</b>로 변화를 만듭니다. 같은 장치도 언제, 어디서, 누가 쓰느냐에 따라 결과가 달라집니다.</p>
+  <div class="g2 devs">
+    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="M196-100h8v140h-8z" fill="#9a868c"/><rect x="146" y="20" width="108" height="36" fill="#8a5c3c"/><path d="M148 56h28l-14 50zM174 56h28l-14 72zM200 56h28l-14 58zM226 56h26l-13 42z" fill="#8fe3f5"/><ellipse cx="200" cy="138" rx="90" ry="7" fill="#8fe3f5" opacity=".35"/></svg><div class="b"><h3>크레인 고드름</h3><p>피해를 주는 장치. 부수면 잔해가 떨어져 범위 안의 플레이어, 일반 적, 보스 모두에게 큰 피해</p></div></article>
+    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><path d="M116 150V36q22-16 44 0v114z" fill="#8fe3f5"/><path d="M142 30q12 0 18 6v114h-18z" fill="#5cbcd4"/><g transform="rotate(62 160 150)"><path d="M116 150V36q22-16 44 0v114z" fill="#8fe3f5" opacity=".4"/></g><path d="M172 34q56 0 84 40l0-20m0 20-20-4" fill="none" stroke="#fff7f0" stroke-width="4"/></svg><div class="b"><h3>얼음 기둥</h3><p>길을 막는 장치. 2라운드부터 솟아난다. 부수면 마지막으로 맞은 방향으로 쓰러지며 피해 70, 약 8초 동안 길을 막고 사라진다</p></div></article>
+    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><rect x="60" y="96" width="250" height="34" rx="17" fill="#9a868c"/><path d="M96 102l20 11-20 11zM156 102l20 11-20 11zM216 102l20 11-20 11zM270 102l20 11-20 11z" fill="#1c0c12"/><g fill="#0e0508"><use href="#thug" transform="translate(150 96) scale(.5)"/><use href="#thug" transform="translate(220 96) scale(.5)"/></g><path d="M334 84h8v50h-8z" fill="#9a868c"/><rect x="322" y="50" width="32" height="36" fill="#8fe3f5"/><circle cx="338" cy="68" r="8" fill="#1c0c12"/></svg><div class="b"><h3>하역 컨베이어</h3><p>바닥을 움직이는 장치. 옆의 패널을 총으로 맞히면 약 8초 동안 벨트 위의 일반 적만 적 입구 쪽으로 민다</p></div></article>
+    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><rect x="96" y="54" width="96" height="96" fill="#7a5233"/><path d="M96 54h96v96H96zM96 54l96 96M192 54l-96 96" fill="none" stroke="#4f321d" stroke-width="8"/><rect x="222" y="74" width="84" height="76" fill="#c8203a"/><path d="M256 74h16v76h-16zM222 104h84v14h-84zM264 74q-40-6-30-26 18-6 30 26 12-32 30-26 10 20-30 26z" fill="#fff7f0"/></svg><div class="b"><h3>부서지는 상자</h3><p>총알을 막는 엄폐물. 나무상자와 선물 상자 모두 부술 수 있고, 5초 뒤 같은 자리에 다시 생긴다</p></div></article>
   </div>
-
-  <h3 style="margin-top:26px">세계관과 분위기</h3>
-  <p>12월 24일 늦은 밤, 산타가 깊이 잠든 사이 평생 선물을 받지 못해 앙심을 품은 <b>무장 키덜트 약탈단</b>이 북극의 선물 창고를 습격합니다. 키덜트는 자기가 어린이라고 우기는 못된 어른들입니다. 침입자를 가장 먼저 알아챈 창고 경비대 세 명은 산타의 단잠을 깨우지 않으려고 각자 무기를 들고 방어선에 나섭니다. 키덜트의 총격에 창고 곳곳이 얼어붙고 무너지기 시작하고, 경비대는 부서져 가는 창고 자체를 무기로 삼아 맞섭니다.</p>
-  <ul class="plain">
-    <li>크리스마스 배경이지만 다소 어두운 분위기</li>
-    <li>키덜트는 우스꽝스럽지만 위협적인 블랙코미디 톤. 성인 체형과 얼굴(수염, 주름)에 아저씨 복장을 하고, 직업이나 코스프레를 입힌다</li>
-  </ul>
-
-  <h3 style="margin-top:26px">플레이어 캐릭터 3명</h3>
-  <div class="three">
-    <div class="box">
-      <h3>엠버</h3>
-      <p class="who">썰매를 끄는 순록 · 전선을 지키는 중심</p>
-      <dl>
-        <dt>성격</dt><dd>말수가 적고 묵직한 맏형. 참다가 폭발하는 타입</dd>
-        <dt>무기</dt><dd>방울 개조 돌격소총</dd>
-        <dt>스킬</dt><dd>뿔 들이받기(돌진해 적을 밀어냄) · 방울 호령(아군 이동·재장전 속도 상승)</dd>
-        <dt>궁극기</dt><dd>붉은 코 폭주: 연사력과 피해 상승</dd>
-      </dl>
-    </div>
-    <div class="box">
-      <h3>트위그</h3>
-      <p class="who">산타가 빚은 눈사람 · 먼 곳의 위험 제거</p>
-      <dl>
-        <dt>성격</dt><dd>차분한 관찰자. 불 앞에서는 움츠러든다</dd>
-        <dt>무기</dt><dd>나뭇가지 거치 저격총</dd>
-        <dt>스킬</dt><dd>눈더미 은신(즉석 엄폐물) · 서리 수류탄(던진 자리를 서리 바닥으로 만들어 지나는 적 감속)</dd>
-        <dt>궁극기</dt><dd>단춧구멍: 줌 상태에서 사격 지점을 최대 5번 마킹한 뒤, 마킹한 순서대로 매우 빠르게 연속 사격 (최대 750 피해)</dd>
-      </dl>
-    </div>
-    <div class="box">
-      <h3>보빈</h3>
-      <p class="who">솜과 천으로 된 인형 · 몰린 적을 한꺼번에 처리</p>
-      <dl>
-        <dt>성격</dt><dd>게으르고 투덜대지만 끝까지 남는 냉소적 인형</dd>
-        <dt>무기</dt><dd>선물 상자 유탄 발사기(범위)</dd>
-        <dt>스킬</dt><dd>가짜 선물 상자(일반 적을 끌어모은 뒤 폭발) · 리본 감기(범위 안 일반 적을 3초 기절)</dd>
-        <dt>궁극기</dt><dd>특대 선물 폭탄: 넓은 범위 대폭발</dd>
-      </dl>
-    </div>
-  </div>
-  <p class="small">체력, 피해, 대기시간 같은 수치는 모두 임시이고 내부 테스트 후 정합니다. 궁극기 게이지는 모든 캐릭터가 '일반 공격으로 입힌 피해 1당 1'로 같게 차고, 가득 차는 양만 다릅니다(엠버 3000, 트위그 5000, 보빈 10000). 계속 싸울 때 엠버는 약 70초, 트위그와 보빈은 약 100초에 한 번 쓰는 것이 목표입니다.</p>
-
-  <h3 style="margin-top:26px">일반 적</h3>
-  <div class="rows">
-    <div><span class="k">심술궂은 배불뚝이</span><span>근접형. 소방도끼로 <b>거점만</b> 공격하고 플레이어는 때리지 않음. 몸으로 막을 수 있지만 막히면 옆으로 돌아간다. 거점에 닿으면 약 1.5초 뒤부터 2초마다 20씩 깎는다</span></div>
-    <div><span class="k">피폐한 키다리</span><span>원거리형. 플레이어에게 다가오다 일정 거리에서 멈추고, 좌우로 움직이며 투척물을 던진다. 맞으면 약하게 밀려난다. 작은 범위 피해가 거점에 닿으면 거점도 깎인다</span></div>
-  </div>
-
-  <h3 style="margin-top:26px">보스 3명</h3>
-  <p>라운드마다 한 명씩 나오고, 저마다 일반 공격, 스킬, 궁극기를 하나씩 가집니다. 최종 보스가 등장하면 보스 1, 2가 처음 능력치 그대로 <b>재소환</b>되어 셋이 함께 싸웁니다.</p>
-  <div class="three">
-    <div class="box">
-      <h3>장난감 병정</h3>
-      <p class="who">1라운드 · 호두까기 인형 코스프레</p>
-      <dl>
-        <dt>일반 공격</dt><dd>나팔 모양 샷건</dd>
-        <dt>스킬</dt><dd>북 소환: 북이 남아 있는 동안 배불뚝이와 키다리의 이동 속도와 공격력이 오른다. 북은 부술 수 있다</dd>
-        <dt>궁극기</dt><dd>병정 집결: 병정 모자를 쓴 배불뚝이를 약 10마리 불러낸다 (싱글은 5마리)</dd>
-      </dl>
-    </div>
-    <div class="box">
-      <h3>트리 맨</h3>
-      <p class="who">2라운드 · 트리 인형탈과 줄 전구</p>
-      <dl>
-        <dt>일반 공격</dt><dd>전구 던지기</dd>
-        <dt>스킬</dt><dd>전구 장식 그랩: 무작위 한 명을 맞혀 보스 앞까지 끌어온다</dd>
-        <dt>궁극기</dt><dd>별 장식: 머리 위의 별을 10초 안에 못 부수면, 10초 동안 적과 아군이 모두 똑같은 '별'로 보인다</dd>
-      </dl>
-    </div>
-    <div class="box">
-      <h3>가짜 산타</h3>
-      <p class="who">최종 · 해진 산타 코스튬</p>
-      <dl>
-        <dt>일반 공격</dt><dd>전구가 감긴 돌격 소총</dd>
-        <dt>스킬</dt><dd>썰매 소환: 일직선으로 나아가며 처음 부딪힌 플레이어를 끌고 간다. 벽이나 얼음 기둥에 부딪히면 큰 피해와 2초 기절</dd>
-        <dt>궁극기</dt><dd>루돌프 머신건: 8초 동안 보이는 플레이어를 쏘는 터렛. 부술 수 있다</dd>
-      </dl>
-    </div>
-  </div>
-  <p class="small">보스는 플레이어만 노리고 거점을 직접 공격하지 않습니다. 다만 범위 공격이 거점에 닿으면 피해가 그대로 들어가므로, 보스를 거점에서 멀리 끌어내 싸워야 합니다. 보스는 가짜 선물 상자와 기절에 걸리지 않고, 싱글에서는 체력이 줄어듭니다.</p>
-
-  <h3 style="margin-top:26px">거점 (창고 문)</h3>
-  <div class="rows">
-    <div><span class="k">체력</span><span>2500. 인원과 관계없이 고정이고 회복은 없다. 75%, 50%, 25%로 줄 때 경고를 띄운다</span></div>
-    <div><span class="k">무너지는 속도</span><span>배불뚝이 한두 마리가 새는 것은 크게 느껴지지 않지만, 방어선이 뚫려 30마리가 붙으면 약 8초 만에 무너진다</span></div>
-    <div><span class="k">소모 목표</span><span>1라운드 0~5%, 2라운드 15~25%, 3라운드와 최종전까지 누적 50~70%</span></div>
-  </div>
-
-  <div class="box new" style="margin-top:26px">
-    <span class="tag add">추가하는 기능</span>
-    <h3>전투 중에 나타나는 지형 장치를 부수고 이용한다</h3>
-    <p>레퍼런스는 맵이 좁고 고정되어 있어 판마다 비슷하게 흘러간다는 한계가 있습니다. 우리는 맵은 하나로 고정하고, 전투 중에 맵 위에 나타나는 <b>지형 장치</b>로 변화를 만듭니다. 같은 장치도 언제, 어디서, 누가 쓰느냐에 따라 결과가 달라집니다.</p>
-    <div class="rows" style="margin-bottom:0">
-      <div><span class="k">크레인 고드름</span><span>피해를 주는 장치. 크레인에 매달린 박스 아래에 고드름이 자라고, 부수면 잔해가 떨어져 범위 안의 플레이어, 일반 적, 보스 모두에게 큰 피해</span></div>
-      <div><span class="k">얼음 기둥</span><span>길을 막는 장치. 2라운드부터 솟아난다. 부수면 마지막으로 맞은 방향으로 쓰러지며 깔린 대상에게 피해 70, 약 8초 동안 길을 막고 사라진다</span></div>
-      <div><span class="k">하역 컨베이어</span><span>바닥을 움직이는 장치. 옆의 패널을 총으로 맞히면 약 8초 동안 벨트가 돌아, 위에 있는 일반 적만 적 입구 쪽으로 민다</span></div>
-      <div><span class="k">부서지는 상자</span><span>총알을 막는 엄폐물. 나무상자와 선물 상자 모두 부술 수 있고, 5초 뒤 같은 자리에 다시 생긴다</span></div>
-    </div>
-    <p class="small" style="margin:12px 0 0">장치는 보스 처치와 상관없이 라운드 내내 나타나고, 거점 앞 부활 구역에는 두지 않습니다. 장치 피해, 패널 맞히기, 상자 부수기로는 궁극기가 차지 않습니다.</p>
-  </div>
+  <h4>크레인 고드름은 네 단계로 돈다</h4>
+  <ol class="steps">
+    <li><b>형성 중</b>약 5초. 색이 연하고 공격해도 반응이 없다</li>
+    <li><b>파괴 가능</b>색이 진해진다. 부수지 않으면 계속 매달려 있다</li>
+    <li><b>파괴</b>떨어질 범위를 약 0.7초 보여 준 뒤 잔해가 떨어진다</li>
+    <li><b>재생성 대기</b>약 60초 뒤 처음으로 돌아간다</li>
+  </ol>
+  <p class="s" style="margin-top:22px">장치는 라운드 내내 나타나고 거점 앞 부활 구역에는 두지 않습니다. 장치 피해, 패널 맞히기, 상자 부수기로는 궁극기가 차지 않습니다.</p>
 </div></section>
 
-<section>
-  <div class="col">
-    <p class="kicker">05 · 최종 모습</p>
-    <h2>완성되면 이런 화면이 된다</h2>
-    <p>아래 그림은 모두 설명을 위해 직접 그린 예시입니다. 캐릭터 모습과 수치는 임시이고, 화면 구성과 한 판의 흐름을 보여주는 용도입니다.</p>
-  </div>
-  <div class="wide">
-    <figure>
-      <svg class="screen" viewBox="0 0 640 360" role="img" aria-label="일인칭 전투 화면 예시. 통로에서 적이 몰려오고 화면 위에 거점 체력과 보스 체력, 가운데 통로 위에 부술 수 있는 크레인 고드름이 보인다.">
-        <defs>
-          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#151b2e"/><stop offset="1" stop-color="#4a3440"/></linearGradient>
-          <linearGradient id="lane" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8a4c" stop-opacity=".0"/><stop offset="1" stop-color="#ff8a4c" stop-opacity=".16"/></linearGradient>
-          <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#1a2030"/><rect width="3" height="8" fill="#5ed6c6" opacity=".55"/></pattern>
-          <symbol id="grunt" viewBox="0 0 20 40"><rect x="4" y="12" width="12" height="18" rx="4" fill="#0d1018"/><circle cx="10" cy="7" r="6" fill="#0d1018"/><rect x="5" y="29" width="4" height="11" fill="#0d1018"/><rect x="11" y="29" width="4" height="11" fill="#0d1018"/><circle cx="10" cy="7" r="2" fill="#f0566a"/></symbol>
-        </defs>
-        <rect width="640" height="360" fill="url(#sky)"/>
-        <!-- 먼 성벽 -->
-        <rect x="0" y="96" width="640" height="100" fill="#20263a"/>
-        <path d="M0 96h640v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10H0z" fill="#20263a"/>
-        <!-- 통로 3개 -->
-        <path d="M70 196v-52a32 32 0 0 1 64 0v52z" fill="#3d2b33"/>
-        <rect x="284" y="126" width="72" height="70" fill="#3d2b33"/>
-        <rect x="506" y="134" width="64" height="62" fill="url(#hatch)"/>
-        <!-- 바닥 -->
-        <rect x="0" y="196" width="640" height="164" fill="#2c3348"/>
-        <g stroke="#3b445c" stroke-width="1"><path d="M320 196 0 330M320 196 120 360M320 196 320 360M320 196 520 360M320 196 640 330M0 240h640M0 290h640"/></g>
-        <path d="M70 196h64l60 164H-40z" fill="url(#lane)"/>
-        <path d="M284 196h72l70 164H214z" fill="url(#lane)"/>
-        <!-- 엄폐물 -->
-        <rect x="180" y="226" width="62" height="30" fill="#20263a" stroke="#3b445c"/>
-        <rect x="430" y="248" width="80" height="38" fill="#20263a" stroke="#3b445c"/>
-        <!-- 보스 -->
-        <g transform="translate(320 150)"><path d="M-22 46v-34l-10-16 16 4 6-16h20l6 16 16-4-10 16v34z" fill="#0d1018"/><circle cx="0" cy="8" r="6" fill="#ff8a4c" class="pulse"/></g>
-        <!-- 근접형 (거점만 공격) -->
-        <use href="#grunt" x="86" y="170" width="16" height="32"/><use href="#grunt" x="110" y="180" width="20" height="40"/>
-        <use href="#grunt" x="140" y="206" width="28" height="56"/><use href="#grunt" x="258" y="196" width="24" height="48"/>
-        <use href="#grunt" x="372" y="204" width="28" height="56"/><use href="#grunt" x="232" y="232" width="38" height="76"/>
-        <!-- 원거리형 (성벽 위) -->
-        <g transform="translate(206 74)"><rect x="-7" y="6" width="14" height="18" fill="#0d1018"/><circle r="7" fill="#0d1018"/><circle r="2.4" fill="#5ed6c6"/></g>
-        <path d="M208 78 300 300" stroke="#5ed6c6" stroke-width="2" opacity=".7"/>
-        <!-- 무기 -->
-        <path d="M640 360V292l-92-22-62 14 8 20 60-6 50 62z" fill="#0d1018"/>
-        <path d="M486 284l62-14 8 6-62 14z" fill="#3b445c"/>
-        <!-- 조준점 -->
-        <g stroke="#ece7dc" stroke-width="2"><path d="M320 168v8M320 192v8M304 184h8M328 184h8"/></g>
-        <circle cx="320" cy="184" r="1.6" fill="#ece7dc"/>
-
-        <!-- HUD: 상단 -->
-        <rect x="205" y="12" width="230" height="46" fill="#0e1119" opacity=".82"/>
-        <text x="216" y="29" font-size="12" fill="#a4a9b8">거점 체력</text><text x="424" y="29" font-size="12" fill="#ece7dc" text-anchor="end" font-weight="600">68%</text>
-        <rect x="216" y="35" width="208" height="7" fill="#2c3348"/><rect x="216" y="35" width="141" height="7" fill="#ff8a4c"/>
-        <text x="320" y="54" font-size="10" fill="#a4a9b8" text-anchor="middle">라운드 1 / 3</text>
-        <!-- 보스 체력 -->
-        <rect x="230" y="68" width="180" height="20" fill="#0e1119" opacity=".82"/>
-        <rect x="236" y="74" width="168" height="8" fill="#2c3348"/><rect x="236" y="74" width="104" height="8" fill="#f0566a"/>
-        <!-- 크레인 고드름과 지형 장치 상태 -->
-        <rect x="290" y="90" width="60" height="8" fill="#8a5c3c"/><g fill="#5ed6c6" transform="translate(220 -6)"><path d="M78 104l5 28 5-28zM92 104l4 20 4-20zM104 104l5 32 5-32zM118 104l4 18 4-18z"/></g>
-        <rect x="448" y="96" width="180" height="30" fill="#0e1119" opacity=".88" stroke="#5ed6c6"/>
-        <text x="538" y="116" font-size="12" fill="#5ed6c6" text-anchor="middle" font-weight="600" class="pulse">크레인 고드름 · 파괴 가능</text>
-        <!-- 팀원 -->
-        <g font-size="11" fill="#ece7dc">
-          <rect x="12" y="12" width="124" height="52" fill="#0e1119" opacity=".82"/>
-          <text x="20" y="29">팀원 2</text><rect x="68" y="22" width="60" height="6" fill="#2c3348"/><rect x="68" y="22" width="48" height="6" fill="#ece7dc"/>
-          <text x="20" y="51" fill="#f0566a">팀원 3</text><text x="68" y="51" fill="#f0566a" font-weight="600">부활 0:07</text>
-        </g>
-        <!-- 내 체력 -->
-        <rect x="12" y="312" width="150" height="36" fill="#0e1119" opacity=".82"/>
-        <text x="22" y="337" font-size="20" fill="#ece7dc" font-weight="600">164</text><text x="62" y="337" font-size="11" fill="#a4a9b8">/ 200</text>
-        <rect x="100" y="326" width="52" height="7" fill="#2c3348"/><rect x="100" y="326" width="42" height="7" fill="#ece7dc"/>
-        <!-- 스킬 -->
-        <g>
-          <rect x="246" y="314" width="34" height="34" fill="#0e1119" opacity=".82" stroke="#3b445c"/><text x="263" y="336" font-size="11" fill="#ece7dc" text-anchor="middle" font-weight="600">Shift</text>
-          <rect x="286" y="314" width="34" height="34" fill="#0e1119" opacity=".82" stroke="#3b445c"/><text x="303" y="336" font-size="13" fill="#a4a9b8" text-anchor="middle">4초</text>
-          <circle cx="352" cy="331" r="19" fill="#0e1119" opacity=".88"/><circle cx="352" cy="331" r="16" fill="none" stroke="#2c3348" stroke-width="4"/>
-          <circle cx="352" cy="331" r="16" fill="none" stroke="#ff8a4c" stroke-width="4" stroke-dasharray="87 101" transform="rotate(-90 352 331)"/>
-          <text x="352" y="335" font-size="11" fill="#ece7dc" text-anchor="middle" font-weight="600">87%</text>
-        </g>
-
-        <!-- 번호 표시 -->
-        <g font-size="12" font-weight="600" text-anchor="middle">
-          <g fill="#ece7dc"><circle cx="448" cy="35" r="11"/><circle cx="423" cy="78" r="11"/><circle cx="148" cy="48" r="11"/><circle cx="392" cy="331" r="11"/><circle cx="296" cy="262" r="11"/><circle cx="232" cy="66" r="11"/></g>
-          <circle cx="436" cy="111" r="11" fill="#5ed6c6"/>
-          <g fill="#161a24"><text x="448" y="39">1</text><text x="423" y="82">2</text><text x="148" y="52">3</text><text x="392" y="335">4</text><text x="296" y="266">5</text><text x="232" y="70">6</text><text x="436" y="115">7</text></g>
-        </g>
-      </svg>
-      <figcaption>1라운드 보스전 예시. 가운데 통로 위의 크레인 고드름이 파괴 가능 상태가 되었습니다. 지금 부수면 아래의 보스와 적들이 한꺼번에 잔해에 맞습니다.</figcaption>
-    </figure>
-  </div>
-  <div class="col">
-    <ol class="legend">
-      <li><span><b>거점 체력.</b> 2500에서 시작해 회복이 없다. 0이 되면 패배</span></li>
-      <li><span><b>보스 체력.</b> 라운드가 시작되고 약 4분 뒤 보스가 나온다. 보스를 잡으면 3초 뒤 다음 라운드로 넘어간다</span></li>
-      <li><span><b>팀원 상태.</b> 쓰러지면 약 10초 뒤 거점 앞에서 부활한다. 그동안은 아군을 따라다니는 3인칭 카메라로 관전</span></li>
-      <li><span><b>스킬과 궁극기.</b> 스킬 2개(Shift, E)와 궁극기(Q). 궁극기 게이지는 일반 공격으로만 찬다</span></li>
-      <li><span><b>근접형 적, 심술궂은 배불뚝이.</b> 플레이어는 무시하고 거점으로 가서 도끼로 문을 때린다. 몸으로 막을 수 있다</span></li>
-      <li><span><b>원거리형 적, 피폐한 키다리.</b> 거리를 두고 좌우로 움직이며 투척물을 던진다. 거점 가까이에서 맞으면 거점도 깎인다</span></li>
-      <li class="n"><span><b>지형 장치 상태.</b> 추가 기능. 형성 중, 파괴 가능, 재생성 대기를 색과 표시로 구분하고, 부순 뒤에는 잔해가 떨어질 범위를 바닥에 보여 준다</span></li>
-    </ol>
-
-    <h3 style="margin-top:40px">맵: 선물 제작 하역장</h3>
-    <p>맵은 한 판 동안 구조가 바뀌지 않는 하나의 고정 맵입니다. 눈 덮인 하역장에서 왼쪽 벽 가운데의 선물 창고(거점)를 지키고, 적은 오른쪽의 세 입구에서 들어옵니다. 지면은 2F 고지대, 1.5F, 1F 지면의 세 높이로 나뉘고 계단으로 이어집니다. 통로 하나에 플레이어 한 명씩 맡는 구조입니다.</p>
-  </div>
-  <div class="wide">
-    <svg class="screen" viewBox="0 20 1716 1014" role="img" aria-label="위에서 본 하역장 평면도 초안. 왼쪽 벽 가운데 거점과 부활 구역, 오른쪽 벽 적 입구 세 곳, 위쪽과 왼쪽의 2F 고지대, 왼쪽 아래 1.5F, 나머지 1F 지면, 계단 세 곳, 컨베이어 두 곳, 크레인 고드름 네 곳, 얼음 기둥 네 곳, 상자 일곱 개.">
+<section class="band dark" id="map"><div class="in">
+  <h2>맵: 선물 제작 하역장</h2>
+  <p>한 판 동안 구조가 바뀌지 않는 하나의 고정 맵입니다. 왼쪽 벽 가운데의 거점을 지키고, 적은 오른쪽 세 입구에서 들어옵니다. 2F 고지대, 1.5F, 1F 지면의 세 높이가 계단으로 이어지고, 통로 하나에 플레이어 한 명씩 맡습니다.</p>
+  <div class="scroll" tabindex="0" aria-label="맵 평면도">
+    <svg class="screen map" viewBox="0 20 1716 1014" role="img" aria-label="위에서 본 하역장 평면도 초안. 왼쪽 벽 가운데 거점과 부활 구역, 오른쪽 벽 적 입구 세 곳, 위쪽과 왼쪽의 2F 고지대, 왼쪽 아래 1.5F, 나머지 1F 지면, 계단 세 곳, 컨베이어 두 곳, 크레인 고드름 네 곳, 얼음 기둥 네 곳, 상자 일곱 개.">
       <defs>
-        <pattern id="st1" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="#7d8499"/><rect width="20" height="40" fill="#a4a9b8"/></pattern>
-        <pattern id="st2" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="#7d8499"/><rect width="40" height="20" fill="#a4a9b8"/></pattern>
-        <pattern id="belt" width="100" height="110" patternUnits="userSpaceOnUse"><rect width="100" height="110" fill="#565d72"/><path d="M34 28l38 27-38 27z" fill="#20263a"/></pattern>
-        <symbol id="ice" viewBox="0 0 126 142"><path d="M0 0h32L16 98zM32 0h32L48 142zM62 0h32L80 118zM94 0h32l-18 134z" fill="#5ed6c6"/></symbol>
+        <pattern id="st1" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="#9a868c"/><rect width="20" height="40" fill="#cbb8bc"/></pattern>
+        <pattern id="st2" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="#9a868c"/><rect width="40" height="20" fill="#cbb8bc"/></pattern>
+        <pattern id="belt" width="100" height="110" patternUnits="userSpaceOnUse"><rect width="100" height="110" fill="#715c65"/><path d="M34 28l38 27-38 27z" fill="#2b1720"/></pattern>
+        <symbol id="ice" viewBox="0 0 126 142"><path d="M0 0h32L16 98zM32 0h32L48 142zM62 0h32L80 118zM94 0h32l-18 134z" fill="#8fe3f5"/></symbol>
       </defs>
       <!-- 높이: 1F, 2F, 1.5F -->
-      <rect x="16" y="36" width="1685" height="981" fill="#20263a"/>
-      <path d="M16 36h1685v341H725v270h87v98H16z" fill="#3a4569"/>
-      <rect x="16" y="745" width="149" height="272" fill="#5b6690"/>
+      <rect x="16" y="36" width="1685" height="981" fill="#2b1720"/>
+      <path d="M16 36h1685v341H725v270h87v98H16z" fill="#5c3543"/>
+      <rect x="16" y="745" width="149" height="272" fill="#85586a"/>
       <!-- 계단 -->
       <rect x="606" y="377" width="119" height="270" fill="url(#st1)"/><rect x="16" y="625" width="149" height="120" fill="url(#st2)"/><rect x="165" y="745" width="120" height="272" fill="url(#st1)"/>
       <!-- 난간 -->
-      <path d="M725 377h976M725 647h87v98H285" fill="none" stroke="#ff8a4c" stroke-width="4" stroke-dasharray="12 8"/>
+      <path d="M725 377h976M725 647h87v98H285" fill="none" stroke="#ffb04d" stroke-width="4" stroke-dasharray="12 8"/>
       <!-- 컨베이어 -->
-      <g fill="url(#belt)" stroke="#a4a9b8" stroke-width="2"><rect x="714" y="0" width="883" height="109" rx="14" transform="translate(0 102)"/><rect x="714" y="0" width="883" height="109" rx="14" transform="translate(0 826)"/></g>
+      <g fill="url(#belt)" stroke="#cbb8bc" stroke-width="2"><rect x="714" y="0" width="883" height="109" rx="14" transform="translate(0 102)"/><rect x="714" y="0" width="883" height="109" rx="14" transform="translate(0 826)"/></g>
       <!-- 상자: 나무 3, 선물 4 -->
-      <g fill="#5a3b28" stroke="#161a24" stroke-width="3"><rect x="371" y="77" width="129" height="147"/><rect x="269" y="629" width="81" height="81"/><rect x="395" y="629" width="81" height="81"/></g>
+      <g fill="#5a3b28" stroke="#1c0c12" stroke-width="3"><rect x="371" y="77" width="129" height="147"/><rect x="269" y="629" width="81" height="81"/><rect x="395" y="629" width="81" height="81"/></g>
       <g fill="#4f8a4b"><rect x="979" y="267" width="67" height="110"/><rect x="1225" y="581" width="110" height="110"/><rect x="715" y="691" width="96" height="54"/><rect x="539" y="937" width="62" height="80"/></g>
       <path d="M1012 267v110M979 322h67M1280 581v110M1225 636h110M763 691v54M715 718h96M570 937v80M539 977h62" stroke="#f2d95c" stroke-width="12"/>
       <!-- 얼음 기둥 -->
@@ -433,63 +284,188 @@ header.col{padding:52px 20px 40px}
       <use href="#ice" x="1028" y="475" width="126" height="142"/><use href="#ice" x="1408" y="475" width="126" height="142"/><use href="#ice" x="1028" y="804" width="126" height="142"/><use href="#ice" x="1408" y="804" width="126" height="142"/>
       <!-- 적 입구 -->
       <g fill="#f0566a"><path d="M1653 150h-92v-22l-60 30 60 30v-22h92zM1653 520h-92v-22l-60 30 60 30v-22h92zM1653 873h-92v-22l-60 30 60 30v-22h92z"/><rect x="1658" y="80" width="46" height="157"/><rect x="1658" y="450" width="46" height="155"/><rect x="1658" y="804" width="46" height="153"/></g>
-      <g font-size="34" font-weight="600" fill="#161a24" text-anchor="middle"><text x="1681" y="171">1</text><text x="1681" y="540">2</text><text x="1681" y="893">3</text></g>
+      <g font-size="34" font-weight="600" fill="#1c0c12" text-anchor="middle"><text x="1681" y="171">1</text><text x="1681" y="540">2</text><text x="1681" y="893">3</text></g>
       <!-- 거점과 부활 구역 -->
-      <rect x="16" y="210" width="48" height="297" fill="#ff8a4c"/><rect x="70" y="261" width="110" height="189" fill="none" stroke="#ece7dc" stroke-width="3" stroke-dasharray="10 7"/>
-      <g font-size="28" font-weight="600" text-anchor="middle" fill="#ece7dc">
-        <text x="40" y="350" fill="#161a24" font-size="24">거</text><text x="40" y="382" fill="#161a24" font-size="24">점</text><text x="125" y="348">부활</text><text x="125" y="382">구역</text>
+      <rect x="16" y="210" width="48" height="297" fill="#ffb04d"/><rect x="70" y="261" width="110" height="189" fill="none" stroke="#fff7f0" stroke-width="3" stroke-dasharray="10 7"/>
+      <g font-size="28" font-weight="600" text-anchor="middle" fill="#fff7f0">
+        <text x="40" y="350" fill="#1c0c12" font-size="24">거</text><text x="40" y="382" fill="#1c0c12" font-size="24">점</text><text x="125" y="348">부활</text><text x="125" y="382">구역</text>
         <text x="500" y="330">2F 고지대</text><text x="90" y="900">1.5F</text><text x="760" y="995">1F 지면</text>
         <text x="1155" y="90">컨베이어 A</text><text x="1270" y="985">컨베이어 B</text>
       </g>
-      <g font-size="26" font-weight="600" text-anchor="middle" fill="#161a24"><text x="665" y="520">계단</text><text x="90" y="694">계단</text><text x="225" y="890">계단</text></g>
+      <g font-size="26" font-weight="600" text-anchor="middle" fill="#1c0c12"><text x="665" y="520">계단</text><text x="90" y="694">계단</text><text x="225" y="890">계단</text></g>
     </svg>
   </div>
-  <div class="col">
-    <p class="small" style="margin-top:10px">평면도 초안이며 위치와 크기는 모두 임시입니다. 청록은 크레인 고드름 4곳, 파란 원은 얼음 기둥 4곳, 주황 점선은 떨어지지 않게 막는 난간입니다. 갈색 나무상자와 초록 선물 상자는 부술 수 있는 엄폐물입니다. 컨베이어를 켜는 패널은 벨트 옆에 두며 그림에는 없습니다. 거점 앞 부활 구역에는 장치를 두지 않습니다.</p>
+  <p class="s" style="margin-top:12px">평면도 초안이며 위치와 크기는 임시입니다. 하늘색은 크레인 고드름 4곳, 파란 원은 얼음 기둥 4곳, 주황 점선은 난간, 갈색과 초록 상자는 부술 수 있는 엄폐물입니다. 컨베이어를 켜는 패널은 벨트 옆에 두며 그림에는 없습니다.</p>
 
-    <h3 style="margin-top:40px">첫 번째 지형 장치: 크레인 고드름</h3>
-    <p>크레인에 매달린 박스 아래에 고드름이 자라났다가, 부수면 잔해가 떨어져 범위 안의 플레이어, 일반 적, 보스 모두에게 큰 피해를 줍니다.</p>
-    <ol class="stages">
-      <li><b>① 형성 중</b>약 5초. 고드름이 점점 자라나고 색이 연하다. 공격해도 반응이 없다</li>
-      <li><b>② 파괴 가능</b>색이 진해지며 공격할 수 있게 된다. 부수지 않으면 계속 매달려 있다</li>
-      <li><b>③ 파괴</b>잔해가 떨어질 범위를 바닥에 약 0.7초 보여 준 뒤 떨어뜨린다</li>
-      <li><b>④ 재생성 대기</b>박스 아래가 비어 있다가 약 60초 뒤 ①로 돌아간다</li>
-    </ol>
+  <h2 class="next">완성되면 이런 화면이 된다</h2>
+  <p>설명을 위해 직접 그린 1라운드 보스전 예시입니다. 보스가 가운데 통로의 고드름 아래로 들어왔습니다. 지금 부수면 보스와 적이 한꺼번에 잔해에 맞습니다.</p>
+  <div class="scroll" tabindex="0" aria-label="게임 화면 예시">
+      <svg class="screen hud" viewBox="0 0 640 360" role="img" aria-label="일인칭 전투 화면 예시. 통로에서 적이 몰려오고 화면 위에 거점 체력과 보스 체력, 가운데 통로 위에 부술 수 있는 크레인 고드름이 보인다.">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#220d15"/><stop offset="1" stop-color="#8a1b30"/></linearGradient>
+          <linearGradient id="lane" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb04d" stop-opacity=".0"/><stop offset="1" stop-color="#ffb04d" stop-opacity=".16"/></linearGradient>
+          <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#2b1720"/><rect width="3" height="8" fill="#8fe3f5" opacity=".55"/></pattern>
+          <symbol id="grunt" viewBox="0 0 20 40"><rect x="4" y="12" width="12" height="18" rx="4" fill="#0e0508"/><circle cx="10" cy="7" r="6" fill="#0e0508"/><rect x="5" y="29" width="4" height="11" fill="#0e0508"/><rect x="11" y="29" width="4" height="11" fill="#0e0508"/><circle cx="10" cy="7" r="2" fill="#f0566a"/></symbol>
+        </defs>
+        <rect width="640" height="360" fill="url(#sky)"/>
+        <!-- 먼 성벽 -->
+        <rect x="0" y="96" width="640" height="100" fill="#2b1720"/>
+        <path d="M0 96h640v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10h-40v-10h-30v10H0z" fill="#2b1720"/>
+        <!-- 통로 3개 -->
+        <path d="M70 196v-52a32 32 0 0 1 64 0v52z" fill="#6b2233"/>
+        <rect x="284" y="126" width="72" height="70" fill="#6b2233"/>
+        <rect x="506" y="134" width="64" height="62" fill="url(#hatch)"/>
+        <!-- 바닥 -->
+        <rect x="0" y="196" width="640" height="164" fill="#3b2530"/>
+        <g stroke="#5a3f4b" stroke-width="1"><path d="M320 196 0 330M320 196 120 360M320 196 320 360M320 196 520 360M320 196 640 330M0 240h640M0 290h640"/></g>
+        <path d="M70 196h64l60 164H-40z" fill="url(#lane)"/>
+        <path d="M284 196h72l70 164H214z" fill="url(#lane)"/>
+        <!-- 엄폐물 -->
+        <rect x="180" y="226" width="62" height="30" fill="#2b1720" stroke="#5a3f4b"/>
+        <rect x="430" y="248" width="80" height="38" fill="#2b1720" stroke="#5a3f4b"/>
+        <!-- 보스 -->
+        <g transform="translate(320 150)"><path d="M-22 46v-34l-10-16 16 4 6-16h20l6 16 16-4-10 16v34z" fill="#0e0508"/><circle cx="0" cy="8" r="6" fill="#ffb04d" class="pulse"/></g>
+        <!-- 근접형 (거점만 공격) -->
+        <use href="#grunt" x="86" y="170" width="16" height="32"/><use href="#grunt" x="110" y="180" width="20" height="40"/>
+        <use href="#grunt" x="140" y="206" width="28" height="56"/><use href="#grunt" x="258" y="196" width="24" height="48"/>
+        <use href="#grunt" x="372" y="204" width="28" height="56"/><use href="#grunt" x="232" y="232" width="38" height="76"/>
+        <!-- 원거리형 (성벽 위) -->
+        <g transform="translate(206 74)"><rect x="-7" y="6" width="14" height="18" fill="#0e0508"/><circle r="7" fill="#0e0508"/><circle r="2.4" fill="#8fe3f5"/></g>
+        <path d="M208 78 300 300" stroke="#8fe3f5" stroke-width="2" opacity=".7"/>
+        <!-- 무기 -->
+        <path d="M640 360V292l-92-22-62 14 8 20 60-6 50 62z" fill="#0e0508"/>
+        <path d="M486 284l62-14 8 6-62 14z" fill="#5a3f4b"/>
+        <!-- 조준점 -->
+        <g stroke="#fff7f0" stroke-width="2"><path d="M320 168v8M320 192v8M304 184h8M328 184h8"/></g>
+        <circle cx="320" cy="184" r="1.6" fill="#fff7f0"/>
 
-    <h3 style="margin-top:40px">라운드마다 달라지는 점</h3>
-    <div class="rows">
-      <div><span class="k">1라운드 · 매우 쉬움</span><span>근접 적 위주에 원거리 적 소수. 지형 장치는 크레인 고드름 위주로 소수</span></div>
-      <div><span class="k">2라운드 · 보통</span><span>원거리 적이 늘고, 얼음 기둥이 추가된다</span></div>
-      <div><span class="k">3라운드 · 매우 어려움</span><span>적이 크게 늘고 보스 3명이 함께 나온다. 지형 장치를 모두 쓴다. 연습한 팀만 깰 수 있는 난이도가 목표</span></div>
+        <!-- HUD: 상단 -->
+        <rect x="205" y="12" width="230" height="46" fill="#12070b" opacity=".82"/>
+        <text x="216" y="29" font-size="12" fill="#cbb8bc">거점 체력</text><text x="424" y="29" font-size="12" fill="#fff7f0" text-anchor="end" font-weight="600">68%</text>
+        <rect x="216" y="35" width="208" height="7" fill="#3b2530"/><rect x="216" y="35" width="141" height="7" fill="#ffb04d"/>
+        <text x="320" y="54" font-size="10" fill="#cbb8bc" text-anchor="middle">라운드 1 / 3</text>
+        <!-- 보스 체력 -->
+        <rect x="230" y="68" width="180" height="20" fill="#12070b" opacity=".82"/>
+        <rect x="236" y="74" width="168" height="8" fill="#3b2530"/><rect x="236" y="74" width="104" height="8" fill="#f0566a"/>
+        <!-- 크레인 고드름과 지형 장치 상태 -->
+        <rect x="290" y="90" width="60" height="8" fill="#8a5c3c"/><g fill="#8fe3f5" transform="translate(220 -6)"><path d="M78 104l5 28 5-28zM92 104l4 20 4-20zM104 104l5 32 5-32zM118 104l4 18 4-18z"/></g>
+        <rect x="448" y="96" width="180" height="30" fill="#12070b" opacity=".88" stroke="#8fe3f5"/>
+        <text x="538" y="116" font-size="12" fill="#8fe3f5" text-anchor="middle" font-weight="600" class="pulse">크레인 고드름 · 파괴 가능</text>
+        <!-- 팀원 -->
+        <g font-size="11" fill="#fff7f0">
+          <rect x="12" y="12" width="124" height="52" fill="#12070b" opacity=".82"/>
+          <text x="20" y="29">팀원 2</text><rect x="68" y="22" width="60" height="6" fill="#3b2530"/><rect x="68" y="22" width="48" height="6" fill="#fff7f0"/>
+          <text x="20" y="51" fill="#f0566a">팀원 3</text><text x="68" y="51" fill="#f0566a" font-weight="600">부활 0:07</text>
+        </g>
+        <!-- 내 체력 -->
+        <rect x="12" y="312" width="150" height="36" fill="#12070b" opacity=".82"/>
+        <text x="22" y="337" font-size="20" fill="#fff7f0" font-weight="600">164</text><text x="62" y="337" font-size="11" fill="#cbb8bc">/ 200</text>
+        <rect x="100" y="326" width="52" height="7" fill="#3b2530"/><rect x="100" y="326" width="42" height="7" fill="#fff7f0"/>
+        <!-- 스킬 -->
+        <g>
+          <rect x="246" y="314" width="34" height="34" fill="#12070b" opacity=".82" stroke="#5a3f4b"/><text x="263" y="336" font-size="11" fill="#fff7f0" text-anchor="middle" font-weight="600">Shift</text>
+          <rect x="286" y="314" width="34" height="34" fill="#12070b" opacity=".82" stroke="#5a3f4b"/><text x="303" y="336" font-size="13" fill="#cbb8bc" text-anchor="middle">4초</text>
+          <circle cx="352" cy="331" r="19" fill="#12070b" opacity=".88"/><circle cx="352" cy="331" r="16" fill="none" stroke="#3b2530" stroke-width="4"/>
+          <circle cx="352" cy="331" r="16" fill="none" stroke="#ffb04d" stroke-width="4" stroke-dasharray="87 101" transform="rotate(-90 352 331)"/>
+          <text x="352" y="335" font-size="11" fill="#fff7f0" text-anchor="middle" font-weight="600">87%</text>
+        </g>
+
+        <!-- 번호 표시 -->
+        <g font-size="12" font-weight="600" text-anchor="middle">
+          <g fill="#fff7f0"><circle cx="448" cy="35" r="11"/><circle cx="423" cy="78" r="11"/><circle cx="148" cy="48" r="11"/><circle cx="392" cy="331" r="11"/><circle cx="296" cy="262" r="11"/><circle cx="232" cy="66" r="11"/></g>
+          <circle cx="436" cy="111" r="11" fill="#8fe3f5"/>
+          <g fill="#1c0c12"><text x="448" y="39">1</text><text x="423" y="82">2</text><text x="148" y="52">3</text><text x="392" y="335">4</text><text x="296" y="266">5</text><text x="232" y="70">6</text><text x="436" y="115">7</text></g>
+        </g>
+      </svg>
+  </div>
+  <ol class="legend">
+    <li><span><b>거점 체력.</b> 0이 되면 패배</span></li>
+    <li><span><b>보스 체력.</b> 라운드 시작 약 4분 뒤 등장</span></li>
+    <li><span><b>팀원 상태.</b> 부활을 기다리는 동안은 아군을 따라다니며 3인칭으로 관전</span></li>
+    <li><span><b>스킬과 궁극기.</b> 스킬 2개와 궁극기 게이지</span></li>
+    <li><span><b>배불뚝이.</b> 플레이어를 무시하고 문으로 간다</span></li>
+    <li><span><b>키다리.</b> 멀리서 투척물을 던진다</span></li>
+    <li class="n"><span><b>지형 장치 상태.</b> 형성 중, 파괴 가능, 재생성 대기를 구분하고 낙하 범위를 바닥에 표시</span></li>
+  </ol>
+  <h4>조작키</h4>
+  <div class="keys"><span><kbd>WASD</kbd>이동</span><span><kbd>왼쪽 클릭</kbd>공격</span><span><kbd>오른쪽 클릭</kbd>정조준 (트위그)</span><span><kbd>Shift</kbd>스킬 1</span><span><kbd>E</kbd>스킬 2</span><span><kbd>Q</kbd>궁극기</span><span><kbd>R</kbd>재장전</span><span><kbd>Ctrl</kbd>앉기</span><span><kbd>Space</kbd>점프</span></div>
+</div></section>
+
+<section class="band" id="flow"><div class="in">
+  <h2>20분 동안 적이 네 배 넘게 불어난다</h2>
+  <p>막대의 높이는 적 등장량(1라운드를 1로 본 값, 3명 기준), 너비는 대략의 시간입니다. 모두 임시입니다.<br><span class="nw"><i class="key"></i>일반 구간</span><span class="nw"><i class="key bo"></i>보스 구간</span></p>
+  <div class="curve" role="img" aria-label="적 등장량: 1라운드 1.0, 보스 1 1.3, 2라운드 1.8, 보스 2 2.3, 3라운드 3.0, 최종전 4.5">
+    <div style="--v:1"><b>1.0</b></div><div class="bo" style="--v:1.3"><b>1.3</b></div><div style="--v:1.8"><b>1.8</b></div><div class="bo" style="--v:2.3"><b>2.3</b></div><div style="--v:3"><b>3.0</b></div><div class="bo" style="--v:4.5"><b>4.5</b></div>
+  </div>
+  <div class="ax" aria-hidden="true"><span>1라운드</span><span>보스 1</span><span>2라운드</span><span>보스 2</span><span>3라운드</span><span>최종전</span></div>
+  <ol class="flow">
+    <li><b>준비</b><span>호스트가 방을 만들고 코드를 알려 준다. 3명이 서로 다른 캐릭터를 고르면 시작. 싱글은 바로 시작. 시작한 뒤에는 들어올 수 없다</span></li>
+    <li><b>1라운드</b><span>약 4분, 매우 쉬움. 근접 적 위주에 원거리 적 소수, 크레인 고드름 소수</span></li>
+    <li class="bo"><b>보스 1</b><span>약 2분. 일반 적도 조금 늘어난다. 처치하면 3초 뒤 2라운드</span></li>
+    <li><b>2라운드</b><span>약 4분, 보통. 원거리 적이 늘고 얼음 기둥이 솟기 시작한다</span></li>
+    <li class="bo"><b>보스 2</b><span>약 2분. 처치하면 3초 뒤 3라운드</span></li>
+    <li><b>3라운드</b><span>약 4분, 어려움. 적이 크게 늘어 지형 장치를 제때 써야 버틸 수 있다</span></li>
+    <li class="bo"><b>최종전</b><span>약 4분, 매우 어려움. 보스 셋이 함께 온다. 연습한 팀만 깰 수 있는 난이도가 목표</span></li>
+  </ol>
+</div></section>
+
+<section class="band tint" id="contest"><div class="in">
+  <h2>Z-Axis Awards 게임 트랙에 나간다</h2>
+  <p>AI 3D 생성 도구 Meshy가 주최하는 총상금 $300,000의 3D 창작 공모전입니다. 게임, 3D 프린팅, 영상, 보드게임, XR, 로보틱스 여섯 트랙 중 게임 트랙은 AI 기반 3D로 만든 플레이 가능한 게임, 데모, 모드, DLC가 대상입니다. 우리는 오버워치의 협동 모드 「정켄슈타인의 복수」의 방어전 구조를 뼈대로 삼고, 세계관과 캐릭터와 맵은 전부 새로 만듭니다.</p>
+  <div class="split" style="margin-top:24px">
+    <dl class="rows">
+      <div><dt>접수 기간</dt><dd>2026년 11월 17일 ~ 2027년 1월 24일 23:59 UTC (한국 시간 1월 25일 08:59)</dd></div>
+      <div><dt>심사</dt><dd>1차 검토 1월 25~29일, 최종 심사 2월 1~14일</dd></div>
+      <div><dt>발표</dt><dd>2월 17일 전후. 시상식은 GDC 2027 기간에 현장 개최</dd></div>
+      <div><dt>참가 자격</dt><dd>만 18세 이상. 팀 참가 가능, 참가비 없음. 회사나 단체 명의로는 출품 불가</dd></div>
+      <div><dt>팀 상금</dt><dd>팀 대표 한 명이 출품하고 상금을 받아 팀원에게 나눔</dd></div>
+    </dl>
+    <dl class="rows">
+      <div><dt>게임 트랙상</dt><dd>금 $5,000, 은 $3,000, 동 $1,000, 4~10위 $300. 금·은·동에는 시상식 초청과 여비 최대 $1,000, Meshy 연간 이용권</dd></div>
+      <div><dt>Best Use of Meshy</dt><dd>1위 $5,000, 2위 $3,000, 3위 $1,000. Meshy를 핵심적으로 쓴 작품. 작업 화면 같은 사용 증빙 필요</dd></div>
+      <div><dt>제작 과정 영상</dt><dd>승인되면 $40, 조회수에 따라 최대 $5,000. 1인당 10개 인정. 조회수는 1월 31일 집계, 재원 $150,000이 소진되면 종료</dd></div>
+      <div><dt>중복 도전</dt><dd>한 작품으로 세 가지 모두 노릴 수 있음</dd></div>
+    </dl>
+    <div>
+      <h3>게임 트랙 평가</h3>
+      <div class="bar"><span>창의성</span><i style="--w:40%"></i><span>40%</span></div><p class="ans">지형 장치를 부수고 이용해 적을 한꺼번에 처리하는 방어전</p>
+      <div class="bar"><span>완성도</span><i style="--w:30%"></i><span>30%</span></div><p class="ans">맵 하나에 집중해 조작감과 한 판의 흐름을 다듬기</p>
+      <div class="bar"><span>AI 혁신</span><i style="--w:30%"></i><span>30%</span></div><p class="ans">아군, 적, 보스, 맵 소품을 AI 3D로 제작하고 과정을 기록</p>
+      <p class="s" style="margin-top:14px">막대 아래는 우리의 답입니다. 동점이면 창의성 점수가 높은 쪽이 이깁니다.</p>
     </div>
-
-    <h3 style="margin-top:40px">한 판의 흐름</h3>
-    <p class="small">약 20분. 시간은 모두 임시입니다. 멀티는 호스트가 방을 만들고 코드를 알려 주면 입장하고, 3명이 모이면 호스트가 시작합니다. 싱글은 바로 시작합니다. 시작한 뒤에는 들어올 수 없습니다. 정비 시간 없이 보스를 처치하면 3초 뒤 다음 라운드가 시작됩니다.</p>
-    <ol class="flow">
-      <li><b>준비</b><span>대기실에서 각자 서로 다른 캐릭터를 고른다</span></li>
-      <li><b>1라운드</b><span>약 4분. 근접 적 위주에 원거리 적이 조금 섞여 온다</span></li>
-      <li class="b"><b>보스 1</b><span>첫 보스 등장. 일반 적도 계속 오고 조금 늘어난다. 처치하면 3초 뒤 2라운드</span></li>
-      <li><b>2라운드</b><span>약 4분. 원거리 적이 늘고 얼음 기둥이 솟기 시작한다</span></li>
-      <li class="b"><b>보스 2</b><span>두 번째 보스 등장. 처치하면 3초 뒤 3라운드</span></li>
-      <li><b>3라운드</b><span>약 4분. 적이 크게 늘어 지형 장치를 제때 써야 버틸 수 있다</span></li>
-      <li class="b"><b>최종전</b><span>최종 보스가 보스 1, 2를 재소환해 셋이 함께 온다. 모두 쓰러뜨리면 승리</span></li>
-    </ol>
+    <div>
+      <h3>Best Use of Meshy 평가</h3>
+      <div class="bar"><span>핵심 역할</span><i style="--w:50%"></i><span>50%</span></div>
+      <div class="bar"><span>독창성</span><i style="--w:30%"></i><span>30%</span></div>
+      <div class="bar"><span>전체 품질</span><i style="--w:20%"></i><span>20%</span></div>
+    </div>
+    <div>
+      <h3>내야 하는 것</h3>
+      <p style="margin-top:10px">플레이 링크가 선택 항목이라 <b>데모 영상이 사실상 본 제출물</b>입니다. 빌드 형식, 플랫폼, 엔진 제한은 없습니다.</p>
+      <ul><li>제목, 트랙 선택, 커버 이미지, 팀원 이름</li><li>데모 영상 공개 링크(YouTube, Vimeo, Bilibili) 또는 이미지</li><li>설명문: 플레이 방법, 작업 과정, AI와 3D를 쓴 곳</li><li>사용한 AI 도구와 제작 도구 신고</li><li>선택: 플레이 링크, 모델 파일 링크, 작업 과정 스크린샷, 공개 SNS 게시물</li></ul>
+    </div>
+    <div>
+      <h3>지켜야 할 조건</h3>
+      <ul><li>핵심 3D 에셋 하나 이상(모델, 텍스처, 리깅, 애니메이션)을 AI로 만들거나 보조해야 함. 최소 비율은 없고 Meshy가 아닌 도구도 가능</li><li>팀의 창작물이어야 하고, 다른 프랜차이즈의 캐릭터·브랜드·로고를 허락 없이 쓰면 실격될 수 있음</li><li>완성된 형태의 작품이어야 함. 모델 하나나 에셋 묶음은 대상이 아님</li></ul>
+    </div>
   </div>
-</section>
+</div></section>
 
-<section><div class="col">
-  <p class="kicker">06 · 팀</p>
-  <h2>함께할 사람과 역할</h2>
-  <div class="rows">
-    <div><span class="k">클라이언트 1</span><span>모집자 본인. 플레이어 조작, 캐릭터 스킬, 게임 진행, 첫 보스</span></div>
-    <div><span class="k">클라이언트 2</span><span>일반 적, 웨이브, 지형 장치, 보스 2와 3, 최종전</span></div>
-    <div><span class="k">기획 · 그래픽</span><span>세계관과 캐릭터 기획, 밸런스, AI 3D 에셋, 영상과 제출 자료</span></div>
-    <div><span class="k">서버</span><span>방 만들기와 입장, 동기화</span></div>
+<section class="band" id="team"><div class="in split">
+  <div>
+    <h2>네 명이 나눠 만든다</h2>
+    <dl class="rows">
+      <div><dt>클라이언트 1</dt><dd>모집자 본인. 플레이어 조작, 캐릭터 스킬, 게임 진행, 첫 보스</dd></div>
+      <div><dt>클라이언트 2</dt><dd>일반 적, 웨이브, 지형 장치, 보스 2와 3, 최종전</dd></div>
+      <div><dt>기획, 그래픽</dt><dd>세계관과 캐릭터 기획, 밸런스, AI 3D 에셋, 영상과 제출 자료</dd></div>
+      <div><dt>서버</dt><dd>방 만들기와 입장, 동기화</dd></div>
+    </dl>
+    <p class="s" style="margin-top:12px">역할 분담은 제안이고 합류 후 조정합니다. 엔진은 Unity를 씁니다.</p>
+    <p>일정은 여섯 단계의 마일스톤으로 나눕니다. 마감일과 통과 기준은 <a href="https://github.com/Marine-Rescue-Team/z-axis-coop-fps/milestones">GitHub 마일스톤</a>에 있습니다.</p>
   </div>
-  <p class="small">역할 분담은 제안이고 합류 후 조정합니다. 엔진은 Unity를 쓸 계획입니다.</p>
-
-  <h3 style="margin-top:26px">아직 정해지지 않은 것</h3>
-  <ul class="plain">
+  <div>
+    <h2>아직 정해지지 않은 것</h2>
+    <ul>
     <li>보스 수치: 체력, 피해, 쿨타임, 북·별 장식·터렛의 체력</li>
     <li>지형 장치 수치: 고드름과 얼음 기둥의 체력·주기·피해, 컨베이어의 길이와 패널 체력</li>
     <li>상자의 체력과 추가로 놓을 위치</li>
@@ -498,17 +474,14 @@ header.col{padding:52px 20px 40px}
     <li>방 코드로 입장하기 위한 중개 방식 (공유기 설정 없이 들어오는 방법을 개발팀이 비교)</li>
     <li>라운드 전환 3초 동안의 적 처리, 스코어 기준</li>
     <li>화면 배치</li>
-    <li>정식 프로젝트 이름 (지금은 HeroFPS, 가칭)</li>
-  </ul>
-
-  <h3 style="margin-top:26px">일정</h3>
-  <p>여섯 단계의 마일스톤으로 나눠 진행합니다. 단계별 마감일과 통과 기준은 <a href="https://github.com/Marine-Rescue-Team/z-axis-coop-fps/milestones">GitHub 마일스톤</a>에서 확인합니다.</p>
+      <li>정식 프로젝트 이름 (지금은 HeroFPS, 가칭)</li>
+    </ul>
+  </div>
 </div></section>
 
-<footer><div class="col">
+<footer class="band red"><div class="in">
   <p>대회 정보는 2026년 11월 23일에 확인한 공식 규정 기준입니다. 일정은 주최 측 공지로 바뀔 수 있습니다.</p>
-  <p><a href="https://www.meshy.ai/ko/z-axis-awards">Z-Axis Awards 안내</a> · <a href="https://www.meshy.ai/ko/z-axis-awards/official-rules">공식 규정</a></p>
+  <p><a href="https://www.meshy.ai/ko/z-axis-awards">Z-Axis Awards 안내</a>, <a href="https://www.meshy.ai/ko/z-axis-awards/official-rules">공식 규정</a></p>
 </div></footer>
-
 </body>
 </html>
