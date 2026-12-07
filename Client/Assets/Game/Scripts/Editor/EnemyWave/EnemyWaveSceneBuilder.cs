@@ -7,6 +7,7 @@ using Game.Enemies;
 using Game.MatchFlow;
 using Game.Pooling;
 using Game.Runtime;
+using Game.Runtime.Feedback;
 using Game.Waves;
 using Unity.AI.Navigation;
 using UnityEditor;
@@ -56,6 +57,10 @@ namespace Game.EnemyWave.Editor
         private const string EnemyMaterialPath = EmberMatchFolder + "/EmberMatch_Target.mat";
         private const string EmberPrefabPath = GameFolder + "/Prefabs/EmberPlayer.prefab";
         private const string EmberUnitPath = GameFolder + "/Data/Heroes/Ember.asset";
+        private const string FeedbackPrefabFolder = PrefabFolder + "/Feedback";
+
+        // 피격·쓰러짐 표시가 뜨는 자리. 머리 위로 이만큼(m).
+        private const float FeedbackHeadClearance = 0.3f;
 
         [MenuItem("Game/Dev/Build Enemy Wave Scene")]
         public static void Build()
@@ -141,6 +146,28 @@ namespace Game.EnemyWave.Editor
             });
         }
 
+        /// <summary>
+        /// 적 프리팹에 피격·쓰러짐·부활·무적 표시(UnitFeedback)를 붙인다. UnitLink가 있는 맨 위 오브젝트에 붙여야 한다.
+        /// 표시 프리팹은 Prefabs/Feedback의 적용 임시 프리팹이다(Scripts/Runtime/Feedback/README_UnitFeedback.md).
+        /// </summary>
+        private static void AddUnitFeedback(GameObject root, float bodyHeight)
+        {
+            var feedback = new SerializedObject(root.AddComponent<UnitFeedback>());
+            feedback.FindProperty("offset").vector3Value = new Vector3(0f, bodyHeight + FeedbackHeadClearance, 0f);
+            feedback.FindProperty("damagedPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Enemy_Damaged");
+            feedback.FindProperty("downedPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Enemy_Downed");
+            feedback.FindProperty("revivedPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Enemy_Revived");
+            feedback.FindProperty("invinciblePrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Enemy_Invincible");
+            feedback.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static GameObject LoadFeedbackPrefab(string name)
+        {
+            var path = $"{FeedbackPrefabFolder}/{name}.prefab";
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            return prefab != null ? prefab : throw new InvalidOperationException($"표시 프리팹이 없다. {path}");
+        }
+
         private static GameObject BuildPotbellyPrefab(UnitDefinitionAsset unit, Material material)
         {
             var root = new GameObject("Potbelly");
@@ -157,6 +184,7 @@ namespace Game.EnemyWave.Editor
                 motor.FindProperty("definition").objectReferenceValue = unit;
                 motor.ApplyModifiedPropertiesWithoutUndo();
                 root.AddComponent<UnitLink>();
+                AddUnitFeedback(root, PotbellyHeight);
                 root.AddComponent<EnemyNavigator>();
                 root.AddComponent<EnemyBody>();
                 root.AddComponent<GateAttackerDriver>();
