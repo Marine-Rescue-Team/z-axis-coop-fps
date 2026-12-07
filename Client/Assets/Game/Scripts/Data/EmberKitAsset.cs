@@ -38,6 +38,10 @@ namespace Game.Data
         [Tooltip("돌진에 맞은 적에게 주는 스킬 피해. 0이면 주지 않는다.")]
         [SerializeField, Min(0)] private int chargeDamage = 30;
 
+        [Tooltip("벽에 막혀 돌진이 끝나는 각도, 도(0~90). 돌진 방향과 벽면이 마주 보는 각도가 이 이하일 때 끝난다. " +
+            "이보다 비스듬히 스치면 계속 간다. 바닥·걸어 오를 수 있는 경사·올라설 수 있는 턱은 벽이 아니다. 기획서에 없는 임시 값.")]
+        [SerializeField, Range(0f, 90f)] private float chargeWallStopAngle = 45f;
+
         [Header("붉은 코 폭주 (궁극기)")]
         [Tooltip("재사용 대기, 초. 게이지가 조건이라 보통 0.")]
         [SerializeField, Min(0f)] private float frenzyCooldown;
@@ -79,7 +83,7 @@ namespace Game.Data
                 new AbilityDefinition(frenzyCooldown, frenzyDuration), frenzyDamageMultiplier,
                 frenzyFireRateMultiplier, frenzyChargesGauge,
                 new AbilityDefinition(hornCallCooldown, hornCallDuration), hornCallMoveSpeedMultiplier,
-                hornCallReloadSpeedMultiplier, hornCallRadius);
+                hornCallReloadSpeedMultiplier, hornCallRadius, chargeWallStopAngle);
         }
     }
 }

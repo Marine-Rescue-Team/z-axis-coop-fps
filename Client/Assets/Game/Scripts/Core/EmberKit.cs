@@ -7,7 +7,9 @@ namespace Game.Core
     /// <summary>
     /// 엠버의 전투 묶음(Hero)을 만들고 스킬 효과를 낸다.
     /// 스킬 1 뿔 들이받기: 지속 시간 동안 정한 방향으로 돌진하며, 닿은 적을 한 번씩 돌진 방향으로 밀어낸다(TryCharge로 쓴다).
-    /// 닿은 파괴 가능한 물체는 돌진 공통 규칙(Breaker)으로 부수고 지나간다. 물체가 닿았는지는 바깥 계층이 알려 준다(ICharge).
+    /// 살아 있는 적에 닿아도 멈추지 않는다. 닿은 파괴 가능한 물체는 돌진 공통 규칙(Breaker)으로 부수고 그 자리에서 멈춘다.
+    /// 벽에 정면으로 막히면 돌진이 끝난다(TryStopAtWall, 임시 규칙). 물체나 벽이 닿았는지는 바깥 계층이 알려 준다(ICharge).
+    /// 돌진 중에는 점프할 수 없다(CanJump).
     /// 스킬 2 방울 호령: 지속 시간 동안 반경 안 아군(엠버 포함)의 이동 속도와 재장전 속도를 올린다.
     /// 궁극기 붉은 코 폭주: 지속 시간 동안 엠버 무기의 피해와 연사를 올리고, 쏴도 탄창의 탄을 쓰지 않는다.
     /// 배율은 효과가 켜질 때 곱하고 꺼질 때 같은 값으로 나눈다. 탄을 쓰지 않는 효과(Attack.AmmoFreeCount)도 켜질 때 1 올리고 꺼질 때 1 내린다.
@@ -35,15 +37,24 @@ namespace Game.Core
         public float EffectiveMoveSpeedMultiplier => IsCharging ? 0f : Hero.MoveSpeedMultiplier;
 
         /// <summary>
+        /// 점프할 수 있는지(기획서: 돌진 중 점프 불가). 돌진 중이거나, 마지막 Tick에 돌진 이동이 있었으면(지속이 그 Tick에 끝났거나
+        /// 상자·벽에 닿아 멈췄어도 그 프레임의 마지막 돌진 이동이 남아 있다) false. 바깥 계층이 이동에 반영한다.
+        /// </summary>
+        public bool CanJump => !IsCharging && !chargeMoved;
+
+        /// <summary>
         /// 마지막 Tick 동안의 돌진 변위, m. Tick을 시작할 때 돌진 중이었으면 min(dt, 남은 지속) × ChargeSpeed × ChargeDirection이라
         /// 지속이 끝나는 Tick도 남은 만큼 들어가고, 프레임 길이와 상관없이 합이 ChargeSpeed × 지속 시간이 된다.
         /// 돌진 중이 아니었거나 그 Tick에 쓰러짐·제거로 취소됐으면 0. 바깥 계층은 Tick 직후 이 값만큼 옮긴다.
+        /// 그 Tick 뒤 Breaker가 상자를 부수면 닿기까지의 거리로 줄어든다(엠버는 상자에 닿은 자리에서 멈춘다).
         /// </summary>
         public Vector3 ChargeStep { get; private set; }
 
         /// <summary>
         /// 뿔 들이받기가 닿은 파괴 가능한 물체를 부순다. 돌진 중이거나, 마지막 Tick에 돌진 이동이 있었으면(지속이 그 Tick에 끝나
         /// 남은 만큼 움직이는 마지막 이동 포함) 부술 수 있다. 바깥 계층은 ChargeStep만큼 옮기기 전에 앞을 살펴 TryBreak를 부른다.
+        /// 부수면 돌진이 바로 끝나고(재사용 대기는 시작할 때부터 그대로 흐른다) ChargeStep이 닿기까지의 거리로 줄어든다.
+        /// 같은 Tick의 살핌에서 닿은 다른 물체도 부술 수 있고, ChargeStep은 그중 가장 가까운 거리로 줄어든다.
         /// </summary>
         public ChargeBreaker Breaker { get; }
 
@@ -65,6 +76,9 @@ namespace Game.Core
         private Vector3 nextChargeDirection = Vector3.UnitZ;
         private bool frenzyBlockedGauge;
 
+        // 마지막 Tick에 돌진 이동이 있었는지. 상자에 닿아 돌진이 끝나 ChargeStep이 0이 돼도 그 Tick의 살핌 동안은 부술 수 있게 한다.
+        private bool chargeMoved;
+
         /// <param name="heroes">방울 호령 대상 후보(판의 플레이어 캐릭터들). 쓸 때마다 부른다. 엠버는 없어도 늘 후보다.</param>
         public EmberKit(UnitRegistry registry, Unit unit, AttackDefinition weapon, EmberKitDefinition definition,
             Func<IEnumerable<Hero>> heroes)
@@ -75,7 +89,7 @@ namespace Game.Core
             var gauge = new UltimateGauge(registry, unit, definition.UltimateMax);
             this.registry = registry;
             charge = new Ability(definition.Charge);
-            Breaker = new ChargeBreaker(() => IsCharging || ChargeStep != Vector3.Zero);
+            Breaker = new ChargeBreaker(() => IsCharging || chargeMoved, StopChargeAt);
             var hornCall = new Ability(definition.HornCall);
             var frenzy = new Ability(definition.Frenzy);
             var abilities = new AbilitySet(unit, gauge, charge, hornCall, frenzy, definition.SharedGap);
@@ -126,6 +140,7 @@ namespace Game.Core
         public void Tick(float deltaTime)
         {
             ChargeStep = Vector3.Zero;
+            chargeMoved = false;
             if (!(deltaTime > 0f))
             {
                 return;
@@ -148,11 +163,41 @@ namespace Game.Core
                     {
                         var moveTime = Math.Min(deltaTime, charge.ActiveRemaining);
                         ChargeStep = ChargeDirection * (Definition.ChargeSpeed * moveTime);
+                        chargeMoved = true;
                     }
                 }
             }
 
             Hero.Abilities.Tick(deltaTime);
+        }
+
+        /// <summary>
+        /// 바깥 계층이 이번 돌진 이동 앞에서 찾은 벽면의 법선을 넘긴다. 돌진 중이고 벽에 정면으로 막혔으면(ChargeWallRule,
+        /// Definition.ChargeWallStopAngle) 돌진을 바로 끝내고 true. 아니면 아무 일도 하지 않고 false.
+        /// 이번 Tick의 ChargeStep은 그대로 둔다(벽 앞에서 막히는 것은 이동의 충돌이 한다). 다음 Tick부터 움직이지 않는다.
+        /// 적·아군 유닛, 파괴 가능한 물체, 올라설 수 있는 턱은 넘기지 않는다(바깥 계층이 뺀다).
+        /// 재사용 대기는 시작할 때부터 그대로 흐른다.
+        /// </summary>
+        public bool TryStopAtWall(Vector3 surfaceNormal)
+        {
+            if (!IsCharging
+                || !ChargeWallRule.IsBlockedHeadOn(ChargeDirection, surfaceNormal, Definition.ChargeWallStopAngle))
+            {
+                return false;
+            }
+
+            charge.Cancel();
+            return true;
+        }
+
+        // 상자에 닿아 멈춘다. 돌진을 끝내고 이번 Tick의 돌진 이동을 distance 이하로 줄인다(여러 번 불리면 가장 짧은 거리).
+        private void StopChargeAt(float distance)
+        {
+            charge.Cancel();
+            if (distance < ChargeStep.Length())
+            {
+                ChargeStep = ChargeDirection * distance;
+            }
         }
 
         private void StartCharge()

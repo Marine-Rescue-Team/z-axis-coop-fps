@@ -111,14 +111,20 @@ namespace Game.Core.Tests
                 float chargeSpeed = 1f, float hitRadius = 0f, float pushDistance = 0f, float pushDuration = 0f,
                 int chargeDamage = 0, AbilityDefinition frenzy = null, float frenzyDamage = 1f,
                 float frenzyFireRate = 1f, AbilityDefinition hornCall = null, float hornMove = 1f,
-                float hornReload = 1f, float radius = 0f)
+                float hornReload = 1f, float radius = 0f, float wallStopAngle = 45f)
             {
                 return new EmberKitDefinition(max, gap, charge ?? ability, chargeSpeed, hitRadius, pushDistance,
                     pushDuration, chargeDamage, frenzy ?? ability, frenzyDamage, frenzyFireRate, false,
-                    hornCall ?? ability, hornMove, hornReload, radius);
+                    hornCall ?? ability, hornMove, hornReload, radius, wallStopAngle);
             }
 
             Assert.DoesNotThrow(() => Make());
+            Assert.DoesNotThrow(() => Make(wallStopAngle: 0f));
+            Assert.DoesNotThrow(() => Make(wallStopAngle: 90f));
+            foreach (var bad in new[] { -1f, 90.5f, float.NaN, float.PositiveInfinity })
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => Make(wallStopAngle: bad), "wallStopAngle " + bad);
+            }
             Assert.Throws<ArgumentOutOfRangeException>(() => Make(max: 0));
             Assert.Throws<ArgumentOutOfRangeException>(() => Make(chargeDamage: -1));
             Assert.Throws<ArgumentNullException>(() => new EmberKitDefinition(1, 0f, null, 1f, 0f, 0f, 0f, 0,

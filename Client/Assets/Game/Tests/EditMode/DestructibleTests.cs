@@ -133,57 +133,77 @@ namespace Game.Core.Tests
         // ---- ChargeBreaker ----
 
         [Test]
-        public void ChargeBreaker_WhileCharging_BreaksRegardlessOfHealth_ManyPerCharge()
+        public void ChargeBreaker_WhileCharging_BreaksRegardlessOfHealth_StopsAtEachDistance()
         {
-            var breaker = new ChargeBreaker(() => true);
+            var stops = new List<float>();
+            var breaker = new ChargeBreaker(() => true, stops.Add);
             var broke = new List<Destructible>();
             breaker.Broke += broke.Add;
             var first = new Destructible(10000);
             var second = new Destructible(1);
 
-            Assert.IsTrue(breaker.TryBreak(first));
-            Assert.IsTrue(breaker.TryBreak(second));
+            Assert.IsTrue(breaker.TryBreak(first, 0.5f));
+            Assert.IsTrue(breaker.TryBreak(second, 0.2f));
 
             Assert.IsTrue(first.IsBroken);
             Assert.IsTrue(second.IsBroken);
             CollectionAssert.AreEqual(new[] { first, second }, broke);
+            CollectionAssert.AreEqual(new[] { 0.5f, 0.2f }, stops);
+        }
+
+        [Test]
+        public void ChargeBreaker_NegativeOrNaNDistance_StopsAtZero()
+        {
+            var stops = new List<float>();
+            var breaker = new ChargeBreaker(() => true, stops.Add);
+
+            breaker.TryBreak(new Destructible(1), -1f);
+            breaker.TryBreak(new Destructible(1), float.NaN);
+
+            CollectionAssert.AreEqual(new[] { 0f, 0f }, stops);
         }
 
         [Test]
         public void ChargeBreaker_NotCharging_DoesNothing()
         {
             var charging = false;
-            var breaker = new ChargeBreaker(() => charging);
+            var stops = 0;
+            var breaker = new ChargeBreaker(() => charging, _ => stops++);
             var broke = 0;
             breaker.Broke += _ => broke++;
             var crate = new Destructible(10);
 
-            Assert.IsFalse(breaker.TryBreak(crate));
+            Assert.IsFalse(breaker.TryBreak(crate, 0f));
             Assert.IsFalse(crate.IsBroken);
             Assert.AreEqual(0, broke);
+            Assert.AreEqual(0, stops);
 
             charging = true;
-            Assert.IsTrue(breaker.TryBreak(crate));
+            Assert.IsTrue(breaker.TryBreak(crate, 0f));
+            Assert.AreEqual(1, stops);
         }
 
         [Test]
         public void ChargeBreaker_AlreadyBroken_ReturnsFalseWithoutEvent()
         {
-            var breaker = new ChargeBreaker(() => true);
+            var stops = 0;
+            var breaker = new ChargeBreaker(() => true, _ => stops++);
             var broke = 0;
             breaker.Broke += _ => broke++;
             var crate = new Destructible(10);
             crate.Break();
 
-            Assert.IsFalse(breaker.TryBreak(crate));
+            Assert.IsFalse(breaker.TryBreak(crate, 0f));
             Assert.AreEqual(0, broke);
+            Assert.AreEqual(0, stops);
         }
 
         [Test]
         public void ChargeBreaker_NullArguments_Throw()
         {
-            Assert.Throws<ArgumentNullException>(() => new ChargeBreaker(null));
-            Assert.Throws<ArgumentNullException>(() => new ChargeBreaker(() => true).TryBreak(null));
+            Assert.Throws<ArgumentNullException>(() => new ChargeBreaker(null, _ => { }));
+            Assert.Throws<ArgumentNullException>(() => new ChargeBreaker(() => true, null));
+            Assert.Throws<ArgumentNullException>(() => new ChargeBreaker(() => true, _ => { }).TryBreak(null, 0f));
         }
     }
 }
