@@ -1,16 +1,14 @@
 # 적에 머리 판정 달기 (#99)
 
 머리를 맞히면 무기 데이터의 `Headshot Multiplier`(엠버 돌격소총 임시 값 1.5)만큼 피해가 커진다.
+머리 판정은 콜라이더가 아니라 구(중심, 반경) 계산이다. 이동, 돌진, 다른 물리에는 아무 영향이 없다.
 
-1. 적 프리팹 맨 위 오브젝트(`UnitLink`, `CharacterController`가 있는 곳) 아래에 빈 자식 `Head`를 만든다. 맨 위 오브젝트에 직접 달지 않는다.
-2. `Head`에 콜라이더(`SphereCollider` 권장)를 달고 `Is Trigger`는 끈다. 사격은 트리거를 보지 않고, 쓰러진 적의 몸을 빼는 규칙도 트리거가 아닌 콜라이더만 끈다.
-3. 같은 오브젝트에 `HeadHitbox`를 단다. 설정할 값은 없다.
-4. 머리 콜라이더는 몸 콜라이더(`CharacterController` 캡슐) 안, 머리 높이에 넣는다. 예: 높이 2, 반경 0.4 캡슐이면 위치 (0, 1.65, 0), 반경 0.3.
-   - 몸 안에 있으면 이동과 돌진 충돌이 바뀌지 않는다. 사격 레이가 몸에 먼저 닿아도, 같은 레이가 그 적의 머리 판정을 지나면 머리로 친다.
-   - 몸 밖으로 크게 나오게 두지 않는다. 몸 아래쪽을 맞고 비스듬히 올라가 머리를 지나는 레이도 머리로 칠 수 있다.
-   - 레이어는 몸과 같게 둔다(무기의 `Hit Layers`에 들어 있어야 한다). 자기 `CharacterController`와는 `HeadHitbox`가 알아서 부딪히지 않게 한다.
-5. 쓰러진 적의 머리는 몸과 함께 판정에서 빠진다(`DownedBodyColliders`). 따로 할 일은 없다.
-6. 예시: `Scenes/Dev/EmberMatch/EmberMatch.unity`의 `Enemy1`~`Enemy4_Front` 아래 `Head`.
+1. 적 프리팹 맨 위 오브젝트(`UnitLink`, `CharacterController`가 있는 곳) 아래에 빈 자식 `Head`를 만들고 `HeadHitbox`를 단다. 콜라이더는 달지 않는다.
+2. `Head`의 위치(또는 `HeadHitbox`의 `Center`)와 `Radius`로 머리 구를 맞춘다. 오브젝트를 고르면 씬 뷰에 빨간 선 구로 보인다.
+3. 머리 구는 반드시 몸 콜라이더(`CharacterController` 캡슐) 안에 넣는다. 예: 높이 2, 반경 0.4 캡슐이면 `Head` 위치 (0, 1.65, 0), `Radius` 0.3.
+   - 사격은 먼저 몸 콜라이더를 맞히고, 그 레이가 같은 적의 머리 구를 지나면 머리로 친다. 머리가 몸 밖으로 나온 부분은 맞혀도 판정되지 않는다.
+4. 쓰러진 적은 몸 콜라이더가 꺼져 레이가 지나가므로 머리도 맞지 않는다. 따로 할 일은 없다.
+5. 예시: `Scenes/Dev/EmberMatch/EmberMatch.unity`의 `Enemy1`~`Enemy4_Front` 아래 `Head`.
 
 ## 범위 공격
 

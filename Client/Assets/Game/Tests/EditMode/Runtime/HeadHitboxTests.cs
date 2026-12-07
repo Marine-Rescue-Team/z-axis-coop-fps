@@ -5,9 +5,9 @@ using UnityEngine;
 namespace Game.Runtime.Tests
 {
     /// <summary>
-    /// 머리 판정(HeadHitbox)과 PlayerWeapon의 부위 판정, 탄 퍼짐 방향(#99). 실제 콜라이더에 Physics.RaycastNonAlloc을 쏴서 본다.
+    /// 머리 판정(HeadHitbox, 콜라이더 없는 구)과 PlayerWeapon의 부위 판정, 탄 퍼짐 방향(#99). 실제 콜라이더에 Physics.RaycastNonAlloc을 쏴서 본다.
     /// 적은 EmberMatch 씬과 같은 모양이다: 높이 2·반경 0.4 몸 캡슐, 그 안 (0, 1.65, 0)에 반경 0.3 머리 구.
-    /// 에디트 모드에서는 CharacterController가 레이캐스트에 잡히지 않아, 레이를 쏘는 시험은 같은 크기의 CapsuleCollider를 몸으로 쓴다.
+    /// 에디트 모드에서는 CharacterController가 레이캐스트에 잡히지 않아 같은 크기의 CapsuleCollider를 몸으로 쓴다.
     /// 실제 CharacterController 몸으로는 PlayMode(EmberMatch 씬)에서 확인했다.
     /// </summary>
     public class HeadHitboxTests
@@ -34,33 +34,16 @@ namespace Game.Runtime.Tests
             objects.DestroyAll();
         }
 
-        private UnitLink CreateEnemy(string name, Vector3 position, out SphereCollider head,
-            bool controllerBody = false)
+        private UnitLink CreateEnemy(string name, Vector3 position, out HeadHitbox head)
         {
             var root = objects.NewGameObject(name);
             root.transform.position = position;
-            if (controllerBody)
-            {
-                var controller = root.AddComponent<CharacterController>();
-                controller.height = 2f;
-                controller.radius = 0.4f;
-                controller.center = new Vector3(0f, 1f, 0f);
-            }
-            else
-            {
-                var body = root.AddComponent<CapsuleCollider>();
-                body.height = 2f;
-                body.radius = 0.4f;
-                body.center = new Vector3(0f, 1f, 0f);
-            }
-
+            var body = root.AddComponent<CapsuleCollider>();
+            body.height = 2f;
+            body.radius = 0.4f;
+            body.center = new Vector3(0f, 1f, 0f);
             var link = root.AddComponent<UnitLink>();
-            var headObject = new GameObject("Head");
-            headObject.transform.SetParent(root.transform, false);
-            headObject.transform.localPosition = new Vector3(0f, HeadHeight, 0f);
-            head = headObject.AddComponent<SphereCollider>();
-            head.radius = 0.3f;
-            headObject.AddComponent<HeadHitbox>();
+            head = AddHead(root.transform);
             var definition = new UnitDefinition(100, removeOnDowned: false, autoRevive: false,
                 autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
             link.Bind(registry.Create(definition, Team.Enemy, position.ToNumerics()));
@@ -68,12 +51,17 @@ namespace Game.Runtime.Tests
             return link;
         }
 
-        /// <summary>origin에서 +z로 쏴서 가장 가까운 것의 피해 대상과 부위를 가린다. 피해 대상이 없으면 null.</summary>
-        private IDamageable Shoot(Vector3 origin, out HitZone zone, out Collider nearestCollider)
+        private static HeadHitbox AddHead(Transform parent)
         {
-            return Shoot(new Ray(origin, Vector3.forward), out zone, out nearestCollider);
+            var headObject = new GameObject("Head");
+            headObject.transform.SetParent(parent, false);
+            headObject.transform.localPosition = new Vector3(0f, HeadHeight, 0f);
+            var head = headObject.AddComponent<HeadHitbox>();
+            head.Radius = 0.3f;
+            return head;
         }
 
+        /// <summary>ray로 쏴서 가장 가까운 것의 피해 대상과 부위를 가린다(PlayerWeapon.Shoot과 같은 순서). 피해 대상이 없으면 null.</summary>
         private IDamageable Shoot(Ray ray, out HitZone zone, out Collider nearestCollider)
         {
             zone = HitZone.Body;
@@ -92,39 +80,62 @@ namespace Game.Runtime.Tests
                 return null;
             }
 
-            zone = PlayerWeapon.ResolveZone(hits, count, nearest, target);
+            zone = PlayerWeapon.ResolveZone(ray, nearestCollider, hits[nearest].distance);
             return target;
         }
 
-        [Test]
-        public void ZoneOf_MarkedColliderIsHead_OthersAndNullAreBody()
+        private IDamageable Shoot(Vector3 origin, out HitZone zone, out Collider nearestCollider)
         {
-            var link = CreateEnemy("Enemy", new Vector3(0f, 0f, 10f), out var head);
+            return Shoot(new Ray(origin, Vector3.forward), out zone, out nearestCollider);
+        }
 
-            Assert.That(HeadHitbox.ZoneOf(head), Is.EqualTo(HitZone.Head));
-            Assert.That(HeadHitbox.ZoneOf(link.GetComponent<CapsuleCollider>()), Is.EqualTo(HitZone.Body));
-            Assert.That(HeadHitbox.ZoneOf(null), Is.EqualTo(HitZone.Body));
+        // ---- 구 계산 ----
+
+        [Test]
+        public void Intersects_RayVsSphere()
+        {
+            var head = AddHead(objects.NewGameObject("Root").transform);
+            var center = head.WorldCenter;
+
+            Assert.That(head.Intersects(new Ray(center - Vector3.forward * 5f, Vector3.forward), 10f), Is.True);
+            Assert.That(head.Intersects(new Ray(center + new Vector3(0.29f, 0f, -5f), Vector3.forward), 10f), Is.True);
+            Assert.That(head.Intersects(new Ray(center + new Vector3(0.31f, 0f, -5f), Vector3.forward), 10f), Is.False);
+            Assert.That(head.Intersects(new Ray(center, Vector3.forward), 10f), Is.True, "원점이 구 안");
+            Assert.That(head.Intersects(new Ray(center + Vector3.forward, Vector3.forward), 10f), Is.False, "구가 원점 뒤");
+            Assert.That(head.Intersects(new Ray(center - Vector3.forward * 5f, Vector3.forward), 4f), Is.False, "최대 거리 너머");
         }
 
         [Test]
-        public void HeadCollider_IsNotTrigger_AndFindsUnitThroughParent()
+        public void WorldRadius_FollowsScale()
         {
-            var link = CreateEnemy("Enemy", new Vector3(0f, 0f, 10f), out var head);
+            var root = objects.NewGameObject("Root");
+            root.transform.localScale = new Vector3(2f, 1f, 1f);
+            var head = AddHead(root.transform);
 
-            Assert.That(head.isTrigger, Is.False);
-            Assert.That(UnitLink.TryGetDamageable(head, out var target), Is.True);
-            Assert.That(target, Is.SameAs(link.Unit));
+            Assert.That(head.WorldRadius, Is.EqualTo(0.6f).Within(1e-5f));
         }
 
         [Test]
-        public void RayAtHeadHeight_HitsBodyFirst_ButCountsAsHead()
+        public void Head_HasNoCollider_AndBlocksNothing()
+        {
+            var link = CreateEnemy("Enemy", new Vector3(0f, 0f, 10f), out var head);
+
+            Assert.That(head.GetComponent<Collider>(), Is.Null);
+            var overlaps = Physics.OverlapSphere(head.WorldCenter, 0.05f);
+            Assert.That(overlaps, Is.EquivalentTo(new Collider[] { link.GetComponent<CapsuleCollider>() }));
+        }
+
+        // ---- 부위 판정 ----
+
+        [Test]
+        public void RayAtHeadHeight_HitsBody_CountsAsHead()
         {
             var link = CreateEnemy("Enemy", new Vector3(0f, 0f, 10f), out _);
 
             var target = Shoot(new Vector3(0f, HeadHeight, 0f), out var zone, out var nearest);
 
             Assert.That(target, Is.SameAs(link.Unit));
-            Assert.That(nearest, Is.SameAs(link.GetComponent<CapsuleCollider>()), "머리는 몸 안이라 몸이 먼저 맞는다");
+            Assert.That(nearest, Is.SameAs(link.GetComponent<CapsuleCollider>()));
             Assert.That(zone, Is.EqualTo(HitZone.Head));
         }
 
@@ -137,6 +148,21 @@ namespace Game.Runtime.Tests
 
             Assert.That(target, Is.SameAs(link.Unit));
             Assert.That(zone, Is.EqualTo(HitZone.Body));
+        }
+
+        [Test]
+        public void EnemyMovedThisFrame_UsesCurrentHeadPosition()
+        {
+            // 물리 동기화 없이 옮긴 직후에도 머리는 지금 transform으로 판정한다(예전 자리에 오판정이 나지 않는다).
+            var link = CreateEnemy("Enemy", new Vector3(0f, 0f, 10f), out _);
+            var body = link.GetComponent<CapsuleCollider>();
+            link.transform.position = new Vector3(0.8f, 0f, 10f);
+
+            var oldHeadRay = new Ray(new Vector3(0f, HeadHeight, 0f), Vector3.forward);
+            var newHeadRay = new Ray(new Vector3(0.8f, HeadHeight, 0f), Vector3.forward);
+
+            Assert.That(PlayerWeapon.ResolveZone(oldHeadRay, body, 9.6f), Is.EqualTo(HitZone.Body));
+            Assert.That(PlayerWeapon.ResolveZone(newHeadRay, body, 9.6f), Is.EqualTo(HitZone.Head));
         }
 
         [Test]
@@ -153,6 +179,43 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void HeadUnderNestedOtherUnitLink_IsNotOwnersHead()
+        {
+            var link = CreateEnemy("Enemy", new Vector3(0f, 0f, 10f), out var head);
+            Object.DestroyImmediate(head.gameObject);
+            var rider = new GameObject("Rider");
+            rider.transform.SetParent(link.transform, false);
+            rider.AddComponent<UnitLink>();
+            AddHead(rider.transform);
+
+            Shoot(new Vector3(0f, HeadHeight, 0f), out var zone, out _);
+
+            Assert.That(zone, Is.EqualTo(HitZone.Body));
+        }
+
+        [Test]
+        public void DisabledHeadHitbox_IsIgnored()
+        {
+            CreateEnemy("Enemy", new Vector3(0f, 0f, 10f), out var head);
+            head.enabled = false;
+
+            Shoot(new Vector3(0f, HeadHeight, 0f), out var zone, out _);
+
+            Assert.That(zone, Is.EqualTo(HitZone.Body));
+        }
+
+        [Test]
+        public void NonUnitCollider_IsBody()
+        {
+            var wall = objects.NewGameObject("Wall").AddComponent<BoxCollider>();
+
+            Assert.That(PlayerWeapon.ResolveZone(new Ray(Vector3.zero, Vector3.forward), wall, 1f),
+                Is.EqualTo(HitZone.Body));
+            Assert.That(PlayerWeapon.ResolveZone(new Ray(Vector3.zero, Vector3.forward), null, 1f),
+                Is.EqualTo(HitZone.Body));
+        }
+
+        [Test]
         public void WallInFrontOfHead_NoTarget()
         {
             CreateEnemy("Enemy", new Vector3(0f, 0f, 10f), out _);
@@ -161,39 +224,22 @@ namespace Game.Runtime.Tests
             wall.transform.position = new Vector3(0f, 1f, 5f);
             Physics.SyncTransforms();
 
-            var target = Shoot(new Vector3(0f, HeadHeight, 0f), out var zone, out var nearest);
+            var target = Shoot(new Vector3(0f, HeadHeight, 0f), out _, out var nearest);
 
             Assert.That(target, Is.Null);
             Assert.That(nearest, Is.SameAs(wall.GetComponent<BoxCollider>()));
-            Assert.That(zone, Is.EqualTo(HitZone.Body));
         }
 
         [Test]
-        public void DownedEnemy_HeadAndBodyOff_ShotPassesThrough()
+        public void DownedEnemy_BodyOff_ShotPassesThrough()
         {
-            var link = CreateEnemy("Enemy", new Vector3(0f, 0f, 10f), out var head);
+            var link = CreateEnemy("Enemy", new Vector3(0f, 0f, 10f), out _);
             link.Unit.TakeDamage(new DamageInfo(link.Unit.CurrentHealth, DamageKind.NormalAttack));
             Physics.SyncTransforms();
 
             Assert.That(link.Unit.State, Is.EqualTo(UnitLifeState.Downed));
-            Assert.That(head.enabled, Is.False);
             Assert.That(Shoot(new Vector3(0f, HeadHeight, 0f), out _, out var nearest), Is.Null);
             Assert.That(nearest, Is.Null);
-        }
-
-        [Test]
-        public void IgnoreOwnController_ControllerDoesNotCollideWithOwnHead_EvenAfterToggle()
-        {
-            var link = CreateEnemy("Enemy", new Vector3(0f, 0f, 10f), out var head, controllerBody: true);
-            var controller = link.GetComponent<CharacterController>();
-
-            // 에디트 모드에서는 Awake가 불리지 않으므로 직접 부른다.
-            head.GetComponent<HeadHitbox>().IgnoreOwnController();
-
-            Assert.That(Physics.GetIgnoreCollision(controller, head), Is.True);
-            head.enabled = false;
-            head.enabled = true;
-            Assert.That(Physics.GetIgnoreCollision(controller, head), Is.True);
         }
 
         // ---- 탄 퍼짐 방향 ----

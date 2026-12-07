@@ -1,52 +1,103 @@
-using Game.Core;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Game.Runtime
 {
     /// <summary>
-    /// 이 오브젝트의 콜라이더가 머리 판정이라는 표시. 적(UnitLink) 아래 자식 오브젝트에 콜라이더(트리거 아님)와 함께 단다.
-    /// PlayerWeapon은 맞힌 유닛의 머리 판정이 사격 레이에 걸리면 HitZone.Head로 피해를 준다(Attack.ApplyHit). 배율은 무기 데이터가 정한다.
-    /// 머리 콜라이더는 몸 콜라이더(CharacterController) 안에 넣는 것을 기본으로 한다. 그러면 몸이 이미 차지한 자리라 이동 충돌이 바뀌지 않고,
-    /// 몸을 뚫고 머리에 닿는 레이는 머리 높이로 들어온 레이뿐이다(PlayerWeapon.ResolveZone 참고).
-    /// 트리거가 아니어야 하는 이유: 사격 레이는 트리거를 보지 않고(QueryTriggerInteraction.Ignore),
-    /// 쓰러진 적의 몸을 판정에서 빼는 규칙(DownedBodyColliders)도 트리거가 아닌 콜라이더만 끈다. 그래서 쓰러진 적의 머리도 함께 빠진다.
-    /// 범위 공격은 부위를 보지 않는다(이 표시를 보지 않고 Attack.ApplyHit(target, distance)를 쓴다).
-    /// 자세한 사용법은 README_HeadHitbox.md.
+    /// 적의 머리 판정. 콜라이더가 아니라 이 오브젝트의 transform 기준 구(Center, Radius)다. 적(UnitLink) 아래 자식에 단다.
+    /// PlayerWeapon은 사격 레이가 맞힌 유닛을 정한 뒤, 그 레이가 같은 유닛의 머리 구를 지나면 HitZone.Head로 피해를 준다(배율은 무기 데이터).
+    /// 콜라이더를 쓰지 않는 이유: 자식 콜라이더는 물리 위치가 움직이는 몸(CharacterController.Move)을 1~2프레임 늦게 따라와
+    /// 머리가 없던 자리를 맞히는 오판정이 나고, 단단한 콜라이더라 돌진·겹친 자리 빠져나오기 같은 이동도 막았다(#99 검증).
+    /// 구는 쏘는 순간의 transform에서 계산하므로 늦지 않고, 물리에 아무 영향이 없다(이동, 돌진, 상자 재생성 자리 검사, 쓰러진 몸 규칙과 무관).
+    /// 머리 구는 몸 콜라이더 안에 둔다. 그러면 머리를 지나는 레이는 늘 몸에 먼저 맞으므로, 몸을 맞힌 레이만 보면 된다.
+    /// 쓰러진 적은 몸 콜라이더가 꺼져(DownedBodyColliders) 레이가 몸을 맞히지 않으므로 머리도 맞지 않는다.
+    /// 범위 공격은 부위를 보지 않는다(Attack.ApplyHit(target, distance)는 몸). 사용법은 README_HeadHitbox.md.
     /// </summary>
     [DisallowMultipleComponent]
-    [RequireComponent(typeof(Collider))]
     public sealed class HeadHitbox : MonoBehaviour
     {
-        /// <summary>collider가 머리 판정이면 HitZone.Head, 아니거나 null이면 HitZone.Body. 같은 오브젝트에 이 표시가 있는지만 본다.</summary>
-        public static HitZone ZoneOf(Collider collider)
+        private static readonly List<HeadHitbox> Found = new List<HeadHitbox>();
+
+        [Tooltip("구의 중심. 이 오브젝트 기준(로컬) 위치.")]
+        [SerializeField] private Vector3 center;
+
+        [Tooltip("구의 반경, m(이 오브젝트의 크기 배율이 곱해진다). 몸 콜라이더 안에 들어가게 둔다.")]
+        [SerializeField, Min(0.01f)] private float radius = 0.3f;
+
+        /// <summary>구의 중심(로컬).</summary>
+        public Vector3 Center
         {
-            return collider != null && collider.TryGetComponent<HeadHitbox>(out _) ? HitZone.Head : HitZone.Body;
+            get => center;
+            set => center = value;
         }
 
-        private void Awake()
+        /// <summary>구의 반경(로컬, m). 0.01 이상으로 맞춘다.</summary>
+        public float Radius
         {
-            IgnoreOwnController();
+            get => radius;
+            set => radius = Mathf.Max(0.01f, value);
+        }
+
+        /// <summary>지금 transform 기준 구의 중심(월드).</summary>
+        public Vector3 WorldCenter => transform.TransformPoint(center);
+
+        /// <summary>지금 transform 기준 구의 반경(월드). 크기 배율 가운데 가장 큰 축을 쓴다.</summary>
+        public float WorldRadius
+        {
+            get
+            {
+                var scale = transform.lossyScale;
+                return radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z));
+            }
+        }
+
+        /// <summary>ray가 원점에서 maxDistance 안에서 이 구를 지나면 true(원점이 구 안이어도 true).</summary>
+        public bool Intersects(Ray ray, float maxDistance)
+        {
+            var toCenter = WorldCenter - ray.origin;
+            var r = WorldRadius;
+            var along = Vector3.Dot(toCenter, ray.direction.normalized);
+            var closestSqr = toCenter.sqrMagnitude - along * along;
+            if (closestSqr > r * r)
+            {
+                return false;
+            }
+
+            var half = Mathf.Sqrt(r * r - closestSqr);
+            // 들어가는 거리와 나오는 거리. 나오는 곳이 원점 뒤거나 들어가는 곳이 최대 거리 너머면 지나지 않는다.
+            return along + half >= 0f && along - half <= maxDistance;
         }
 
         /// <summary>
-        /// 위쪽의 CharacterController(몸)가 이 머리 콜라이더와 부딪히지 않게 한다. 머리가 몸 밖으로 나와 있으면
-        /// 점프나 밀림 때 자기 머리에 걸릴 수 있어서다. 이 설정은 콜라이더를 껐다 켜도 남는다.
+        /// owner 유닛의 머리 구 가운데 ray가 maxDistance 안에서 지나는 것이 있으면 true.
+        /// owner 아래라도 다른 UnitLink 아래에 있는 머리(그 유닛의 몫)와 꺼진 오브젝트·컴포넌트는 보지 않는다.
         /// </summary>
-        internal void IgnoreOwnController()
+        public static bool RayHitsHeadOf(UnitLink owner, Ray ray, float maxDistance)
         {
-            var controller = GetComponentInParent<CharacterController>(true);
-            if (controller == null)
+            if (owner == null)
             {
-                return;
+                return false;
             }
 
-            foreach (var ownCollider in GetComponents<Collider>())
+            owner.GetComponentsInChildren(false, Found);
+            var hit = false;
+            foreach (var head in Found)
             {
-                if (ownCollider != controller)
+                if (head.enabled && head.GetComponentInParent<UnitLink>() == owner && head.Intersects(ray, maxDistance))
                 {
-                    Physics.IgnoreCollision(controller, ownCollider);
+                    hit = true;
+                    break;
                 }
             }
+
+            Found.Clear();
+            return hit;
+        }
+
+        private void OnDrawGizmosSelected()
+        {
+            Gizmos.color = new Color(1f, 0.3f, 0.2f, 0.9f);
+            Gizmos.DrawWireSphere(WorldCenter, WorldRadius);
         }
     }
 }

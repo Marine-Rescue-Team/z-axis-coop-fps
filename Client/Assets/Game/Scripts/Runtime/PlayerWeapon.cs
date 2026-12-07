@@ -196,7 +196,7 @@ namespace Game.Runtime
             var zone = HitZone.Body;
             if (UnitLink.TryGetDamageable(hit.collider, out var damageable))
             {
-                zone = ResolveZone(hitBuffer, count, nearest, damageable);
+                zone = ResolveZone(ray, hit.collider, hit.distance);
                 result = attack.ApplyHit(damageable, hit.distance, zone);
             }
 
@@ -249,33 +249,23 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// 맞힌 대상(target, hits[nearest]의 피해 대상)의 어느 부위를 맞혔는지. 가장 가까운 콜라이더가 머리 판정이거나,
-        /// 같은 레이가 그보다 뒤에서 같은 대상의 머리 판정에도 걸렸으면 Head, 아니면 Body.
-        /// 머리 판정은 몸 콜라이더 안에 두므로 레이는 늘 몸에 먼저 닿는다. 몸 안의 머리에 닿는 레이는 머리 높이로 들어온 레이뿐이라 머리로 친다.
-        /// 다른 유닛의 머리, 벽 뒤의 머리는 치지 않는다(벽이 가장 가까우면 피해 대상이 없어 여기까지 오지 않는다).
+        /// 레이가 맞힌 콜라이더(hitCollider, 거리 hitDistance)가 유닛(UnitLink)의 것일 때, 그 유닛의 어느 부위를 맞혔는지.
+        /// 같은 레이가 그 유닛의 머리 구(HeadHitbox)를 지나면 Head, 아니면 Body. 유닛이 아니면(거점, 상자 등) Body.
+        /// 머리 구는 몸 콜라이더 안에 두므로 머리를 지나는 레이는 늘 몸에 먼저 맞는다. 그래서 몸에 들어간 곳에서
+        /// 머리 지름만큼 더 간 곳까지만 본다(몸을 지나 뒤에 있는 다른 것의 머리는 보지 않는다).
+        /// 머리 구는 쏘는 순간의 transform으로 계산하므로 같은 프레임에 움직인 적도 지금 자리로 판정한다.
         /// </summary>
-        internal static HitZone ResolveZone(RaycastHit[] hits, int count, int nearest, IDamageable target)
+        internal static HitZone ResolveZone(Ray ray, Collider hitCollider, float hitDistance)
         {
-            if (HeadHitbox.ZoneOf(hits[nearest].collider) == HitZone.Head)
+            if (hitCollider == null)
             {
-                return HitZone.Head;
+                return HitZone.Body;
             }
 
-            for (var i = 0; i < count; i++)
-            {
-                var other = hits[i].collider;
-                if (i == nearest || HeadHitbox.ZoneOf(other) != HitZone.Head)
-                {
-                    continue;
-                }
-
-                if (UnitLink.TryGetDamageable(other, out var otherTarget) && ReferenceEquals(otherTarget, target))
-                {
-                    return HitZone.Head;
-                }
-            }
-
-            return HitZone.Body;
+            var owner = hitCollider.GetComponentInParent<UnitLink>();
+            // 맞힌 몸에서 이만큼 더 들어간 곳까지 머리를 본다. 몸 안의 머리라면 몸 표면 뒤 몸 지름 안에 있다.
+            var reach = hitDistance + hitCollider.bounds.size.magnitude;
+            return HeadHitbox.RayHitsHeadOf(owner, ray, reach) ? HitZone.Head : HitZone.Body;
         }
 
         private void OnLinkBound(UnitLink boundLink)
