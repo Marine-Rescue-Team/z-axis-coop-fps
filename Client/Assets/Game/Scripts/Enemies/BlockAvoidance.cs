@@ -4,6 +4,7 @@ using Game.Core;
 using Game.Pooling;
 using Game.Runtime;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace Game.Enemies
 {
@@ -12,23 +13,37 @@ namespace Game.Enemies
     /// 움직이지는 않는다. 같은 오브젝트의 드라이버가 이동 의도를 넣기 직전에 <see cref="Steer"/>를 거친다.
     /// <para>
     /// 막는 것: <c>Physics.OverlapSphereNonAlloc</c>으로 훑어 부모 쪽에 <see cref="UnitLink"/>가 있는 콜라이더만 모은다.
-    /// 자기 자신, 유닛이 연결되지 않은 link, 쓰러졌거나 제거된 유닛은 뺀다. 유닛이 아닌 것(벽, 거점, 투척물)도 뺀다.
+    /// 자기 자신, 유닛이 연결되지 않은 link, 제거된 유닛은 뺀다. 쓰러진 유닛은 콜라이더가 켜져 있으면(훑기에 걸리면) 넣는다.
+    /// 몸이 남아 있으면 길을 막기 때문이다. 유닛이 아닌 것(벽, 거점, 투척물)도 뺀다.
     /// 벽은 EnemyNavigator가 맡는다. 트리거 콜라이더는 보지 않는다. 한 유닛에 콜라이더가 여럿이면 한 번만 넣는다.
+    /// 높이 구간이 자기 몸과 겹치는 유닛만 넣는다(다른 층, 머리 위로 뛰어오른 유닛 제외). 높이 구간은 CharacterController의
+    /// center·height·스케일로 재고, 상대에게 CharacterController가 없으면 걸린 콜라이더의 bounds로 잰다.
+    /// 자기에게 CharacterController가 없으면 높이는 보지 않는다.
     /// 상대 위치는 UnitLink 오브젝트의 위치, 반지름은 그 오브젝트의 CharacterController 반지름 × 수평 스케일이다.
     /// CharacterController가 없으면 <see cref="defaultRadius"/>를 쓴다.
     /// </para>
     /// <para>
-    /// 훑는 반경: 앞을 보는 거리 + 자기 반지름 × 2 + 여유. 막는 것으로 볼 수 있는 유닛의 콜라이더는 상대 반지름과 상관없이
-    /// 모두 이 구 안에 걸린다(상대 표면에서 자기 중심까지의 거리가 √((L+r)² + (r+c)²) 이하이고 이는 L + 2r + c 이하다).
+    /// 훑는 반경: 앞을 보는 거리 L + 자기 반지름 r × 2 + 여유 c + defaultRadius. 막는 것으로 볼 수 있는 반지름 R인 유닛의
+    /// 중심은 앞쪽으로 L + r + R, 옆으로 r + R + c 안에 있으므로 그 콜라이더 표면은 자기 중심에서
+    /// √((L+r+R)² + (r+R+c)²) − R 이내이고, 이는 L + 2r + c + R 이하다. 그래서 R이 defaultRadius 이하인 유닛은 놓치지 않는다.
+    /// 그보다 큰 유닛은 경로 폭 가장자리(앞쪽 끝의 옆)에 있을 때 놓칠 수 있다.
     /// </para>
     /// <para>
     /// 버퍼 한계: 구에 걸린 콜라이더가 버퍼보다 많으면 Unity는 그중 아무것이나 버퍼만큼 돌려준다(가까운 순이 아니다).
-    /// 그래서 버퍼가 가득 차면 반경을 절반으로 줄여 다시 훑는다(최대 <see cref="MaxShrinkCount"/>번). 가까운 것일수록
-    /// 줄인 구에도 남으므로 놓칠 가능성이 줄어든다. 그래도 자기 몸 바로 둘레(자기 반지름 + 여유)에 버퍼보다 많은
-    /// 콜라이더가 붙어 있으면 그중 일부는 놓칠 수 있다. 또 줄인 반경 바깥의 먼 막는 것은 그 스텝에서 보지 않는다.
+    /// 그래서 버퍼가 가득 차면 그 결과에서 유닛을 먼저 거른 뒤, 반경을 절반으로 줄여 다시 훑어 더한다(최대 <see cref="MaxShrinkCount"/>번).
+    /// 가까운 것일수록 줄인 구에도 남으므로 놓칠 가능성이 줄고, 줄이기 전에 찾은 유닛도 버리지 않는다. 그래도 자기 몸 바로 둘레에
+    /// 버퍼보다 많은 콜라이더가 붙어 있으면 그중 일부는 놓칠 수 있다. 훑은 뒤에는 버퍼에 남은 콜라이더 참조를 모두 비운다.
     /// </para>
     /// <para>
-    /// 상태(고른 쪽과 유지 시간)는 풀에서 꺼낼 때, 풀에 넣을 때, UnitLink가 새 유닛에 묶일 때 처음으로 되돌린다.
+    /// 쪽 힌트: 막는 것이 있으면 왼쪽과 오른쪽 각각, 막는 것을 비켜 가는 데 필요한 거리만큼 <c>NavMesh.Raycast</c>로
+    /// 걸을 수 있는 영역의 경계에 걸리는지 본다. 걸리면 그쪽은 막힌 것으로 Core에 넘긴다(벽 쪽으로 비키지 않는다).
+    /// NavMesh가 없거나 자기 위치 근처(<see cref="NavMeshSampleDistance"/>)에 NavMesh가 없으면 막히지 않은 것으로 본다.
+    /// 안전망: 고른 쪽으로 조향하는 동안 쪽 유지 시간마다 움직인 수평 거리가 <see cref="stuckDistance"/>보다 작으면
+    /// 그쪽을 막힌 것으로 보고, 다음에 쪽을 고를 때 반대쪽을 고르게 한다.
+    /// </para>
+    /// <para>
+    /// 상태(고른 쪽, 유지 시간, 진행 기록)는 풀에서 꺼낼 때, 풀에 넣을 때, UnitLink가 새 유닛에 묶일 때,
+    /// <see cref="ResetState"/>를 부를 때 처음으로 되돌린다.
     /// 정면으로 완전히 막혔을 때 고르는 쪽은 유닛 id 홀짝으로 정한다(홀수면 왼쪽).
     /// </para>
     /// <para>매 스텝 부르므로 할당하지 않는다(버퍼와 목록은 처음 쓸 때 한 번 만든다).</para>
@@ -38,6 +53,9 @@ namespace Game.Enemies
     {
         /// <summary>버퍼가 가득 찼을 때 반경을 줄여 다시 훑는 최대 횟수.</summary>
         internal const int MaxShrinkCount = 2;
+
+        /// <summary>자기 위치에서 이 거리(m) 안에 NavMesh가 없으면 벽 힌트를 만들지 않는다.</summary>
+        internal const float NavMeshSampleDistance = 1f;
 
         [Tooltip("앞을 보는 거리(m). 자기 표면과 상대 표면 사이의 틈이 이 안이면 비켜 간다. 0보다 커야 한다.")]
         [SerializeField] private float lookAhead = 2f;
@@ -57,6 +75,9 @@ namespace Game.Enemies
         [Tooltip("한 번에 훑는 콜라이더 수. 가득 차면 반경을 줄여 다시 훑는다.")]
         [SerializeField, Min(1)] private int bufferSize = 32;
 
+        [Tooltip("비켜 가는 동안 쪽 유지 시간마다 이 수평 거리(m)보다 적게 움직이면 그쪽이 막힌 것으로 보고 다음에는 반대쪽을 고른다.")]
+        [SerializeField, Min(0f)] private float stuckDistance = 0.2f;
+
         private UnitLink link;
         private CharacterController controller;
         private bool listening;
@@ -65,6 +86,13 @@ namespace Game.Enemies
         private Collider[] hits;
         private List<Blocker> blockers;
         private List<UnitLink> seen;
+
+        // 막힘 안전망: 고른 쪽으로 조향하는 동안의 진행 기록.
+        private bool tracking;
+        private BlockSide trackedSide;
+        private Vector3 trackStart;
+        private float trackTime;
+        private BlockSide stuckSide;
 
         /// <summary>지금 조향 상태. 고른 쪽이 없으면 <see cref="BlockSteeringState.None"/>.</summary>
         internal BlockSteeringState State { get; private set; }
@@ -77,32 +105,66 @@ namespace Game.Enemies
         {
             if (!HasDirection(desiredDirection))
             {
-                State = BlockSteeringState.None;
+                ResetState();
                 return Vector3.zero;
             }
 
             EnsureComponents();
             CollectBlockers(blockers);
-            return Steer(desiredDirection, deltaTime, blockers);
+            var leftBlocked = false;
+            var rightBlocked = false;
+            if (blockers.Count > 0)
+            {
+                FindBlockedSides(desiredDirection, blockers, out leftBlocked, out rightBlocked);
+            }
+
+            return Steer(desiredDirection, deltaTime, blockers, leftBlocked, rightBlocked);
         }
 
         /// <summary>
-        /// 막는 것 목록을 직접 받아 조향한다(테스트용, 물리 질의 없음). blockers는 자기 기준 상대 위치다.
+        /// 막는 것 목록을 직접 받아 조향한다(테스트용, 물리·NavMesh 질의 없음). blockers는 자기 기준 상대 위치다.
         /// 원하는 방향이 0이면 0을 돌려주고 상태를 처음으로 되돌린다.
         /// </summary>
         internal Vector3 Steer(Vector3 desiredDirection, float deltaTime, IReadOnlyList<Blocker> nearby)
         {
+            return Steer(desiredDirection, deltaTime, nearby, false, false);
+        }
+
+        /// <summary>
+        /// 막는 것 목록과 벽 힌트를 직접 받아 조향한다. 막힘 안전망의 힌트는 여기서 더한다.
+        /// 원하는 방향이 0이면 0을 돌려주고 상태를 처음으로 되돌린다.
+        /// </summary>
+        internal Vector3 Steer(Vector3 desiredDirection, float deltaTime, IReadOnlyList<Blocker> nearby,
+            bool leftBlocked, bool rightBlocked)
+        {
             if (!HasDirection(desiredDirection))
             {
-                State = BlockSteeringState.None;
+                ResetState();
                 return Vector3.zero;
             }
 
             EnsureComponents();
+            TrackProgress(deltaTime);
+            leftBlocked |= stuckSide == BlockSide.Left;
+            rightBlocked |= stuckSide == BlockSide.Right;
+
             var steered = BlockSteering.Steer(desiredDirection.ToNumerics(), SelfRadius(), nearby, Settings(), State,
-                deltaTime, PreferLeftOnTie(), out var next);
+                deltaTime, PreferLeftOnTie(), leftBlocked, rightBlocked, out var next);
             State = next;
             return steered.ToUnity();
+        }
+
+        /// <summary>
+        /// 조향 상태(고른 쪽, 유지 시간, 막힘 기록)를 처음으로 되돌린다.
+        /// 드라이버가 멈춰 있는 동안(조향을 거치지 않는 동안) 부른다. 다시 움직일 때 이전 쪽을 이어 가지 않는다.
+        /// </summary>
+        public void ResetState()
+        {
+            State = BlockSteeringState.None;
+            tracking = false;
+            trackedSide = BlockSide.None;
+            trackTime = 0f;
+            stuckSide = BlockSide.None;
         }
 
         /// <summary>
@@ -122,45 +184,37 @@ namespace Game.Enemies
 
             var origin = transform.position;
             var selfRadius = SelfRadius();
-            var scanRadius = Settings().LookAhead + selfRadius * 2f + Settings().Clearance;
+            var scanRadius = Settings().LookAhead + selfRadius * 2f + Settings().Clearance + SafeDefaultRadius();
             var center = controller != null ? transform.TransformPoint(controller.center) : origin;
-
-            var count = Physics.OverlapSphereNonAlloc(center, scanRadius, hits, layerMask,
-                QueryTriggerInteraction.Ignore);
-            for (var shrink = 0; count >= hits.Length && shrink < MaxShrinkCount; shrink++)
+            var selfMin = 0f;
+            var selfMax = 0f;
+            var checkHeight = controller != null;
+            if (checkHeight)
             {
-                // 가득 찼으면 돌려준 것이 가까운 것이라는 보장이 없다. 반경을 줄여 가까운 것부터 다시 본다.
-                scanRadius *= 0.5f;
-                count = Physics.OverlapSphereNonAlloc(center, scanRadius, hits, layerMask,
+                VerticalSpan(controller, out selfMin, out selfMax);
+            }
+
+            var filled = 0;
+            for (var scan = 0; scan <= MaxShrinkCount; scan++)
+            {
+                var count = Physics.OverlapSphereNonAlloc(center, scanRadius, hits, layerMask,
                     QueryTriggerInteraction.Ignore);
+                filled = Mathf.Max(filled, count);
+
+                // 가득 찼어도 이 결과에서 찾은 유닛은 먼저 넣어 둔다(줄인 구에 남지 않는 유닛을 잃지 않게).
+                AddUnits(count, origin, checkHeight, selfMin, selfMax, results);
+                if (count < hits.Length)
+                {
+                    break;
+                }
+
+                // 가득 찼으면 돌려준 것이 가까운 것이라는 보장이 없다. 반경을 줄여 가까운 것을 다시 본다.
+                scanRadius *= 0.5f;
             }
 
-            for (var i = 0; i < count; i++)
-            {
-                var hit = hits[i];
-                hits[i] = null;
-                if (hit == null)
-                {
-                    continue;
-                }
-
-                var other = hit.GetComponentInParent<UnitLink>();
-                if (other == null || other == link || seen.Contains(other))
-                {
-                    continue;
-                }
-
-                seen.Add(other);
-                var unit = other.Unit;
-                if (unit == null || unit.IsRemoved || unit.State != UnitLifeState.Alive)
-                {
-                    continue;
-                }
-
-                var offset = other.transform.position - origin;
-                offset.y = 0f;
-                results.Add(new Blocker(offset.ToNumerics(), RadiusOf(other.gameObject, defaultRadius)));
-            }
+            // 다음 훑기까지 콜라이더와 링크 참조를 붙잡아 두지 않는다.
+            Array.Clear(hits, 0, filled);
+            seen.Clear();
         }
 
         /// <summary>
@@ -184,18 +238,36 @@ namespace Game.Enemies
             return radius >= 0f && !float.IsInfinity(radius) ? radius : fallback;
         }
 
+        /// <summary>
+        /// CharacterController 몸(캡슐)의 월드 높이 구간. 중심은 center를 월드로 옮긴 점, 높이는 height × |Y 스케일|이고
+        /// 지름(반지름 × 수평 스케일 × 2)보다 낮으면 지름으로 본다(Unity가 캡슐을 그렇게 만든다).
+        /// </summary>
+        internal static void VerticalSpan(CharacterController characterController, out float min, out float max)
+        {
+            var target = characterController.transform;
+            var scale = target.lossyScale;
+            var centerY = target.TransformPoint(characterController.center).y;
+            var diameter = characterController.radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z)) * 2f;
+            var halfHeight = Mathf.Max(characterController.height * Mathf.Abs(scale.y), diameter) * 0.5f;
+            min = centerY - halfHeight;
+            max = centerY + halfHeight;
+        }
+
         /// <summary>풀에서 꺼낸 직후. 조향 상태를 처음으로 되돌린다.</summary>
         public void OnSpawned()
         {
             EnsureComponents();
-            State = BlockSteeringState.None;
+            ResetState();
         }
 
-        /// <summary>풀에 넣기 직전. 조향 상태를 처음으로 되돌린다.</summary>
+        /// <summary>풀에 넣기 직전. 조향 상태를 처음으로 되돌리고 붙잡고 있던 참조를 비운다.</summary>
         public void OnDespawned()
         {
             EnsureComponents();
-            State = BlockSteeringState.None;
+            ResetState();
+            blockers.Clear();
+            seen.Clear();
+            Array.Clear(hits, 0, hits.Length);
         }
 
         private void Awake()
@@ -230,8 +302,9 @@ namespace Game.Enemies
             {
                 var size = Mathf.Max(bufferSize, 1);
                 hits = new Collider[size];
-                blockers = blockers ?? new List<Blocker>(size);
-                seen = seen ?? new List<UnitLink>(size);
+                // 가득 찬 훑기마다 유닛을 더하므로 최대 (줄이는 횟수 + 1) × 버퍼 크기만큼 담을 수 있다.
+                blockers = blockers ?? new List<Blocker>(size * (MaxShrinkCount + 1));
+                seen = seen ?? new List<UnitLink>(size * (MaxShrinkCount + 1));
             }
 
             if (listening)
@@ -246,6 +319,171 @@ namespace Game.Enemies
                 link.Bound += OnBound;
                 listening = true;
             }
+        }
+
+        /// <summary>버퍼의 앞 count칸에서 막을 수 있는 유닛을 골라 results에 더한다. 이미 넣은 유닛은 건너뛴다.</summary>
+        private void AddUnits(int count, Vector3 origin, bool checkHeight, float selfMin, float selfMax,
+            List<Blocker> results)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var hit = hits[i];
+                if (hit == null)
+                {
+                    continue;
+                }
+
+                var other = hit.GetComponentInParent<UnitLink>();
+                if (other == null || other == link || seen.Contains(other))
+                {
+                    continue;
+                }
+
+                var unit = other.Unit;
+                if (unit == null || unit.IsRemoved)
+                {
+                    seen.Add(other);
+                    continue;
+                }
+
+                // 상대에게 CharacterController가 없으면 이 콜라이더로 높이를 잰다. 그래서 높이가 맞지 않으면
+                // 같은 유닛의 다른 콜라이더를 볼 수 있게 seen에 넣지 않는다.
+                if (checkHeight && !OverlapsVertically(other, hit, selfMin, selfMax))
+                {
+                    continue;
+                }
+
+                seen.Add(other);
+                var offset = other.transform.position - origin;
+                offset.y = 0f;
+                results.Add(new Blocker(offset.ToNumerics(), RadiusOf(other.gameObject, defaultRadius)));
+            }
+        }
+
+        private static bool OverlapsVertically(UnitLink other, Collider hit, float selfMin, float selfMax)
+        {
+            float min;
+            float max;
+            if (other.TryGetComponent<CharacterController>(out var otherController))
+            {
+                VerticalSpan(otherController, out min, out max);
+            }
+            else
+            {
+                var bounds = hit.bounds;
+                min = bounds.min.y;
+                max = bounds.max.y;
+            }
+
+            return min < selfMax && max > selfMin;
+        }
+
+        /// <summary>
+        /// 막는 것들을 왼쪽·오른쪽으로 비켜 가는 데 필요한 거리만큼 NavMesh 경계가 있는지 본다.
+        /// 필요한 거리는 Core가 막는 것으로 보는 것들(앞쪽, 틈 &lt; L, 옆 거리 &lt; 경로 폭) 가운데 가장 먼 값이다.
+        /// 오른쪽으로 d만큼 옮기면 옆 거리가 lateral − d가 되므로, 경로 폭 w 밖으로 비키려면 d = w + lateral이 필요하다.
+        /// </summary>
+        private void FindBlockedSides(Vector3 desiredDirection, IReadOnlyList<Blocker> nearby, out bool leftBlocked,
+            out bool rightBlocked)
+        {
+            leftBlocked = false;
+            rightBlocked = false;
+
+            var forward = new Vector3(desiredDirection.x, 0f, desiredDirection.z).normalized;
+            var right = new Vector3(forward.z, 0f, -forward.x);
+            var selfRadius = SelfRadius();
+            var stepSettings = Settings();
+            var needLeft = 0f;
+            var needRight = 0f;
+            for (var i = 0; i < nearby.Count; i++)
+            {
+                var blocker = nearby[i];
+                var offset = blocker.RelativePosition.ToUnity();
+                var along = offset.x * forward.x + offset.z * forward.z;
+                var lateral = offset.x * right.x + offset.z * right.z;
+                var combined = selfRadius + blocker.Radius;
+                var halfWidth = combined + stepSettings.Clearance;
+                if (!(along > 0f) || !(along - combined < stepSettings.LookAhead) || !(Mathf.Abs(lateral) < halfWidth))
+                {
+                    continue;
+                }
+
+                needRight = Mathf.Max(needRight, halfWidth + lateral);
+                needLeft = Mathf.Max(needLeft, halfWidth - lateral);
+            }
+
+            if (!(needLeft > 0f) && !(needRight > 0f))
+            {
+                return;
+            }
+
+            if (!NavMesh.SamplePosition(transform.position, out var onMesh, NavMeshSampleDistance, NavMesh.AllAreas))
+            {
+                return;
+            }
+
+            leftBlocked = IsNavMeshEdgeWithin(onMesh.position, -right, needLeft);
+            rightBlocked = IsNavMeshEdgeWithin(onMesh.position, right, needRight);
+        }
+
+        private static bool IsNavMeshEdgeWithin(Vector3 from, Vector3 direction, float distance)
+        {
+            if (!(distance > 0f) || float.IsInfinity(distance))
+            {
+                return false;
+            }
+
+            // 목표 지점까지 가기 전에 걸을 수 있는 영역의 경계에 닿으면 true.
+            return NavMesh.Raycast(from, from + direction * distance, out _, NavMesh.AllAreas);
+        }
+
+        /// <summary>
+        /// 막힘 안전망. 고른 쪽이 같은 동안 쪽 유지 시간마다 움직인 수평 거리를 재서, 거의 못 움직였으면 그쪽을 막힌 것으로 기록한다.
+        /// 고른 쪽이 없어지면 기록을 지운다. 쪽 유지 시간이 0이면 재지 않는다.
+        /// </summary>
+        private void TrackProgress(float deltaTime)
+        {
+            var side = State.Side;
+            if (side != BlockSide.Left && side != BlockSide.Right)
+            {
+                tracking = false;
+                stuckSide = BlockSide.None;
+                return;
+            }
+
+            var position = transform.position;
+            if (!tracking || trackedSide != side)
+            {
+                tracking = true;
+                trackedSide = side;
+                trackStart = position;
+                trackTime = 0f;
+            }
+
+            if (!(deltaTime > 0f) || float.IsInfinity(deltaTime))
+            {
+                return;
+            }
+
+            var window = Settings().SideHoldTime;
+            if (!(window > 0f))
+            {
+                stuckSide = BlockSide.None;
+                return;
+            }
+
+            trackTime += deltaTime;
+            if (trackTime < window)
+            {
+                return;
+            }
+
+            var moved = position - trackStart;
+            moved.y = 0f;
+            var limit = !(stuckDistance >= 0f) || float.IsInfinity(stuckDistance) ? 0f : stuckDistance;
+            stuckSide = moved.sqrMagnitude < limit * limit ? side : BlockSide.None;
+            trackStart = position;
+            trackTime = 0f;
         }
 
         /// <summary>직렬화된 수치로 만든 설정. 잘못된 값은 BlockSteeringSettings.Default의 값으로 바꾼다.</summary>
@@ -272,6 +510,11 @@ namespace Game.Enemies
             return RadiusOf(gameObject, defaultRadius);
         }
 
+        private float SafeDefaultRadius()
+        {
+            return !(defaultRadius >= 0f) || float.IsInfinity(defaultRadius) ? 0f : defaultRadius;
+        }
+
         private bool PreferLeftOnTie()
         {
             var unit = link != null ? link.Unit : null;
@@ -294,7 +537,7 @@ namespace Game.Enemies
         private void OnBound(UnitLink boundLink)
         {
             // 다시 쓰는 오브젝트가 새 유닛을 받으면 이전 유닛이 고른 쪽을 이어 가지 않는다.
-            State = BlockSteeringState.None;
+            ResetState();
         }
     }
 }

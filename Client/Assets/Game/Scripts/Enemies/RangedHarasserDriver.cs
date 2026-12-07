@@ -165,7 +165,7 @@ namespace Game.Enemies
             {
                 approaching = true;
                 var direction = navigator.Steer(position, destination, deltaTime);
-                if (avoidance != null)
+                if (avoidance != null && avoidance.enabled)
                 {
                     // 다가가는 길을 다른 유닛이 막고 있으면 옆으로 비켜 간다.
                     direction = avoidance.Steer(direction, deltaTime);
@@ -237,6 +237,12 @@ namespace Game.Enemies
             if (approaching && navigator != null)
             {
                 navigator.ResetPath();
+            }
+
+            // 다가가지 않는 동안(좌우 이동, 물러남, 정지)은 조향을 거치지 않으므로 고른 쪽을 남기지 않는다.
+            if (avoidance != null)
+            {
+                avoidance.ResetState();
             }
 
             approaching = false;

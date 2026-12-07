@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using Game.Core;
 using Game.Runtime;
 using NUnit.Framework;
@@ -119,6 +120,55 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
+        public void ResetState_ClearsChosenSide()
+        {
+            var avoidance = CreateEnemy(Origin).gameObject.AddComponent<BlockAvoidance>();
+            avoidance.Steer(Vector3.forward, 0.1f, Blockers(new Vector3(0f, 0f, 1.2f)));
+            Assert.That(avoidance.State.Side, Is.Not.EqualTo(BlockSide.None));
+
+            avoidance.ResetState();
+
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.None));
+            Assert.That(avoidance.State.HoldRemaining, Is.Zero);
+        }
+
+        [Test]
+        public void StuckWhileSteering_PicksOtherSideNextTime()
+        {
+            // 막는 것이 살짝 왼쪽이라 오른쪽으로 비키는데, 유지 시간(0.5초) 동안 전혀 움직이지 못했다(오브젝트가 그대로).
+            // 유지 시간이 끝나 다시 고를 때는 반대쪽(왼쪽)을 고른다.
+            var avoidance = CreateEnemy(Origin).gameObject.AddComponent<BlockAvoidance>();
+            var nearby = Blockers(new Vector3(-0.1f, 0f, 1.2f));
+
+            avoidance.Steer(Vector3.forward, 0.25f, nearby);
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.Right));
+            avoidance.Steer(Vector3.forward, 0.25f, nearby);
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.Right));
+
+            var flipped = avoidance.Steer(Vector3.forward, 0.25f, nearby);
+
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.Left));
+            Assert.That(flipped.x, Is.LessThan(0f));
+        }
+
+        [Test]
+        public void MovingWhileSteering_KeepsNaturalSide()
+        {
+            // 같은 상황이라도 유지 시간 동안 충분히 움직였으면 원래대로 오른쪽을 고른다.
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            var nearby = Blockers(new Vector3(-0.1f, 0f, 1.2f));
+
+            avoidance.Steer(Vector3.forward, 0.25f, nearby);
+            enemy.transform.position += new Vector3(0.5f, 0f, 0f);
+            avoidance.Steer(Vector3.forward, 0.25f, nearby);
+            enemy.transform.position += new Vector3(0.5f, 0f, 0f);
+            avoidance.Steer(Vector3.forward, 0.25f, nearby);
+
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.Right));
+        }
+
+        [Test]
         public void BindToNewUnit_ResetsState()
         {
             var enemy = CreateEnemy(Origin);
@@ -167,16 +217,15 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
-        public void Collect_IgnoresSelf_DownedUnit_UnboundLink_AndNonUnitCollider()
+        public void Collect_IgnoresSelf_RemovedUnit_UnboundLink_AndNonUnitCollider()
         {
             var enemy = CreateEnemy(Origin);
             var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
             Bind(enemy, Team.Enemy);
 
-            var downed = CreateUnitObstacle(Origin + new Vector3(0f, 0f, 1.5f), Team.Player);
-            downed.TakeDamage(new DamageInfo(downed.MaxHealth, DamageKind.NormalAttack));
-            Assert.That(downed.State, Is.EqualTo(UnitLifeState.Downed));
-            Assert.That(downed.IsRemoved, Is.False);
+            var removed = CreateUnitObstacle(Origin + new Vector3(0f, 0f, 1.5f), Team.Enemy);
+            removed.Remove();
+            Assert.That(removed.IsRemoved, Is.True);
 
             var unbound = CreateObject("UnboundLink");
             unbound.transform.position = Origin + new Vector3(1f, 0f, 1f);
@@ -188,6 +237,132 @@ namespace Game.Enemies.Tests
             wall.AddComponent<BoxCollider>();
 
             Assert.That(Collect(avoidance), Is.Empty);
+        }
+
+        [Test]
+        public void Collect_IncludesDownedUnit_WhileItsColliderIsOn()
+        {
+            // 쓰러진 플레이어도 CharacterController(몸)가 남아 있으면 길을 막는다.
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            Bind(enemy, Team.Enemy);
+
+            var downed = CreateUnitObstacle(Origin + new Vector3(0f, 0f, 1.5f), Team.Player);
+            downed.TakeDamage(new DamageInfo(downed.MaxHealth, DamageKind.NormalAttack));
+            Assert.That(downed.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(downed.IsRemoved, Is.False);
+
+            var results = Collect(avoidance);
+
+            Assert.That(results.Count, Is.EqualTo(1));
+            Assert.That(results[0].RelativePosition.Z, Is.EqualTo(1.5f).Within(1e-3f));
+        }
+
+        [Test]
+        public void Collect_IgnoresUnitsWhoseHeightDoesNotOverlap()
+        {
+            // 자기 몸(CharacterController 기본값: 중심 0, 높이 2)은 높이 -1 ~ 1이다.
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            Bind(enemy, Team.Enemy);
+
+            // 캡슐 콜라이더(높이 2)를 2.5 위에 둔 유닛: bounds 1.5 ~ 3.5라 겹치지 않는다.
+            CreateUnitObstacle(Origin + new Vector3(0f, 2.5f, 1.5f), Team.Player);
+
+            // CharacterController 중심을 1 올리고 1.5 위에 둔 유닛: 1.5 ~ 3.5라 겹치지 않는다(center를 쓰는지 확인).
+            var raised = CreateObject("RaisedController");
+            raised.transform.position = Origin + new Vector3(1f, 1.5f, 1.5f);
+            var raisedController = raised.AddComponent<CharacterController>();
+            raisedController.center = new Vector3(0f, 1f, 0f);
+            raised.AddComponent<CapsuleCollider>().center = new Vector3(0f, 1f, 0f);
+            raised.AddComponent<UnitLink>().Bind(registry.Create(PlayerDefinition(), Team.Player,
+                raised.transform.position.ToNumerics()));
+
+            Assert.That(Collect(avoidance), Is.Empty);
+
+            // 1.5 위에 둔 캡슐(0.5 ~ 2.5)은 겹친다.
+            CreateUnitObstacle(Origin + new Vector3(-1f, 1.5f, 1.5f), Team.Player);
+
+            var results = Collect(avoidance);
+            Assert.That(results.Count, Is.EqualTo(1));
+            Assert.That(results[0].RelativePosition.X, Is.EqualTo(-1f).Within(1e-3f));
+        }
+
+        [Test]
+        public void Collect_UsesCharacterControllerRadiusOfBlocker()
+        {
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            Bind(enemy, Team.Enemy);
+
+            var big = CreateObject("BigController");
+            big.transform.position = Origin + new Vector3(0f, 0f, 2f);
+            big.AddComponent<CharacterController>().radius = 0.8f;
+            big.AddComponent<CapsuleCollider>();
+            big.AddComponent<UnitLink>().Bind(registry.Create(PlayerDefinition(), Team.Player,
+                big.transform.position.ToNumerics()));
+
+            var results = Collect(avoidance);
+
+            Assert.That(results.Count, Is.EqualTo(1));
+            Assert.That(results[0].Radius, Is.EqualTo(0.8f).Within(1e-5f));
+        }
+
+        [Test]
+        public void Collect_IgnoresTriggerColliders()
+        {
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            Bind(enemy, Team.Enemy);
+
+            var ghost = CreateObject("TriggerOnly");
+            ghost.transform.position = Origin + new Vector3(0f, 0f, 1.5f);
+            ghost.AddComponent<CapsuleCollider>().isTrigger = true;
+            ghost.AddComponent<UnitLink>().Bind(registry.Create(PlayerDefinition(), Team.Player,
+                ghost.transform.position.ToNumerics()));
+
+            Assert.That(Collect(avoidance), Is.Empty);
+        }
+
+        [Test]
+        public void Collect_BufferFull_KeepsNearUnit_AndClearsReferences()
+        {
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            // 처음 쓰기 전에 버퍼를 2칸으로 줄인다(에디트 모드에서는 Awake가 불리지 않아 아직 버퍼가 없다).
+            SetField(avoidance, "bufferSize", 2);
+            Bind(enemy, Team.Enemy);
+
+            CreateUnitObstacle(Origin + new Vector3(0f, 0f, 1.5f), Team.Player);
+            CreateUnitObstacle(Origin + new Vector3(1f, 0f, 3f), Team.Player);
+            CreateUnitObstacle(Origin + new Vector3(-1f, 0f, 3f), Team.Player);
+
+            var results = Collect(avoidance);
+
+            var hits = GetField<Collider[]>(avoidance, "hits");
+            Assert.That(hits.Length, Is.EqualTo(2));
+            Assert.That(results.Exists(b => Mathf.Abs(b.RelativePosition.Z - 1.5f) < 1e-3f), Is.True,
+                "가까운 유닛을 놓침");
+            Assert.That(hits, Has.All.Null, "버퍼에 콜라이더 참조가 남음");
+            Assert.That(GetField<List<UnitLink>>(avoidance, "seen"), Is.Empty);
+        }
+
+        [Test]
+        public void OnDespawned_ClearsHeldReferences()
+        {
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            Bind(enemy, Team.Enemy);
+            CreateUnitObstacle(Origin + new Vector3(0f, 0f, 1.5f), Team.Player);
+            Physics.SyncTransforms();
+            avoidance.Steer(Vector3.forward, 0.1f);
+            Assert.That(GetField<List<Blocker>>(avoidance, "blockers"), Is.Not.Empty);
+
+            avoidance.OnDespawned();
+
+            Assert.That(GetField<List<Blocker>>(avoidance, "blockers"), Is.Empty);
+            Assert.That(GetField<List<UnitLink>>(avoidance, "seen"), Is.Empty);
+            Assert.That(GetField<Collider[]>(avoidance, "hits"), Has.All.Null);
         }
 
         [Test]
@@ -277,6 +452,60 @@ namespace Game.Enemies.Tests
             Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.None));
         }
 
+        [Test]
+        public void GateAttackerDriver_MoveStopMove_StartsFromNoSide()
+        {
+            var context = CreateContext();
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            var driver = enemy.gameObject.AddComponent<GateAttackerDriver>();
+            driver.Initialize(context,
+                new AttackDefinition(20, 2f, 1.5f, magazineSize: 0, reloadTime: 0f), new GateAttackerSettings(1f));
+            Bind(enemy, Team.Enemy);
+            var obstacle = CreateObject("Obstacle");
+            obstacle.transform.position = Origin + new Vector3(-0.1f, 0f, 1.5f);
+            obstacle.AddComponent<CapsuleCollider>();
+            obstacle.AddComponent<UnitLink>().Bind(registry.Create(PlayerDefinition(), Team.Player,
+                obstacle.transform.position.ToNumerics()));
+            Physics.SyncTransforms();
+
+            // 이동: 막는 것이 살짝 왼쪽이라 오른쪽으로 비킨다.
+            driver.Step(0.1f, Origin + new Vector3(0f, 0f, 9.5f));
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.Right));
+
+            // 정지(거점 사거리 안): 조향 상태를 버린다.
+            driver.Step(0.1f, Origin + new Vector3(0f, 0f, 1f));
+            Assert.That(driver.LastIntent, Is.EqualTo(MoveIntent.None));
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.None));
+
+            // 다시 이동: 막는 것이 살짝 오른쪽으로 옮겼다. 이전 쪽(오른쪽)을 이어 가지 않고 새로 고른다.
+            obstacle.transform.position = Origin + new Vector3(0.1f, 0f, 1.5f);
+            Physics.SyncTransforms();
+            driver.Step(0.1f, Origin + new Vector3(0f, 0f, 9.5f));
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.Left));
+            Assert.That(driver.LastIntent.Direction.X, Is.LessThan(0f));
+        }
+
+        [Test]
+        public void GateAttackerDriver_DisabledAvoidance_DoesNotSteer()
+        {
+            var context = CreateContext();
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            avoidance.enabled = false;
+            var driver = enemy.gameObject.AddComponent<GateAttackerDriver>();
+            driver.Initialize(context,
+                new AttackDefinition(20, 2f, 1.5f, magazineSize: 0, reloadTime: 0f), new GateAttackerSettings(0f));
+            Bind(enemy, Team.Enemy);
+            CreateUnitObstacle(Origin + new Vector3(0f, 0f, 1.5f), Team.Player);
+            Physics.SyncTransforms();
+
+            driver.Step(0.1f, Origin + new Vector3(0f, 0f, 9.5f));
+
+            Assert.That(driver.LastIntent.Direction.X, Is.EqualTo(0f).Within(1e-5f));
+            Assert.That(driver.LastIntent.Direction.Z, Is.EqualTo(1f).Within(1e-5f));
+        }
+
         // 거점은 막는 것을 훑는 구 바깥(+Z 10m)에 둔다. 거점에는 UnitLink가 없어 걸려도 빠진다.
         private EnemyContext CreateContext()
         {
@@ -340,6 +569,16 @@ namespace Game.Enemies.Tests
                 link.transform.position.ToNumerics());
             link.Bind(unit);
             return unit;
+        }
+
+        private static void SetField(object target, string name, object value)
+        {
+            target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(target, value);
+        }
+
+        private static T GetField<T>(object target, string name)
+        {
+            return (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(target);
         }
 
         private GameObject CreateObject(string name)

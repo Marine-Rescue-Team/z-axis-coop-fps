@@ -282,6 +282,60 @@ namespace Game.Enemies.Tests
             Assert.That(driver.LastIntent, Is.EqualTo(MoveIntent.None));
         }
 
+        [Test]
+        public void Approach_SteersAroundUnitAhead()
+        {
+            var avoidance = driver.gameObject.AddComponent<BlockAvoidance>();
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + new Vector3(0f, 30f, 17f));
+            CreateBlockingEnemy(Origin + new Vector3(0f, 0f, 1.5f));
+            Physics.SyncTransforms();
+
+            driver.Step(0.1f);
+
+            var direction = driver.LastIntent.Direction;
+            Assert.That(System.Math.Abs(direction.X), Is.GreaterThan(0.1f));
+            Assert.That(direction.Z, Is.GreaterThan(0f));
+            Assert.That(avoidance.State.Side, Is.Not.EqualTo(BlockSide.None));
+        }
+
+        // 좌우 이동(대상이 오른쪽 12m라 -Z로 감)과 물러남(대상이 앞 10m라 -Z로 감) 모두 가는 쪽 바로 앞에 유닛이 있다.
+        [TestCase(12f, 0f)]
+        [TestCase(0f, 10f)]
+        public void StrafeAndRetreat_DoNotSteer(float targetX, float targetZ)
+        {
+            var avoidance = driver.gameObject.AddComponent<BlockAvoidance>();
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + new Vector3(targetX, 0f, targetZ));
+            CreateBlockingEnemy(Origin + new Vector3(0f, 0f, -1.5f));
+            Physics.SyncTransforms();
+
+            driver.Step(0.5f);
+
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(-System.Numerics.Vector3.UnitZ));
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.None));
+        }
+
+        [Test]
+        public void ApproachThenStrafe_ResetsAvoidanceState()
+        {
+            var avoidance = driver.gameObject.AddComponent<BlockAvoidance>();
+            Initialize();
+            BindEnemy();
+            var player = CreateUnit(Team.Player, Origin + new Vector3(0f, 30f, 17f));
+            CreateBlockingEnemy(Origin + new Vector3(0f, 0f, 1.5f));
+            Physics.SyncTransforms();
+            driver.Step(0.1f);
+            Assert.That(avoidance.State.Side, Is.Not.EqualTo(BlockSide.None));
+
+            player.Position = (Origin + Vector3.right * 12f).ToNumerics();
+            driver.Step(0.1f);
+
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.None));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void DestroyedProjectilePrefab_CannotBeUsed(bool bindBeforeDestroy)
@@ -324,6 +378,15 @@ namespace Game.Enemies.Tests
             var definition = new UnitDefinition(100, removeOnDowned: team == Team.Enemy, autoRevive: false,
                 autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
             return registry.Create(definition, team, position.ToNumerics());
+        }
+
+        // 길을 막는 다른 적. 대상으로 뽑히지 않게 적 편이고, 물리 질의가 찾도록 캡슐 콜라이더를 단다.
+        private void CreateBlockingEnemy(Vector3 position)
+        {
+            var blocker = CreateObject("Blocking Enemy");
+            blocker.transform.position = position;
+            blocker.AddComponent<CapsuleCollider>();
+            blocker.AddComponent<UnitLink>().Bind(CreateUnit(Team.Enemy, position));
         }
 
         private GameObject CreateObject(string name)

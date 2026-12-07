@@ -147,6 +147,51 @@ namespace Game.Enemies.Tests
             }
         }
 
+        [Test]
+        public void TryPickNextCorner_OvershotCorner_SkipsToNext()
+        {
+            // ㄱ자 길. 옆으로 비켜 가다 1번 모퉁이의 도달 반경을 밟지 못하고 지나쳤다(들어오는 +Z, 나가는 +X 모두 앞쪽).
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(5f, 0f, 5f) };
+            var next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, new Vector3(0.4f, 0f, 5.5f), 0.3f, ref next,
+                out var corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(5f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void TryPickNextCorner_NotYetReachedCorner_IsNotSkipped()
+        {
+            // 나가는 방향(+X)으로는 앞쪽이지만 아직 모퉁이에 닿기 전(들어오는 +Z로는 뒤쪽)이면 그 모퉁이로 간다.
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(5f, 0f, 5f) };
+            var next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, new Vector3(0.4f, 0f, 4f), 0.3f, ref next,
+                out var corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(1));
+
+            // 들어오는 방향으로는 지나쳤어도 나가는 방향으로 뒤쪽(바깥으로 밀려남)이면 그 모퉁이로 돌아간다.
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, new Vector3(-0.6f, 0f, 5.4f), 0.3f, ref next,
+                out corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TryPickNextCorner_LastCornerOvershot_StillTargeted()
+        {
+            // 마지막 모퉁이(목적지)는 지나쳤어도 건너뛰지 않는다.
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f) };
+            var next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 2, new Vector3(0.4f, 0f, 5.5f), 0.3f, ref next,
+                out var corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(1));
+        }
+
         // ---- 방향 ----
 
         [Test]

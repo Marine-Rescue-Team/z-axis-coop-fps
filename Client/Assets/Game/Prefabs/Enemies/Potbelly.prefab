@@ -248,6 +248,7 @@ MonoBehaviour:
     m_Bits: 4294967295
   defaultRadius: 0.5
   bufferSize: 32
+  stuckDistance: 0.2
 --- !u!114 &743763429511369939
 MonoBehaviour:
   m_ObjectHideFlags: 0
