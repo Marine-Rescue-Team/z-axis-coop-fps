@@ -16,6 +16,7 @@ namespace Game.Dev.CharacterTest
     /// 표적: 새 판마다 처음 자리로 옮기고 그 판의 유닛 목록에 적 유닛을 만들어 잇는다. 쓰러지면 몇 초 뒤 제자리(쓰러진 자리)에서 되살아난다.
     /// 적 표적은 붉은 사람 크기 캡슐(CharacterController와 UnitMotorDriver가 있어 돌진에 밀린다)이다.
     /// 사격장의 Range_10m, Range_30m, Range_60m 표적은 바닥의 노란 사격 지점(firingSpot)에서 그 거리에 있다(거리별 피해 #99 확인용). 서로 가리지 않게 방향을 조금씩 틀어 두었다.
+    /// 60m 표적은 소총 사거리(60m) 끝이라, 사격 지점 판을 0.4m로 작게 해 판 위 어디서 쏘아도 명중 거리가 사거리 안(약 59.8m 이하)이 되게 했다.
     /// 마지막 한 발의 결과, 맞은 부위, 거리, 실제 피해를 표시한다.
     /// </para>
     /// <para>
@@ -406,8 +407,10 @@ namespace Game.Dev.CharacterTest
             {
                 var offset = player.transform.position - firingSpot.position;
                 offset.y = 0f;
+                var rangeText = attack != null ? attack.Definition.Range.ToString("0.#") + "m" : "-";
                 GUILayout.Label("Firing spot (yellow pad): player " + offset.magnitude.ToString("0.0")
-                                + "m away   targets Range_10m / Range_30m / Range_60m");
+                                + "m away   targets Range_10m / Range_30m / Range_60m   rifle max range " + rangeText
+                                + " (beyond: OutOfRange, no damage)");
             }
 
             GUILayout.Label("Shots: " + shotCount + "   Last: " + lastShot);
@@ -448,14 +451,14 @@ namespace Game.Dev.CharacterTest
             var allyUnit = ally.Unit;
             if (allyHero == null || allyUnit == null)
             {
-                return "Ally  " + ally.name + "  (not bound)";
+                return ally.name + "  (not bound)";
             }
 
             var buffed = kit != null && Contains(kit.HornCallTargets, allyHero);
             var distance = kit != null
                 ? System.Numerics.Vector3.Distance(allyUnit.Position, kit.Hero.Unit.Position).ToString("0.0") + "m"
                 : "-";
-            return "Ally  " + ally.name + "  HP " + allyUnit.CurrentHealth + " / " + allyUnit.MaxHealth
+            return ally.name + "  HP " + allyUnit.CurrentHealth + " / " + allyUnit.MaxHealth
                    + "   distance " + distance
                    + (kit != null ? " (horn call radius " + kit.Definition.HornCallRadius.ToString("0.#") + "m)" : string.Empty)
                    + "   horn call " + (buffed ? "ON" : "off")
