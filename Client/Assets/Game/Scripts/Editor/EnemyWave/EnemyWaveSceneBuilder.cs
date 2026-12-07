@@ -62,7 +62,7 @@ namespace Game.EnemyWave.Editor
         private const string FloorMaterialPath = CharacterTestFolder + "/CharacterTest_Floor.mat";
         private const string WallMaterialPath = CharacterTestFolder + "/CharacterTest_Wall.mat";
         private const string GateMaterialPath = CharacterTestFolder + "/CharacterTest_Base.mat";
-        private const string EnemyMaterialPath = CharacterTestFolder + "/CharacterTest_Target.mat";
+        private const string EnemyMaterialPath = PrefabFolder + "/Materials/Enemy.mat";
         private const string EmberPrefabPath = GameFolder + "/Prefabs/EmberPlayer.prefab";
         private const string EmberUnitPath = GameFolder + "/Data/Heroes/Ember.asset";
         private const string FeedbackPrefabFolder = PrefabFolder + "/Feedback";

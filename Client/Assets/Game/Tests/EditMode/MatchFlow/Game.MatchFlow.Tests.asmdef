@@ -6,6 +6,7 @@
         "Game.Data",
         "Game.Runtime",
         "Game.MatchFlow",
+        "Unity.InputSystem",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
