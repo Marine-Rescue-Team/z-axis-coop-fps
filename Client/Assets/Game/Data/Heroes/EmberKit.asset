@@ -16,18 +16,18 @@ MonoBehaviour:
   sharedGap: 0
   chargeCooldown: 8
   chargeDuration: 0.4
-  chargeSpeed: 15
+  chargeSpeed: 20
   chargeHitRadius: 1.5
-  pushDistance: 4
+  pushDistance: 3
   pushDuration: 0.25
-  chargeDamage: 0
+  chargeDamage: 30
   frenzyCooldown: 0
-  frenzyDuration: 10
+  frenzyDuration: 8
   frenzyDamageMultiplier: 1.3
   frenzyFireRateMultiplier: 1.5
   frenzyChargesGauge: 0
-  hornCallCooldown: 20
+  hornCallCooldown: 14
   hornCallDuration: 6
-  hornCallMoveSpeedMultiplier: 1.3
-  hornCallReloadSpeedMultiplier: 1.5
-  hornCallRadius: 15
+  hornCallMoveSpeedMultiplier: 1.2
+  hornCallReloadSpeedMultiplier: 1.3
+  hornCallRadius: 10

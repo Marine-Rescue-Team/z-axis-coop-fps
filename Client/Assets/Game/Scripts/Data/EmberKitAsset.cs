@@ -5,7 +5,7 @@ namespace Game.Data
 {
     /// <summary>
     /// 인스펙터에서 편집하는 엠버의 궁극기 게이지와 스킬 수치. 규칙 계층은 ToDefinition()이 만든 EmberKitDefinition을 쓴다.
-    /// 기본값은 임시 수치다(궁극기 최대치 3000만 기획서 값).
+    /// 기본값은 기획서 v0.9.1의 엠버 수치다(수치는 임시). 기획서에 없는 값(판정 반경, 밀어내는 시간 등)은 임의로 정했다.
     /// </summary>
     [CreateAssetMenu(fileName = "EmberKit", menuName = "Game/Ember Kit")]
     public class EmberKitAsset : ScriptableObject
@@ -24,26 +24,26 @@ namespace Game.Data
         [SerializeField, Min(0f)] private float chargeDuration = 0.4f;
 
         [Tooltip("돌진 속도, m/s.")]
-        [SerializeField, Min(0.01f)] private float chargeSpeed = 15f;
+        [SerializeField, Min(0.01f)] private float chargeSpeed = 20f;
 
         [Tooltip("돌진 판정 반경, m. 돌진 중 엠버에서 이 거리 안의 적을 밀어낸다.")]
         [SerializeField, Min(0f)] private float chargeHitRadius = 1.5f;
 
         [Tooltip("밀어내는 거리, m.")]
-        [SerializeField, Min(0f)] private float pushDistance = 4f;
+        [SerializeField, Min(0f)] private float pushDistance = 3f;
 
         [Tooltip("밀어내는 시간, 초. 이 시간 동안 나눠 민다. 0이면 한 번에 민다.")]
         [SerializeField, Min(0f)] private float pushDuration = 0.25f;
 
         [Tooltip("돌진에 맞은 적에게 주는 스킬 피해. 0이면 주지 않는다.")]
-        [SerializeField, Min(0)] private int chargeDamage;
+        [SerializeField, Min(0)] private int chargeDamage = 30;
 
         [Header("붉은 코 폭주 (궁극기)")]
         [Tooltip("재사용 대기, 초. 게이지가 조건이라 보통 0.")]
         [SerializeField, Min(0f)] private float frenzyCooldown;
 
         [Tooltip("지속 시간, 초.")]
-        [SerializeField, Min(0f)] private float frenzyDuration = 10f;
+        [SerializeField, Min(0f)] private float frenzyDuration = 8f;
 
         [Tooltip("폭주 중 피해 배율.")]
         [SerializeField, Min(0.01f)] private float frenzyDamageMultiplier = 1.3f;
@@ -56,19 +56,19 @@ namespace Game.Data
 
         [Header("방울 호령 (스킬 2)")]
         [Tooltip("재사용 대기, 초.")]
-        [SerializeField, Min(0f)] private float hornCallCooldown = 20f;
+        [SerializeField, Min(0f)] private float hornCallCooldown = 14f;
 
         [Tooltip("지속 시간, 초.")]
         [SerializeField, Min(0f)] private float hornCallDuration = 6f;
 
         [Tooltip("아군 이동 속도 배율.")]
-        [SerializeField, Min(0.01f)] private float hornCallMoveSpeedMultiplier = 1.3f;
+        [SerializeField, Min(0.01f)] private float hornCallMoveSpeedMultiplier = 1.2f;
 
         [Tooltip("아군 재장전 속도 배율.")]
-        [SerializeField, Min(0.01f)] private float hornCallReloadSpeedMultiplier = 1.5f;
+        [SerializeField, Min(0.01f)] private float hornCallReloadSpeedMultiplier = 1.3f;
 
         [Tooltip("반경, m. 쓰는 순간 엠버에서 이 거리 안의 아군(엠버 포함)이 대상이다.")]
-        [SerializeField, Min(0f)] private float hornCallRadius = 15f;
+        [SerializeField, Min(0f)] private float hornCallRadius = 10f;
 
         /// <summary>지금 값으로 EmberKitDefinition을 새로 만든다. 값이 범위를 벗어나 있으면 예외가 난다.</summary>
         public EmberKitDefinition ToDefinition()

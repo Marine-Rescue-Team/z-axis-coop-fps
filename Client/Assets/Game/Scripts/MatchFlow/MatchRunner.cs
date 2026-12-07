@@ -16,8 +16,8 @@ namespace Game.MatchFlow
     /// </summary>
     public sealed class MatchRunner : MonoBehaviour
     {
-        [Tooltip("거점(창고 문) 최대 체력. 기획서 v0.6.2의 임시 값 5000.")]
-        [SerializeField, Min(1)] private int baseDurability = 5000;
+        [Tooltip("거점(창고 문) 최대 체력. 임시 값 2500.")]
+        [SerializeField, Min(1)] private int baseDurability = 2500;
 
         [Tooltip("거점 오브젝트. 지정하면 새 판마다 그 판의 거점(Match.Base)에 잇는다. 비우면 잇지 않는다.")]
         [SerializeField] private GateLink baseLink;

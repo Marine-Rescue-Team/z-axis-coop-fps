@@ -38,13 +38,13 @@ namespace Game.Core.Tests
                 autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
         }
 
-        public const int RifleDamage = 10;
-        public const float RifleFireInterval = 0.1f;
+        public const int RifleDamage = 15;
+        public const float RifleFireInterval = 0.125f;
         public const float RifleRange = 60f;
         public const int RifleMagazineSize = 30;
         public const float RifleReloadTime = 2f;
 
-        /// <summary>돌격소총: 엠버 돌격소총의 임시 수치. 탄창이 있다.</summary>
+        /// <summary>돌격소총: 엠버 돌격소총의 수치(기획서 v0.9.1). 탄창이 있다.</summary>
         public static AttackDefinition Rifle()
         {
             return new AttackDefinition(RifleDamage, RifleFireInterval, RifleRange, RifleMagazineSize,
@@ -65,22 +65,22 @@ namespace Game.Core.Tests
         public const float EmberSharedGap = 0f;
         public const float ChargeCooldown = 8f;
         public const float ChargeDuration = 0.4f;
-        public const float ChargeSpeed = 15f;
+        public const float ChargeSpeed = 20f;
         public const float ChargeHitRadius = 1.5f;
-        public const float PushDistance = 4f;
+        public const float PushDistance = 3f;
         public const float PushDuration = 0.25f;
-        public const int ChargeDamage = 0;
+        public const int ChargeDamage = 30;
         public const float FrenzyCooldown = 0f;
-        public const float FrenzyDuration = 10f;
+        public const float FrenzyDuration = 8f;
         public const float FrenzyDamageMultiplier = 1.3f;
         public const float FrenzyFireRateMultiplier = 1.5f;
-        public const float HornCallCooldown = 20f;
+        public const float HornCallCooldown = 14f;
         public const float HornCallDuration = 6f;
-        public const float HornCallMoveSpeedMultiplier = 1.3f;
-        public const float HornCallReloadSpeedMultiplier = 1.5f;
-        public const float HornCallRadius = 15f;
+        public const float HornCallMoveSpeedMultiplier = 1.2f;
+        public const float HornCallReloadSpeedMultiplier = 1.3f;
+        public const float HornCallRadius = 10f;
 
-        /// <summary>엠버 스킬: 임시 수치. 공용 간격, 폭주 중 게이지 충전, 돌진 피해만 바꿀 수 있다.</summary>
+        /// <summary>엠버 스킬: 기획서 v0.9.1 수치. 공용 간격, 폭주 중 게이지 충전, 돌진 피해만 바꿀 수 있다.</summary>
         public static EmberKitDefinition EmberKit(float sharedGap = EmberSharedGap, bool frenzyChargesGauge = false,
             int chargeDamage = ChargeDamage)
         {

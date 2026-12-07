@@ -9,8 +9,8 @@ namespace Game.Core
     /// 스킬 1 뿔 들이받기: 지속 시간 동안 정한 방향으로 돌진하며, 닿은 적을 한 번씩 돌진 방향으로 밀어낸다(TryCharge로 쓴다).
     /// 닿은 파괴 가능한 물체는 돌진 공통 규칙(Breaker)으로 부수고 지나간다. 물체가 닿았는지는 바깥 계층이 알려 준다(ICharge).
     /// 스킬 2 방울 호령: 지속 시간 동안 반경 안 아군(엠버 포함)의 이동 속도와 재장전 속도를 올린다.
-    /// 궁극기 붉은 코 폭주: 지속 시간 동안 엠버 무기의 피해와 연사를 올린다.
-    /// 배율은 효과가 켜질 때 곱하고 꺼질 때 같은 값으로 나눈다.
+    /// 궁극기 붉은 코 폭주: 지속 시간 동안 엠버 무기의 피해와 연사를 올리고, 쏴도 탄창의 탄을 쓰지 않는다.
+    /// 배율은 효과가 켜질 때 곱하고 꺼질 때 같은 값으로 나눈다. 탄을 쓰지 않는 효과(Attack.AmmoFreeCount)도 켜질 때 1 올리고 꺼질 때 1 내린다.
     /// 시간은 EmberKit.Tick 한 곳으로만 흘린다(돌진 판정 후 Hero.Abilities.Tick을 부른다). Hero.Abilities.Tick을 따로 부르지 않는다.
     /// 실제 이동(돌진 이동, 밀려나는 이동)은 바깥 계층이 IsCharging, ChargeDirection, ChargePushed를 보고 한다.
     /// </summary>
@@ -213,6 +213,10 @@ namespace Game.Core
             var attack = Hero.Attack;
             attack.DamageMultiplier *= Definition.FrenzyDamageMultiplier;
             attack.FireRateMultiplier *= Definition.FrenzyFireRateMultiplier;
+
+            // 탄이 0이거나 재장전 중에 켜져도 재장전을 끊거나 채우지 않는다. 탄이 0이면 바로 쏠 수 있고,
+            // 재장전 중이면 재장전이 끝난 뒤부터 쏜다.
+            attack.AmmoFreeCount++;
             if (!Definition.FrenzyChargesGauge)
             {
                 Hero.Gauge.ChargeBlocked = true;
@@ -225,6 +229,7 @@ namespace Game.Core
             var attack = Hero.Attack;
             attack.DamageMultiplier /= Definition.FrenzyDamageMultiplier;
             attack.FireRateMultiplier /= Definition.FrenzyFireRateMultiplier;
+            attack.AmmoFreeCount--;
             if (frenzyBlockedGauge)
             {
                 Hero.Gauge.ChargeBlocked = false;
