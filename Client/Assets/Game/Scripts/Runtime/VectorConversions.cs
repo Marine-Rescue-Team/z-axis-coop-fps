@@ -1,7 +1,7 @@
 namespace Game.Runtime
 {
     /// <summary>규칙 계층(System.Numerics)과 Unity 사이의 벡터 변환.</summary>
-    internal static class VectorConversions
+    public static class VectorConversions
     {
         public static UnityEngine.Vector3 ToUnity(this System.Numerics.Vector3 v)
         {
