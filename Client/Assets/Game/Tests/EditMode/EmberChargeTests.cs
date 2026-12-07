@@ -90,20 +90,40 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void TryCharge_EndsAfterDurationAndWaitsForCooldown()
+        public void TryCharge_EndsAfterDuration_ReadyExactlyCooldownAfterEnd()
         {
             var kit = Kit();
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
 
-            kit.Tick(TestDefinitions.ChargeDuration);
+            // 돌진하는 동안(0.4초)은 재사용 대기가 흐르지 않는다.
+            kit.Tick(0.25f);
+            Assert.IsTrue(kit.IsCharging);
+            Assert.AreEqual(TestDefinitions.ChargeCooldown, ChargeCooldownRemaining(kit));
+
+            kit.Tick(TestDefinitions.ChargeDuration - 0.25f);
             Assert.IsFalse(kit.IsCharging);
             Assert.AreEqual(1f, kit.EffectiveMoveSpeedMultiplier);
+            Assert.AreEqual(TestDefinitions.ChargeCooldown, ChargeCooldownRemaining(kit));
 
-            kit.Tick(6f);
+            // 끝난 순간부터 8초. 쓴 순간부터 셌다면 7.6초에 쓸 수 있었다.
+            kit.Tick(7.75f);
             Assert.IsFalse(kit.TryCharge(Vector3.UnitZ));
 
-            kit.Tick(2f);
+            kit.Tick(0.25f);
+            Assert.AreEqual(0f, ChargeCooldownRemaining(kit));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+        }
+
+        [Test]
+        public void TryCharge_DurationEndsMidTick_LeftoverDoesNotCountTowardCooldown()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+
+            // 0.4초짜리 돌진에 1초를 흘려도 끝난 순간 재사용 대기는 전체다.
+            kit.Tick(1f);
+            Assert.IsFalse(kit.IsCharging);
+            Assert.AreEqual(TestDefinitions.ChargeCooldown, ChargeCooldownRemaining(kit));
         }
 
         [Test]
@@ -261,6 +281,7 @@ namespace Game.Core.Tests
             Assert.AreEqual(later, pushes[1].target);
 
             // 다음 돌진에서는 다시 밀 수 있다.
+            kit.Tick(TestDefinitions.ChargeDuration);
             kit.Tick(TestDefinitions.ChargeCooldown);
             emberUnit.Position = Vector3.Zero;
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
@@ -420,15 +441,15 @@ namespace Game.Core.Tests
             Assert.IsFalse(kit.CanJump);
             Assert.AreEqual(0, kit.Hero.Gauge.Current);
 
-            // 재사용 대기는 돌진을 시작할 때부터 그대로 흐른다(줄거나 다시 시작하지 않는다).
-            Assert.AreEqual(TestDefinitions.ChargeCooldown - 0.1f, ChargeCooldownRemaining(kit), 1e-5f);
+            // 재사용 대기는 상자에 닿아 끝난 그 순간부터 전체를 센다.
+            Assert.AreEqual(TestDefinitions.ChargeCooldown, ChargeCooldownRemaining(kit));
 
             // 다음 Tick부터 움직이지 않고 더 부수지도 않는다.
-            kit.Tick(0.1f);
+            kit.Tick(0.25f);
             Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
             Assert.IsTrue(kit.CanJump);
             Assert.IsFalse(kit.Breaker.TryBreak(new Destructible(50), 0f));
-            Assert.AreEqual(TestDefinitions.ChargeCooldown - 0.2f, ChargeCooldownRemaining(kit), 1e-5f);
+            Assert.AreEqual(TestDefinitions.ChargeCooldown - 0.25f, ChargeCooldownRemaining(kit));
         }
 
         [Test]
@@ -549,7 +570,7 @@ namespace Game.Core.Tests
         // ---- 벽 (임시 규칙) ----
 
         [Test]
-        public void Wall_HeadOn_EndsCharge_CooldownKeepsRunning()
+        public void Wall_HeadOn_EndsCharge_CooldownStartsFromThatMoment()
         {
             var kit = Kit();
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
@@ -559,11 +580,33 @@ namespace Game.Core.Tests
 
             Assert.IsFalse(kit.IsCharging);
             Assert.IsFalse(kit.CanJump);
-            Assert.AreEqual(TestDefinitions.ChargeCooldown - 0.1f, ChargeCooldownRemaining(kit), 1e-5f);
-            kit.Tick(0.1f);
+            Assert.AreEqual(TestDefinitions.ChargeCooldown, ChargeCooldownRemaining(kit));
+            kit.Tick(0.25f);
             Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
             Assert.IsTrue(kit.CanJump);
             Assert.IsFalse(kit.TryStopAtWall(new Vector3(0, 0, -1)));
+
+            // 막힌 순간부터 8초 뒤에 다시 쓸 수 있다.
+            kit.Tick(TestDefinitions.ChargeCooldown - 0.25f - 0.25f);
+            Assert.IsFalse(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.25f);
+            Assert.AreEqual(0f, ChargeCooldownRemaining(kit));
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+        }
+
+        [Test]
+        public void EmberDowned_DuringCharge_CooldownStartsFromThatMoment()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.25f);
+
+            Kill(emberUnit);
+
+            Assert.IsFalse(kit.IsCharging);
+            Assert.AreEqual(TestDefinitions.ChargeCooldown, ChargeCooldownRemaining(kit));
+            kit.Tick(0.5f);
+            Assert.AreEqual(TestDefinitions.ChargeCooldown - 0.5f, ChargeCooldownRemaining(kit));
         }
 
         [Test]

@@ -59,7 +59,7 @@ namespace Game.Core
         /// <summary>
         /// 뿔 들이받기가 닿은 파괴 가능한 물체를 부순다. 돌진 중이거나, 마지막 Tick에 돌진 이동이 있었으면(지속이 그 Tick에 끝나
         /// 남은 만큼 움직이는 마지막 이동 포함) 부술 수 있다. 바깥 계층은 ChargeStep만큼 옮기기 전에 앞을 살펴 TryBreak를 부른다.
-        /// 부수면 돌진이 바로 끝나고(재사용 대기는 시작할 때부터 그대로 흐른다) ChargeStep이 닿기까지의 거리로 줄어든다.
+        /// 부수면 돌진이 바로 끝나고(재사용 대기는 그 순간부터 센다) ChargeStep이 닿기까지의 거리로 줄어든다.
         /// 같은 Tick의 살핌에서 닿은 다른 물체도 부술 수 있고, ChargeStep은 그중 가장 가까운 거리로 줄어든다.
         /// </summary>
         public ChargeBreaker Breaker { get; }
@@ -188,7 +188,7 @@ namespace Game.Core
         /// Definition.ChargeWallStopAngle) 돌진을 바로 끝내고 true. 아니면 아무 일도 하지 않고 false.
         /// 이번 Tick의 ChargeStep은 그대로 둔다(벽 앞에서 막히는 것은 이동의 충돌이 한다). 다음 Tick부터 움직이지 않는다.
         /// 적·아군 유닛, 파괴 가능한 물체, 올라설 수 있는 턱은 넘기지 않는다(바깥 계층이 뺀다).
-        /// 재사용 대기는 시작할 때부터 그대로 흐른다.
+        /// 재사용 대기는 돌진이 끝난 그 순간부터 센다.
         /// </summary>
         public bool TryStopAtWall(Vector3 surfaceNormal)
         {
@@ -284,7 +284,7 @@ namespace Game.Core
         }
 
         // 폭주 효과를 되돌린다. 지속이 끝나 Ended에서 불리거나, 엠버가 쓰러지거나 빠져 Unit이 효과를 끝낼 때 한 번만 불린다.
-        // 쓰러져 끝난 경우 궁극기도 끝낸다(Ended). 재사용 대기는 그대로 흐르고 게이지는 건드리지 않는다.
+        // 쓰러져 끝난 경우 궁극기도 끝낸다(Ended). 재사용 대기는 그 순간부터 세고 게이지는 건드리지 않는다.
         private void EndFrenzy()
         {
             frenzyEffect = null;

@@ -7,7 +7,7 @@ namespace Game.Core
     /// </summary>
     public sealed class AbilityDefinition
     {
-        /// <summary>재사용 대기, 초. 쓰는 순간부터 센다. 0 이상.</summary>
+        /// <summary>재사용 대기, 초. 효과가 끝난 순간부터 센다(지속 시간이 0이면 쓰는 순간부터). 0 이상.</summary>
         public float Cooldown { get; }
 
         /// <summary>지속 시간, 초. 0이면 쓰는 순간 시작하고 바로 끝난다. 0 이상.</summary>
