@@ -9,7 +9,8 @@ namespace Game.Runtime
     /// <summary>
     /// 플레이어 무기. UnitLink가 연결되면 그 유닛의 Attack을 만들고, Fire·Reload 입력으로 쏘고 재장전한다.
     /// 스킬이 있는 캐릭터는 스킬 묶음이 가진 Attack(Hero.Attack)을 SetAttack으로 넘겨 그걸 쓴다. 그래야 스킬 배율이 실제 사격에 걸린다.
-    /// 쏠 수 있는지와 피해량은 코어의 Attack이 정하고, 여기서는 화면 중앙 레이캐스트로 누구를 맞혔는지만 정한다.
+    /// 쏠 수 있는지, 탄 퍼짐의 크기, 피해량은 코어의 Attack이 정하고, 여기서는 화면 중앙에서 그 퍼짐 안으로 흩뜨린 레이캐스트로
+    /// 누구를 어느 부위(머리 판정 HeadHitbox)에 맞혔는지만 정한다.
     /// 시간: 이 컴포넌트의 Update가 지금 Attack의 Tick을 부르는 유일한 곳이다. 다른 곳에서 같은 Attack을 Tick하지 않는다.
     /// 이동 드라이버(실행 순서 0)가 몸을 옮긴 뒤에 조준하도록 늦게 돈다.
     /// </summary>
@@ -177,24 +178,13 @@ namespace Game.Runtime
                 return;
             }
 
-            var ray = viewCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            var center = viewCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            var direction = SpreadDirection(center.direction, viewCamera.transform.up, attack.LastShotSpread,
+                UnityEngine.Random.value, UnityEngine.Random.value);
+            var ray = new Ray(center.origin, direction);
             var count = Physics.RaycastNonAlloc(ray, hitBuffer, rayLength, hitLayers, QueryTriggerInteraction.Ignore);
 
-            // 결과는 거리순이 아니다. 자기 몸(CharacterController 등)을 뺀 가장 가까운 것을 고른다.
-            var nearest = -1;
-            for (var i = 0; i < count; i++)
-            {
-                if (hitBuffer[i].collider.transform.IsChildOf(transform))
-                {
-                    continue;
-                }
-
-                if (nearest < 0 || hitBuffer[i].distance < hitBuffer[nearest].distance)
-                {
-                    nearest = i;
-                }
-            }
-
+            var nearest = FindNearest(hitBuffer, count, transform);
             if (nearest < 0)
             {
                 Shot?.Invoke(this, new PlayerShot(ray.origin, ray.direction, null, null, 0f, null));
@@ -203,12 +193,79 @@ namespace Game.Runtime
 
             var hit = hitBuffer[nearest];
             AttackHitResult? result = null;
+            var zone = HitZone.Body;
             if (UnitLink.TryGetDamageable(hit.collider, out var damageable))
             {
-                result = attack.ApplyHit(damageable, hit.distance);
+                zone = ResolveZone(ray, hit.collider, hit.distance);
+                result = attack.ApplyHit(damageable, hit.distance, zone);
             }
 
-            Shot?.Invoke(this, new PlayerShot(ray.origin, ray.direction, hit.point, hit.collider, hit.distance, result));
+            Shot?.Invoke(this, new PlayerShot(ray.origin, ray.direction, hit.point, hit.collider, hit.distance, result,
+                zone));
+        }
+
+        /// <summary>
+        /// forward(길이 1)에서 spreadDegrees 안으로 흩뜨린 방향(길이 1). spreadDegrees가 0 이하면 forward 그대로다.
+        /// u, v는 0~1 난수. 벗어난 각도는 spreadDegrees × √u라 퍼짐 원 안에 고르게 흩어지고, v는 어느 쪽으로 벗어날지(0~360도)다.
+        /// up은 forward와 나란하지 않은 아무 방향(카메라 위쪽).
+        /// </summary>
+        internal static Vector3 SpreadDirection(Vector3 forward, Vector3 up, float spreadDegrees, float u, float v)
+        {
+            if (!(spreadDegrees > 0f))
+            {
+                return forward;
+            }
+
+            var axis = Vector3.Cross(forward, up);
+            if (axis.sqrMagnitude < 1e-8f)
+            {
+                axis = Vector3.Cross(forward, Vector3.right);
+            }
+
+            var tilted = Quaternion.AngleAxis(spreadDegrees * Mathf.Sqrt(Mathf.Clamp01(u)), axis.normalized) * forward;
+            return (Quaternion.AngleAxis(Mathf.Clamp01(v) * 360f, forward) * tilted).normalized;
+        }
+
+        /// <summary>
+        /// 레이캐스트 결과에서 자기(owner와 자식)의 콜라이더를 뺀 가장 가까운 것의 번호. 없으면 -1. 결과는 거리순이 아니다.
+        /// </summary>
+        internal static int FindNearest(RaycastHit[] hits, int count, Transform owner)
+        {
+            var nearest = -1;
+            for (var i = 0; i < count; i++)
+            {
+                if (hits[i].collider.transform.IsChildOf(owner))
+                {
+                    continue;
+                }
+
+                if (nearest < 0 || hits[i].distance < hits[nearest].distance)
+                {
+                    nearest = i;
+                }
+            }
+
+            return nearest;
+        }
+
+        /// <summary>
+        /// 레이가 맞힌 콜라이더(hitCollider, 거리 hitDistance)가 유닛(UnitLink)의 것일 때, 그 유닛의 어느 부위를 맞혔는지.
+        /// 같은 레이가 그 유닛의 머리 구(HeadHitbox)를 지나면 Head, 아니면 Body. 유닛이 아니면(거점, 상자 등) Body.
+        /// 머리 구는 몸 콜라이더 안에 두므로 머리를 지나는 레이는 늘 몸에 먼저 맞는다. 그래서 몸에 들어간 곳에서
+        /// 머리 지름만큼 더 간 곳까지만 본다(몸을 지나 뒤에 있는 다른 것의 머리는 보지 않는다).
+        /// 머리 구는 쏘는 순간의 transform으로 계산하므로 같은 프레임에 움직인 적도 지금 자리로 판정한다.
+        /// </summary>
+        internal static HitZone ResolveZone(Ray ray, Collider hitCollider, float hitDistance)
+        {
+            if (hitCollider == null)
+            {
+                return HitZone.Body;
+            }
+
+            var owner = hitCollider.GetComponentInParent<UnitLink>();
+            // 맞힌 몸에서 이만큼 더 들어간 곳까지 머리를 본다. 몸 안의 머리라면 몸 표면 뒤 몸 지름 안에 있다.
+            var reach = hitDistance + hitCollider.bounds.size.magnitude;
+            return HeadHitbox.RayHitsHeadOf(owner, ray, reach) ? HitZone.Head : HitZone.Body;
         }
 
         private void OnLinkBound(UnitLink boundLink)

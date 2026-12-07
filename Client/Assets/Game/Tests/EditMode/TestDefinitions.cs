@@ -51,6 +51,28 @@ namespace Game.Core.Tests
                 RifleReloadTime);
         }
 
+        public const float RifleSpreadPerShot = 0.15f;
+        public const float RifleMaxSpread = 1.5f;
+        public const float RifleSpreadRecoveryDelay = 0.3f;
+        public const float RifleSpreadRecoveryRate = 3f;
+        public const float RifleHeadshotMultiplier = 1.5f;
+        public const float RifleFalloffStart = 30f;
+        public const float RifleFalloffEnd = 60f;
+        public const float RifleFalloffMin = 0.5f;
+
+        /// <summary>
+        /// 탄 퍼짐, 머리 피해, 거리별 피해 감소까지 넣은 엠버 돌격소총(#99 임시 값, 데이터 에셋 EmberRifle과 같다).
+        /// range를 바꾸면 사거리만 바뀐다(거리 감소의 60m 뒤를 보려고).
+        /// </summary>
+        public static AttackDefinition RifleWithModifiers(float range = RifleRange, int damage = RifleDamage)
+        {
+            return new AttackDefinition(damage, RifleFireInterval, range, RifleMagazineSize, RifleReloadTime,
+                new AttackSpread(RifleSpreadPerShot, RifleMaxSpread, RifleSpreadRecoveryDelay,
+                    RifleSpreadRecoveryRate),
+                RifleHeadshotMultiplier,
+                new DamageFalloff(RifleFalloffStart, RifleFalloffEnd, RifleFalloffMin));
+        }
+
         public const int AxeDamage = 25;
         public const float AxeFireInterval = 1f;
         public const float AxeRange = 2f;
