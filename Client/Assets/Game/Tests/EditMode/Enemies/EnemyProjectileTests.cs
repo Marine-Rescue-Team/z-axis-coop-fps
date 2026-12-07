@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Game.Core;
 using Game.Pooling;
 using Game.Runtime;
@@ -15,6 +16,11 @@ namespace Game.Enemies.Tests
         private const float FlightTime = 0.8f;
         private static readonly Vector3 Origin = new Vector3(100000f, 0f, 100000f);
         private static readonly Vector3 Impact = Origin + Vector3.forward * 12f;
+        // Knockback.Step은 Game.Runtime의 internal이라 리플렉션으로 한 스텝 돌리고, 모터에 넘긴 변위만 확인한다.
+        private static readonly MethodInfo KnockbackStep = typeof(Knockback)
+            .GetMethod("Step", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo PendingDisplacement = typeof(UnitMotorDriver)
+            .GetField("pendingDisplacement", BindingFlags.Instance | BindingFlags.NonPublic);
         private readonly List<GameObject> created = new List<GameObject>();
         private GameObject projectilePrefab;
         private UnitRegistry registry;
@@ -344,6 +350,47 @@ namespace Game.Enemies.Tests
             Assert.That(UnitLink.TryFind(nextPlayer, out var nextLink), Is.True);
             Assert.That(nextLink.GetComponent<Knockback>(), Is.Not.Null);
             Assert.That(projectile.gameObject.activeSelf, Is.False);
+        }
+
+        [TestCase(0f, 0f, 1.5f)]
+        [TestCase(1f, 1.5f, 0f)]
+        public void Explode_PushesOutwardOrAlongThrowDirectionAtCenter(float offsetX, float pushX, float pushZ)
+        {
+            var player = CreateTarget(Team.Player, Impact + Vector3.right * offsetX, withMotor: true);
+            var projectile = Launch(FlightTime);
+
+            projectile.Explode(new IDamageable[] { player });
+
+            Assert.That(UnitLink.TryFind(player, out var link), Is.True);
+            var knockback = link.GetComponent<Knockback>();
+            Assert.That(knockback, Is.Not.Null);
+            KnockbackStep.Invoke(knockback, new object[] { 0.2f });
+            var displacement = (Vector3)PendingDisplacement.GetValue(link.GetComponent<UnitMotorDriver>());
+            Assert.That(Vector3.Distance(displacement, new Vector3(pushX, 0f, pushZ)), Is.LessThan(1e-5f));
+        }
+
+        // 기획 미정: 투척물과 범위 공격으로 파괴 가능한 상자가 부서지는지는 기획서에 아직 없다. 이 테스트는 지금 동작을 적어 둔다.
+        // 지금은 상자(DestructibleLink, Team.Environment)도 UnitLink.TryGetDamageable에 잡혀 적의 폭발 피해를 받고,
+        // 유닛이 아니라 넉백 대상에는 들지 않는다.
+        [Test]
+        public void Step_CrateInBlastRadius_TakesDamageButIsNotKnockedBack_CurrentBehaviorUndecidedInDesign()
+        {
+            var crate = CreateObject("Crate", Impact + Vector3.left);
+            crate.AddComponent<BoxCollider>();
+            var crateLink = crate.AddComponent<DestructibleLink>();
+            crateLink.ResetNew();
+            var crateHealth = crateLink.Destructible.CurrentHealth;
+            var player = CreateTarget(Team.Player, Impact, withMotor: true);
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(crateLink.Destructible.CurrentHealth, Is.EqualTo(crateHealth - Damage));
+            Assert.That(crate.GetComponent<Knockback>(), Is.Null);
+            Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth - Damage));
+            Assert.That(UnitLink.TryFind(player, out var playerLink), Is.True);
+            Assert.That(playerLink.GetComponent<Knockback>(), Is.Not.Null);
         }
 
         [TestCase(1)]

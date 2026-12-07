@@ -102,6 +102,7 @@ GameObject:
   - component: {fileID: 4207223587925305045}
   - component: {fileID: 1793336739515794355}
   - component: {fileID: 8881767401869785559}
+  - component: {fileID: 6668166349077345447}
   - component: {fileID: 8631105224377118632}
   - component: {fileID: 4480294709448670047}
   - component: {fileID: 4391846950417004753}
@@ -167,6 +168,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.UnitMotorDriver
   definition: {fileID: 11400000, guid: 83e043698eaff9f438232bd602069f49, type: 2}
   groundSnapDistance: 0.1
+  crouchHeight: 1.2
 --- !u!114 &8881767401869785559
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -179,6 +181,24 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4b66825024cf6b94e93c42c6286949ea, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.UnitLink
+--- !u!114 &6668166349077345447
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8160684096104716791}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e67f6f83fb7deb94d93849ef7028c761, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.UnitFeedback
+  anchor: {fileID: 0}
+  offset: {x: 0, y: 3.1, z: 0}
+  damagedPrefab: {fileID: 8212032938859744401, guid: 3035d61c9f44a594798ca17f6669123f, type: 3}
+  downedPrefab: {fileID: 9221034503109033170, guid: 68514c07adfd59b40a65dbc2fa81038a, type: 3}
+  revivedPrefab: {fileID: 16179331256760087, guid: 3b6b9b6688d62ad40b30582adfd85b8c, type: 3}
+  invinciblePrefab: {fileID: 9128606555129962922, guid: 8293028109ca4e449b72c1ec961a7dc6, type: 3}
 --- !u!114 &8631105224377118632
 MonoBehaviour:
   m_ObjectHideFlags: 0

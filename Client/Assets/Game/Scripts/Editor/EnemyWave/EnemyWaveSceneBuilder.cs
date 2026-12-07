@@ -190,7 +190,8 @@ namespace Game.EnemyWave.Editor
             });
             var attack = WriteAsset<AttackDefinitionAsset>(LankyAttackPath, data =>
             {
-                data.FindProperty("damage").intValue = 10;
+                // 기획서 v0.9.1: 거점 피해 15. 플레이어 피해는 따로 정해지지 않아 같은 폭발 피해를 쓴다.
+                data.FindProperty("damage").intValue = 15;
                 data.FindProperty("fireInterval").floatValue = 2.5f;
                 data.FindProperty("range").floatValue = 16f;
                 data.FindProperty("magazineSize").intValue = 0;

@@ -1,11 +1,14 @@
 using System.Collections.Generic;
 using Game.Core;
-using Game.Runtime;
 using UnityEngine;
 
-namespace Game.Enemies
+namespace Game.Runtime
 {
-    /// <summary>폭발로 밀려나는 수평 이동을 UnitMotorDriver에 나눠 넣는다.</summary>
+    /// <summary>
+    /// 유닛을 정한 시간 동안 정한 수평 변위만큼 밀어낸다. 편(Team)과 상관없이 누구든 부를 수 있다(폭발 넉백, 돌진 밀어내기 등).
+    /// 밀 유닛에 연결된 오브젝트(UnitLink)에 이 컴포넌트를 붙이고, 같은 오브젝트의 UnitMotorDriver에 매 스텝 나눠 넣는다.
+    /// 시간은 Update(Time.deltaTime)로 흐르고, 넣은 이동이 같은 프레임에 반영되도록 UnitMotorDriver(기본 순서 0)보다 먼저 돈다.
+    /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(-10)]
     public sealed class Knockback : MonoBehaviour
@@ -22,29 +25,29 @@ namespace Game.Enemies
         private UnitMotorDriver motor;
 
         /// <summary>
-        /// 연결된 살아 있는 유닛을 수평으로 민다. 지속 시간이 0이어도 다음 스텝에 유닛을 확인한 뒤 한 번에 넘긴다.
-        /// 쓰러지거나 유닛이 바뀌면 남은 넉백을 버린다. 이동 드라이버가 아직 소비하지 않은 한 스텝분은 남을 수 있다.
+        /// 살아 있는 유닛을 duration초 동안 displacement(m)만큼 민다. displacement의 Y는 버린다. 밀기 시작하면 true.
+        /// 유닛이 없거나 살아 있지 않거나, 연결된 오브젝트(UnitLink)나 그 오브젝트의 UnitMotorDriver가 없거나,
+        /// 수평 변위가 0이거나 유한하지 않거나, duration이 음수·NaN·무한대이면 밀지 않고 false.
+        /// 지속 시간이 0이어도 다음 스텝에 유닛을 확인한 뒤 한 번에 넘긴다. 여러 번 부르면 각각의 밀어내기가 겹쳐 더해진다.
+        /// 쓰러지거나 유닛이 바뀌면 남은 밀어내기를 버린다. 이동 드라이버가 아직 소비하지 않은 한 스텝분은 남을 수 있다.
         /// </summary>
-        public static void Apply(Unit unit, Vector3 direction, float distance, float duration)
+        public static bool Apply(Unit unit, Vector3 displacement, float duration)
         {
             if (unit == null || unit.IsRemoved || unit.State != UnitLifeState.Alive
-                || !(distance > 0f) || float.IsInfinity(distance) || !(duration >= 0f) || float.IsInfinity(duration))
+                || !(duration >= 0f) || float.IsInfinity(duration))
             {
-                return;
+                return false;
             }
 
-            direction.y = 0f;
-            var sqr = direction.sqrMagnitude;
-            if (!(sqr > 0f) || float.IsInfinity(sqr))
+            displacement.y = 0f;
+            if (!IsFinite(displacement.x) || !IsFinite(displacement.z) || displacement == Vector3.zero)
             {
-                return;
+                return false;
             }
 
-            direction = direction.normalized;
-            if (direction == Vector3.zero || !UnitLink.TryFind(unit, out var link)
-                || !link.TryGetComponent<UnitMotorDriver>(out var motor))
+            if (!UnitLink.TryFind(unit, out var link) || !link.TryGetComponent<UnitMotorDriver>(out var motor))
             {
-                return;
+                return false;
             }
 
             if (!link.TryGetComponent<Knockback>(out var knockback))
@@ -52,7 +55,8 @@ namespace Game.Enemies
                 knockback = link.gameObject.AddComponent<Knockback>();
             }
 
-            knockback.AddPush(unit, link, motor, direction * distance, duration);
+            knockback.AddPush(unit, link, motor, displacement, duration);
+            return true;
         }
 
         private void AddPush(Unit target, UnitLink targetLink, UnitMotorDriver targetMotor, Vector3 displacement,
@@ -149,5 +153,7 @@ namespace Game.Enemies
             link = null;
             motor = null;
         }
+
+        private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
     }
 }

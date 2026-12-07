@@ -26,3 +26,4 @@ MonoBehaviour:
   gravity: 20
   jumpSpeed: 0
   maxFallSpeed: 30
+  crouchSpeedMultiplier: 0.5

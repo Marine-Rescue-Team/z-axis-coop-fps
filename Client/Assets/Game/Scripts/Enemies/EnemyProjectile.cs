@@ -179,8 +179,9 @@ namespace Game.Enemies
                         foreach (var unit in blastHits)
                         {
                             var direction = EnemyNavigator.HorizontalDirection(blastPoint, unit.Position.ToUnity());
-                            Knockback.Apply(unit, direction == Vector3.zero ? throwDirection : direction,
-                                blastSettings.KnockbackDistance, blastSettings.KnockbackDuration);
+                            var pushDirection = direction == Vector3.zero ? throwDirection : direction;
+                            Knockback.Apply(unit, pushDirection * blastSettings.KnockbackDistance,
+                                blastSettings.KnockbackDuration);
                         }
                     }
                 }

@@ -1,12 +1,10 @@
 using System.Collections.Generic;
 using System.Reflection;
 using Game.Core;
-using Game.Pooling;
-using Game.Runtime;
 using NUnit.Framework;
 using UnityEngine;
 
-namespace Game.Enemies.Tests
+namespace Game.Runtime.Tests
 {
     public class KnockbackTests
     {
@@ -49,10 +47,23 @@ namespace Game.Enemies.Tests
             created.Clear();
         }
 
-        [Test]
-        public void Step_SplitsHorizontalDisplacementAndStopsAfterTotalDistance()
+        [TestCase(Team.Player)]
+        [TestCase(Team.Enemy)]
+        public void Apply_PushesUnitOfAnyTeam(Team team)
         {
-            Knockback.Apply(unit, new Vector3(2f, 5f, 0f), 1.5f, 0.2f);
+            var target = CreateUnit(team, TargetPosition);
+            link.Bind(target);
+
+            Assert.That(Knockback.Apply(target, Vector3.left * 2f, 0.2f), Is.True);
+            motor.GetComponent<Knockback>().Step(0.2f);
+
+            AssertDisplacement(Vector3.left * 2f);
+        }
+
+        [Test]
+        public void Step_SplitsHorizontalDisplacementAndStopsAfterTotalDisplacement()
+        {
+            Assert.That(Knockback.Apply(unit, new Vector3(1.5f, 5f, 0f), 0.2f), Is.True);
             var knockback = motor.GetComponent<Knockback>();
             Assert.That(knockback, Is.Not.Null);
             AssertDisplacement(Vector3.zero);
@@ -71,7 +82,7 @@ namespace Game.Enemies.Tests
         [Test]
         public void Step_WithZeroDuration_AddsAllDisplacementAtFirstStep()
         {
-            Knockback.Apply(unit, Vector3.back, 1.5f, 0f);
+            Assert.That(Knockback.Apply(unit, Vector3.back * 1.5f, 0f), Is.True);
             var knockback = motor.GetComponent<Knockback>();
             AssertDisplacement(Vector3.zero);
 
@@ -86,7 +97,7 @@ namespace Game.Enemies.Tests
         [TestCase(0.2f)]
         public void Step_WhenUnitIsReplacedBeforeFirstStep_DoesNotPushNewUnit(float duration)
         {
-            Knockback.Apply(unit, Vector3.forward, 1.5f, duration);
+            Knockback.Apply(unit, Vector3.forward * 1.5f, duration);
             var knockback = motor.GetComponent<Knockback>();
             link.Bind(CreateUnit(Team.Player, TargetPosition));
 
@@ -99,7 +110,7 @@ namespace Game.Enemies.Tests
         [TestCase(true)]
         public void Step_WhenUnitIsReplacedOrRemoved_DiscardsRemainingDisplacement(bool remove)
         {
-            Knockback.Apply(unit, Vector3.forward, 1.5f, 0.2f);
+            Knockback.Apply(unit, Vector3.forward * 1.5f, 0.2f);
             var knockback = motor.GetComponent<Knockback>();
             knockback.Step(0.1f);
             AssertDisplacement(Vector3.forward * 0.75f);
@@ -124,17 +135,29 @@ namespace Game.Enemies.Tests
         {
             unit.TakeDamage(new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
 
-            Knockback.Apply(unit, Vector3.forward, 1.5f, 0.2f);
+            Assert.That(Knockback.Apply(unit, Vector3.forward * 1.5f, 0.2f), Is.False);
 
             Assert.That(motor.GetComponent<Knockback>(), Is.Null);
             AssertDisplacement(Vector3.zero);
+        }
+
+        [Test]
+        public void Apply_WithoutMotor_ReturnsFalse()
+        {
+            var other = CreateUnit(Team.Enemy, TargetPosition);
+            var otherObject = CreateObject("No Motor", TargetPosition);
+            otherObject.AddComponent<UnitLink>().Bind(other);
+
+            Assert.That(Knockback.Apply(other, Vector3.forward * 1.5f, 0.2f), Is.False);
+            Assert.That(otherObject.GetComponent<Knockback>(), Is.Null);
+            otherObject.GetComponent<UnitLink>().Unbind();
         }
 
         [TestCase(false)]
         [TestCase(true)]
         public void Step_WhenUnitIsDownedAndRevived_DoesNotResumePush(bool reviveDuringDamage)
         {
-            Knockback.Apply(unit, Vector3.forward, 1.5f, 0.2f);
+            Knockback.Apply(unit, Vector3.forward * 1.5f, 0.2f);
             var knockback = motor.GetComponent<Knockback>();
             knockback.Step(0.1f);
             AssertDisplacement(Vector3.forward * 0.75f);
@@ -160,12 +183,25 @@ namespace Game.Enemies.Tests
             Assert.That(KnockbackUnit.GetValue(knockback), Is.Null);
         }
 
+        [TestCase(float.NaN, 1f)]
+        [TestCase(float.PositiveInfinity, 1f)]
+        [TestCase(1f, float.NegativeInfinity)]
+        [TestCase(0f, 0f)]
+        public void Apply_WithInvalidOrZeroHorizontalDisplacement_IgnoresPush(float x, float z)
+        {
+            // Y만 있는 변위도 수평으로는 0이다.
+            Assert.That(Knockback.Apply(unit, new Vector3(x, 3f, z), 0f), Is.False);
+
+            Assert.That(motor.GetComponent<Knockback>(), Is.Null);
+            AssertDisplacement(Vector3.zero);
+        }
+
+        [TestCase(-0.1f)]
         [TestCase(float.NaN)]
         [TestCase(float.PositiveInfinity)]
-        [TestCase(float.MaxValue)]
-        public void Apply_WithNonFiniteSquaredDirection_IgnoresPush(float x)
+        public void Apply_WithInvalidDuration_IgnoresPush(float duration)
         {
-            Knockback.Apply(unit, new Vector3(x, 0f, 1f), 1.5f, 0f);
+            Assert.That(Knockback.Apply(unit, Vector3.forward * 1.5f, duration), Is.False);
 
             Assert.That(motor.GetComponent<Knockback>(), Is.Null);
             AssertDisplacement(Vector3.zero);
@@ -174,10 +210,10 @@ namespace Game.Enemies.Tests
         [Test]
         public void Step_WithOverlappingPushes_AddsBothDisplacements()
         {
-            Knockback.Apply(unit, Vector3.right, 1.5f, 0.2f);
+            Knockback.Apply(unit, Vector3.right * 1.5f, 0.2f);
             var knockback = motor.GetComponent<Knockback>();
             knockback.Step(0.1f);
-            Knockback.Apply(unit, Vector3.forward, 2f, 0.4f);
+            Knockback.Apply(unit, Vector3.forward * 2f, 0.4f);
             knockback.Step(0.1f);
 
             AssertDisplacement(Vector3.right * 1.5f + Vector3.forward * 0.5f);
@@ -185,31 +221,6 @@ namespace Game.Enemies.Tests
             knockback.Step(0.5f);
 
             AssertDisplacement(Vector3.right * 1.5f + Vector3.forward * 2f);
-        }
-
-        [TestCase(0f, 0f, 1.5f)]
-        [TestCase(1f, 1.5f, 0f)]
-        public void Explosion_PushesOutwardOrAlongThrowDirectionAtCenter(float offsetX, float pushX, float pushZ)
-        {
-            var impact = TargetPosition + Vector3.left * offsetX;
-            var from = impact + Vector3.back * 12f;
-            var attack = new Attack(CreateUnit(Team.Enemy, from), new AttackDefinition(10, 2.5f, 16f, 0, 0f));
-            var settings = new RangedHarasserSettings(12f, 1.5f, 2f, 0.8f, 2f, 1.5f, 0.2f);
-            var pool = CreateObject("Pool", Vector3.zero).AddComponent<PoolService>();
-            var prefab = CreateObject("Projectile Prefab", from);
-            prefab.AddComponent<EnemyProjectile>();
-            var spawned = pool.Spawn(prefab, from, Quaternion.identity);
-            created.Add(spawned);
-            var projectile = spawned.GetComponent<EnemyProjectile>();
-            Assert.That(attack.TryFire(), Is.True);
-            projectile.Launch(attack, from, impact, settings.ProjectileFlightTime, settings, pool);
-
-            projectile.Explode(new IDamageable[] { unit });
-            var knockback = motor.GetComponent<Knockback>();
-            Assert.That(knockback, Is.Not.Null);
-            knockback.Step(0.2f);
-
-            AssertDisplacement(new Vector3(pushX, 0f, pushZ));
         }
 
         private void AssertDisplacement(Vector3 expected)
