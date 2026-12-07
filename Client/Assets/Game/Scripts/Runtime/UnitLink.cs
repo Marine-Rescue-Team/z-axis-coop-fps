@@ -17,6 +17,8 @@ namespace Game.Runtime
     /// 쓰러진 적의 몸: 연결된 유닛이 쓰러진 적이면 몸 콜라이더를 판정에서 뺀다(규칙은 DownedBodyColliders 한 곳).
     /// 되살아나거나 제거되지 않은 채 연결이 풀리면(Unbind, 다른 유닛 Bind, 파괴) 되돌린다. 이미 쓰러진 유닛을 Bind하면 바로 뺀다.
     /// 적이 Removed 돼 연결이 풀리면(쓰러진 뒤든 살아 있을 때든) 뺀 채로 둔다. 오브젝트가 남아도 시체가 막지 않게 하기 위해서다.
+    /// 풀 때 유닛의 상태(IsRemoved)로 정하므로, Removed를 먼저 듣는 쪽(예: UnitRegistry.UnitRemoved)이 그 안에서 Unbind해도 같다.
+    /// 지금 연결된 유닛이 아닌 유닛의 Downed·Revived(연결을 바꾼 뒤 남은 이벤트)는 무시한다.
     /// 그 오브젝트에 새 유닛을 Bind하면 새 유닛의 상태에 맞춘다.
     /// 적은 모두 UnitLink를 달므로 따로 붙이지 않아도 적용된다.
     /// </para>
@@ -82,14 +84,11 @@ namespace Game.Runtime
             Bound?.Invoke(this);
         }
 
-        /// <summary>연결을 푼다. 연결돼 있지 않으면 아무 일도 하지 않는다. 쓰러진 적의 몸을 빼 두었다면 되돌린다.</summary>
+        /// <summary>
+        /// 연결을 푼다. 연결돼 있지 않으면 아무 일도 하지 않는다. 쓰러진 적의 몸을 빼 두었다면 되돌린다.
+        /// 다만 이미 제거된 적(Removed 처리 중에 부른 경우)의 몸은 뺀 채로 둔다.
+        /// </summary>
         public void Unbind()
-        {
-            Release(false);
-        }
-
-        // 연결을 푼다. byRemoval이면 유닛이 Removed 돼 풀리는 것이라, 제거된 적의 몸은 뺀 채로 둔다.
-        private void Release(bool byRemoval)
         {
             var unit = Unit;
             if (unit == null)
@@ -107,7 +106,8 @@ namespace Game.Runtime
             }
 
             Unit = null;
-            downedBody.Refresh(this, byRemoval ? unit : null);
+            // 제거된 유닛이면 그 유닛을 넘겨 뺀 채로 두고, 아니면 null을 넘겨 되돌린다. 누가 Unbind를 불렀는지가 아니라 유닛 상태로 정한다.
+            downedBody.Refresh(this, unit.IsRemoved ? unit : null);
             Unbound?.Invoke(this);
         }
 
@@ -186,16 +186,28 @@ namespace Game.Runtime
 
         private void OnUnitRemoved(Unit unit)
         {
-            Release(true);
+            Unbind();
         }
 
+        // Downed·Revived는 지금 연결된 유닛의 것만 받는다. 앞서 듣는 쪽이 그 안에서 연결을 바꾸면(제거 후 새 유닛 Bind 등)
+        // 아직 돌고 있는 이전 유닛의 이벤트가 여기 오는데, 그걸로 새 유닛의 몸을 빼거나 오브젝트를 옮기면 안 된다.
         private void OnUnitDowned(Unit unit)
         {
+            if (!ReferenceEquals(unit, Unit))
+            {
+                return;
+            }
+
             downedBody.Refresh(this, unit);
         }
 
         private void OnUnitRevived(Unit unit)
         {
+            if (!ReferenceEquals(unit, Unit))
+            {
+                return;
+            }
+
             // 쓰러진 적이면 몸 콜라이더(CharacterController 포함)가 꺼져 있어 아래는 위치만 옮긴다. 옮긴 뒤에 몸을 되돌린다.
             // CharacterController가 켜져 있으면 transform을 직접 옮겨도 컨트롤러가 이전 위치로 되돌릴 수 있어 잠깐 끈다.
             var controller = GetComponent<CharacterController>();

@@ -246,6 +246,66 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void UnbindInsideRegistryUnitRemoved_RemovedEnemyStaysOff()
+        {
+            var link = CreateBody("Enemy", out var controller);
+            var childCollider = AddChild(link, "Arm").AddComponent<BoxCollider>();
+            var unit = CreateUnit(Team.Enemy);
+            // UnitRegistry는 Create에서 unit.Removed를 먼저 들으므로 이 Unbind가 UnitLink의 Removed 처리보다 먼저 돈다.
+            registry.UnitRemoved += _ => link.Unbind();
+            link.Bind(unit);
+
+            unit.Remove();
+
+            Assert.That(link.Unit, Is.Null);
+            Assert.That(controller.enabled, Is.False);
+            Assert.That(childCollider.enabled, Is.False);
+        }
+
+        [Test]
+        public void StaleDownedOfReplacedUnit_DoesNotTurnOffNewUnit()
+        {
+            var link = CreateBody("Enemy", out var controller);
+            var first = CreateUnit(Team.Enemy);
+            var second = CreateUnit(Team.Enemy);
+            // UnitLink보다 먼저 듣는 쪽이 쓰러진 유닛을 제거하고 같은 몸에 새 유닛을 연결한다.
+            first.Downed += _ =>
+            {
+                first.Remove();
+                link.Bind(second);
+            };
+            link.Bind(first);
+
+            Down(first);
+
+            Assert.That(link.Unit, Is.SameAs(second));
+            Assert.That(controller.enabled, Is.True);
+        }
+
+        [Test]
+        public void StaleRevivedOfReplacedUnit_DoesNotMoveOrTurnOffNewUnit()
+        {
+            var link = CreateBody("Enemy", out var controller);
+            link.transform.position = new Vector3(2f, 0f, 2f);
+            var first = CreateUnit(Team.Enemy);
+            var second = CreateUnit(Team.Enemy);
+            first.Revived += _ =>
+            {
+                first.Remove();
+                link.Bind(second);
+            };
+            link.Bind(first);
+            Down(first);
+            Assert.That(controller.enabled, Is.False);
+
+            first.Revive(new System.Numerics.Vector3(9f, 0f, 9f), first.MaxHealth);
+
+            Assert.That(link.Unit, Is.SameAs(second));
+            Assert.That(controller.enabled, Is.True);
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(2f, 0f, 2f)));
+        }
+
+        [Test]
         public void BindAlreadyDownedEnemy_TurnsOffImmediately_AndRevivedRestores()
         {
             var link = CreateBody("Enemy", out var controller);
