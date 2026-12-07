@@ -2,19 +2,38 @@ using System.Collections.Generic;
 using Game.MatchFlow;
 using Game.Pooling;
 using Game.Waves;
+using Unity.AI.Navigation;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace Game.Dev.EnemyWave
 {
-    /// <summary>개발 씬에서 웨이브와 풀 상태를 표시하고 Enter로 판을 다시 시작한다.</summary>
+    /// <summary>
+    /// 개발 씬에서 웨이브, 거점 체력, 풀 상태를 표시하고 Enter로 판을 다시 시작한다.
+    /// 구운 NavMesh를 커밋하지 않도록 시작할 때 NavMeshSurface를 굽는다.
+    /// </summary>
     public sealed class EnemyWaveBootstrap : MonoBehaviour
     {
         [SerializeField] private MatchRunner runner;
         [SerializeField] private WaveSpawner spawner;
         [SerializeField] private PoolService pool;
 
+        [Tooltip("시작할 때 구울 맵의 NavMeshSurface. 맵 지오메트리만 수집하도록 설정한다.")]
+        [SerializeField] private NavMeshSurface navMeshSurface;
+
         private readonly List<PoolStats> stats = new List<PoolStats>();
+
+        private void Awake()
+        {
+            if (navMeshSurface != null)
+            {
+                navMeshSurface.BuildNavMesh();
+            }
+            else
+            {
+                Debug.LogWarning("EnemyWaveBootstrap: NavMeshSurface가 비어 있어 적이 곧장 거점으로 간다.", this);
+            }
+        }
 
         private void Update()
         {
@@ -44,11 +63,15 @@ namespace Game.Dev.EnemyWave
             var waveRunner = spawner != null ? spawner.Runner : null;
             var duration = waveRunner?.Duration ?? 0f;
             var elapsed = Mathf.Min(waveRunner?.Elapsed ?? 0f, duration);
-            GUILayout.BeginArea(new Rect(10f, 10f, 390f, 190f), GUI.skin.box);
+            var gate = runner != null ? runner.Current?.Base : null;
+            GUILayout.BeginArea(new Rect(10f, 10f, 390f, 210f), GUI.skin.box);
             GUILayout.Label("Enter: restart");
             GUILayout.Label($"Elapsed: {elapsed:0.0} / {duration:0.0} s");
             GUILayout.Label($"Wave: {waveRunner?.CurrentWave ?? 0} / {waveRunner?.WaveCount ?? 0}");
             GUILayout.Label($"Alive enemies: {(spawner != null ? spawner.AliveEnemyCount : 0)}");
+            GUILayout.Label(gate != null
+                ? $"Base: {gate.CurrentDurability} / {gate.MaxDurability}{(gate.IsDestroyed ? " (destroyed)" : string.Empty)}"
+                : "Base: -");
             GUILayout.Label("Pool: active / inactive / peak / created");
             foreach (var row in stats)
             {

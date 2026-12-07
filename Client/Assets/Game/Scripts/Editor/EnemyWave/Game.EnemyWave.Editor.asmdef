@@ -8,7 +8,9 @@
         "Game.MatchFlow",
         "Game.Pooling",
         "Game.Waves",
-        "Game.Dev.EnemyWave"
+        "Game.Enemies",
+        "Game.Dev.EnemyWave",
+        "Unity.AI.Navigation"
     ],
     "includePlatforms": [
         "Editor"

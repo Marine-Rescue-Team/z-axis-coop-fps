@@ -3,10 +3,13 @@ using System.IO;
 using Game.Core;
 using Game.Data;
 using Game.Dev.EnemyWave;
+using Game.Enemies;
 using Game.MatchFlow;
 using Game.Pooling;
 using Game.Runtime;
+using Game.Runtime.Feedback;
 using Game.Waves;
+using Unity.AI.Navigation;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -15,16 +18,37 @@ using Object = UnityEngine.Object;
 
 namespace Game.EnemyWave.Editor
 {
-    /// <summary>#35 검증용 더미 적과 세 입구가 있는 개발 씬을 만든다.</summary>
+    /// <summary>
+    /// 배불뚝이 적(에셋, 프리팹)과 세 입구가 있는 개발 씬을 만든다. 여러 번 돌려도 같은 결과를 낸다.
+    /// NavMesh는 굽지 않는다. 씬의 부트스트랩이 플레이를 시작할 때 굽는다(구운 데이터를 커밋하지 않기 위해).
+    /// </summary>
     public static class EnemyWaveSceneBuilder
     {
         private const string GameFolder = "Assets/Game";
         private const string OutputFolder = GameFolder + "/Scenes/Dev/EnemyWave";
         private const string ScenePath = OutputFolder + "/EnemyWaveDev.unity";
-        private const string DummyPrefabPath = OutputFolder + "/DummyEnemy.prefab";
-        private const string DummyUnitPath = OutputFolder + "/DummyEnemyUnit.asset";
-        private const string EnemyTypePath = OutputFolder + "/DummyEnemyType.asset";
         private const string RoundPath = OutputFolder + "/EnemyWaveRound.asset";
+
+        private const string DataFolder = GameFolder + "/Data";
+        private const string EnemyDataFolder = DataFolder + "/Enemies";
+        private const string PrefabFolder = GameFolder + "/Prefabs";
+        private const string EnemyPrefabFolder = PrefabFolder + "/Enemies";
+        private const string PotbellyUnitPath = EnemyDataFolder + "/PotbellyUnit.asset";
+        private const string PotbellyAttackPath = EnemyDataFolder + "/PotbellyAttack.asset";
+        private const string PotbellyTypePath = EnemyDataFolder + "/PotbellyType.asset";
+        private const string PotbellyPrefabPath = EnemyPrefabFolder + "/Potbelly.prefab";
+
+        // #35의 임시 더미. 더 만들지 않고, 남아 있으면 지운다.
+        private static readonly string[] ObsoleteAssetPaths =
+        {
+            OutputFolder + "/DummyEnemy.prefab",
+            OutputFolder + "/DummyEnemyType.asset",
+            OutputFolder + "/DummyEnemyUnit.asset",
+        };
+
+        // 배불뚝이 몸: 가로로 넓은 캡슐. CharacterController와 보이는 모양을 같은 치수로 맞춘다.
+        private const float PotbellyRadius = 0.65f;
+        private const float PotbellyHeight = 1.9f;
 
         private const string EmberMatchFolder = GameFolder + "/Scenes/Dev/EmberMatch";
         private const string FloorMaterialPath = EmberMatchFolder + "/EmberMatch_Floor.mat";
@@ -33,6 +57,10 @@ namespace Game.EnemyWave.Editor
         private const string EnemyMaterialPath = EmberMatchFolder + "/EmberMatch_Target.mat";
         private const string EmberPrefabPath = GameFolder + "/Prefabs/EmberPlayer.prefab";
         private const string EmberUnitPath = GameFolder + "/Data/Heroes/Ember.asset";
+        private const string FeedbackPrefabFolder = PrefabFolder + "/Feedback";
+
+        // 피격·쓰러짐 표시가 뜨는 자리. 머리 위로 이만큼(m).
+        private const float FeedbackHeadClearance = 0.3f;
 
         [MenuItem("Game/Dev/Build Enemy Wave Scene")]
         public static void Build()
@@ -50,38 +78,36 @@ namespace Game.EnemyWave.Editor
 
             // 엠버 프리팹에 카메라와 AudioListener가 있으므로 빈 씬에서 시작한다.
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            var dummyUnit = WriteAsset<UnitDefinitionAsset>(DummyUnitPath, data =>
-            {
-                data.FindProperty("maxHealth").intValue = 100;
-                data.FindProperty("removeOnDowned").boolValue = true;
-                data.FindProperty("maxSpeed").floatValue = 0f;
-                data.FindProperty("jumpSpeed").floatValue = 0f;
-            });
-            var dummyPrefab = BuildDummyPrefab(dummyUnit, enemyMaterial);
-            var enemyType = WriteAsset<EnemyTypeAsset>(EnemyTypePath, data =>
-            {
-                data.FindProperty("id").stringValue = "dummy-enemy";
-                data.FindProperty("displayName").stringValue = "더미 적";
-                data.FindProperty("unit").objectReferenceValue = dummyUnit;
-                data.FindProperty("prefab").objectReferenceValue = dummyPrefab;
-            });
-            var round = BuildRound(enemyType);
+            EnsureFolder(DataFolder, "Enemies");
+            EnsureFolder(PrefabFolder, "Enemies");
+            var potbellyType = BuildPotbelly(enemyMaterial);
+            var round = BuildRound(potbellyType);
+            DeleteObsoleteAssets();
 
             var light = new GameObject("Directional Light").AddComponent<Light>();
             light.type = LightType.Directional;
             light.shadows = LightShadows.Soft;
             light.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
 
+            // NavMesh는 이 부모 아래의 맵 지오메트리만 굽는다. 플레이어와 적은 여기 넣지 않는다.
+            var level = new GameObject("Level");
+            var surface = level.AddComponent<NavMeshSurface>();
+            surface.collectObjects = CollectObjects.Children;
+            surface.useGeometry = UnityEngine.AI.NavMeshCollectGeometry.PhysicsColliders;
+
             PlacePrimitive(PrimitiveType.Cube, "Floor", new Vector3(0f, -0.5f, 0f),
-                new Vector3(46f, 1f, 36f), floorMaterial);
-            var gate = PlacePrimitive(PrimitiveType.Cube, "Base", new Vector3(-17f, 2f, 0f),
-                new Vector3(1f, 4f, 6f), gateMaterial).AddComponent<GateLink>();
+                new Vector3(46f, 1f, 36f), floorMaterial).transform.SetParent(level.transform, true);
+            var gateObject = PlacePrimitive(PrimitiveType.Cube, "Base", new Vector3(-17f, 2f, 0f),
+                new Vector3(1f, 4f, 6f), gateMaterial);
+            gateObject.transform.SetParent(level.transform, true);
+            var gate = gateObject.AddComponent<GateLink>();
             PlacePrimitive(PrimitiveType.Cube, "North Divider", new Vector3(10f, 1.5f, 5.5f),
-                new Vector3(13f, 3f, 1f), wallMaterial);
+                new Vector3(13f, 3f, 1f), wallMaterial).transform.SetParent(level.transform, true);
             PlacePrimitive(PrimitiveType.Cube, "South Divider", new Vector3(10f, 1.5f, -5.5f),
-                new Vector3(13f, 3f, 1f), wallMaterial);
+                new Vector3(13f, 3f, 1f), wallMaterial).transform.SetParent(level.transform, true);
             var entrances = BuildEntrances(enemyMaterial);
-            ConnectScene(scene, emberPrefab, emberUnit, gate, entrances, round);
+            ConnectScene(scene, emberPrefab, emberUnit, gate, gateObject.GetComponent<BoxCollider>(), surface,
+                entrances, round);
 
             AssetDatabase.SaveAssets();
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
@@ -90,32 +116,112 @@ namespace Game.EnemyWave.Editor
             }
         }
 
-        private static GameObject BuildDummyPrefab(UnitDefinitionAsset unit, Material material)
+        /// <summary>배불뚝이의 유닛·공격·적 종류 에셋과 프리팹을 만들거나 덮어쓴다. 적 종류 에셋을 돌려준다.</summary>
+        private static EnemyTypeAsset BuildPotbelly(Material material)
         {
-            var dummy = new GameObject("DummyEnemy");
+            var unit = WriteAsset<UnitDefinitionAsset>(PotbellyUnitPath, data =>
+            {
+                data.FindProperty("maxHealth").intValue = 100;
+                data.FindProperty("removeOnDowned").boolValue = true;
+                data.FindProperty("maxSpeed").floatValue = 3.5f;
+                data.FindProperty("jumpSpeed").floatValue = 0f;
+            });
+            var attack = WriteAsset<AttackDefinitionAsset>(PotbellyAttackPath, data =>
+            {
+                data.FindProperty("damage").intValue = 20;
+                data.FindProperty("fireInterval").floatValue = 2f;
+                data.FindProperty("range").floatValue = 1.6f;
+                data.FindProperty("magazineSize").intValue = 0;
+                data.FindProperty("reloadTime").floatValue = 0f;
+            });
+            var prefab = BuildPotbellyPrefab(unit, material);
+            return WriteAsset<EnemyTypeAsset>(PotbellyTypePath, data =>
+            {
+                data.FindProperty("id").stringValue = "potbelly";
+                data.FindProperty("displayName").stringValue = "심술궂은 배불뚝이";
+                data.FindProperty("unit").objectReferenceValue = unit;
+                data.FindProperty("prefab").objectReferenceValue = prefab;
+                data.FindProperty("attack").objectReferenceValue = attack;
+                data.FindProperty("gateArrivalDelay").floatValue = 1.5f;
+            });
+        }
+
+        /// <summary>
+        /// 적 프리팹에 피격·쓰러짐·부활·무적 표시(UnitFeedback)를 붙인다. UnitLink가 있는 맨 위 오브젝트에 붙여야 한다.
+        /// 표시 프리팹은 Prefabs/Feedback의 적용 임시 프리팹이다(Scripts/Runtime/Feedback/README_UnitFeedback.md).
+        /// </summary>
+        private static void AddUnitFeedback(GameObject root, float bodyHeight)
+        {
+            var feedback = new SerializedObject(root.AddComponent<UnitFeedback>());
+            feedback.FindProperty("offset").vector3Value = new Vector3(0f, bodyHeight + FeedbackHeadClearance, 0f);
+            feedback.FindProperty("damagedPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Enemy_Damaged");
+            feedback.FindProperty("downedPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Enemy_Downed");
+            feedback.FindProperty("revivedPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Enemy_Revived");
+            feedback.FindProperty("invinciblePrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Enemy_Invincible");
+            feedback.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static GameObject LoadFeedbackPrefab(string name)
+        {
+            var path = $"{FeedbackPrefabFolder}/{name}.prefab";
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            return prefab != null ? prefab : throw new InvalidOperationException($"표시 프리팹이 없다. {path}");
+        }
+
+        private static GameObject BuildPotbellyPrefab(UnitDefinitionAsset unit, Material material)
+        {
+            var root = new GameObject("Potbelly");
             try
             {
-                var bodyCenter = Vector3.up;
-                var controller = dummy.AddComponent<CharacterController>();
+                var bodyCenter = new Vector3(0f, PotbellyHeight * 0.5f, 0f);
+
+                // 플레이어 무기의 레이캐스트(트리거 제외)는 CharacterController도 맞히므로 피격 판정은 이것 하나로 한다.
+                var controller = root.AddComponent<CharacterController>();
                 controller.center = bodyCenter;
-                controller.height = 2f;
-                controller.radius = 0.4f;
-                var motor = new SerializedObject(dummy.AddComponent<UnitMotorDriver>());
+                controller.height = PotbellyHeight;
+                controller.radius = PotbellyRadius;
+                var motor = new SerializedObject(root.AddComponent<UnitMotorDriver>());
                 motor.FindProperty("definition").objectReferenceValue = unit;
                 motor.ApplyModifiedPropertiesWithoutUndo();
-                dummy.AddComponent<UnitLink>();
+                root.AddComponent<UnitLink>();
+                AddUnitFeedback(root, PotbellyHeight);
+                root.AddComponent<EnemyNavigator>();
+                root.AddComponent<EnemyBody>();
+                root.AddComponent<GateAttackerDriver>();
 
+                // 기본 캡슐은 반지름 0.5, 높이 2다. 치수를 CharacterController와 같게 늘린다.
                 var visual = PlacePrimitive(PrimitiveType.Capsule, "Visual", bodyCenter,
-                    new Vector3(0.8f, 1f, 0.8f), material);
+                    new Vector3(PotbellyRadius * 2f, PotbellyHeight * 0.5f, PotbellyRadius * 2f), material);
                 Object.DestroyImmediate(visual.GetComponent<Collider>());
-                visual.transform.SetParent(dummy.transform, false);
+                visual.transform.SetParent(root.transform, false);
 
-                var prefab = PrefabUtility.SaveAsPrefabAsset(dummy, DummyPrefabPath);
-                return prefab != null ? prefab : throw new InvalidOperationException($"프리팹을 저장하지 못했다. {DummyPrefabPath}");
+                var prefab = PrefabUtility.SaveAsPrefabAsset(root, PotbellyPrefabPath);
+                return prefab != null
+                    ? prefab
+                    : throw new InvalidOperationException($"프리팹을 저장하지 못했다. {PotbellyPrefabPath}");
             }
             finally
             {
-                Object.DestroyImmediate(dummy);
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        private static void DeleteObsoleteAssets()
+        {
+            foreach (var path in ObsoleteAssetPaths)
+            {
+                if (AssetDatabase.LoadMainAssetAtPath(path) != null && !AssetDatabase.DeleteAsset(path))
+                {
+                    throw new InvalidOperationException($"지난 임시 에셋을 지우지 못했다. {path}");
+                }
+            }
+        }
+
+        private static void EnsureFolder(string parent, string name)
+        {
+            if (!AssetDatabase.IsValidFolder($"{parent}/{name}"))
+            {
+                AssetDatabase.CreateFolder(parent, name);
             }
         }
 
@@ -179,11 +285,14 @@ namespace Game.EnemyWave.Editor
         }
 
         private static void ConnectScene(Scene scene, GameObject emberPrefab, UnitDefinitionAsset emberUnit,
-            GateLink gate, Transform[] entrances, RoundWavesAsset round)
+            GateLink gate, BoxCollider gateCollider, NavMeshSurface surface, Transform[] entrances,
+            RoundWavesAsset round)
         {
             var matchObject = new GameObject("Match");
             var runner = matchObject.AddComponent<MatchRunner>();
             var spawner = matchObject.AddComponent<WaveSpawner>();
+            var context = matchObject.AddComponent<EnemyContext>();
+            var initializer = matchObject.AddComponent<WaveEnemyInitializer>();
             var bootstrap = matchObject.AddComponent<EnemyWaveBootstrap>();
             var pool = new GameObject("Pool").AddComponent<PoolService>();
 
@@ -216,10 +325,22 @@ namespace Game.EnemyWave.Editor
 
             spawnerData.ApplyModifiedPropertiesWithoutUndo();
 
+            var contextData = new SerializedObject(context);
+            contextData.FindProperty("gate").objectReferenceValue = gate;
+            contextData.FindProperty("gateCollider").objectReferenceValue = gateCollider;
+            contextData.ApplyModifiedPropertiesWithoutUndo();
+
+            var initializerData = new SerializedObject(initializer);
+            initializerData.FindProperty("spawner").objectReferenceValue = spawner;
+            initializerData.FindProperty("runner").objectReferenceValue = runner;
+            initializerData.FindProperty("context").objectReferenceValue = context;
+            initializerData.ApplyModifiedPropertiesWithoutUndo();
+
             var bootData = new SerializedObject(bootstrap);
             bootData.FindProperty("runner").objectReferenceValue = runner;
             bootData.FindProperty("spawner").objectReferenceValue = spawner;
             bootData.FindProperty("pool").objectReferenceValue = pool;
+            bootData.FindProperty("navMeshSurface").objectReferenceValue = surface;
             bootData.ApplyModifiedPropertiesWithoutUndo();
         }
 

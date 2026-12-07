@@ -6,7 +6,8 @@
         "Game.MatchFlow",
         "Game.Pooling",
         "Game.Waves",
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "Unity.AI.Navigation"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
