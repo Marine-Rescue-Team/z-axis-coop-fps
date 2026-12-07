@@ -364,9 +364,19 @@ namespace Game.Enemies.Tests
             Assert.That(UnitLink.TryFind(player, out var link), Is.True);
             var knockback = link.GetComponent<Knockback>();
             Assert.That(knockback, Is.Not.Null);
-            KnockbackStep.Invoke(knockback, new object[] { 0.2f });
-            var displacement = (Vector3)PendingDisplacement.GetValue(link.GetComponent<UnitMotorDriver>());
-            Assert.That(Vector3.Distance(displacement, new Vector3(pushX, 0f, pushZ)), Is.LessThan(1e-5f));
+            Assert.That(KnockbackStep, Is.Not.Null);
+            Assert.That(PendingDisplacement, Is.Not.Null);
+            var motor = link.GetComponent<UnitMotorDriver>();
+            var push = new Vector3(pushX, 0f, pushZ);
+
+            // 넉백 시간(0.2초)이 전달됐다면 절반 시간에 절반 변위만 들어간다.
+            KnockbackStep.Invoke(knockback, new object[] { 0.1f });
+            var half = (Vector3)PendingDisplacement.GetValue(motor);
+            Assert.That(Vector3.Distance(half, push * 0.5f), Is.LessThan(1e-5f));
+
+            KnockbackStep.Invoke(knockback, new object[] { 0.1f });
+            var displacement = (Vector3)PendingDisplacement.GetValue(motor);
+            Assert.That(Vector3.Distance(displacement, push), Is.LessThan(1e-5f));
         }
 
         // 기획 미정: 투척물과 범위 공격으로 파괴 가능한 상자가 부서지는지는 기획서에 아직 없다. 이 테스트는 지금 동작을 적어 둔다.
@@ -387,10 +397,13 @@ namespace Game.Enemies.Tests
             projectile.Step(FlightTime);
 
             Assert.That(crateLink.Destructible.CurrentHealth, Is.EqualTo(crateHealth - Damage));
-            Assert.That(crate.GetComponent<Knockback>(), Is.Null);
+            Assert.That(crate.transform.position, Is.EqualTo(Impact + Vector3.left));
             Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth - Damage));
             Assert.That(UnitLink.TryFind(player, out var playerLink), Is.True);
-            Assert.That(playerLink.GetComponent<Knockback>(), Is.Not.Null);
+            // 넉백을 받은 것은 플레이어뿐이다.
+            var knockbacks = Object.FindObjectsByType<Knockback>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            Assert.That(knockbacks.Length, Is.EqualTo(1));
+            Assert.That(knockbacks[0].gameObject, Is.SameAs(playerLink.gameObject));
         }
 
         [TestCase(1)]

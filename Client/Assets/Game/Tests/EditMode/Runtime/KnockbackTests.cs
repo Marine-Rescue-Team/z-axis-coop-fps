@@ -186,13 +186,130 @@ namespace Game.Runtime.Tests
         [TestCase(float.NaN, 1f)]
         [TestCase(float.PositiveInfinity, 1f)]
         [TestCase(1f, float.NegativeInfinity)]
+        [TestCase(float.MaxValue, 1f)]
         [TestCase(0f, 0f)]
         public void Apply_WithInvalidOrZeroHorizontalDisplacement_IgnoresPush(float x, float z)
         {
-            // Y만 있는 변위도 수평으로는 0이다.
+            // Y만 있는 변위도 수평으로는 0이다. float.MaxValue는 성분은 유한해도 제곱 길이가 무한대다.
             Assert.That(Knockback.Apply(unit, new Vector3(x, 3f, z), 0f), Is.False);
 
             Assert.That(motor.GetComponent<Knockback>(), Is.Null);
+            AssertDisplacement(Vector3.zero);
+        }
+
+        [Test]
+        public void Apply_WithTinyNonZeroDisplacement_Pushes()
+        {
+            // Vector3의 근사 비교(==)로는 0으로 보이는 크기다.
+            var tiny = new Vector3(1e-6f, 0f, 0f);
+            Assert.That(tiny == Vector3.zero, Is.True);
+
+            Assert.That(Knockback.Apply(unit, tiny, 0f), Is.True);
+            motor.GetComponent<Knockback>().Step(0.05f);
+
+            var actual = (Vector3)PendingDisplacement.GetValue(motor);
+            Assert.That(actual.x, Is.EqualTo(1e-6f));
+        }
+
+        [Test]
+        public void Apply_WhenObjectIsInactive_ReturnsFalseAndLeavesNothing()
+        {
+            link.gameObject.SetActive(false);
+
+            Assert.That(Knockback.Apply(unit, Vector3.forward * 1.5f, 0.2f), Is.False);
+
+            Assert.That(motor.GetComponent<Knockback>(), Is.Null);
+            AssertNotSubscribed(null);
+        }
+
+        [Test]
+        public void Apply_WhenMotorIsDisabled_ReturnsFalseAndLeavesNothing()
+        {
+            motor.enabled = false;
+
+            Assert.That(Knockback.Apply(unit, Vector3.forward * 1.5f, 0.2f), Is.False);
+
+            Assert.That(motor.GetComponent<Knockback>(), Is.Null);
+            AssertNotSubscribed(null);
+        }
+
+        [Test]
+        public void Apply_WhenKnockbackIsDisabled_ReturnsFalseAndLeavesNothing()
+        {
+            var knockback = link.gameObject.AddComponent<Knockback>();
+            knockback.enabled = false;
+
+            Assert.That(Knockback.Apply(unit, Vector3.forward * 1.5f, 0.2f), Is.False);
+
+            Assert.That(KnockbackUnit.GetValue(knockback), Is.Null);
+            AssertNotSubscribed(knockback);
+            knockback.enabled = true;
+            knockback.Step(0.2f);
+            AssertDisplacement(Vector3.zero);
+        }
+
+        [Test]
+        public void Step_WhenMotorIsDisabledDuringPush_DiscardsRemainingDisplacement()
+        {
+            Knockback.Apply(unit, Vector3.forward * 1.5f, 0.2f);
+            var knockback = motor.GetComponent<Knockback>();
+            knockback.Step(0.1f);
+            AssertDisplacement(Vector3.forward * 0.75f);
+
+            motor.enabled = false;
+            knockback.Step(0.05f);
+
+            Assert.That(KnockbackUnit.GetValue(knockback), Is.Null);
+            AssertNotSubscribed(knockback);
+            motor.enabled = true;
+            knockback.Step(0.2f);
+            // 꺼진 동안 쌓이지 않았고, 켜진 뒤에도 남은 밀어내기가 들어오지 않는다.
+            AssertDisplacement(Vector3.forward * 0.75f);
+        }
+
+        [Test]
+        public void Remove_DuringPush_ClearsImmediately()
+        {
+            Knockback.Apply(unit, Vector3.forward * 1.5f, 0.2f);
+            var knockback = motor.GetComponent<Knockback>();
+            knockback.Step(0.1f);
+
+            unit.Remove();
+
+            Assert.That(KnockbackUnit.GetValue(knockback), Is.Null);
+            AssertNotSubscribed(knockback);
+        }
+
+        [Test]
+        public void Unbind_ThenRebindSameUnit_DoesNotResumePush()
+        {
+            Knockback.Apply(unit, Vector3.forward * 1.5f, 0.2f);
+            var knockback = motor.GetComponent<Knockback>();
+            knockback.Step(0.1f);
+            AssertDisplacement(Vector3.forward * 0.75f);
+
+            link.Unbind();
+            Assert.That(KnockbackUnit.GetValue(knockback), Is.Null);
+            AssertNotSubscribed(knockback);
+            link.Bind(unit);
+            knockback.Step(0.2f);
+
+            AssertDisplacement(Vector3.forward * 0.75f);
+        }
+
+        [Test]
+        public void ClearPushes_DiscardsPushesAndAllSubscriptions()
+        {
+            Knockback.Apply(unit, Vector3.forward * 1.5f, 0.2f);
+            var knockback = motor.GetComponent<Knockback>();
+            Assert.That(SubscribedEvents(knockback), Is.EquivalentTo(new[] { "Downed", "Revived", "Removed", "Unbound" }));
+
+            // OnDisable·OnDestroy가 부르는 정리를 EditMode에서 직접 부른다.
+            knockback.ClearPushes();
+
+            Assert.That(KnockbackUnit.GetValue(knockback), Is.Null);
+            AssertNotSubscribed(knockback);
+            knockback.Step(0.2f);
             AssertDisplacement(Vector3.zero);
         }
 
@@ -228,6 +345,42 @@ namespace Game.Runtime.Tests
             Assert.That(PendingDisplacement, Is.Not.Null);
             var actual = (Vector3)PendingDisplacement.GetValue(motor);
             Assert.That(Vector3.Distance(actual, expected), Is.LessThan(1e-5f));
+        }
+
+        // knockback이 null이면 어떤 Knockback이든 남은 구독이 없는지 본다.
+        private void AssertNotSubscribed(Knockback knockback)
+        {
+            Assert.That(SubscribedEvents(knockback), Is.Empty);
+        }
+
+        // 유닛의 Downed·Revived·Removed와 오브젝트의 Unbound 중 knockback(null이면 아무 Knockback)이 듣고 있는 이벤트 이름.
+        private List<string> SubscribedEvents(Knockback knockback)
+        {
+            var found = new List<string>();
+            foreach (var (source, name) in new (object, string)[]
+                     {
+                         (unit, "Downed"), (unit, "Revived"), (unit, "Removed"), (link, "Unbound"),
+                     })
+            {
+                var field = source.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(field, Is.Not.Null, name);
+                var handler = (System.Delegate)field.GetValue(source);
+                if (handler == null)
+                {
+                    continue;
+                }
+
+                foreach (var listener in handler.GetInvocationList())
+                {
+                    if (listener.Target is Knockback target && (knockback == null || target == knockback))
+                    {
+                        found.Add(name);
+                        break;
+                    }
+                }
+            }
+
+            return found;
         }
 
         private Unit CreateUnit(Team team, Vector3 position)
