@@ -22,10 +22,16 @@ namespace Game.Core
         /// <summary>고른 쪽을 더 유지하는 시간(초). 0 이하면 다음에 막히면 다시 고른다.</summary>
         public float HoldRemaining { get; }
 
-        public BlockSteeringState(BlockSide side, float holdRemaining)
+        /// <summary>
+        /// 이번 유지 시간 동안 벽 힌트 때문에 쪽을 이미 바꿨는지. 그렇다면 유지 시간이 끝날 때까지 힌트로 다시 바꾸지 않는다.
+        /// </summary>
+        public bool HintSwitched { get; }
+
+        public BlockSteeringState(BlockSide side, float holdRemaining, bool hintSwitched = false)
         {
             Side = side;
             HoldRemaining = holdRemaining;
+            HintSwitched = hintSwitched;
         }
     }
 }

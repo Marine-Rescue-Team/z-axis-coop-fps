@@ -160,6 +160,45 @@ namespace Game.Enemies.Tests
             Assert.That(next, Is.EqualTo(2));
         }
 
+        [TestCase(0.8f, 5f)]
+        [TestCase(0.8f, 4.9999f)]
+        [TestCase(2f, 4.8f)]
+        public void TryPickNextCorner_AlreadyOnOutgoingSegment_SkipsToNext(float x, float z)
+        {
+            // ㄱ자 길. 비켜 가다 1번 모퉁이를 돌아 이미 나가는 선분(z = 5) 위로 나아갔다. 들어오는 +Z로는 앞쪽이
+            // 아니지만(내적이 0이거나 아주 작은 음수) 지난 모퉁이로 되돌아가지 않는다.
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(5f, 0f, 5f) };
+            var next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, new Vector3(x, 0f, z), 0.3f, ref next,
+                out var corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(5f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void TryPickNextCorner_NearOutgoingLineButBeforeCorner_IsNotSkipped()
+        {
+            // ㄱ자 길에서 나가는 방향으로는 앞쪽이지만 모퉁이보다 0.5 앞(모퉁이 전)이고 나가는 직선에서도 0.5 떨어졌다.
+            var corners = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(5f, 0f, 5f) };
+            var next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(corners, 3, new Vector3(0.8f, 0f, 4.5f), 0.3f, ref next,
+                out var corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(1));
+
+            // 되돌아 꺾는 길. 들어오는 선분 위(모퉁이 3m 전)는 나가는 직선에 가깝고 나가는 방향으로도 앞쪽이지만
+            // 모퉁이를 건너뛰어 벽을 가로지르지 않는다.
+            var hairpin = new[] { Vector3.zero, new Vector3(0f, 0f, 5f), new Vector3(0.6f, 0f, 0f) };
+            next = 1;
+
+            Assert.That(EnemyNavigator.TryPickNextCorner(hairpin, 3, new Vector3(0.3f, 0f, 2f), 0.3f, ref next,
+                out corner), Is.True);
+            Assert.That(corner, Is.EqualTo(new Vector3(0f, 0f, 5f)));
+            Assert.That(next, Is.EqualTo(1));
+        }
+
         [Test]
         public void TryPickNextCorner_NotYetReachedCorner_IsNotSkipped()
         {

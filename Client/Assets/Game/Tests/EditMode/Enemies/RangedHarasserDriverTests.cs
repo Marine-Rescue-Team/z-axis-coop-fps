@@ -283,6 +283,36 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
+        public void OnDisable_ResetsAvoidanceState_AndReenabledApproachChoosesAgain()
+        {
+            var avoidance = driver.gameObject.AddComponent<BlockAvoidance>();
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + new Vector3(0f, 30f, 17f));
+            var blocker = CreateBlockingEnemy(Origin + new Vector3(-0.1f, 0f, 1.5f));
+            Physics.SyncTransforms();
+
+            // 막는 유닛이 살짝 왼쪽이라 오른쪽으로 비킨다.
+            driver.Step(0.1f);
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.Right));
+
+            // 에디트 모드에서는 OnDisable이 불리지 않아 직접 부른다.
+            typeof(RangedHarasserDriver).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(driver, null);
+            Assert.That(driver.LastIntent, Is.EqualTo(MoveIntent.None));
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.None));
+            Assert.That(avoidance.State.HoldRemaining, Is.Zero);
+
+            // 꺼진 사이 막는 유닛이 반대편으로 옮겼다. 다시 켜진 뒤 첫 접근은 예전 쪽(오른쪽)이 아니라 왼쪽으로 비킨다.
+            blocker.transform.position = Origin + new Vector3(0.1f, 0f, 1.5f);
+            Physics.SyncTransforms();
+            driver.Step(0.1f);
+
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.Left));
+            Assert.That(driver.LastIntent.Direction.X, Is.LessThan(0f));
+        }
+
+        [Test]
         public void Approach_SteersAroundUnitAhead()
         {
             var avoidance = driver.gameObject.AddComponent<BlockAvoidance>();
@@ -381,12 +411,13 @@ namespace Game.Enemies.Tests
         }
 
         // 길을 막는 다른 적. 대상으로 뽑히지 않게 적 편이고, 물리 질의가 찾도록 캡슐 콜라이더를 단다.
-        private void CreateBlockingEnemy(Vector3 position)
+        private GameObject CreateBlockingEnemy(Vector3 position)
         {
             var blocker = CreateObject("Blocking Enemy");
             blocker.transform.position = position;
             blocker.AddComponent<CapsuleCollider>();
             blocker.AddComponent<UnitLink>().Bind(CreateUnit(Team.Enemy, position));
+            return blocker;
         }
 
         private GameObject CreateObject(string name)

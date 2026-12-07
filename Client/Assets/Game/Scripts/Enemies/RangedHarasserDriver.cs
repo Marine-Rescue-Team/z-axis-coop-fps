@@ -107,6 +107,8 @@ namespace Game.Enemies
 
         private void OnDisable()
         {
+            // 컴포넌트만 꺼졌다 켜져도 이전 길과 비켜 가던 쪽을 이어 가지 않게 접근을 정리한다.
+            StopApproach();
             SetIntent(MoveIntent.None);
         }
 

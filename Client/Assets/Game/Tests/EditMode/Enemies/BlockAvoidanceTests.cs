@@ -339,10 +339,105 @@ namespace Game.Enemies.Tests
 
             var results = Collect(avoidance);
 
+            // 가득 차면 버퍼를 키워 다시 훑는다(자기 몸 포함 콜라이더 4개라 2칸으로는 모자라다).
             var hits = GetField<Collider[]>(avoidance, "hits");
-            Assert.That(hits.Length, Is.EqualTo(2));
+            Assert.That(hits.Length, Is.GreaterThan(2).And.LessThanOrEqualTo(BlockAvoidance.MaxBufferSize));
             Assert.That(results.Exists(b => Mathf.Abs(b.RelativePosition.Z - 1.5f) < 1e-3f), Is.True,
                 "가까운 유닛을 놓침");
+            Assert.That(results.Count, Is.EqualTo(3));
+            Assert.That(hits, Has.All.Null, "버퍼에 콜라이더 참조가 남음");
+            Assert.That(GetField<List<UnitLink>>(avoidance, "seen"), Is.Empty);
+        }
+
+        [Test]
+        public void Collect_BufferFull_GrowsBuffer_AndKeepsFarUnitAhead()
+        {
+            // 자기 반지름 0.5라 훑는 반경은 2 + 1 + 0.2 + 0.5 = 3.7, 반경을 절반으로 줄이면 1.85다.
+            // 정면 2.6m에 선 유닛은 표면이 2.1m 앞이라 줄인 구에는 걸리지 않지만 조향 대상(틈 1.6 < 2)이다.
+            // 가까운 벽 콜라이더가 버퍼를 채워도 버퍼를 키워 원래 반경으로 다시 훑어 그 유닛을 찾는다.
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            SetField(avoidance, "bufferSize", 2);
+            Bind(enemy, Team.Enemy);
+
+            for (var i = 0; i < 6; i++)
+            {
+                // 옆과 뒤쪽 1.2m에 둔다(줄인 구 1.85 안).
+                var angle = i * 36f * Mathf.Deg2Rad;
+                var wall = CreateObject("Filler");
+                wall.transform.position = Origin + new Vector3(Mathf.Cos(angle), 0f, -Mathf.Sin(angle)) * 1.2f;
+                wall.AddComponent<BoxCollider>().size = new Vector3(0.3f, 2f, 0.3f);
+            }
+
+            CreateUnitObstacle(Origin + new Vector3(0f, 0f, 2.6f), Team.Player);
+
+            var results = Collect(avoidance);
+
+            // Origin이 10만 단위라 float 한 눈금이 약 0.008m다. 2.6은 딱 떨어지지 않으므로 허용 오차를 넉넉히 둔다.
+            Assert.That(results.Exists(b => Mathf.Abs(b.RelativePosition.Z - 2.6f) < 0.02f), Is.True,
+                "정면 2.6m 유닛을 놓침");
+            var hits = GetField<Collider[]>(avoidance, "hits");
+            Assert.That(hits.Length, Is.GreaterThan(2).And.LessThanOrEqualTo(BlockAvoidance.MaxBufferSize));
+            Assert.That(hits, Has.All.Null, "버퍼에 콜라이더 참조가 남음");
+
+            // 키운 버퍼는 다음 훑기에도 그대로 쓴다(다시 만들지 않는다).
+            var again = Collect(avoidance);
+            Assert.That(GetField<Collider[]>(avoidance, "hits"), Is.SameAs(hits));
+            Assert.That(again.Exists(b => Mathf.Abs(b.RelativePosition.Z - 2.6f) < 0.02f), Is.True);
+        }
+
+        [Test]
+        public void Collect_FullAtBufferLimit_ShrinksRadius_KeepsNearUnit_AndClearsReferences()
+        {
+            // 버퍼를 더 키울 수 없으면(상한 2칸) 반경을 줄여 다시 훑는다.
+            // 3.7m 구에는 자기 몸 + 유닛 3 = 4개라 가득 차고, 1.85m 구에는 자기 몸 + 가까운 유닛 = 2개라 또 가득 차고,
+            // 0.925m 구에는 자기 몸만 남아 끝난다. 가까운 유닛은 1.85m 구에서 반드시 찾는다.
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            SetField(avoidance, "bufferSize", 2);
+            avoidance.BufferLimit = 2;
+            Bind(enemy, Team.Enemy);
+
+            CreateUnitObstacle(Origin + new Vector3(0f, 0f, 1.5f), Team.Player);
+            CreateUnitObstacle(Origin + new Vector3(1f, 0f, 3f), Team.Player);
+            CreateUnitObstacle(Origin + new Vector3(-1f, 0f, 3f), Team.Player);
+
+            var results = Collect(avoidance);
+
+            var hits = GetField<Collider[]>(avoidance, "hits");
+            Assert.That(hits.Length, Is.EqualTo(2), "상한을 넘어 버퍼를 키움");
+            Assert.That(results.Exists(b => Mathf.Abs(b.RelativePosition.Z - 1.5f) < 0.02f), Is.True,
+                "가까운 유닛을 놓침");
+            Assert.That(hits, Has.All.Null, "버퍼에 콜라이더 참조가 남음");
+            Assert.That(GetField<List<UnitLink>>(avoidance, "seen"), Is.Empty);
+        }
+
+        [Test]
+        public void Collect_StillFullAfterMaxShrinks_Stops_AndClearsReferences()
+        {
+            // 자기 몸 바로 옆(0.6m)에 벽 콜라이더가 몰려 있어 줄인 구까지 모두 가득 찬다.
+            // 반경 줄이기를 MaxShrinkCount번 한 뒤 끝나고, 버퍼는 상한 그대로이며 참조를 남기지 않는다.
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            SetField(avoidance, "bufferSize", 2);
+            avoidance.BufferLimit = 2;
+            Bind(enemy, Team.Enemy);
+
+            for (var i = 0; i < 4; i++)
+            {
+                var angle = i * 90f * Mathf.Deg2Rad;
+                var wall = CreateObject("Filler");
+                wall.transform.position = Origin + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.6f;
+                wall.AddComponent<BoxCollider>().size = new Vector3(0.1f, 2f, 0.1f);
+            }
+
+            CreateUnitObstacle(Origin + new Vector3(0f, 0f, 2f), Team.Player);
+
+            var results = Collect(avoidance);
+
+            Assert.That(results.Count, Is.LessThanOrEqualTo(1));
+            var hits = GetField<Collider[]>(avoidance, "hits");
+            Assert.That(hits.Length, Is.EqualTo(2));
             Assert.That(hits, Has.All.Null, "버퍼에 콜라이더 참조가 남음");
             Assert.That(GetField<List<UnitLink>>(avoidance, "seen"), Is.Empty);
         }
@@ -484,6 +579,38 @@ namespace Game.Enemies.Tests
             driver.Step(0.1f, Origin + new Vector3(0f, 0f, 9.5f));
             Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.Left));
             Assert.That(driver.LastIntent.Direction.X, Is.LessThan(0f));
+        }
+
+        [Test]
+        public void GateAttackerDriver_OnDisable_ResetsAvoidanceState()
+        {
+            var context = CreateContext();
+            var enemy = CreateEnemy(Origin);
+            var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
+            var driver = enemy.gameObject.AddComponent<GateAttackerDriver>();
+            driver.Initialize(context,
+                new AttackDefinition(20, 2f, 1.5f, magazineSize: 0, reloadTime: 0f), new GateAttackerSettings(0f));
+            Bind(enemy, Team.Enemy);
+            var obstacle = CreateObject("Obstacle");
+            obstacle.transform.position = Origin + new Vector3(-0.1f, 0f, 1.5f);
+            obstacle.AddComponent<CapsuleCollider>();
+            obstacle.AddComponent<UnitLink>().Bind(registry.Create(PlayerDefinition(), Team.Player,
+                obstacle.transform.position.ToNumerics()));
+            Physics.SyncTransforms();
+
+            driver.Step(0.1f, Origin + new Vector3(0f, 0f, 9.5f));
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.Right));
+
+            // 에디트 모드에서는 OnDisable이 불리지 않아 직접 부른다.
+            typeof(GateAttackerDriver).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(driver, null);
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.None));
+
+            // 다시 켜진 뒤 막는 것이 반대편으로 옮겼으면 이전 쪽(오른쪽)을 이어 가지 않는다.
+            obstacle.transform.position = Origin + new Vector3(0.1f, 0f, 1.5f);
+            Physics.SyncTransforms();
+            driver.Step(0.1f, Origin + new Vector3(0f, 0f, 9.5f));
+            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.Left));
         }
 
         [Test]

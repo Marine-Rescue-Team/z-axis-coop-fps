@@ -30,12 +30,14 @@ namespace Game.Enemies
     /// </para>
     /// <para>
     /// 버퍼 한계: 구에 걸린 콜라이더가 버퍼보다 많으면 Unity는 그중 아무것이나 버퍼만큼 돌려준다(가까운 순이 아니다).
-    /// 그래서 버퍼가 가득 차면 그 결과에서 유닛을 먼저 거른 뒤, 반경을 절반으로 줄여 다시 훑어 더한다(최대 <see cref="MaxShrinkCount"/>번).
+    /// 그래서 버퍼가 가득 차면 그 결과에서 유닛을 먼저 거른 뒤, 버퍼를 두 배로 키워(최대 <see cref="MaxBufferSize"/>칸)
+    /// 같은 반경으로 다시 훑는다. 키운 버퍼는 이 인스턴스가 계속 쓴다(다음 훑기부터는 할당하지 않는다).
+    /// 최대 크기에서도 가득 차면 마지막 수단으로 반경을 절반으로 줄여 다시 훑어 더한다(최대 <see cref="MaxShrinkCount"/>번).
     /// 가까운 것일수록 줄인 구에도 남으므로 놓칠 가능성이 줄고, 줄이기 전에 찾은 유닛도 버리지 않는다. 그래도 자기 몸 바로 둘레에
     /// 버퍼보다 많은 콜라이더가 붙어 있으면 그중 일부는 놓칠 수 있다. 훑은 뒤에는 버퍼에 남은 콜라이더 참조를 모두 비운다.
     /// </para>
     /// <para>
-    /// 쪽 힌트: 막는 것이 있으면 왼쪽과 오른쪽 각각, 막는 것을 비켜 가는 데 필요한 거리만큼 <c>NavMesh.Raycast</c>로
+    /// 쪽 힌트: 막는 것이 있으면 왼쪽과 오른쪽 각각, 막는 것(덩어리면 덩어리 바깥까지)을 비켜 가는 데 필요한 거리만큼 <c>NavMesh.Raycast</c>로
     /// 걸을 수 있는 영역의 경계에 걸리는지 본다. 걸리면 그쪽은 막힌 것으로 Core에 넘긴다(벽 쪽으로 비키지 않는다).
     /// NavMesh가 없거나 자기 위치 근처(<see cref="NavMeshSampleDistance"/>)에 NavMesh가 없으면 막히지 않은 것으로 본다.
     /// 안전망: 고른 쪽으로 조향하는 동안 쪽 유지 시간마다 움직인 수평 거리가 <see cref="stuckDistance"/>보다 작으면
@@ -46,13 +48,19 @@ namespace Game.Enemies
     /// <see cref="ResetState"/>를 부를 때 처음으로 되돌린다.
     /// 정면으로 완전히 막혔을 때 고르는 쪽은 유닛 id 홀짝으로 정한다(홀수면 왼쪽).
     /// </para>
-    /// <para>매 스텝 부르므로 할당하지 않는다(버퍼와 목록은 처음 쓸 때 한 번 만든다).</para>
+    /// <para>매 스텝 부르므로 할당하지 않는다(버퍼와 목록은 처음 쓸 때 만들고, 버퍼가 가득 찼을 때만 키운다).</para>
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class BlockAvoidance : MonoBehaviour, IPoolable
     {
-        /// <summary>버퍼가 가득 찼을 때 반경을 줄여 다시 훑는 최대 횟수.</summary>
+        /// <summary>버퍼가 가득 찼을 때 반경을 줄여 다시 훑는 최대 횟수. 버퍼를 최대 크기까지 키운 뒤에만 줄인다.</summary>
         internal const int MaxShrinkCount = 2;
+
+        /// <summary>버퍼가 가득 찼을 때 키울 수 있는 최대 칸 수. bufferSize가 이보다 크면 키우지 않는다.</summary>
+        internal const int MaxBufferSize = 256;
+
+        /// <summary>버퍼를 키울 수 있는 최대 칸 수. 기본은 <see cref="MaxBufferSize"/>이고, 반경 줄이기 경로를 검증하는 테스트만 낮춘다.</summary>
+        internal int BufferLimit { get; set; } = MaxBufferSize;
 
         /// <summary>자기 위치에서 이 거리(m) 안에 NavMesh가 없으면 벽 힌트를 만들지 않는다.</summary>
         internal const float NavMeshSampleDistance = 1f;
@@ -72,7 +80,7 @@ namespace Game.Enemies
         [Tooltip("CharacterController가 없는 유닛의 반지름(m). 자기 자신에게도 같은 규칙을 쓴다.")]
         [SerializeField, Min(0f)] private float defaultRadius = 0.5f;
 
-        [Tooltip("한 번에 훑는 콜라이더 수. 가득 차면 반경을 줄여 다시 훑는다.")]
+        [Tooltip("한 번에 훑는 콜라이더 수. 가득 차면 두 배로 키워(최대 256) 다시 훑고, 그래도 차면 반경을 줄여 다시 훑는다.")]
         [SerializeField, Min(1)] private int bufferSize = 32;
 
         [Tooltip("비켜 가는 동안 쪽 유지 시간마다 이 수평 거리(m)보다 적게 움직이면 그쪽이 막힌 것으로 보고 다음에는 반대쪽을 고른다.")]
@@ -195,7 +203,8 @@ namespace Game.Enemies
             }
 
             var filled = 0;
-            for (var scan = 0; scan <= MaxShrinkCount; scan++)
+            var shrinkCount = 0;
+            while (true)
             {
                 var count = Physics.OverlapSphereNonAlloc(center, scanRadius, hits, layerMask,
                     QueryTriggerInteraction.Ignore);
@@ -208,7 +217,22 @@ namespace Game.Enemies
                     break;
                 }
 
-                // 가득 찼으면 돌려준 것이 가까운 것이라는 보장이 없다. 반경을 줄여 가까운 것을 다시 본다.
+                // 가득 찼으면 돌려준 것이 가까운 것이라는 보장이 없다. 버퍼를 키워 같은 반경으로 다시 본다.
+                if (hits.Length < BufferLimit)
+                {
+                    Array.Clear(hits, 0, filled);
+                    hits = new Collider[Mathf.Min(hits.Length * 2, BufferLimit)];
+                    filled = 0;
+                    continue;
+                }
+
+                // 최대 크기에서도 가득 찼으면 반경을 줄여 가까운 것을 다시 본다.
+                if (shrinkCount >= MaxShrinkCount)
+                {
+                    break;
+                }
+
+                shrinkCount++;
                 scanRadius *= 0.5f;
             }
 
@@ -302,9 +326,9 @@ namespace Game.Enemies
             {
                 var size = Mathf.Max(bufferSize, 1);
                 hits = new Collider[size];
-                // 가득 찬 훑기마다 유닛을 더하므로 최대 (줄이는 횟수 + 1) × 버퍼 크기만큼 담을 수 있다.
-                blockers = blockers ?? new List<Blocker>(size * (MaxShrinkCount + 1));
-                seen = seen ?? new List<UnitLink>(size * (MaxShrinkCount + 1));
+                // 버퍼가 커지면 목록도 그때 한 번 늘어난다.
+                blockers = blockers ?? new List<Blocker>(size);
+                seen = seen ?? new List<UnitLink>(size);
             }
 
             if (listening)
@@ -382,6 +406,8 @@ namespace Game.Enemies
         /// 막는 것들을 왼쪽·오른쪽으로 비켜 가는 데 필요한 거리만큼 NavMesh 경계가 있는지 본다.
         /// 필요한 거리는 Core가 막는 것으로 보는 것들(앞쪽, 틈 &lt; L, 옆 거리 &lt; 경로 폭) 가운데 가장 먼 값이다.
         /// 오른쪽으로 d만큼 옮기면 옆 거리가 lateral − d가 되므로, 경로 폭 w 밖으로 비키려면 d = w + lateral이 필요하다.
+        /// 기준 막는 것이 덩어리(지나갈 수 없는 틈으로 이어진 유닛들)에 들면 그 바깥까지 가야 하는 거리
+        /// (<see cref="BlockSteering.TryGetSideClearance"/>) + 여유가 더 클 수 있어 둘 중 큰 값을 본다.
         /// </summary>
         private void FindBlockedSides(Vector3 desiredDirection, IReadOnlyList<Blocker> nearby, out bool leftBlocked,
             out bool rightBlocked)
@@ -410,6 +436,14 @@ namespace Game.Enemies
 
                 needRight = Mathf.Max(needRight, halfWidth + lateral);
                 needLeft = Mathf.Max(needLeft, halfWidth - lateral);
+            }
+
+            // 덩어리(지나갈 수 없는 틈으로 이어진 유닛들)를 바깥으로 돌려면 더 가야 할 수 있다. Core가 잰 거리에 여유를 더해 본다.
+            if (BlockSteering.TryGetSideClearance(desiredDirection.ToNumerics(), selfRadius, nearby, stepSettings,
+                    PreferLeftOnTie(), out var clusterLeft, out var clusterRight))
+            {
+                needLeft = Mathf.Max(needLeft, clusterLeft + stepSettings.Clearance);
+                needRight = Mathf.Max(needRight, clusterRight + stepSettings.Clearance);
             }
 
             if (!(needLeft > 0f) && !(needRight > 0f))
