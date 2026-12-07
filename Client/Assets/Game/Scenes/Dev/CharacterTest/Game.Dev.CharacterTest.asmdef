@@ -1,6 +1,6 @@
 {
-    "name": "Game.Dev.EmberMatch",
-    "rootNamespace": "Game.Dev.EmberMatch",
+    "name": "Game.Dev.CharacterTest",
+    "rootNamespace": "Game.Dev.CharacterTest",
     "references": [
         "Game.Core",
         "Game.Runtime",

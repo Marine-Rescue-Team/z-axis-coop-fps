@@ -58,11 +58,11 @@ namespace Game.EnemyWave.Editor
         private const float LankyHeight = 2.8f;
         private const float LankyProjectileDiameter = 0.35f;
 
-        private const string EmberMatchFolder = GameFolder + "/Scenes/Dev/EmberMatch";
-        private const string FloorMaterialPath = EmberMatchFolder + "/EmberMatch_Floor.mat";
-        private const string WallMaterialPath = EmberMatchFolder + "/EmberMatch_Wall.mat";
-        private const string GateMaterialPath = EmberMatchFolder + "/EmberMatch_Base.mat";
-        private const string EnemyMaterialPath = EmberMatchFolder + "/EmberMatch_Target.mat";
+        private const string CharacterTestFolder = GameFolder + "/Scenes/Dev/CharacterTest";
+        private const string FloorMaterialPath = CharacterTestFolder + "/CharacterTest_Floor.mat";
+        private const string WallMaterialPath = CharacterTestFolder + "/CharacterTest_Wall.mat";
+        private const string GateMaterialPath = CharacterTestFolder + "/CharacterTest_Base.mat";
+        private const string EnemyMaterialPath = CharacterTestFolder + "/CharacterTest_Target.mat";
         private const string EmberPrefabPath = GameFolder + "/Prefabs/EmberPlayer.prefab";
         private const string EmberUnitPath = GameFolder + "/Data/Heroes/Ember.asset";
         private const string FeedbackPrefabFolder = PrefabFolder + "/Feedback";

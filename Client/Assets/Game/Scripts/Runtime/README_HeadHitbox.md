@@ -9,7 +9,7 @@
    - 사격은 먼저 몸 콜라이더를 맞히고, 그 레이가 같은 적의 머리 구를 지나면 머리로 친다. 머리가 몸 밖으로 나온 부분은 맞혀도 판정되지 않는다.
    - `CharacterController`가 레이에 맞는 면은 보이는 캡슐보다 작다(반경과 위아래가 `Skin Width`만큼 안쪽). 높이 2, 반경 0.4, skin 0.08이면 실제로 맞는 꼭대기는 발에서 1.8m 남짓이라, 위 예의 머리 구는 약 1.35~1.8m 부분만 맞는다.
 4. 쓰러진 적은 몸 콜라이더가 꺼져 레이가 지나가므로 머리도 맞지 않는다. 따로 할 일은 없다.
-5. 예시: `Scenes/Dev/EmberMatch/EmberMatch.unity`의 `Enemy1`~`Enemy4_Front` 아래 `Head`.
+5. 예시: `Scenes/Dev/CharacterTest/CharacterTest.unity`의 `Enemy1`~`Enemy4_Front` 아래 `Head`.
 
 ## 범위 공격
 
