@@ -21,10 +21,12 @@ namespace Game.Core.Tests
             heroes = new List<Hero>();
         }
 
-        private EmberKit Kit(float sharedGap = TestDefinitions.EmberSharedGap, bool frenzyChargesGauge = false)
+        private EmberKit Kit(float sharedGap = TestDefinitions.EmberSharedGap, bool frenzyChargesGauge = false,
+            float frenzyCooldown = TestDefinitions.FrenzyCooldown)
         {
             var kit = new EmberKit(registry, emberUnit, TestDefinitions.Rifle(),
-                TestDefinitions.EmberKit(sharedGap, frenzyChargesGauge), () => heroes);
+                TestDefinitions.EmberKit(sharedGap, frenzyChargesGauge, frenzyCooldown: frenzyCooldown),
+                () => heroes);
             heroes.Add(kit.Hero);
             return kit;
         }
@@ -293,21 +295,6 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void Frenzy_EmberDowned_EffectRunsToEndAndGaugeStays()
-        {
-            var kit = Kit();
-            UseFrenzy(kit);
-
-            Kill(emberUnit);
-            Assert.AreEqual(TestDefinitions.FrenzyDamageMultiplier, kit.Hero.Attack.DamageMultiplier);
-
-            kit.Tick(TestDefinitions.FrenzyDuration);
-            AssertBaseMultipliers(kit.Hero);
-            Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
-            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
-        }
-
-        [Test]
         public void Frenzy_DamageIsTwenty_AndBackToFifteen_AcrossRepeatedUses()
         {
             var kit = Kit();
@@ -552,6 +539,386 @@ namespace Game.Core.Tests
 
             kit.Tick(0.5f);
             Assert.IsTrue(abilities.TryUse(AbilitySlot.Ultimate));
+        }
+
+        // ---- 쓰러짐과 효과 (기획서: 쓰러지면 본인에게 걸려 있던 효과는 모두 사라짐) ----
+
+        private void Revive(Unit unit)
+        {
+            Assert.IsTrue(registry.Revive(unit));
+        }
+
+        /// <summary>엠버 무기의 피해가 기본(15)이고 발사 간격이 기본(FireInterval)인지 쏴서 확인한다.</summary>
+        private void AssertBaseWeapon(Attack attack)
+        {
+            var gate = new Gate(Team.Enemy, 1000000);
+            var amounts = new List<int>();
+            gate.Damaged += (_, damage) => amounts.Add(damage.Amount);
+
+            attack.Tick(10f);
+            Assert.IsTrue(attack.TryFire());
+            attack.ApplyHit(gate, 10f);
+            CollectionAssert.AreEqual(new[] { TestDefinitions.RifleDamage }, amounts);
+
+            // 폭주 연사(간격 / 1.5)만큼 지나도 아직 못 쏘고, 기본 간격이 지나야 쏜다.
+            attack.Tick(TestDefinitions.RifleFireInterval / TestDefinitions.FrenzyFireRateMultiplier);
+            Assert.IsFalse(attack.TryFire());
+            attack.Tick(TestDefinitions.RifleFireInterval);
+            Assert.IsTrue(attack.TryFire());
+        }
+
+        [Test]
+        public void Frenzy_EmberDowned_EndsAtOnce()
+        {
+            var kit = Kit();
+            var frenzy = kit.Hero.Abilities.Get(AbilitySlot.Ultimate);
+            UseFrenzy(kit);
+            var ended = 0;
+            frenzy.Ended += _ => ended++;
+
+            Kill(emberUnit);
+
+            Assert.IsFalse(frenzy.IsActive);
+            Assert.AreEqual(0f, frenzy.ActiveRemaining);
+            Assert.AreEqual(1, ended);
+            AssertBaseMultipliers(kit.Hero);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+            Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
+            Assert.AreEqual(0, kit.Hero.Gauge.Current);
+            Assert.AreEqual(0, emberUnit.EffectCount);
+
+            // 남은 지속 시간이 지나도 다시 끝나지 않는다.
+            kit.Tick(TestDefinitions.FrenzyDuration);
+            Assert.AreEqual(1, ended);
+            AssertBaseMultipliers(kit.Hero);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+        }
+
+        [Test]
+        public void Frenzy_EmberDowned_GaugeValueKept()
+        {
+            var kit = Kit(frenzyChargesGauge: true);
+            var attack = kit.Hero.Attack;
+            UseFrenzy(kit);
+            Assert.IsTrue(attack.TryFire());
+            attack.ApplyHit(enemy, 10f);
+            Assert.AreEqual(20, kit.Hero.Gauge.Current);
+
+            Kill(emberUnit);
+            Assert.AreEqual(20, kit.Hero.Gauge.Current);
+
+            Revive(emberUnit);
+            Assert.AreEqual(20, kit.Hero.Gauge.Current);
+            Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
+        }
+
+        [Test]
+        public void Frenzy_DownedThenRevivedMidDuration_WeaponIsBase_AndExpiryDoesNotDivideAgain()
+        {
+            var kit = Kit();
+            UseFrenzy(kit);
+            kit.Tick(1f);
+
+            Kill(emberUnit);
+            kit.Tick(1f);
+            Revive(emberUnit);
+
+            // 부활해도 폭주는 돌아오지 않는다.
+            Assert.IsFalse(kit.Hero.Abilities.Get(AbilitySlot.Ultimate).IsActive);
+            AssertBaseMultipliers(kit.Hero);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+
+            // 원래 지속 시간이 끝날 때를 지나도 배율은 1 그대로다.
+            kit.Tick(TestDefinitions.FrenzyDuration);
+            AssertBaseMultipliers(kit.Hero);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+            AssertBaseWeapon(kit.Hero.Attack);
+
+            // 탄도 다시 쓴다.
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize - 2, kit.Hero.Attack.Ammo);
+        }
+
+        [Test]
+        public void Frenzy_EmberDowned_CooldownKeepsRunning()
+        {
+            var kit = Kit(frenzyCooldown: 20f);
+            var frenzy = kit.Hero.Abilities.Get(AbilitySlot.Ultimate);
+            UseFrenzy(kit);
+            kit.Tick(3f);
+            Assert.AreEqual(17f, frenzy.CooldownRemaining);
+
+            Kill(emberUnit);
+            Assert.AreEqual(17f, frenzy.CooldownRemaining);
+
+            kit.Tick(7f);
+            Assert.AreEqual(10f, frenzy.CooldownRemaining);
+        }
+
+        [Test]
+        public void Frenzy_EmberRemoved_EndsAtOnce()
+        {
+            var kit = Kit();
+            var frenzy = kit.Hero.Abilities.Get(AbilitySlot.Ultimate);
+            UseFrenzy(kit);
+
+            emberUnit.Remove();
+
+            Assert.IsFalse(frenzy.IsActive);
+            AssertBaseMultipliers(kit.Hero);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+            Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
+
+            kit.Tick(TestDefinitions.FrenzyDuration);
+            AssertBaseMultipliers(kit.Hero);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+        }
+
+        [Test]
+        public void Frenzy_UsedAgainAfterRevive_WorksNormally()
+        {
+            var kit = Kit();
+            UseFrenzy(kit);
+            Kill(emberUnit);
+            Revive(emberUnit);
+
+            UseFrenzy(kit);
+            Assert.AreEqual(TestDefinitions.FrenzyDamageMultiplier, kit.Hero.Attack.DamageMultiplier);
+            Assert.AreEqual(TestDefinitions.FrenzyFireRateMultiplier, kit.Hero.Attack.FireRateMultiplier);
+            Assert.AreEqual(1, kit.Hero.Attack.AmmoFreeCount);
+            Assert.IsTrue(kit.Hero.Gauge.ChargeBlocked);
+
+            kit.Tick(TestDefinitions.FrenzyDuration);
+            AssertBaseMultipliers(kit.Hero);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+            Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
+        }
+
+        private static void AssertHornCallBuffed(Hero hero)
+        {
+            Assert.AreEqual(TestDefinitions.HornCallMoveSpeedMultiplier, hero.MoveSpeedMultiplier);
+            Assert.AreEqual(TestDefinitions.HornCallReloadSpeedMultiplier, hero.Attack.ReloadSpeedMultiplier);
+        }
+
+        [Test]
+        public void HornCall_EmberDowned_EndsOnlyEmbersBuff()
+        {
+            var kit = Kit();
+            var ally = Ally(new Vector3(5, 0, 0));
+            var hornCall = kit.Hero.Abilities.Get(AbilitySlot.Skill2);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            kit.Tick(1f);
+            var cooldown = hornCall.CooldownRemaining;
+
+            Kill(emberUnit);
+
+            AssertBaseMultipliers(kit.Hero);
+            AssertHornCallBuffed(ally);
+            CollectionAssert.AreEqual(new[] { ally }, kit.HornCallTargets);
+            Assert.IsTrue(hornCall.IsActive);
+            Assert.AreEqual(cooldown, hornCall.CooldownRemaining);
+
+            // 지속이 끝나면 아군만 되돌리고, 엠버는 다시 나누지 않는다.
+            kit.Tick(TestDefinitions.HornCallDuration - 1f);
+            Assert.IsFalse(hornCall.IsActive);
+            AssertBaseMultipliers(kit.Hero);
+            AssertBaseMultipliers(ally);
+            Assert.AreEqual(0, kit.HornCallTargets.Count);
+        }
+
+        [Test]
+        public void HornCall_AllyDowned_EndsOnlyThatAllysBuff()
+        {
+            var kit = Kit();
+            var ally = Ally(new Vector3(5, 0, 0));
+            var other = Ally(new Vector3(-5, 0, 0));
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+
+            Kill(ally.Unit);
+
+            AssertBaseMultipliers(ally);
+            AssertHornCallBuffed(kit.Hero);
+            AssertHornCallBuffed(other);
+            CollectionAssert.AreEquivalent(new[] { kit.Hero, other }, kit.HornCallTargets);
+
+            // 지속 중에 부활해도 효과는 돌아오지 않고, 끝날 때 다시 나누지 않는다.
+            Revive(ally.Unit);
+            AssertBaseMultipliers(ally);
+
+            kit.Tick(TestDefinitions.HornCallDuration);
+            AssertBaseMultipliers(kit.Hero);
+            AssertBaseMultipliers(ally);
+            AssertBaseMultipliers(other);
+            Assert.AreEqual(0, kit.HornCallTargets.Count);
+        }
+
+        [Test]
+        public void HornCall_EmberRevivedMidDuration_BuffNotRestored_AndEndDoesNotDivideAgain()
+        {
+            var kit = Kit();
+            var ally = Ally(new Vector3(5, 0, 0));
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+
+            Kill(emberUnit);
+            kit.Tick(1f);
+            Revive(emberUnit);
+
+            AssertBaseMultipliers(kit.Hero);
+            AssertHornCallBuffed(ally);
+            CollectionAssert.DoesNotContain(kit.HornCallTargets, kit.Hero);
+
+            kit.Tick(TestDefinitions.HornCallDuration);
+            AssertBaseMultipliers(kit.Hero);
+            AssertBaseMultipliers(ally);
+
+            // 부활한 뒤 재장전은 기본 시간이 걸린다.
+            var attack = kit.Hero.Attack;
+            Assert.IsTrue(attack.TryFire());
+            Assert.IsTrue(attack.StartReload());
+            attack.Tick(TestDefinitions.RifleReloadTime / TestDefinitions.HornCallReloadSpeedMultiplier + 0.01f);
+            Assert.IsTrue(attack.IsReloading);
+            attack.Tick(TestDefinitions.RifleReloadTime);
+            Assert.IsFalse(attack.IsReloading);
+        }
+
+        [Test]
+        public void HornCall_TargetRemoved_EndsOnlyThatTargetsBuff()
+        {
+            var kit = Kit();
+            var ally = Ally(new Vector3(5, 0, 0));
+            var other = Ally(new Vector3(-5, 0, 0));
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+
+            ally.Unit.Remove();
+
+            AssertBaseMultipliers(ally);
+            AssertHornCallBuffed(kit.Hero);
+            AssertHornCallBuffed(other);
+            CollectionAssert.AreEquivalent(new[] { kit.Hero, other }, kit.HornCallTargets);
+
+            kit.Tick(TestDefinitions.HornCallDuration);
+            AssertBaseMultipliers(kit.Hero);
+            AssertBaseMultipliers(ally);
+            AssertBaseMultipliers(other);
+        }
+
+        [Test]
+        public void HornCall_EmberRemoved_EndsEmbersBuff_AllyKeepsItUntilEnd()
+        {
+            var kit = Kit();
+            var ally = Ally(new Vector3(5, 0, 0));
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+
+            emberUnit.Remove();
+
+            AssertBaseMultipliers(kit.Hero);
+            AssertHornCallBuffed(ally);
+
+            kit.Tick(TestDefinitions.HornCallDuration);
+            AssertBaseMultipliers(kit.Hero);
+            AssertBaseMultipliers(ally);
+        }
+
+        [Test]
+        public void HornCall_UsedAgainAfterRevive_WorksNormally()
+        {
+            var kit = Kit();
+            var ally = Ally(new Vector3(5, 0, 0));
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            Kill(emberUnit);
+            Kill(ally.Unit);
+            Revive(emberUnit);
+            Revive(ally.Unit);
+            ally.Unit.Position = new Vector3(5, 0, 0);
+            emberUnit.Position = Vector3.Zero;
+
+            kit.Tick(TestDefinitions.HornCallCooldown);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            AssertHornCallBuffed(kit.Hero);
+            AssertHornCallBuffed(ally);
+
+            kit.Tick(TestDefinitions.HornCallDuration);
+            AssertBaseMultipliers(kit.Hero);
+            AssertBaseMultipliers(ally);
+        }
+
+        [Test]
+        public void EmberDowned_DuringFrenzyAndHornCall_AllOwnEffectsGone_ChargeCooldownKept()
+        {
+            var kit = Kit();
+            var ally = Ally(new Vector3(5, 0, 0));
+            var abilities = kit.Hero.Abilities;
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(TestDefinitions.ChargeDuration);
+            Assert.IsTrue(abilities.TryUse(AbilitySlot.Skill2));
+            UseFrenzy(kit);
+            var chargeCooldown = abilities.Get(AbilitySlot.Skill1).CooldownRemaining;
+            var hornCooldown = abilities.Get(AbilitySlot.Skill2).CooldownRemaining;
+
+            Kill(emberUnit);
+
+            AssertBaseMultipliers(kit.Hero);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+            Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
+            AssertHornCallBuffed(ally);
+            Assert.AreEqual(chargeCooldown, abilities.Get(AbilitySlot.Skill1).CooldownRemaining);
+            Assert.AreEqual(hornCooldown, abilities.Get(AbilitySlot.Skill2).CooldownRemaining);
+
+            Revive(emberUnit);
+            kit.Tick(TestDefinitions.FrenzyDuration);
+            AssertBaseMultipliers(kit.Hero);
+            AssertBaseMultipliers(ally);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+            AssertBaseWeapon(kit.Hero.Attack);
+        }
+
+        [Test]
+        public void EmberDowned_FrenzyEndedListenerThrows_DownedStillRaised_AllEffectsEnded()
+        {
+            var kit = Kit();
+            var ally = Ally(new Vector3(5, 0, 0));
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            UseFrenzy(kit);
+            kit.Hero.Abilities.Get(AbilitySlot.Ultimate).Ended += _ => throw new InvalidOperationException("listener");
+            var downed = 0;
+            var registryDowned = 0;
+            emberUnit.Downed += _ => downed++;
+            registry.UnitDowned += unit => registryDowned += unit == emberUnit ? 1 : 0;
+
+            var thrown = Assert.Throws<InvalidOperationException>(() => Kill(emberUnit));
+
+            Assert.AreEqual("listener", thrown.Message);
+            Assert.AreEqual(1, downed);
+            Assert.AreEqual(1, registryDowned);
+            Assert.AreEqual(0, emberUnit.EffectCount);
+            AssertBaseMultipliers(kit.Hero);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+            Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
+            AssertHornCallBuffed(ally);
+
+            // 자동 부활도 예약됐다.
+            registry.Tick(TestDefinitions.PlayerReviveDelay);
+            Assert.AreEqual(UnitLifeState.Alive, emberUnit.State);
+            AssertBaseMultipliers(kit.Hero);
+        }
+
+        [Test]
+        public void EmberRemoved_FrenzyEndedListenerThrows_RemovedStillRaised_AllEffectsEnded()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            UseFrenzy(kit);
+            kit.Hero.Abilities.Get(AbilitySlot.Ultimate).Ended += _ => throw new InvalidOperationException("listener");
+            var removed = 0;
+            emberUnit.Removed += _ => removed++;
+
+            Assert.Throws<InvalidOperationException>(() => emberUnit.Remove());
+
+            Assert.IsTrue(emberUnit.IsRemoved);
+            Assert.AreEqual(1, removed);
+            Assert.AreEqual(0, emberUnit.EffectCount);
+            AssertBaseMultipliers(kit.Hero);
+            Assert.AreEqual(0, kit.Hero.Attack.AmmoFreeCount);
+            Assert.IsFalse(kit.Hero.Gauge.ChargeBlocked);
         }
 
         // ---- 배율이 정확히 1로 돌아오는지 ----

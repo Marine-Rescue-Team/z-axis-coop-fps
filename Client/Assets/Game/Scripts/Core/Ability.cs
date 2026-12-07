@@ -25,7 +25,7 @@ namespace Game.Core
         /// <summary>효과가 켜졌다. 지속과 재사용 대기는 이미 시작된 상태다.</summary>
         public event Action<Ability> Started;
 
-        /// <summary>지속 시간이 끝나 효과가 꺼졌다.</summary>
+        /// <summary>효과가 꺼졌다. 지속 시간이 끝났거나 Cancel로 일찍 꺼졌다.</summary>
         public event Action<Ability> Ended;
 
         public Ability(AbilityDefinition definition)
@@ -72,7 +72,7 @@ namespace Game.Core
 
         /// <summary>
         /// 켜져 있는 효과를 지속 시간 전에 끈다(Ended를 올린다). 켜져 있지 않으면 아무 일도 하지 않는다.
-        /// 재사용 대기는 그대로 흐른다. 주인이 쓰러지면 바로 끝나야 하는 효과(돌진 등)가 쓴다.
+        /// 재사용 대기는 그대로 흐른다. 주인이 쓰러지면 바로 끝나야 하는 효과(돌진, 폭주 등)가 쓴다.
         /// </summary>
         internal void Cancel()
         {

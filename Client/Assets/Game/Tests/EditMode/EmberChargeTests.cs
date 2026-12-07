@@ -668,7 +668,7 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void EmberDownedDuringHornCall_EffectiveMultiplierReturnsToHornValue()
+        public void EmberDownedDuringHornCall_EffectiveMultiplierReturnsToBase()
         {
             var kit = Kit();
             Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
@@ -676,7 +676,9 @@ namespace Game.Core.Tests
 
             Kill(emberUnit);
 
-            Assert.AreEqual(TestDefinitions.HornCallMoveSpeedMultiplier, kit.EffectiveMoveSpeedMultiplier);
+            // 돌진도 끝나고, 엠버가 받은 호령 효과도 쓰러질 때 사라진다(#96).
+            Assert.IsFalse(kit.IsCharging);
+            Assert.AreEqual(1f, kit.EffectiveMoveSpeedMultiplier);
         }
 
         [Test]

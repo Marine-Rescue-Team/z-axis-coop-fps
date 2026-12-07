@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using NUnit.Framework;
@@ -271,6 +272,133 @@ namespace Game.Core.Tests
 
             Assert.IsFalse(unit.IsRemoved);
             Assert.AreEqual(UnitLifeState.Downed, unit.State);
+        }
+
+        // ---- 걸린 효과 (Unit.AddEffect) ----
+
+        [Test]
+        public void Effect_End_RunsEndOnce()
+        {
+            var unit = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+            var ends = 0;
+            var effect = unit.AddEffect(() => ends++);
+            Assert.IsTrue(effect.IsActive);
+            Assert.AreEqual(unit, effect.Target);
+            Assert.AreEqual(1, unit.EffectCount);
+
+            effect.End();
+            effect.End();
+
+            Assert.AreEqual(1, ends);
+            Assert.IsFalse(effect.IsActive);
+            Assert.AreEqual(0, unit.EffectCount);
+        }
+
+        [Test]
+        public void Effect_Downed_EndsAllBeforeDownedEvent_AndLaterEndDoesNothing()
+        {
+            var unit = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+            var other = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+            var events = new List<string>();
+            var first = unit.AddEffect(() => events.Add("first"));
+            var second = unit.AddEffect(() => events.Add("second"));
+            var others = other.AddEffect(() => events.Add("other"));
+            unit.Downed += _ => events.Add("Downed:" + unit.EffectCount);
+
+            Kill(unit);
+
+            CollectionAssert.AreEquivalent(new[] { "first", "second", "Downed:0" }, events);
+            Assert.AreEqual("Downed:0", events[2]);
+            Assert.IsFalse(first.IsActive);
+            Assert.IsFalse(second.IsActive);
+            Assert.IsTrue(others.IsActive);
+
+            first.End();
+            Assert.AreEqual(3, events.Count);
+
+            // 부활해도 효과는 돌아오지 않는다.
+            registry.Tick(TestDefinitions.PlayerReviveDelay);
+            Assert.AreEqual(UnitLifeState.Alive, unit.State);
+            Assert.AreEqual(0, unit.EffectCount);
+            Assert.AreEqual(3, events.Count);
+        }
+
+        [Test]
+        public void Effect_Removed_EndsAllBeforeRemovedEvent()
+        {
+            var unit = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+            var events = new List<string>();
+            unit.AddEffect(() => events.Add("effect"));
+            unit.Removed += _ => events.Add("Removed:" + unit.EffectCount);
+
+            unit.Remove();
+
+            CollectionAssert.AreEqual(new[] { "effect", "Removed:0" }, events);
+        }
+
+        [Test]
+        public void Effect_EndCallingEndAgain_RunsOnce()
+        {
+            var unit = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+            var ends = 0;
+            UnitEffect effect = null;
+            effect = unit.AddEffect(() =>
+            {
+                ends++;
+                effect.End();
+            });
+
+            Kill(unit);
+
+            Assert.AreEqual(1, ends);
+        }
+
+        [Test]
+        public void Effect_UndoThrows_OtherEffectsStillEnd_DownedAndRemovedStillRaised()
+        {
+            var unit = registry.Create(TestDefinitions.Mob(), Team.Enemy, Vector3.Zero);
+            var events = new List<string>();
+            unit.AddEffect(() => events.Add("first"));
+            unit.AddEffect(() => throw new InvalidOperationException("undo"));
+            unit.AddEffect(() => events.Add("third"));
+            unit.Downed += _ => events.Add("Downed");
+            unit.Removed += _ => events.Add("Removed");
+
+            var thrown = Assert.Throws<InvalidOperationException>(() => Kill(unit));
+
+            Assert.AreEqual("undo", thrown.Message);
+            CollectionAssert.AreEqual(new[] { "third", "first", "Downed", "Removed" }, events);
+            Assert.AreEqual(0, unit.EffectCount);
+            Assert.IsTrue(unit.IsRemoved);
+        }
+
+        [Test]
+        public void Effect_UndoThrows_RemoveStillRaisesRemoved()
+        {
+            var unit = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+            var removed = 0;
+            unit.AddEffect(() => throw new InvalidOperationException("undo"));
+            unit.Removed += _ => removed++;
+
+            Assert.Throws<InvalidOperationException>(() => unit.Remove());
+
+            Assert.IsTrue(unit.IsRemoved);
+            Assert.AreEqual(1, removed);
+            Assert.AreEqual(0, unit.EffectCount);
+        }
+
+        [Test]
+        public void Effect_AddToDownedOrRemovedUnit_Throws()
+        {
+            var downed = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+            var removed = registry.Create(TestDefinitions.Player(), Team.Player, Vector3.Zero);
+            Kill(downed);
+            removed.Remove();
+
+            Assert.Throws<InvalidOperationException>(() => downed.AddEffect(() => { }));
+            Assert.Throws<InvalidOperationException>(() => removed.AddEffect(() => { }));
+            Assert.Throws<ArgumentNullException>(() => registry
+                .Create(TestDefinitions.Player(), Team.Player, Vector3.Zero).AddEffect(null));
         }
     }
 }
