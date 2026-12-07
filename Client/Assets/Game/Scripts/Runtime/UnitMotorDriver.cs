@@ -12,6 +12,10 @@ namespace Game.Runtime
     /// 앉기: 앉을지는 UnitMotor가 정하고, 여기서는 머리 위가 막혔는지 살펴 넘기고 결과에 맞춰 컨트롤러 높이를 바꾼다.
     /// 높이는 발 위치(캡슐 바닥)를 그대로 두고 바꾼다. 그래서 앉고 설 때 땅에서 뜨거나 바닥에 묻히지 않는다(공중에서도 같다).
     /// 서 있는 높이와 중심은 처음 스텝 때의 컨트롤러 값이다.
+    /// 나눠 옮기기(#104): 한 스텝의 이동(자기 속도 × dt + 바깥 이동)이 수평으로 maxSubstepDistance보다 길면 같은 크기로 나눠 Move를 여러 번 부른다.
+    /// CharacterController는 Move 한 번에 stepOffset까지만 올라서므로, 빠른 이동(돌진)이 낮은 프레임에서 턱 여러 개를 한 번에 넘다 막히지 않게 한다.
+    /// 땅에 붙이는 거리도 같은 비율로 나눠(조각마다 수평 이동과 아래로 붙이는 거리의 비율이 나누기 전과 같다) 내리막에서 떨어지지 않는다.
+    /// 부딪힌 벽과 천장은 모든 조각을 합쳐 보고, 접지는 마지막 조각의 결과다. 보통 속도(걷기, 적, 점프)는 한 조각이라 나누기 전과 똑같다.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class UnitMotorDriver : MonoBehaviour
@@ -26,13 +30,20 @@ namespace Game.Runtime
             "반지름의 두 배보다 낮거나 서 있는 높이보다 높으면 그 범위로 자른다.")]
         [SerializeField, Min(0f)] private float crouchHeight = 1.2f;
 
+        [Tooltip("한 번의 Move로 옮기는 최대 수평 거리(m). 이보다 긴 스텝 이동은 나눠 옮긴다(#104). 임시 값: 컨트롤러가 Move 한 번에 " +
+            "stepOffset까지만 올라서므로 stepOffset(0.3) 이하로 둔다. 0이면 나누지 않는다.")]
+        [SerializeField, Min(0f)] private float maxSubstepDistance = 0.25f;
+
+        [Tooltip("한 스텝에 나눌 수 있는 최대 횟수. 아주 낮은 프레임이나 아주 큰 이동에서 비용을 묶는다. 넘으면 조각이 maxSubstepDistance보다 커진다. 임시 값(#104).")]
+        [SerializeField, Min(1)] private int maxSubstepsPerStep = 8;
+
         private CharacterController controller;
         private MotorSettings settings;
         private MotorState state;
         private MoveIntent intent;
         private Vector3 pendingDisplacement;
 
-        // 이 드라이버의 Move 한 번 동안 부딪힌 벽의 법선. 매 프레임 비우고 다시 쓴다.
+        // 이 드라이버의 한 스텝(나눠 옮긴 Move 전부) 동안 부딪힌 벽의 법선. 매 스텝 비우고 다시 쓴다.
         private readonly List<Vector3> wallNormals = new List<Vector3>(4);
         private bool collectingHits;
 
@@ -43,6 +54,9 @@ namespace Game.Runtime
         private const float HeadroomSideMargin = 0.02f;
 
         private static readonly Collider[] HeadroomHits = new Collider[16];
+
+        // 나눠 옮기던 중 한 조각에서 이보다 덜 움직이면 막힌 것으로 보고 남은 조각을 옮기지 않는다, m.
+        private const float StuckDistance = 1e-4f;
 
         private bool standingShapeCaptured;
         private float standingHeight;
@@ -159,9 +173,28 @@ namespace Game.Runtime
                 displacement.y -= Mathf.Max(groundSnapDistance, horizontalStep);
             }
 
+            // 수평 길이로만 나눈다. 떨어지는 속도·땅에 붙이는 거리(세로)는 컨트롤러가 한 번에 쓸어 처리하므로 횟수를 늘리지 않는다.
+            // 조각은 모두 같다(displacement / count). 그래서 땅에 붙이는 거리도 조각마다 같은 비율로 나뉜다. count가 1이면 나누기 전과 같다.
+            var count = SubstepCount(new Vector2(displacement.x, displacement.z).magnitude);
+            var substep = displacement / count;
+
             wallNormals.Clear();
             collectingHits = true;
-            var flags = controller.Move(displacement);
+            var flags = CollisionFlags.None;
+            for (var i = 0; i < count; i++)
+            {
+                var before = transform.position;
+                flags |= controller.Move(substep);
+
+                // 거의 움직이지 못했으면(벽·높은 턱에 정면으로 막힘) 남은 조각도 똑같이 막히므로 그만둔다.
+                // 막혔어도 움직였으면(벽을 따라 미끄러짐, 턱을 올라섬) 남은 조각을 계속 옮긴다.
+                // 부딪힌 면 처리 중에 컨트롤러가 꺼졌으면 더 옮기지 않는다.
+                if (!controller.enabled || (transform.position - before).sqrMagnitude < StuckDistance * StuckDistance)
+                {
+                    break;
+                }
+            }
+
             collectingHits = false;
 
             if ((flags & CollisionFlags.Above) != 0 && velocity.y > 0f)
@@ -185,6 +218,17 @@ namespace Game.Runtime
             velocity.z = horizontal.z;
 
             state = new MotorState(velocity.ToNumerics(), state.IsGrounded, state.IsCrouched);
+        }
+
+        // 수평 이동 길이를 maxSubstepDistance 이하 조각으로 나눌 횟수. 1 이상 maxSubstepsPerStep 이하.
+        private int SubstepCount(float horizontalLength)
+        {
+            if (maxSubstepDistance <= 0f || horizontalLength <= maxSubstepDistance)
+            {
+                return 1;
+            }
+
+            return Mathf.Clamp(Mathf.CeilToInt(horizontalLength / maxSubstepDistance), 1, Mathf.Max(1, maxSubstepsPerStep));
         }
 
         private void CaptureStandingShape()
