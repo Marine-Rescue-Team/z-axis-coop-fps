@@ -15,7 +15,9 @@ namespace Game.Runtime
     /// </para>
     /// <para>
     /// 쓰러진 적의 몸: 연결된 유닛이 쓰러진 적이면 몸 콜라이더를 판정에서 뺀다(규칙은 DownedBodyColliders 한 곳).
-    /// 되살아나거나 연결이 풀리면(Unbind, Removed, 다른 유닛 Bind, 파괴) 되돌린다. 이미 쓰러진 유닛을 Bind하면 바로 뺀다.
+    /// 되살아나거나 제거되지 않은 채 연결이 풀리면(Unbind, 다른 유닛 Bind, 파괴) 되돌린다. 이미 쓰러진 유닛을 Bind하면 바로 뺀다.
+    /// 적이 Removed 돼 연결이 풀리면(쓰러진 뒤든 살아 있을 때든) 뺀 채로 둔다. 오브젝트가 남아도 시체가 막지 않게 하기 위해서다.
+    /// 그 오브젝트에 새 유닛을 Bind하면 새 유닛의 상태에 맞춘다.
     /// 적은 모두 UnitLink를 달므로 따로 붙이지 않아도 적용된다.
     /// </para>
     /// </summary>
@@ -76,12 +78,18 @@ namespace Game.Runtime
             }
 
             SyncPosition();
-            downedBody.Refresh(this);
+            downedBody.Refresh(this, unit);
             Bound?.Invoke(this);
         }
 
-        /// <summary>연결을 푼다. 연결돼 있지 않으면 아무 일도 하지 않는다.</summary>
+        /// <summary>연결을 푼다. 연결돼 있지 않으면 아무 일도 하지 않는다. 쓰러진 적의 몸을 빼 두었다면 되돌린다.</summary>
         public void Unbind()
+        {
+            Release(false);
+        }
+
+        // 연결을 푼다. byRemoval이면 유닛이 Removed 돼 풀리는 것이라, 제거된 적의 몸은 뺀 채로 둔다.
+        private void Release(bool byRemoval)
         {
             var unit = Unit;
             if (unit == null)
@@ -99,7 +107,7 @@ namespace Game.Runtime
             }
 
             Unit = null;
-            downedBody.Refresh(this);
+            downedBody.Refresh(this, byRemoval ? unit : null);
             Unbound?.Invoke(this);
         }
 
@@ -178,12 +186,12 @@ namespace Game.Runtime
 
         private void OnUnitRemoved(Unit unit)
         {
-            Unbind();
+            Release(true);
         }
 
         private void OnUnitDowned(Unit unit)
         {
-            downedBody.Refresh(this);
+            downedBody.Refresh(this, unit);
         }
 
         private void OnUnitRevived(Unit unit)
@@ -204,7 +212,7 @@ namespace Game.Runtime
                 controller.enabled = true;
             }
 
-            downedBody.Refresh(this);
+            downedBody.Refresh(this, unit);
 
             // 쓰러지기 전의 낙하·이동 속도가 부활 지점에서 이어지지 않게 한다.
             var driver = GetComponent<UnitMotorDriver>();

@@ -5,7 +5,7 @@ using UnityEngine.TestTools;
 
 namespace Game.Runtime.Tests
 {
-    /// <summary>쓰러진 적의 몸을 판정에서 빼는 규칙(UnitLink + DownedBodyColliders)과 꺼진 컨트롤러에서의 UnitMotorDriver.</summary>
+    /// <summary>쓰러지거나 제거된 적의 몸을 판정에서 빼는 규칙(UnitLink + DownedBodyColliders)과 꺼진 컨트롤러에서의 UnitMotorDriver.</summary>
     public class DownedBodyCollidersTests
     {
         private FeedbackTestObjects objects;
@@ -84,7 +84,7 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void Unbind_Restores()
+        public void Unbind_DownedEnemy_Restores()
         {
             var link = CreateBody("Enemy", out var controller);
             var unit = CreateUnit(Team.Enemy);
@@ -97,9 +97,23 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void UnitRemovedWhileDowned_Restores()
+        public void Unbind_AliveEnemy_KeepsColliders()
         {
             var link = CreateBody("Enemy", out var controller);
+            var childCollider = AddChild(link, "Arm").AddComponent<BoxCollider>();
+            link.Bind(CreateUnit(Team.Enemy));
+
+            link.Unbind();
+
+            Assert.That(controller.enabled, Is.True);
+            Assert.That(childCollider.enabled, Is.True);
+        }
+
+        [Test]
+        public void EnemyRemovedAfterDowned_StaysOff()
+        {
+            var link = CreateBody("Enemy", out var controller);
+            var childCollider = AddChild(link, "Arm").AddComponent<BoxCollider>();
             var unit = CreateUnit(Team.Enemy);
             link.Bind(unit);
             Down(unit);
@@ -107,6 +121,110 @@ namespace Game.Runtime.Tests
             unit.Remove();
 
             Assert.That(link.Unit, Is.Null);
+            Assert.That(controller.enabled, Is.False);
+            Assert.That(childCollider.enabled, Is.False);
+        }
+
+        [Test]
+        public void EnemyRemovedOnDowned_ByDefinition_StaysOff()
+        {
+            var link = CreateBody("Enemy", out var controller);
+            var unit = CreateUnit(Team.Enemy, removeOnDowned: true);
+            link.Bind(unit);
+
+            unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.NormalAttack));
+
+            Assert.That(unit.IsRemoved, Is.True);
+            Assert.That(link.Unit, Is.Null);
+            Assert.That(controller.enabled, Is.False);
+        }
+
+        [Test]
+        public void EnemyRemovedWhileAlive_TurnsOff_TriggersUntouched()
+        {
+            var link = CreateBody("Enemy", out var controller);
+            var trigger = AddChild(link, "Sense").AddComponent<SphereCollider>();
+            trigger.isTrigger = true;
+            var unit = CreateUnit(Team.Enemy);
+            link.Bind(unit);
+
+            unit.Remove();
+
+            Assert.That(link.Unit, Is.Null);
+            Assert.That(controller.enabled, Is.False);
+            Assert.That(trigger.enabled, Is.True);
+        }
+
+        [Test]
+        public void PlayerRemoved_KeepsColliders()
+        {
+            var link = CreateBody("Player", out var controller);
+            var unit = CreateUnit(Team.Player);
+            link.Bind(unit);
+            Down(unit);
+
+            unit.Remove();
+
+            Assert.That(link.Unit, Is.Null);
+            Assert.That(controller.enabled, Is.True);
+        }
+
+        [Test]
+        public void RemovedEnemy_DestroyAfterwards_NoError()
+        {
+            var link = CreateBody("Enemy", out _);
+            var unit = CreateUnit(Team.Enemy);
+            link.Bind(unit);
+            unit.Remove();
+
+            Object.DestroyImmediate(link.gameObject);
+
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void RebindAfterRemoval_AliveUnitRestores_DownedUnitTurnsOff()
+        {
+            var link = CreateBody("Enemy", out var controller);
+            var offBefore = AddChild(link, "Off").AddComponent<BoxCollider>();
+            offBefore.enabled = false;
+            var first = CreateUnit(Team.Enemy);
+            link.Bind(first);
+            Down(first);
+            first.Remove();
+            Assert.That(controller.enabled, Is.False);
+
+            var second = CreateUnit(Team.Enemy);
+            link.Bind(second);
+            Assert.That(controller.enabled, Is.True);
+            Assert.That(offBefore.enabled, Is.False);
+
+            Down(second);
+            Assert.That(controller.enabled, Is.False);
+
+            // 이미 쓰러진 유닛을 제거된 몸에 바로 연결해도 뺀 채로 둔다.
+            second.Remove();
+            var third = CreateUnit(Team.Enemy);
+            Down(third);
+            link.Bind(third);
+            Assert.That(controller.enabled, Is.False);
+
+            third.Revive(System.Numerics.Vector3.Zero, third.MaxHealth);
+            Assert.That(controller.enabled, Is.True);
+            Assert.That(offBefore.enabled, Is.False);
+        }
+
+        [Test]
+        public void RebindAfterRemoval_PlayerUnitRestores()
+        {
+            var link = CreateBody("Body", out var controller);
+            var first = CreateUnit(Team.Enemy);
+            link.Bind(first);
+            first.Remove();
+            Assert.That(controller.enabled, Is.False);
+
+            link.Bind(CreateUnit(Team.Player));
+
             Assert.That(controller.enabled, Is.True);
         }
 
@@ -200,6 +318,52 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void Raycast_PassesThroughRemovedEnemy_UntilNewUnitBound()
+        {
+            var link = CreateBody("Enemy", out var controller);
+            link.transform.position = new Vector3(0f, 0f, 3f);
+            var behind = objects.NewGameObject("Behind");
+            var behindCollider = behind.AddComponent<BoxCollider>();
+            behind.transform.position = new Vector3(0f, 1f, 6f);
+            var unit = CreateUnit(Team.Enemy);
+            link.Bind(unit);
+            Physics.SyncTransforms();
+            var ray = new Ray(new Vector3(0f, 1f, 0f), Vector3.forward);
+
+            unit.Remove();
+            Assert.That(Physics.Raycast(ray, out var hit, 20f, Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore), Is.True);
+            Assert.That(hit.collider, Is.SameAs(behindCollider));
+
+            link.Bind(CreateUnit(Team.Enemy));
+            Physics.SyncTransforms();
+            Assert.That(Physics.Raycast(ray, out hit, 20f, Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore), Is.True);
+            Assert.That(hit.collider, Is.SameAs(controller));
+        }
+
+        [Test]
+        public void MotorStep_AfterRemoval_ControllerOff_NoWarningNoMove()
+        {
+            var link = CreateBody("Enemy", out var controller);
+            var motor = link.gameObject.AddComponent<UnitMotorDriver>();
+            var unit = CreateUnit(Team.Enemy);
+            link.Bind(unit);
+            motor.SetIntent(new MoveIntent(new System.Numerics.Vector3(0f, 0f, 1f), false));
+            unit.Remove();
+            Assert.That(controller.enabled, Is.False);
+
+            for (var i = 0; i < 10; i++)
+            {
+                motor.AddDisplacement(new Vector3(0f, 0f, 0.5f));
+                motor.Step(0.02f);
+            }
+
+            Assert.That(link.transform.position, Is.EqualTo(Vector3.zero));
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
         public void MotorStep_ControllerOff_NoWarningNoMove_DisplacementDiscarded()
         {
             var link = CreateBody("Enemy", out var controller);
@@ -270,9 +434,9 @@ namespace Game.Runtime.Tests
             return child;
         }
 
-        private Unit CreateUnit(Team team)
+        private Unit CreateUnit(Team team, bool removeOnDowned = false)
         {
-            var definition = new UnitDefinition(100, removeOnDowned: false, autoRevive: false,
+            var definition = new UnitDefinition(100, removeOnDowned: removeOnDowned, autoRevive: false,
                 autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
             return registry.Create(definition, team, System.Numerics.Vector3.Zero);
         }
