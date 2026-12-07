@@ -93,41 +93,94 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void TryUse_StartsEffectAndCooldown()
+        public void TryUse_StartsEffect_CooldownHeldFullUntilEnd()
         {
             var set = Set();
             var events = new List<string>();
-            skill.Started += a => events.Add("started active=" + a.IsActive);
-            skill.Ended += a => events.Add("ended active=" + a.IsActive);
+            skill.Started += a => events.Add("started active=" + a.IsActive + " cooldown=" + a.CooldownRemaining);
+            skill.Ended += a => events.Add("ended active=" + a.IsActive + " remaining=" + a.ActiveRemaining
+                                           + " cooldown=" + a.CooldownRemaining + " ready=" + a.IsReady);
 
             Assert.IsTrue(set.TryUse(AbilitySlot.Skill2));
 
             Assert.IsTrue(skill.IsActive);
+            Assert.IsFalse(skill.IsReady);
             Assert.AreEqual(SkillDuration, skill.ActiveRemaining);
             Assert.AreEqual(SkillCooldown, skill.CooldownRemaining);
-            CollectionAssert.AreEqual(new[] { "started active=True" }, events);
+            CollectionAssert.AreEqual(new[] { "started active=True cooldown=8" }, events);
 
-            set.Tick(SkillDuration);
+            // 켜져 있는 동안 재사용 대기는 전체 값 그대로다.
+            set.Tick(SkillDuration - 0.5f);
+            Assert.IsTrue(skill.IsActive);
+            Assert.IsFalse(skill.IsReady);
+            Assert.AreEqual(SkillCooldown, skill.CooldownRemaining);
+
+            set.Tick(0.5f);
 
             Assert.IsFalse(skill.IsActive);
             Assert.AreEqual(0f, skill.ActiveRemaining);
-            Assert.AreEqual(SkillCooldown - SkillDuration, skill.CooldownRemaining, 1e-5f);
-            CollectionAssert.AreEqual(new[] { "started active=True", "ended active=False" }, events);
+            Assert.AreEqual(SkillCooldown, skill.CooldownRemaining);
+            CollectionAssert.AreEqual(
+                new[] { "started active=True cooldown=8", "ended active=False remaining=0 cooldown=8 ready=False" },
+                events);
         }
 
         [Test]
-        public void Cooldown_BlocksUntilItEnds()
+        public void Cooldown_CountsFromEnd_BlocksUntilItEnds()
         {
             var set = Set();
             Assert.IsTrue(set.TryUse(AbilitySlot.Skill2));
+            set.Tick(SkillDuration);
 
             set.Tick(SkillCooldown - 0.5f);
             Assert.IsFalse(set.CanUse(AbilitySlot.Skill2));
             Assert.IsFalse(set.TryUse(AbilitySlot.Skill2));
+            Assert.AreEqual(0.5f, skill.CooldownRemaining);
 
             set.Tick(0.5f);
+            Assert.AreEqual(0f, skill.CooldownRemaining);
             Assert.IsTrue(set.CanUse(AbilitySlot.Skill2));
             Assert.IsTrue(set.TryUse(AbilitySlot.Skill2));
+        }
+
+        [Test]
+        public void Cooldown_DurationEndsMidTick_LeftoverIsNotCounted()
+        {
+            var set = Set();
+            Assert.IsTrue(set.TryUse(AbilitySlot.Skill2));
+
+            set.Tick(SkillDuration + 2f);
+
+            Assert.IsFalse(skill.IsActive);
+            Assert.AreEqual(SkillCooldown, skill.CooldownRemaining);
+
+            set.Tick(1f);
+            Assert.AreEqual(SkillCooldown - 1f, skill.CooldownRemaining);
+        }
+
+        [Test]
+        public void Ended_ListenerReusesZeroCooldownAbility_NewEffectIsNotShortenedByThatTick()
+        {
+            var set = Set();
+            FillGauge();
+            Assert.IsTrue(set.TryUse(AbilitySlot.Ultimate));
+            var starts = 0;
+            ultimate.Started += _ => starts++;
+            ultimate.Ended += _ =>
+            {
+                if (starts == 0)
+                {
+                    FillGauge();
+                    Assert.IsTrue(set.TryUse(AbilitySlot.Ultimate));
+                }
+            };
+
+            set.Tick(UltimateDuration + 2f);
+
+            Assert.AreEqual(1, starts);
+            Assert.IsTrue(ultimate.IsActive);
+            Assert.AreEqual(UltimateDuration, ultimate.ActiveRemaining);
+            Assert.AreEqual(0f, ultimate.CooldownRemaining);
         }
 
         [Test]
@@ -158,6 +211,13 @@ namespace Game.Core.Tests
             CollectionAssert.AreEqual(new[] { "started", "ended" }, events);
             Assert.IsFalse(instant.IsActive);
             Assert.AreEqual(1f, instant.CooldownRemaining);
+
+            // 쓰는 순간이 끝난 순간이라 바로 재사용 대기가 흐른다.
+            set.Tick(0.5f);
+            Assert.AreEqual(0.5f, instant.CooldownRemaining);
+            Assert.IsFalse(set.TryUse(AbilitySlot.Skill1));
+            set.Tick(0.5f);
+            Assert.IsTrue(set.TryUse(AbilitySlot.Skill1));
         }
 
         [Test]

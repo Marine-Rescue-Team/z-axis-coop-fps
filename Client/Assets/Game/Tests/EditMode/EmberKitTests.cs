@@ -497,20 +497,54 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void HornCall_CooldownBlocksReuse()
+        public void HornCall_ReadyCooldownAfterEffectEnds()
         {
             var kit = Kit();
             var abilities = kit.Hero.Abilities;
+            var hornCall = abilities.Get(AbilitySlot.Skill2);
             Assert.IsTrue(abilities.TryUse(AbilitySlot.Skill2));
 
-            kit.Tick(TestDefinitions.HornCallDuration);
+            // 효과가 켜져 있는 6초 동안은 재사용 대기가 흐르지 않는다.
+            kit.Tick(TestDefinitions.HornCallDuration - 1f);
+            Assert.IsTrue(hornCall.IsActive);
+            Assert.AreEqual(TestDefinitions.HornCallCooldown, hornCall.CooldownRemaining);
+
+            kit.Tick(1f);
+            Assert.IsFalse(hornCall.IsActive);
+            Assert.AreEqual(TestDefinitions.HornCallCooldown, hornCall.CooldownRemaining);
             Assert.IsFalse(abilities.TryUse(AbilitySlot.Skill2));
 
-            kit.Tick(TestDefinitions.HornCallCooldown - TestDefinitions.HornCallDuration - 1f);
+            // 끝난 순간부터 14초. 쓴 순간부터 셌다면 여기서(쓴 지 19초) 이미 쓸 수 있었다.
+            kit.Tick(TestDefinitions.HornCallCooldown - 1f);
             Assert.IsFalse(abilities.TryUse(AbilitySlot.Skill2));
 
             kit.Tick(1f);
+            Assert.AreEqual(0f, hornCall.CooldownRemaining);
             Assert.IsTrue(abilities.TryUse(AbilitySlot.Skill2));
+        }
+
+        [Test]
+        public void HornCall_EmberDowned_StaysActive_CooldownStartsWhenEffectEnds()
+        {
+            var kit = Kit();
+            var hornCall = kit.Hero.Abilities.Get(AbilitySlot.Skill2);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            kit.Tick(1f);
+
+            Kill(emberUnit);
+            Assert.IsTrue(hornCall.IsActive);
+            Assert.AreEqual(TestDefinitions.HornCallCooldown, hornCall.CooldownRemaining);
+
+            // 쓴 뒤 6초에 끝나고, 그때부터 14초를 센다.
+            kit.Tick(TestDefinitions.HornCallDuration - 1f);
+            Assert.IsFalse(hornCall.IsActive);
+            Assert.AreEqual(TestDefinitions.HornCallCooldown, hornCall.CooldownRemaining);
+
+            Revive(emberUnit);
+            kit.Tick(TestDefinitions.HornCallCooldown - 1f);
+            Assert.IsFalse(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            kit.Tick(1f);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
         }
 
         [Test]
@@ -639,19 +673,43 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void Frenzy_EmberDowned_CooldownKeepsRunning()
+        public void Frenzy_EmberDowned_CooldownStartsFromThatMoment()
         {
             var kit = Kit(frenzyCooldown: 20f);
             var frenzy = kit.Hero.Abilities.Get(AbilitySlot.Ultimate);
             UseFrenzy(kit);
             kit.Tick(3f);
-            Assert.AreEqual(17f, frenzy.CooldownRemaining);
+            Assert.IsTrue(frenzy.IsActive);
+            Assert.AreEqual(20f, frenzy.CooldownRemaining);
 
             Kill(emberUnit);
-            Assert.AreEqual(17f, frenzy.CooldownRemaining);
+            Assert.IsFalse(frenzy.IsActive);
+            Assert.AreEqual(20f, frenzy.CooldownRemaining);
 
             kit.Tick(7f);
-            Assert.AreEqual(10f, frenzy.CooldownRemaining);
+            Assert.AreEqual(13f, frenzy.CooldownRemaining);
+
+            kit.Tick(13f);
+            Assert.AreEqual(0f, frenzy.CooldownRemaining);
+            Assert.IsTrue(frenzy.IsReady);
+        }
+
+        [Test]
+        public void Frenzy_EndsByDuration_CooldownStartsAtEnd()
+        {
+            var kit = Kit(frenzyCooldown: 20f);
+            var frenzy = kit.Hero.Abilities.Get(AbilitySlot.Ultimate);
+            UseFrenzy(kit);
+
+            kit.Tick(TestDefinitions.FrenzyDuration);
+            Assert.IsFalse(frenzy.IsActive);
+            Assert.AreEqual(20f, frenzy.CooldownRemaining);
+
+            kit.Tick(19f);
+            FillGauge(kit.Hero);
+            Assert.IsFalse(kit.Hero.Abilities.TryUse(AbilitySlot.Ultimate));
+            kit.Tick(1f);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Ultimate));
         }
 
         [Test]
@@ -831,6 +889,7 @@ namespace Game.Core.Tests
             ally.Unit.Position = new Vector3(5, 0, 0);
             emberUnit.Position = Vector3.Zero;
 
+            kit.Tick(TestDefinitions.HornCallDuration);
             kit.Tick(TestDefinitions.HornCallCooldown);
             Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
             AssertHornCallBuffed(kit.Hero);
@@ -962,6 +1021,7 @@ namespace Game.Core.Tests
             {
                 Assert.IsTrue(abilities.TryUse(AbilitySlot.Skill2), "horn call " + i);
                 UseFrenzy(kit);
+                kit.Tick(TestDefinitions.FrenzyDuration);
                 kit.Tick(TestDefinitions.HornCallCooldown);
                 AssertBaseMultipliers(kit.Hero);
                 AssertBaseMultipliers(ally);

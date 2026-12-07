@@ -76,8 +76,9 @@ namespace Game.Runtime.Tests
             Assert.That(frames, Is.LessThan(15));
             Assert.That(motor.transform.position.z, Is.LessThan(1.75f - 0.4f + 0.01f));
             Assert.That(motor.transform.position.z, Is.GreaterThan(1f));
+            // 재사용 대기는 벽에 막혀 끝난 그 순간부터 전체(5초)를 센다.
             var cooldown = kit.Hero.Abilities.Get(AbilitySlot.Skill1).CooldownRemaining;
-            Assert.That(cooldown, Is.EqualTo(5f - frames * Frame).Within(1e-3f));
+            Assert.That(cooldown, Is.EqualTo(5f));
         }
 
         [Test]
