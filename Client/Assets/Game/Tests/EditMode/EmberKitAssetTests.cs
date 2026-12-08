@@ -74,6 +74,7 @@ namespace Game.Core.Tests
             try
             {
                 Assert.DoesNotThrow(() => asset.ToDefinition());
+                Assert.AreEqual(TestDefinitions.EmberUltimateMax, asset.ToDefinition().UltimateMax);
             }
             finally
             {

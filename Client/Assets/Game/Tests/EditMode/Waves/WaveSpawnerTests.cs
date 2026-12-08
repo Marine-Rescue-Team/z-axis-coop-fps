@@ -615,6 +615,10 @@ namespace Game.Waves.Tests
             var cooldown = skill.CooldownRemaining;
             Assert.That(cooldown, Is.GreaterThan(0f));
 
+            // 피해 40에 Tick(1초) 동안의 자동 충전(#126)이 더해진 값. 반복하는 동안에는 abilities를 흘리지 않으므로 이 값 그대로여야 한다.
+            var gaugeBeforeRepeat = gauge.Current;
+            Assert.That(gaugeBeforeRepeat, Is.EqualTo(40 + UltimateGauge.DefaultAutoChargePerSecond));
+
             spawner.Tick(0.1f);
             var runner = spawner.Runner;
             Assert.That(runner.Repeat, Is.True);
@@ -646,7 +650,7 @@ namespace Game.Waves.Tests
             Assert.That(matchRunner.Current, Is.SameAs(match));
             Assert.That(match.State, Is.EqualTo(MatchState.InProgress));
             Assert.That(match.Base.CurrentDurability, Is.EqualTo(durability));
-            Assert.That(gauge.Current, Is.EqualTo(40));
+            Assert.That(gauge.Current, Is.EqualTo(gaugeBeforeRepeat));
             Assert.That(skill.CooldownRemaining, Is.EqualTo(cooldown));
             Assert.That(abilities.CanUse(AbilitySlot.Skill1), Is.False);
         }

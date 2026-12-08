@@ -10,8 +10,8 @@ namespace Game.Data
     [CreateAssetMenu(fileName = "EmberKit", menuName = "Game/Ember Kit")]
     public class EmberKitAsset : ScriptableObject
     {
-        [Tooltip("궁극기 게이지 최대치. 일반 공격으로 입힌 피해 1당 1씩 찬다.")]
-        [SerializeField, Min(1)] private int ultimateMax = 3000;
+        [Tooltip("궁극기 게이지 최대치. 매초 5씩 저절로 차고, 일반 공격으로 입힌 피해 1당 1씩 더 찬다.")]
+        [SerializeField, Min(1)] private int ultimateMax = 4300;
 
         [Tooltip("공용 간격, 초. 어느 스킬이든 쓰면 이 시간 동안 다른 스킬도 못 쓴다. 0이면 없다.")]
         [SerializeField, Min(0f)] private float sharedGap;

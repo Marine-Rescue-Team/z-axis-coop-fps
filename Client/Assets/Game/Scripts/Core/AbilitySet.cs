@@ -92,13 +92,18 @@ namespace Game.Core
             return true;
         }
 
-        /// <summary>시간을 흘려 공용 간격과 각 자리의 재사용 대기, 지속을 진행한다. 0 이하나 NaN은 무시한다.</summary>
+        /// <summary>
+        /// 시간을 흘려 게이지 자동 충전(UltimateGauge.Tick)과 공용 간격, 각 자리의 재사용 대기, 지속을 진행한다. 0 이하나 NaN은 무시한다.
+        /// 게이지를 스킬보다 먼저 흘린다. 궁극기 효과가 이 Tick에 끝나도 그 Tick의 시간은 효과 중이던 시간이라 차지 않는다.
+        /// </summary>
         public void Tick(float deltaTime)
         {
             if (!(deltaTime > 0f))
             {
                 return;
             }
+
+            Gauge.Tick(deltaTime);
 
             if (SharedGapRemaining > 0f)
             {
