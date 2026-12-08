@@ -230,6 +230,8 @@ namespace Game.Core.Tests
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             TouchAndEnd(kit);
             var afterCharge = enemy.CurrentHealth;
+            // 게이지는 매초 자동으로 차므로(#126) 막힘 피해가 게이지를 채우지 않는지만 본다.
+            var gaugeBefore = kit.Hero.Gauge.Current;
             var kinds = new List<DamageKind>();
             registry.UnitDamaged += (_, damage) =>
             {
@@ -243,7 +245,7 @@ namespace Game.Core.Tests
             CollectionAssert.AreEqual(new[] { DamageKind.Skill }, kinds);
             Assert.IsTrue(enemy.IsStunned);
             Assert.AreEqual(TestDefinitions.PushBlockedStunDuration, enemy.StunRemaining);
-            Assert.AreEqual(0, kit.Hero.Gauge.Current);
+            Assert.AreEqual(gaugeBefore, kit.Hero.Gauge.Current);
 
             // 같은 밀어내기에서 다시 막혀도 다시 주지 않는다.
             registry.Tick(0.5f);
