@@ -44,7 +44,7 @@ namespace Game.Core
 
         /// <summary>
         /// 재장전 속도 배율. 재장전 시간 = ReloadTime / 이 값. 기본 1, 0 초과.
-        /// 재장전을 시작할 때 시간을 정하므로, 재장전 중에 바꾸면 다음 재장전부터 반영된다.
+        /// 재장전 중에 바꾸면 다음 Tick부터 남은 부분에 반영된다(진행 중이던 재장전도 빨라지거나 느려진다).
         /// </summary>
         public float ReloadSpeedMultiplier
         {
@@ -89,6 +89,9 @@ namespace Game.Core
 
         // 다음 발사까지 남은 시간. 0 이하이면 쏠 수 있다. 음수는 지난 프레임에서 넘친 시간으로, 다음 발사에 이월된다.
         private float cooldownRemaining;
+
+        // 남은 재장전, 배율 1 기준의 초(ReloadTime에서 시작). Tick에서 줄일 때 그때의 배율을 곱하므로
+        // 도중에 배율이 바뀌면 남은 부분에만 반영된다.
         private float reloadRemaining;
 
         // 마지막 발 뒤 흐른 시간, 초. 퍼짐이 남아 있는 동안만 센다(회복 시작 시점을 정하는 데만 쓴다).
@@ -133,7 +136,8 @@ namespace Game.Core
 
         /// <summary>
         /// 재장전을 시작한다. 탄창이 있고, 덜 찼고, 재장전 중이 아니고, 주인이 살아 있을 때만 시작하고 true.
-        /// 재장전 시간은 시작할 때의 ReloadSpeedMultiplier로 정한다.
+        /// 남은 재장전은 ReloadTime에서 시작해 Tick마다 그때의 ReloadSpeedMultiplier만큼 빨리 준다.
+        /// 그래서 진행 중이던 재장전도 배율이 바뀌면 남은 부분이 빨라지거나 느려진다.
         /// </summary>
         public bool StartReload()
         {
@@ -143,7 +147,7 @@ namespace Game.Core
             }
 
             IsReloading = true;
-            reloadRemaining = Definition.ReloadTime / reloadSpeedMultiplier;
+            reloadRemaining = Definition.ReloadTime;
             ReloadStarted?.Invoke(this);
             return true;
         }
@@ -170,7 +174,7 @@ namespace Game.Core
 
             if (IsReloading)
             {
-                reloadRemaining -= deltaTime;
+                reloadRemaining -= deltaTime * reloadSpeedMultiplier;
                 if (reloadRemaining <= 0f)
                 {
                     IsReloading = false;
