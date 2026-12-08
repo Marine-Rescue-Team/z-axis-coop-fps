@@ -220,7 +220,7 @@ namespace Game.Runtime.Tests
             var heroes = new List<Hero>();
             var kit = new EmberKit(registry, unit, new AttackDefinition(10, 0.1f, 60f, 30, 2f), KitDefinition(),
                 () => heroes);
-            driver.Bind(kit, motor, _ => null);
+            driver.Bind(kit, motor);
             return kit;
         }
 

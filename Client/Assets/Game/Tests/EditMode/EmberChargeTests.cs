@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using NUnit.Framework;
@@ -44,6 +45,14 @@ namespace Game.Core.Tests
         private static float ChargeCooldownRemaining(EmberKit kit)
         {
             return kit.Hero.Abilities.Get(AbilitySlot.Skill1).CooldownRemaining;
+        }
+
+        // 밀 변위의 기대값. 앞 forward, 오른쪽 right, 치우침 t(−1~1)로 최대 각도 공식을 따로 계산한다(#127).
+        private static Vector3 ExpectedPush(Vector3 forward, Vector3 right, float t)
+        {
+            var radians = TestDefinitions.PushMaxAngle * Math.PI / 180.0;
+            var direction = forward * (float)Math.Cos(radians) + right * (t * (float)Math.Sin(radians));
+            return Vector3.Normalize(direction) * TestDefinitions.PushDistance;
         }
 
         private static void AssertVector(Vector3 expected, Vector3 actual)
@@ -252,10 +261,11 @@ namespace Game.Core.Tests
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             kit.Tick(0.1f);
 
-            // 옆(+X)에서 닿은 대상도 돌진 방향(+Z)으로 밀린다.
+            // 옆(+X, 중심선에서 1m)에서 닿은 대상은 돌진 방향(+Z)에서 +X 쪽으로 기운 대각선으로, 중심선 위의 대상은 앞으로 밀린다.
             Assert.AreEqual(2, pushes.Count);
             Assert.AreEqual(near, pushes[0].target);
-            AssertVector(new Vector3(0, 0, TestDefinitions.PushDistance), pushes[0].displacement);
+            AssertVector(ExpectedPush(Vector3.UnitZ, Vector3.UnitX, 1f / TestDefinitions.ChargeHitRadius),
+                pushes[0].displacement);
             Assert.AreEqual(edge, pushes[1].target);
             AssertVector(new Vector3(0, 0, TestDefinitions.PushDistance), pushes[1].displacement);
             Assert.AreNotEqual(far, pushes[0].target);
@@ -291,7 +301,7 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void Charge_PushesAlongChargeDirection_FromAnySide()
+        public void Charge_PushesForwardLeaningToTheSideItWasOn_FromAnySide()
         {
             var kit = Kit();
             var front = Enemy(new Vector3(1, 0, 0));
@@ -302,11 +312,16 @@ namespace Game.Core.Tests
 
             kit.Tick(0.1f);
 
+            // 돌진 방향 +X의 오른쪽은 -Z. 중심선 위(앞, 뒤)는 +X로, 왼쪽(+Z)·오른쪽(-Z)은 그쪽 앞 대각선으로 밀린다.
             Assert.AreEqual(4, pushes.Count);
             CollectionAssert.AreEquivalent(new[] { front, behind, left, right }, pushes.ConvertAll(p => p.target));
+            var pushRight = -Vector3.UnitZ;
+            var sideT = 1f / TestDefinitions.ChargeHitRadius;
             foreach (var push in pushes)
             {
-                AssertVector(new Vector3(TestDefinitions.PushDistance, 0, 0), push.displacement);
+                var t = push.target == left ? -sideT : push.target == right ? sideT : 0f;
+                AssertVector(ExpectedPush(Vector3.UnitX, pushRight, t), push.displacement);
+                Assert.AreEqual(TestDefinitions.PushDistance, push.displacement.Length(), 1e-5f);
             }
         }
 

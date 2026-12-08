@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Game.Core;
 using UnityEngine;
@@ -18,6 +19,15 @@ namespace Game.Runtime
     /// 그 즉시 남은 밀어내기와 구독을 버린다. 이 컴포넌트가 꺼지거나 파괴될 때, Step에서 모터가 꺼져 있거나 유닛이 바뀌었을 때도 같다.
     /// 이동 드라이버가 아직 소비하지 않은 한 스텝분은 남을 수 있다.
     /// </para>
+    /// <para>
+    /// 막힘 알림(선택, #127): Apply에 blocked를 넘긴 밀어내기만, 매 Step 그 조각을 모터에 넣기 전에 대상의 CharacterController 캡슐로
+    /// 조각 방향을 살핀다(조각 길이 + 접촉 여유). 유닛이 아닌 콜라이더(벽, 상자 등)의 가파른 면에 닿으면 막힌 것으로 보고,
+    /// 그 조각은 넣되(벽 앞에서 멈추는 것은 컨트롤러의 충돌이 한다) 그 밀어내기의 남은 몫은 버리고 blocked를 그 콜라이더로 한 번 부른다.
+    /// 유닛(UnitLink가 달린 몸: 다른 적, 아군, 엠버), 트리거, 꺼진 콜라이더, 처음부터 겹친 콜라이더, 바닥·걸을 수 있는 경사·천장,
+    /// 발에서 stepOffset 높이 안의 턱(UnitMotorDriver의 벽 기준과 같다)은 막힘이 아니다.
+    /// 알림은 모든 밀어내기를 처리한 뒤에 부른다(알림 안에서 대상이 쓰러져 정리돼도 반복이 깨지지 않게).
+    /// blocked를 넘기지 않은 밀어내기(폭발 넉백 등)는 살피지 않고 이전과 똑같이 민다.
+    /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(-5)]
@@ -27,12 +37,27 @@ namespace Game.Runtime
         {
             public Vector3 RemainingDisplacement;
             public float RemainingTime;
+
+            // null이면 막힘을 살피지 않는다.
+            public Action<Collider> Blocked;
         }
 
+        // 조각 길이와 컨트롤러의 접촉 여유(skinWidth)에 더해 앞을 더 살핀다, m. 상대 콜라이더의 접촉 여유(기본 0.01)보다 조금 넉넉하게 둔다.
+        // 컨트롤러는 벽에서 skinWidth만큼 떨어져 멈추므로, 벽에 붙은 다음 조각에서 반드시 닿는다. ChargeSweep과 같은 값이다.
+        private const float BlockProbeExtra = 0.05f;
+
+        // 법선의 Y 절댓값이 이보다 작으면 벽으로 본다(UnitMotorDriver, ChargeWallRule과 같은 기준).
+        private const float WallNormalMaxY = ChargeWallRule.WallNormalMaxY;
+
+        private static readonly RaycastHit[] BlockHits = new RaycastHit[16];
+
         private readonly List<Push> pushes = new List<Push>();
+        private readonly List<(Action<Collider> Callback, Collider Blocker)> blockedHits =
+            new List<(Action<Collider>, Collider)>();
         private Unit unit;
         private UnitLink link;
         private UnitMotorDriver motor;
+        private CharacterController controller;
 
         /// <summary>
         /// 살아 있는 유닛을 duration초 동안 displacement(m)만큼 민다. displacement의 Y는 버린다. 밀기 시작하면 true.
@@ -42,6 +67,16 @@ namespace Game.Runtime
         /// 여러 번 부르면 각각의 밀어내기가 겹쳐 더해진다.
         /// </summary>
         public static bool Apply(Unit unit, Vector3 displacement, float duration)
+        {
+            return Apply(unit, displacement, duration, null);
+        }
+
+        /// <summary>
+        /// Apply(unit, displacement, duration)과 같고, blocked가 null이 아니면 밀리는 동안 벽·상자에 막히는지 살핀다.
+        /// 막히면 그 밀어내기를 끝내고 blocked를 막은 콜라이더로 한 번 부른다(클래스 설명의 막힘 알림). 끝까지 막히지 않거나,
+        /// 도중에 정리되면(쓰러짐, 부활, 제거, 연결 해제 등) 부르지 않는다. 대상에 CharacterController가 없으면 살피지 않는다.
+        /// </summary>
+        public static bool Apply(Unit unit, Vector3 displacement, float duration, Action<Collider> blocked)
         {
             if (unit == null || unit.IsRemoved || unit.State != UnitLifeState.Alive
                 || !(duration >= 0f) || float.IsInfinity(duration))
@@ -75,12 +110,12 @@ namespace Game.Runtime
                 knockback = link.gameObject.AddComponent<Knockback>();
             }
 
-            knockback.AddPush(unit, link, motor, displacement, duration);
+            knockback.AddPush(unit, link, motor, displacement, duration, blocked);
             return true;
         }
 
         private void AddPush(Unit target, UnitLink targetLink, UnitMotorDriver targetMotor, Vector3 displacement,
-            float duration)
+            float duration, Action<Collider> blocked)
         {
             if (unit != target || link != targetLink)
             {
@@ -96,7 +131,8 @@ namespace Game.Runtime
             }
 
             motor = targetMotor;
-            pushes.Add(new Push { RemainingDisplacement = displacement, RemainingTime = duration });
+            controller = targetMotor.GetComponent<CharacterController>();
+            pushes.Add(new Push { RemainingDisplacement = displacement, RemainingTime = duration, Blocked = blocked });
         }
 
         private void Update()
@@ -137,15 +173,26 @@ namespace Game.Runtime
             for (var i = pushes.Count - 1; i >= 0; i--)
             {
                 var push = pushes[i];
-                if (deltaTime >= push.RemainingTime)
+                var last = deltaTime >= push.RemainingTime;
+                var displacement = last
+                    ? push.RemainingDisplacement
+                    : push.RemainingDisplacement * (deltaTime / push.RemainingTime);
+                if (push.Blocked != null && TryFindBlocker(displacement, out var blocker))
                 {
-                    motor.AddDisplacement(push.RemainingDisplacement);
+                    // 막힌 조각도 넣는다. 벽 앞에서 멈추는 것은 컨트롤러의 충돌이 한다. 남은 몫은 버린다.
+                    motor.AddDisplacement(displacement);
+                    pushes.RemoveAt(i);
+                    blockedHits.Add((push.Blocked, blocker));
+                    continue;
+                }
+
+                motor.AddDisplacement(displacement);
+                if (last)
+                {
                     pushes.RemoveAt(i);
                     continue;
                 }
 
-                var displacement = push.RemainingDisplacement * (deltaTime / push.RemainingTime);
-                motor.AddDisplacement(displacement);
                 push.RemainingDisplacement -= displacement;
                 push.RemainingTime -= deltaTime;
                 pushes[i] = push;
@@ -155,6 +202,72 @@ namespace Game.Runtime
             {
                 ClearPushes();
             }
+
+            NotifyBlocked();
+        }
+
+        // 모아 둔 막힘 알림을 부른다. 알림 안에서 새 밀어내기가 들어오거나 정리돼도 되도록 목록을 먼저 비운다.
+        private void NotifyBlocked()
+        {
+            if (blockedHits.Count == 0)
+            {
+                return;
+            }
+
+            var hits = blockedHits.ToArray();
+            blockedHits.Clear();
+            foreach (var (callback, blocker) in hits)
+            {
+                callback(blocker);
+            }
+        }
+
+        // 대상 캡슐로 이번 조각 방향을 살펴, 막는 가장 가까운 콜라이더를 찾는다. 기준은 클래스 설명의 막힘 알림.
+        private bool TryFindBlocker(Vector3 step, out Collider blocker)
+        {
+            blocker = null;
+            step.y = 0f;
+            var length = step.magnitude;
+            if (controller == null || !controller.enabled || !(length > 1e-6f))
+            {
+                return false;
+            }
+
+            var controllerTransform = controller.transform;
+            var scale = controllerTransform.lossyScale;
+            var radius = controller.radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z));
+            var height = Mathf.Max(controller.height * Mathf.Abs(scale.y), radius * 2f);
+            var center = controllerTransform.TransformPoint(controller.center);
+            var half = Vector3.up * (height * 0.5f - radius);
+            var bottom = center.y - height * 0.5f;
+            var stepOffset = controller.stepOffset * Mathf.Abs(scale.y);
+
+            var count = Physics.CapsuleCastNonAlloc(center + half, center - half, radius, step / length, BlockHits,
+                length + controller.skinWidth + BlockProbeExtra, Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore);
+            var nearest = float.PositiveInfinity;
+            for (var i = 0; i < count; i++)
+            {
+                var hit = BlockHits[i];
+                BlockHits[i] = default;
+                var hitCollider = hit.collider;
+
+                // 처음부터 겹친 콜라이더는 법선이 이동 반대 방향, 점이 0으로 들어와 면을 알 수 없다.
+                if (hitCollider == null || hitCollider == controller || !hitCollider.enabled
+                    || hit.distance >= nearest
+                    || (hit.distance <= 0f && hit.point == Vector3.zero)
+                    || Mathf.Abs(hit.normal.normalized.y) >= WallNormalMaxY
+                    || hit.point.y <= bottom + stepOffset
+                    || hitCollider.GetComponentInParent<UnitLink>() != null)
+                {
+                    continue;
+                }
+
+                nearest = hit.distance;
+                blocker = hitCollider;
+            }
+
+            return blocker != null;
         }
 
         private void OnUnitChanged(Unit changed)
@@ -192,6 +305,7 @@ namespace Game.Runtime
             unit = null;
             link = null;
             motor = null;
+            controller = null;
         }
     }
 }

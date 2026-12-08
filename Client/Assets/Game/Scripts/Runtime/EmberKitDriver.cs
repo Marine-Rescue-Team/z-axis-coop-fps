@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Game.Core;
 using UnityEngine;
 
@@ -9,7 +8,11 @@ namespace Game.Runtime
     /// 엠버의 스킬(EmberKit)을 이동(UnitMotorDriver)에 잇는 얇은 연결부. 규칙은 EmberKit에 있다.
     /// 시간: 이 컴포넌트의 Update가 kit.Tick을 부르는 유일한 곳이다. 다른 곳에서 kit.Tick이나 Hero.Abilities.Tick을 부르지 않는다.
     /// 매 프레임 motor.SpeedMultiplier를 kit.EffectiveMoveSpeedMultiplier로, motor.JumpBlocked를 !kit.CanJump(돌진 중 점프 불가)로 맞추고,
-    /// 돌진 이동(kit.ChargeStep)은 AddSelfPropelledDisplacement(땅을 따라간다)로, 밀려나는 이동은 AddDisplacement로 넣는다.
+    /// 돌진 이동(kit.ChargeStep)은 AddSelfPropelledDisplacement(땅을 따라간다)로 넣는다.
+    /// 돌진이 민 적(kit.ChargePushed)은 공용 Knockback으로 PushDuration 동안 나눠 민다(대상의 오브젝트는 UnitLink로 찾고,
+    /// 그 오브젝트에 UnitMotorDriver가 없으면 밀지 않는다). 살아 있는 대상만 밀고, 도중에 쓰러지거나 빠지면 남은 밀어내기를 Knockback이 버린다.
+    /// 밀리던 적이 벽이나 상자에 막히면(Knockback의 막힘 알림) kit.TryPushBlocked에 막은 상자(DestructibleLink의 Destructible, 벽이면 null)를
+    /// 넘긴다. 추가 피해, 기절, 상자 부수기는 EmberKit이 한다.
     /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴, 닿을 파괴 가능한 물체를 부수고(돌진이 끝나고 엠버는 닿은 자리까지만 간다)
     /// 정면으로 막아선 벽이 있으면 돌진을 끝낸다(쓰러진 적은 UnitLink가 늘 판정에서 빼 두어 그대로 지나간다).
     /// 엠버에 CharacterController가 없으면 살피지 않는다.
@@ -21,14 +24,6 @@ namespace Game.Runtime
     [DefaultExecutionOrder(-10)]
     public sealed class EmberKitDriver : MonoBehaviour
     {
-        private struct Push
-        {
-            public Unit Target;
-            public UnitMotorDriver Motor;
-            public Vector3 Displacement;
-            public float Remaining;
-        }
-
         public EmberKit Kit { get; private set; }
 
         /// <summary>
@@ -37,23 +32,19 @@ namespace Game.Runtime
         /// </summary>
         public event Action<EmberKitDriver> KitChanged;
 
-        private readonly List<Push> pushes = new List<Push>();
         private readonly ChargeSweep sweep = new ChargeSweep();
         private UnitMotorDriver motor;
         private CharacterController controller;
-        private Func<Unit, UnitMotorDriver> findMotor;
 
         /// <param name="kit">엠버 스킬.</param>
         /// <param name="emberMotor">엠버의 이동.</param>
-        /// <param name="motorOf">밀려날 유닛의 이동을 찾는다. 못 찾으면 null을 돌려주고, 그 유닛은 밀지 않는다.</param>
-        public void Bind(EmberKit kit, UnitMotorDriver emberMotor, Func<Unit, UnitMotorDriver> motorOf)
+        public void Bind(EmberKit kit, UnitMotorDriver emberMotor)
         {
             // 이전 연결은 알리지 않고 풀고, 새 연결을 마친 뒤 한 번만 알린다.
             Release();
             Kit = kit ?? throw new ArgumentNullException(nameof(kit));
             motor = emberMotor ? emberMotor : throw new ArgumentNullException(nameof(emberMotor));
             controller = motor.GetComponent<CharacterController>();
-            findMotor = motorOf ?? throw new ArgumentNullException(nameof(motorOf));
             Kit.ChargePushed += OnChargePushed;
             KitChanged?.Invoke(this);
         }
@@ -98,64 +89,29 @@ namespace Game.Runtime
                 sweep.BeforeMove(Kit, controller);
                 motor.SpeedMultiplier = Kit.EffectiveMoveSpeedMultiplier;
                 motor.JumpBlocked = !Kit.CanJump;
-                // 돌진은 스스로 하는 이동이라 계단·내리막을 따라 땅에 붙어 내려간다(#109). 밀려나는 이동(아래)은 붙이지 않는다.
+                // 돌진은 스스로 하는 이동이라 계단·내리막을 따라 땅에 붙어 내려간다(#109). 밀려나는 이동(Knockback)은 붙이지 않는다.
                 motor.AddSelfPropelledDisplacement(Kit.ChargeStep.ToUnity());
-            }
-
-            StepPushes(dt);
-        }
-
-        private void StepPushes(float dt)
-        {
-            var duration = Kit.Definition.PushDuration;
-            for (var i = pushes.Count - 1; i >= 0; i--)
-            {
-                var push = pushes[i];
-                // 밀리던 유닛이 쓰러지거나 빠지면 남은 밀어내기를 버린다(살아 있는 유닛만 민다는 규칙과 같다).
-                // 그러지 않으면 밀리는 도중 쓰러졌다가 밀어내기가 끝나기 전에 되살아날 때 남은 만큼 마저 밀린다.
-                if (!push.Motor || push.Target.State != UnitLifeState.Alive || push.Target.IsRemoved)
-                {
-                    pushes.RemoveAt(i);
-                    continue;
-                }
-
-                // 남은 시간만큼만 민다. 그래서 프레임 길이와 상관없이 합이 정확히 Displacement가 된다.
-                var step = Mathf.Min(dt, push.Remaining);
-                push.Motor.AddDisplacement(push.Displacement * (step / duration));
-                push.Remaining -= step;
-                if (push.Remaining <= 0f)
-                {
-                    pushes.RemoveAt(i);
-                }
-                else
-                {
-                    pushes[i] = push;
-                }
             }
         }
 
         private void OnChargePushed(Unit target, System.Numerics.Vector3 displacement)
         {
-            var targetMotor = findMotor(target);
-            if (!targetMotor)
-            {
-                return;
-            }
-
-            var duration = Kit.Definition.PushDuration;
-            if (duration <= 0f)
-            {
-                targetMotor.AddDisplacement(displacement.ToUnity());
-                return;
-            }
-
-            pushes.Add(new Push
-            {
-                Target = target, Motor = targetMotor, Displacement = displacement.ToUnity(), Remaining = duration,
-            });
+            // 막힘 알림은 밀기 시작한 Kit에 넘긴다. 그사이 다른 Kit에 다시 연결돼도 그 돌진이 민 대상이다.
+            var kit = Kit;
+            Knockback.Apply(target, displacement.ToUnity(), kit.Definition.PushDuration,
+                blocker => OnPushBlocked(kit, target, blocker));
         }
 
-        /// <summary>연결을 푼다. Kit이 null이 되고 진행 중인 밀어내기도 버린다. 연결돼 있지 않으면 아무 일도 하지 않는다.</summary>
+        private static void OnPushBlocked(EmberKit kit, Unit target, Collider blocker)
+        {
+            var destructible = blocker != null ? blocker.GetComponentInParent<DestructibleLink>() : null;
+            kit.TryPushBlocked(target, destructible != null ? destructible.Destructible : null);
+        }
+
+        /// <summary>
+        /// 연결을 푼다. Kit이 null이 된다. 연결돼 있지 않으면 아무 일도 하지 않는다.
+        /// 이미 시작한 밀어내기는 대상 쪽 Knockback의 것이라 그대로 간다(대상이 쓰러지거나 빠지거나 연결이 풀리면 Knockback이 버린다).
+        /// </summary>
         public void Unbind()
         {
             if (Release())
@@ -181,8 +137,6 @@ namespace Game.Runtime
             Kit = null;
             motor = null;
             controller = null;
-            findMotor = null;
-            pushes.Clear();
             return hadKit;
         }
 

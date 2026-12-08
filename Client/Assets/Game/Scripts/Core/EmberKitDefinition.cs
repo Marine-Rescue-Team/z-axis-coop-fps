@@ -25,6 +25,21 @@ namespace Game.Core
         /// <summary>밀어내는 거리, m. 0 이상.</summary>
         public float PushDistance { get; }
 
+        /// <summary>
+        /// 밀어내는 방향의 최대 각도, 도. 0~90. 돌진 경로의 중심선에서 판정 반경만큼 치우친 적이 돌진 방향에서 이 각도만큼
+        /// 옆으로 기운 대각선으로 밀린다(ChargePushRule). 클라 제안의 임시 값이다(#127). 기본 30.
+        /// </summary>
+        public float PushMaxAngle { get; }
+
+        /// <summary>
+        /// 밀리던 적이 벽이나 상자에 막혔을 때 주는 추가 피해(스킬 피해). 0이면 주지 않는다. 0 이상.
+        /// 기획서에 수치가 없는 임시 값이다(#127). 기본 10.
+        /// </summary>
+        public int PushBlockedDamage { get; }
+
+        /// <summary>밀리던 적이 벽이나 상자에 막혔을 때 기절시키는 시간, 초. 0이면 기절시키지 않는다. 0 이상. 기본 2(기획서).</summary>
+        public float PushBlockedStunDuration { get; }
+
         /// <summary>밀어내는 시간, 초. 이 시간 동안 나눠 민다. 0이면 한 번에 민다. 0 이상.</summary>
         public float PushDuration { get; }
 
@@ -67,7 +82,8 @@ namespace Game.Core
             AbilityDefinition frenzy, float frenzyDamageMultiplier, float frenzyFireRateMultiplier,
             bool frenzyChargesGauge,
             AbilityDefinition hornCall, float hornCallMoveSpeedMultiplier, float hornCallReloadSpeedMultiplier,
-            float hornCallRadius, float chargeWallStopAngle = 45f)
+            float hornCallRadius, float chargeWallStopAngle = 45f, float pushMaxAngle = 30f,
+            int pushBlockedDamage = 10, float pushBlockedStunDuration = 2f)
         {
             if (ultimateMax < 1)
             {
@@ -103,6 +119,19 @@ namespace Game.Core
             }
 
             ChargeWallStopAngle = chargeWallStopAngle;
+            if (!(pushMaxAngle >= 0f && pushMaxAngle <= 90f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(pushMaxAngle));
+            }
+
+            if (pushBlockedDamage < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(pushBlockedDamage));
+            }
+
+            PushMaxAngle = pushMaxAngle;
+            PushBlockedDamage = pushBlockedDamage;
+            PushBlockedStunDuration = CheckNonNegative(pushBlockedStunDuration, nameof(pushBlockedStunDuration));
         }
 
         private static float CheckPositive(float value, string name)

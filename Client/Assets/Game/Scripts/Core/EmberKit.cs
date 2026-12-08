@@ -6,7 +6,9 @@ namespace Game.Core
 {
     /// <summary>
     /// 엠버의 전투 묶음(Hero)을 만들고 스킬 효과를 낸다.
-    /// 스킬 1 뿔 들이받기: 지속 시간 동안 정한 방향으로 돌진하며, 닿은 적을 한 번씩 돌진 방향으로 밀어낸다(TryCharge로 쓴다).
+    /// 스킬 1 뿔 들이받기: 지속 시간 동안 정한 방향으로 돌진하며, 닿은 적을 한 번씩 밀어낸다(TryCharge로 쓴다).
+    /// 미는 방향은 돌진 방향을 주로 하고 돌진 경로의 중심선에서 치우친 만큼 옆으로 기운다(ChargePushRule).
+    /// 밀리던 적이 벽이나 상자에 막히면 추가 피해를 주고 기절시키며, 막은 상자는 부순다(TryPushBlocked, 바깥 계층이 알려 준다).
     /// 살아 있는 적에 닿아도 멈추지 않는다. 닿은 파괴 가능한 물체는 돌진 공통 규칙(Breaker)으로 부수고 그 자리에서 멈춘다.
     /// 벽에 정면으로 막히면 돌진이 끝난다(TryStopAtWall, 임시 규칙). 물체나 벽이 닿았는지는 바깥 계층이 알려 준다(ICharge).
     /// 돌진 중에는 점프할 수 없다(CanJump).
@@ -18,6 +20,7 @@ namespace Game.Core
     /// 폭주는 엠버 자신에게만 거는 효과라 효과가 끝나면 궁극기도 끝난다(Ended). 호령은 남은 대상이 있어도 지속 시간까지 켜져 있다.
     /// 시간은 EmberKit.Tick 한 곳으로만 흘린다(돌진 판정 후 Hero.Abilities.Tick을 부른다). Hero.Abilities.Tick을 따로 부르지 않는다.
     /// 실제 이동(돌진 이동, 밀려나는 이동)은 바깥 계층이 IsCharging, ChargeDirection, ChargePushed를 보고 한다.
+    /// 기절의 시간은 대상 유닛의 것이라 UnitRegistry.Tick이 흘린다(Unit.Stun).
     /// </summary>
     public sealed class EmberKit : ICharge
     {
@@ -35,6 +38,12 @@ namespace Game.Core
 
         /// <summary>지금(또는 마지막) 돌진 방향. 길이 1인 수평 벡터이고, 돌진을 시작할 때 고정된다.</summary>
         public Vector3 ChargeDirection { get; private set; } = Vector3.UnitZ;
+
+        /// <summary>
+        /// 지금(또는 마지막) 돌진의 시작점. 돌진을 시작할 때 엠버의 Unit.Position으로 고정된다.
+        /// 미는 방향의 기준인 중심선(시작점에서 ChargeDirection으로 뻗은 선)이 여기서 나온다.
+        /// </summary>
+        public Vector3 ChargeStart { get; private set; }
 
         /// <summary>
         /// 실제 이동에 쓸 이동 속도 배율. 돌진 중이면 0(스스로 걷지 않고 돌진 이동만 한다), 아니면 Hero.MoveSpeedMultiplier.
@@ -65,9 +74,11 @@ namespace Game.Core
         public ChargeBreaker Breaker { get; }
 
         /// <summary>
-        /// 돌진이 적을 밀어냈다. (대상, 밀어낼 수평 변위 m). 변위는 닿은 위치와 상관없이 ChargeDirection × PushDistance다.
+        /// 돌진이 적을 밀어냈다. (대상, 밀어낼 수평 변위 m). 변위는 ChargePushRule.Direction(ChargeStart, ChargeDirection,
+        /// 닿은 순간 대상의 위치, ChargeHitRadius, PushMaxAngle) × PushDistance다. 중심선 위의 대상은 돌진 방향 그대로,
+        /// 판정 반경만큼 옆에 있던 대상은 그쪽 앞으로 PushMaxAngle만큼 기운 대각선으로 밀린다.
         /// 한 번의 돌진에 대상마다 한 번만 올린다.
-        /// 실제로 옮기는 일(PushDuration 동안 나눠 밀기)은 듣는 쪽이 한다.
+        /// 실제로 옮기는 일(PushDuration 동안 나눠 밀기, 막힘 살피기)은 듣는 쪽이 하고, 막히면 TryPushBlocked로 알린다.
         /// </summary>
         public event Action<Unit, Vector3> ChargePushed;
 
@@ -83,6 +94,9 @@ namespace Game.Core
         private readonly Ability frenzy;
         private UnitEffect frenzyEffect;
         private readonly HashSet<Unit> chargePushed = new HashSet<Unit>();
+
+        // 이번 돌진에서 민 대상 중 막혀 기절시킨 대상. 밀어내기 한 번에 한 번만 기절시킨다.
+        private readonly HashSet<Unit> pushBlocked = new HashSet<Unit>();
         private readonly List<Unit> chargeCandidates = new List<Unit>();
         private Vector3 nextChargeDirection = Vector3.UnitZ;
         private bool frenzyBlockedGauge;
@@ -202,6 +216,37 @@ namespace Game.Core
             return true;
         }
 
+        /// <summary>
+        /// 바깥 계층이, 이번 돌진(지금 또는 마지막)에서 민 대상이 밀리던 중 벽이나 상자에 막혔다고 알린다.
+        /// 막은 것이 상자(파괴 가능한 물체)면 obstacle로 넘기고, 벽이면 null. 유닛(적, 아군, 엠버)에 막힌 것은 넘기지 않는다.
+        /// 대상이 살아 있고 이번 돌진에서 민 대상이며 아직 막힌 적이 없으면: 상자를 부수고(체력과 상관없이), 추가 피해
+        /// (PushBlockedDamage, 스킬 피해, 무적이면 무시)를 준 뒤 아직 살아 있으면 PushBlockedStunDuration초 기절시키고 true.
+        /// 아니면 아무 일도 하지 않고 false. 그래서 한 대상은 한 번의 밀어내기에서 한 번만 기절한다.
+        /// 엠버가 그사이 쓰러졌어도 적용한다(밀어내기는 이미 시작됐다).
+        /// </summary>
+        public bool TryPushBlocked(Unit target, Destructible obstacle)
+        {
+            if (target == null)
+            {
+                throw new ArgumentNullException(nameof(target));
+            }
+
+            if (target.State != UnitLifeState.Alive || target.IsRemoved || !chargePushed.Contains(target)
+                || !pushBlocked.Add(target))
+            {
+                return false;
+            }
+
+            obstacle?.Break();
+            if (Definition.PushBlockedDamage > 0)
+            {
+                target.TakeDamage(new DamageInfo(Definition.PushBlockedDamage, DamageKind.Skill, Hero.Unit));
+            }
+
+            target.Stun(Definition.PushBlockedStunDuration);
+            return true;
+        }
+
         // 상자에 닿아 멈춘다. 돌진을 끝내고 이번 Tick의 돌진 이동을 distance 이하로 줄인다(여러 번 불리면 가장 짧은 거리).
         private void StopChargeAt(float distance)
         {
@@ -215,7 +260,9 @@ namespace Game.Core
         private void StartCharge()
         {
             ChargeDirection = nextChargeDirection;
+            ChargeStart = Hero.Unit.Position;
             chargePushed.Clear();
+            pushBlocked.Clear();
         }
 
         private void DetectChargeHits()
@@ -256,9 +303,11 @@ namespace Game.Core
 
         private void PushAndHit(Unit target)
         {
-            // 밀 방향: 닿은 위치(앞, 옆, 뒤)와 상관없이 돌진 방향.
+            // 밀 방향: 돌진 방향을 주로 하고, 돌진 시작점에서 뻗은 중심선에서 치우친 만큼 옆으로 기운다.
             var ember = Hero.Unit;
-            ChargePushed?.Invoke(target, ChargeDirection * Definition.PushDistance);
+            var direction = ChargePushRule.Direction(ChargeStart, ChargeDirection, target.Position,
+                Definition.ChargeHitRadius, Definition.PushMaxAngle);
+            ChargePushed?.Invoke(target, direction * Definition.PushDistance);
             if (Definition.ChargeDamage > 0)
             {
                 target.TakeDamage(new DamageInfo(Definition.ChargeDamage, DamageKind.Skill, ember));

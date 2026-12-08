@@ -30,7 +30,11 @@ namespace Game.Data
         [SerializeField, Min(0f)] private float chargeHitRadius = 1.5f;
 
         [Tooltip("밀어내는 거리, m.")]
-        [SerializeField, Min(0f)] private float pushDistance = 3f;
+        [SerializeField, Min(0f)] private float pushDistance = 1f;
+
+        [Tooltip("밀어내는 방향의 최대 각도, 도(0~90). 돌진 방향을 주로 하고, 돌진 경로의 중심선에서 판정 반경만큼 치우친 적은 " +
+            "그쪽 앞으로 이 각도만큼 기운 대각선으로 민다. 중심선 위의 적은 돌진 방향 그대로. 90에 가까우면 옆으로 민다. 클라 제안의 임시 값(#127).")]
+        [SerializeField, Range(0f, 90f)] private float pushMaxAngle = 30f;
 
         [Tooltip("밀어내는 시간, 초. 이 시간 동안 나눠 민다. 0이면 한 번에 민다.")]
         [SerializeField, Min(0f)] private float pushDuration = 0.25f;
@@ -41,6 +45,12 @@ namespace Game.Data
         [Tooltip("벽에 막혀 돌진이 끝나는 각도, 도(0~90). 돌진 방향과 벽면이 마주 보는 각도가 이 이하일 때 끝난다. " +
             "이보다 비스듬히 스치면 계속 간다. 바닥·걸어 오를 수 있는 경사·올라설 수 있는 턱은 벽이 아니다. 기획서에 없는 임시 값.")]
         [SerializeField, Range(0f, 90f)] private float chargeWallStopAngle = 45f;
+
+        [Tooltip("밀리던 적이 벽이나 상자에 막혔을 때 주는 추가 스킬 피해. 0이면 주지 않는다. 기획서에 수치가 없는 임시 값(#127).")]
+        [SerializeField, Min(0)] private int pushBlockedDamage = 10;
+
+        [Tooltip("밀리던 적이 벽이나 상자에 막혔을 때 기절시키는 시간, 초. 기절한 적은 움직이지도 공격하지도 않는다. 0이면 기절시키지 않는다.")]
+        [SerializeField, Min(0f)] private float pushBlockedStunDuration = 2f;
 
         [Header("붉은 코 폭주 (궁극기)")]
         [Tooltip("재사용 대기, 초. 게이지가 조건이라 보통 0.")]
@@ -83,7 +93,8 @@ namespace Game.Data
                 new AbilityDefinition(frenzyCooldown, frenzyDuration), frenzyDamageMultiplier,
                 frenzyFireRateMultiplier, frenzyChargesGauge,
                 new AbilityDefinition(hornCallCooldown, hornCallDuration), hornCallMoveSpeedMultiplier,
-                hornCallReloadSpeedMultiplier, hornCallRadius, chargeWallStopAngle);
+                hornCallReloadSpeedMultiplier, hornCallRadius, chargeWallStopAngle, pushMaxAngle, pushBlockedDamage,
+                pushBlockedStunDuration);
         }
     }
 }

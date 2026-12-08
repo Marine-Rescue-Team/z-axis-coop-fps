@@ -89,8 +89,13 @@ namespace Game.Core.Tests
         public const float ChargeDuration = 0.4f;
         public const float ChargeSpeed = 20f;
         public const float ChargeHitRadius = 1.5f;
-        public const float PushDistance = 3f;
+        public const float PushDistance = 1f;
         public const float PushDuration = 0.25f;
+
+        /// <summary>임시 값(#127): 미는 방향의 최대 각도, 막혔을 때의 추가 피해. 기절 2초는 기획서 값.</summary>
+        public const float PushMaxAngle = 30f;
+        public const int PushBlockedDamage = 10;
+        public const float PushBlockedStunDuration = 2f;
         public const int ChargeDamage = 30;
         public const float FrenzyCooldown = 0f;
         public const float FrenzyDuration = 8f;
@@ -115,7 +120,8 @@ namespace Game.Core.Tests
                 new AbilityDefinition(frenzyCooldown, FrenzyDuration), FrenzyDamageMultiplier,
                 FrenzyFireRateMultiplier, frenzyChargesGauge,
                 new AbilityDefinition(HornCallCooldown, HornCallDuration), HornCallMoveSpeedMultiplier,
-                HornCallReloadSpeedMultiplier, HornCallRadius, ChargeWallStopAngle);
+                HornCallReloadSpeedMultiplier, HornCallRadius, ChargeWallStopAngle, PushMaxAngle, PushBlockedDamage,
+                PushBlockedStunDuration);
         }
     }
 }

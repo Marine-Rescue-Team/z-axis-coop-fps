@@ -433,7 +433,7 @@ namespace Game.Runtime.Tests
             motor.Initialize(MotorSettings.Default);
             var driver = gameObject.AddComponent<EmberKitDriver>();
             kit = CreateKit();
-            driver.Bind(kit, motor, _ => null);
+            driver.Bind(kit, motor);
             Settle(motor);
             return driver;
         }
