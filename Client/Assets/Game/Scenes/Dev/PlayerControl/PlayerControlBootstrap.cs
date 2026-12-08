@@ -11,7 +11,7 @@ namespace Game.Dev.PlayerControl
     /// <summary>
     /// 플레이어 조작 시험 씬(#25)의 연결부. MatchRunner가 판을 만들면 플레이어 오브젝트를 runner.Player에 잇고,
     /// 표적마다 적 유닛을 그 판의 유닛 목록에 만들어 잇는다. 표적은 쓰러지면 3초 뒤 제자리에서 되살아난다.
-    /// 시험용 표시(탄, 재장전, 마지막 명중, 표적 체력, 조준점)를 OnGUI로 그린다.
+    /// 시험용 표시(탄, 재장전, 마지막 명중, 표적 체력)를 OnGUI로 그린다. 조준점은 플레이어 오브젝트의 PlayerCrosshair가 그린다(#134).
     /// K: 플레이어를 쓰러뜨린다. 팀 부활 지점(MatchRunner의 playerRevivePoint)에서 되살아나며 오브젝트도 그리로 옮겨진다.
     /// </summary>
     public sealed class PlayerControlBootstrap : MonoBehaviour
@@ -136,8 +136,6 @@ namespace Game.Dev.PlayerControl
 
         private void OnGUI()
         {
-            DrawCrosshair();
-
             GUILayout.BeginArea(new Rect(10f, 10f, 460f, 420f), GUI.skin.box);
             GUILayout.Label("WASD/Arrows: move   Space: jump   Mouse: look   LMB: fire   R: reload");
             GUILayout.Label("K: down player (auto revive at team revive point)");
@@ -190,17 +188,6 @@ namespace Game.Dev.PlayerControl
                 Downed = downed;
                 Revived = revived;
             }
-        }
-
-        private static void DrawCrosshair()
-        {
-            const float size = 12f;
-            const float thickness = 2f;
-            var center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
-            GUI.DrawTexture(new Rect(center.x - size * 0.5f, center.y - thickness * 0.5f, size, thickness),
-                Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(center.x - thickness * 0.5f, center.y - size * 0.5f, thickness, size),
-                Texture2D.whiteTexture);
         }
     }
 }

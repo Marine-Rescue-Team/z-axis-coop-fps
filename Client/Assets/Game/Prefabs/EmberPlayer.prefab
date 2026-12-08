@@ -327,6 +327,7 @@ GameObject:
   - component: {fileID: 3271636749386612731}
   - component: {fileID: 5732628573155902874}
   - component: {fileID: 1209163958845953906}
+  - component: {fileID: 7303044696617083760}
   m_Layer: 0
   m_Name: EmberPlayer
   m_TagString: Untagged
@@ -563,6 +564,24 @@ MonoBehaviour:
   hornCallAreaPrefab: {fileID: 7256386015493966121, guid: 5fa55e3ab8175cb44a086453f8ca40cf, type: 3}
   hornCallBuffPrefab: {fileID: 4075380955167369779, guid: ca6752a74458c1a45a0012494aa391d2, type: 3}
   frenzyPrefab: {fileID: 4042610034820443089, guid: 4b2f21b184c44d847b5268f79befb3a9, type: 3}
+--- !u!114 &7303044696617083760
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8802897792711008866}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ba2fa1061d25c0c43851b4aa25300e72, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.PlayerCrosshair
+  viewCamera: {fileID: 1091578846266881896}
+  color: {r: 1, g: 1, b: 1, a: 1}
+  dotSize: 2
+  lineLength: 8
+  thickness: 2
+  baseGap: 4
 --- !u!1 &9068477582614947431
 GameObject:
   m_ObjectHideFlags: 0
