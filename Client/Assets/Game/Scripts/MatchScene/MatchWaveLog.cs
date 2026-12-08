@@ -55,6 +55,7 @@ namespace Game.MatchScene
                 subscribed.WaveStarted -= OnWaveStarted;
                 subscribed.SpawnRequested -= OnSpawnRequested;
                 subscribed.Finished -= OnFinished;
+                subscribed.Repeated -= OnRepeated;
             }
 
             subscribed = runner;
@@ -63,6 +64,7 @@ namespace Game.MatchScene
                 subscribed.WaveStarted += OnWaveStarted;
                 subscribed.SpawnRequested += OnSpawnRequested;
                 subscribed.Finished += OnFinished;
+                subscribed.Repeated += OnRepeated;
             }
         }
 
@@ -80,6 +82,12 @@ namespace Game.MatchScene
         private static void OnFinished(WaveRunner runner)
         {
             Debug.Log($"[Wave] all {runner.TotalSpawnCount} spawns done at {runner.Elapsed:0.0} s");
+        }
+
+        private static void OnRepeated(WaveRunner runner, int cycle)
+        {
+            // 반복한 회차 번호(1부터)와 라운드 시작부터 흐른 전체 시간을 적는다.
+            Debug.Log($"[Wave] round repeat {cycle} at {runner.TotalElapsed:0.0} s");
         }
     }
 }

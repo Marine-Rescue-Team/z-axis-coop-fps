@@ -592,6 +592,80 @@ namespace Game.Waves.Tests
             LogAssert.NoUnexpectedReceived();
         }
 
+        [Test]
+        public void RepeatRound_SpawnsSameEnemiesAgainWithoutResettingMatchState()
+        {
+            var serialized = new SerializedObject(spawner);
+            serialized.FindProperty("repeatRound").boolValue = true;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            SetWave((enemy, 0, 2, 1f));
+            StartMatch();
+
+            // 반복해도 거점 내구도, 궁극기 게이지, 스킬 재사용 대기는 그대로여야 한다.
+            var match = matchRunner.Current;
+            var player = matchRunner.Player;
+            var gauge = new UltimateGauge(match.Registry, player, 100);
+            var skill = new Ability(new AbilityDefinition(30f, 0f));
+            var abilities = new AbilitySet(player, gauge, skill, null, null, 0f);
+            gauge.Charge(new DamageInfo(40, DamageKind.NormalAttack, player));
+            Assert.That(abilities.TryUse(AbilitySlot.Skill1), Is.True);
+            abilities.Tick(1f);
+            match.Base.TakeDamage(new DamageInfo(100, DamageKind.NormalAttack));
+            var durability = match.Base.CurrentDurability;
+            var cooldown = skill.CooldownRemaining;
+            Assert.That(cooldown, Is.GreaterThan(0f));
+
+            spawner.Tick(0.1f);
+            var runner = spawner.Runner;
+            Assert.That(runner.Repeat, Is.True);
+            Assert.That(spawned, Has.Count.EqualTo(1));
+
+            // 두 번째 적이 1초에 나오며 회차가 끝나고, 남은 0.1초로 다음 회차의 첫 적이 바로 나온다.
+            spawner.Tick(1f);
+
+            Assert.That(runner.Cycle, Is.EqualTo(1));
+            Assert.That(runner.SpawnedCount, Is.EqualTo(1));
+            Assert.That(spawned, Has.Count.EqualTo(3));
+            Assert.That(spawner.AliveEnemyCount, Is.EqualTo(3));
+            Assert.That(spawned[2], Is.Not.SameAs(spawned[0]));
+            Assert.That(spawned[2].Unit.Definition, Is.SameAs(spawned[0].Unit.Definition));
+            for (var index = 0; index < 2; index++)
+            {
+                Assert.That(spawned[index].gameObject.activeSelf, Is.True);
+                Assert.That(spawned[index].Unit.IsRemoved, Is.False);
+                Assert.That(match.Registry.TryGet(spawned[index].Unit.Id, out _), Is.True);
+            }
+
+            // 두 번째 회차도 1초에 끝나 세 번째 회차의 첫 적까지 나온다.
+            spawner.Tick(1f);
+
+            Assert.That(runner.Cycle, Is.EqualTo(2));
+            Assert.That(spawned, Has.Count.EqualTo(5));
+            Assert.That(spawner.AliveEnemyCount, Is.EqualTo(5));
+            Assert.That(spawner.Runner, Is.SameAs(runner));
+            Assert.That(matchRunner.Current, Is.SameAs(match));
+            Assert.That(match.State, Is.EqualTo(MatchState.InProgress));
+            Assert.That(match.Base.CurrentDurability, Is.EqualTo(durability));
+            Assert.That(gauge.Current, Is.EqualTo(40));
+            Assert.That(skill.CooldownRemaining, Is.EqualTo(cooldown));
+            Assert.That(abilities.CanUse(AbilitySlot.Skill1), Is.False);
+        }
+
+        [Test]
+        public void RepeatRoundOff_StopsAfterLastSpawn()
+        {
+            SetWave((enemy, 0, 2, 1f));
+            StartMatch();
+
+            spawner.Tick(0.1f);
+            spawner.Tick(1f);
+            spawner.Tick(5f);
+
+            Assert.That(spawner.Runner.Repeat, Is.False);
+            Assert.That(spawner.Runner.Cycle, Is.Zero);
+            Assert.That(spawned, Has.Count.EqualTo(2));
+        }
+
         private void StartMatch()
         {
             spawner.Attach(matchRunner);

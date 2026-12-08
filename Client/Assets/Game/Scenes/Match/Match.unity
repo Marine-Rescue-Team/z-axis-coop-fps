@@ -333,6 +333,7 @@ MonoBehaviour:
   - {fileID: 147633736}
   pool: {fileID: 595780558}
   spawnSpread: 2.5
+  repeatRound: 1
 --- !u!114 &273015216
 MonoBehaviour:
   m_ObjectHideFlags: 0
