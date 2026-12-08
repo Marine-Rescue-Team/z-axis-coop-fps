@@ -140,6 +140,22 @@ footer p{margin:0 0 6px;max-width:none}
 .num dd{margin:0;font-weight:600;font-size:17px;white-space:nowrap}
 .sk ul{font-size:15px;color:var(--fade)}
 .after{margin:22px 0 0}
+.pic{display:inline-flex;align-items:center;min-height:40px;padding:6px 16px;border:1px solid var(--tan);border-radius:4px;color:var(--tan);font-size:15px;font-weight:500;text-decoration:none}
+.pic:hover{background:var(--tan);color:var(--night)}
+.sk .pic,.card .pic{margin-top:12px}
+.panel.pics{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:24px}
+.panel.pics[hidden]{display:none}
+.thumb{display:block;background:var(--side);text-decoration:none}
+.thumb img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;object-position:50% 0;filter:brightness(.9)}
+.thumb:hover img{filter:none}
+.thumb span{display:block;padding:12px 16px;font-size:15px}
+#view{width:min(1200px,94vw);max-width:none;max-height:92vh;max-height:92dvh;padding:0;border:0;background:var(--side);color:var(--ink);overflow:auto}
+#view::backdrop{background:rgba(8,4,3,.86)}
+#view img{display:block;width:100%;height:auto}
+.vbar{position:sticky;top:0;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 18px;background:var(--side)}
+.vbar b{flex:1}
+.vbar button{font:500 15px "IBM Plex Sans KR",sans-serif;min-height:44px;padding:6px 14px;background:var(--wall);color:var(--ink);border:0;border-radius:4px;cursor:pointer;white-space:nowrap}
+.vbar button:hover{background:var(--line)}
 @media(max-width:860px){
 .panel{grid-template-columns:minmax(0,1fr)}
 .who>svg{height:200px}
@@ -158,7 +174,11 @@ footer p{margin:0 0 6px;max-width:none}
 .devs{grid-template-columns:minmax(0,1fr)}
 .rows>div{grid-template-columns:minmax(0,1fr);gap:2px}
 .curve{height:220px}
-nav{gap:0 11px;font-size:14px}
+nav{gap:0 7px;font-size:14px}
+.panel.pics{grid-template-columns:minmax(0,1fr);padding:16px}
+.vbar{flex-wrap:wrap;left:0;width:94vw}
+#view img{min-width:760px}
+.vbar b{flex:1 0 100%}
 .ax span{white-space:nowrap;margin-inline:-6px}
 .ttl p{font-size:16px}
 }
@@ -168,7 +188,7 @@ nav{gap:0 11px;font-size:14px}
 
 <header>
   <div class="top"><div class="in">
-    <nav aria-label="목차"><a href="#rule">게임</a><a href="#hero">경비대</a><a href="#foe">적과 보스</a><a href="#device">지형 장치</a><a href="#map">맵</a><a href="#flow">한 판</a><a href="#contest">대회</a><a href="#team">팀</a></nav>
+    <nav aria-label="목차"><a href="#rule">게임</a><a href="#hero">경비대</a><a href="#foe">적과 보스</a><a href="#device">지형 장치</a><a href="#map">맵</a><a href="#art">그림</a><a href="#flow">한 판</a><a href="#contest">대회</a><a href="#team">팀</a></nav>
     <div class="ttl">
       <h1>작전명:<br>고요한 밤</h1>
       <p>12월 24일 밤, 못된 어른들이 산타의 창고를 습격합니다. 경비대가 되어 문을 지키고, 무너지는 창고를 무기로 쓰는 1인칭 협동 슈팅 게임입니다. (이름 후보, 가칭 HeroFPS)</p>
@@ -243,7 +263,7 @@ nav{gap:0 11px;font-size:14px}
       <li><svg viewBox="0 0 96 96" aria-hidden="true"><path d="M8 40h52V28l28 20-28 20V56H8z" fill="#6b4a3b"/><circle cx="34" cy="20" r="9" fill="#f3e7dd"/><circle cx="46" cy="78" r="9" fill="#f3e7dd"/><path d="M34 34v-4M46 62v5" stroke="#e25563" stroke-width="5"/></svg><div>
         <h4><kbd>Shift</kbd>뿔 들이받기</h4><p>앞으로 돌진하며 길 위의 적을 옆으로 밀어냅니다.</p>
         <dl class="num"><div><dt>돌진</dt><dd>8m, 0.4초</dd></div><div><dt>피해</dt><dd>30</dd></div><div><dt>밀어내기</dt><dd>1m</dd></div><div><dt>대기시간</dt><dd>8초</dd></div></dl>
-        <ul><li>적과 부딪혀도 멈추지 않고, 밀려난 적은 공격이 끊깁니다. 보스는 밀리지 않습니다.</li><li>밀린 적이 벽, 상자, 얼음 기둥에 막히면 추가 피해와 2초 기절을 받습니다.</li><li>엠버가 상자에 부딪히면 상자를 부수고 그 자리에서 멈춥니다.</li></ul></div></li>
+        <ul><li>적과 부딪혀도 멈추지 않고, 밀려난 적은 공격이 끊깁니다. 보스는 밀리지 않습니다.</li><li>밀린 적이 벽, 상자, 얼음 기둥에 막히면 추가 피해와 2초 기절을 받습니다.</li><li>엠버가 상자에 부딪히면 상자를 부수고 그 자리에서 멈춥니다.</li></ul><a class="pic" href="images/ember-charge-1.png">그림으로 보기</a></div></li>
       <li><svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="42" fill="none" stroke="#6b4a3b" stroke-width="4"/><circle cx="48" cy="48" r="31" fill="none" stroke="#6b4a3b" stroke-width="3"/><path d="M28 60q8-6 8-18 0-14 12-14t12 14q0 12 8 18z" fill="#e0a04a"/><circle cx="48" cy="66" r="6" fill="#f3e7dd"/></svg><div>
         <h4><kbd>E</kbd>방울 호령</h4><p>방울을 울려 주변 아군과 자신을 빠르게 만듭니다.</p>
         <dl class="num"><div><dt>범위</dt><dd>반경 10m</dd></div><div><dt>이동 속도</dt><dd>+20%</dd></div><div><dt>재장전 속도</dt><dd>+30%</dd></div><div><dt>지속</dt><dd>6초</dd></div><div><dt>대기시간</dt><dd>14초</dd></div></dl>
@@ -340,7 +360,7 @@ nav{gap:0 11px;font-size:14px}
     </div>
     <ol class="sk">
       <li><svg viewBox="0 0 96 96" aria-hidden="true"><path d="M4 42h64v-6h24v12H70l-8 10H48l-6 26H26l6-26H4z" fill="#c2ab9f"/><g fill="#e0a04a"><circle cx="18" cy="40" r="5"/><circle cx="40" cy="44" r="5"/><circle cx="62" cy="40" r="5"/></g></svg><div><h4>전구 감은 돌격 소총<em>일반 공격</em></h4><p>중거리와 장거리에서 쏩니다.</p></div></li>
-      <li><svg viewBox="0 0 96 96" aria-hidden="true"><path d="M8 30h20l8 22h30q16 0 18-20h6q0 40-26 40H26q-12 0-18-42z" fill="#8a3038"/><path d="M14 86h66q12 0 12-12M30 72v14M66 72v14" fill="none" stroke="#e0a04a" stroke-width="5"/></svg><div><h4>썰매 소환<em>스킬</em></h4><p>바닥에 경로를 예고한 뒤 썰매를 발사해, 처음 부딪힌 플레이어를 끌고 갑니다.</p><dl class="num"><div><dt>거리</dt><dd>약 24m</dd></div><div><dt>충돌 기절</dt><dd>2초</dd></div></dl><ul><li>벽, 상자, 얼음 기둥에 닿으면 썰매가 사라지고, 끌려가던 플레이어는 큰 추가 피해와 기절을 받습니다.</li><li>부딪힌 상자는 부서지고 얼음 기둥도 피해를 받습니다.</li></ul></div></li>
+      <li><svg viewBox="0 0 96 96" aria-hidden="true"><path d="M8 30h20l8 22h30q16 0 18-20h6q0 40-26 40H26q-12 0-18-42z" fill="#8a3038"/><path d="M14 86h66q12 0 12-12M30 72v14M66 72v14" fill="none" stroke="#e0a04a" stroke-width="5"/></svg><div><h4>썰매 소환<em>스킬</em></h4><p>바닥에 경로를 예고한 뒤 썰매를 발사해, 처음 부딪힌 플레이어를 끌고 갑니다.</p><dl class="num"><div><dt>거리</dt><dd>약 24m</dd></div><div><dt>충돌 기절</dt><dd>2초</dd></div></dl><ul><li>벽, 상자, 얼음 기둥에 닿으면 썰매가 사라지고, 끌려가던 플레이어는 큰 추가 피해와 기절을 받습니다.</li><li>부딪힌 상자는 부서지고 얼음 기둥도 피해를 받습니다.</li></ul><a class="pic" href="images/sled-1.png">그림으로 보기</a></div></li>
       <li class="ult"><svg viewBox="0 0 96 96" aria-hidden="true"><path d="M22 34Q14 24 16 8M18 22L6 18M50 34q8-10 6-26M54 22l12-4" fill="none" stroke="#c2ab9f" stroke-width="5"/><rect x="14" y="34" width="44" height="26" fill="#6b4a3b"/><path d="M58 40h24v12H58zM32 60h8l18 30h-9L36 70 23 90h-9z" fill="#c2ab9f"/><circle cx="86" cy="46" r="9" fill="#e25563"/></svg><div><h4>루돌프 머신건<em>궁극기</em></h4><p>눈에 보이는 플레이어를 쏘는 터렛을 1개 설치합니다.</p><dl class="num"><div><dt>유지</dt><dd>8초</dd></div></dl><ul><li>공격으로 부술 수 있고 트위그가 마킹할 수 있습니다. 거점은 쏘지 않습니다.</li><li>총알은 상자와 얼음 기둥에도 피해를 줍니다.</li></ul></div></li>
     </ol>
   </article>
@@ -351,10 +371,10 @@ nav{gap:0 11px;font-size:14px}
   <h2>무너지는 창고가 곧 무기</h2>
   <p>레퍼런스는 맵이 좁고 고정되어 있어 판마다 비슷하게 흘러갑니다. 우리는 맵은 하나로 두고, 전투 중에 나타나는 <b>지형 장치</b>로 변화를 만듭니다. 같은 장치도 언제, 어디서, 누가 쓰느냐에 따라 결과가 달라집니다.</p>
   <div class="g2 devs">
-    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="M196-100h8v140h-8z" fill="#9a868c"/><rect x="146" y="20" width="108" height="36" fill="#8a5c3c"/><path d="M148 56h28l-14 50zM174 56h28l-14 72zM200 56h28l-14 58zM226 56h26l-13 42z" fill="#8fe3f5"/><ellipse cx="200" cy="138" rx="90" ry="7" fill="#8fe3f5" opacity=".35"/></svg><div class="b"><h3>고드름 기믹</h3><p>피해를 주는 장치. 부수면 잔해가 떨어져 범위 안의 플레이어, 일반 적, 보스 모두에게 큰 피해</p></div></article>
-    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><path d="M116 150V36q22-16 44 0v114z" fill="#8fe3f5"/><path d="M142 30q12 0 18 6v114h-18z" fill="#5cbcd4"/><g transform="rotate(62 160 150)"><path d="M116 150V36q22-16 44 0v114z" fill="#8fe3f5" opacity=".4"/></g><path d="M172 34q56 0 84 40l0-20m0 20-20-4" fill="none" stroke="#fff7f0" stroke-width="4"/></svg><div class="b"><h3>얼음 기둥</h3><p>길을 막는 장치. 2라운드부터 솟아난다. 부수면 마지막 공격의 방향으로 쓰러지며 피해 70, 약 8초 동안 길을 막고 사라진다</p></div></article>
-    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><rect x="60" y="96" width="250" height="34" rx="17" fill="#9a868c"/><path d="M96 102l20 11-20 11zM156 102l20 11-20 11zM216 102l20 11-20 11zM270 102l20 11-20 11z" fill="#1c0c12"/><g fill="#0e0508"><use href="#thug" transform="translate(150 96) scale(.5)"/><use href="#thug" transform="translate(220 96) scale(.5)"/></g><path d="M334 84h8v50h-8z" fill="#9a868c"/><rect x="322" y="50" width="32" height="36" fill="#8fe3f5"/><circle cx="338" cy="68" r="8" fill="#1c0c12"/></svg><div class="b"><h3>하역 컨베이어</h3><p>바닥을 움직이는 장치. 옆의 패널을 총으로 맞히면 약 8초 동안 벨트 위의 일반 적만 적 입구 쪽으로 민다</p></div></article>
-    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><rect x="96" y="54" width="96" height="96" fill="#7a5233"/><path d="M96 54h96v96H96zM96 54l96 96M192 54l-96 96" fill="none" stroke="#4f321d" stroke-width="8"/><rect x="222" y="74" width="84" height="76" fill="#c8203a"/><path d="M256 74h16v76h-16zM222 104h84v14h-84zM264 74q-40-6-30-26 18-6 30 26 12-32 30-26 10 20-30 26z" fill="#fff7f0"/></svg><div class="b"><h3>부서지는 상자</h3><p>총알을 막는 엄폐물 14개. 나무상자(체력 100)와 선물 상자(체력 50) 모두 부술 수 있고, 5초 뒤 같은 자리에 다시 생긴다</p></div></article>
+    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="M196-100h8v140h-8z" fill="#9a868c"/><rect x="146" y="20" width="108" height="36" fill="#8a5c3c"/><path d="M148 56h28l-14 50zM174 56h28l-14 72zM200 56h28l-14 58zM226 56h26l-13 42z" fill="#8fe3f5"/><ellipse cx="200" cy="138" rx="90" ry="7" fill="#8fe3f5" opacity=".35"/></svg><div class="b"><h3>고드름 기믹</h3><p>피해를 주는 장치. 부수면 잔해가 떨어져 범위 안의 플레이어, 일반 적, 보스 모두에게 큰 피해</p><a class="pic" href="images/icicle.png">그림으로 보기</a></div></article>
+    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><path d="M116 150V36q22-16 44 0v114z" fill="#8fe3f5"/><path d="M142 30q12 0 18 6v114h-18z" fill="#5cbcd4"/><g transform="rotate(62 160 150)"><path d="M116 150V36q22-16 44 0v114z" fill="#8fe3f5" opacity=".4"/></g><path d="M172 34q56 0 84 40l0-20m0 20-20-4" fill="none" stroke="#fff7f0" stroke-width="4"/></svg><div class="b"><h3>얼음 기둥</h3><p>길을 막는 장치. 2라운드부터 솟아난다. 부수면 마지막 공격의 방향으로 쓰러지며 피해 70, 약 8초 동안 길을 막고 사라진다</p><a class="pic" href="images/ice-pillar.png">그림으로 보기</a></div></article>
+    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><rect x="60" y="96" width="250" height="34" rx="17" fill="#9a868c"/><path d="M96 102l20 11-20 11zM156 102l20 11-20 11zM216 102l20 11-20 11zM270 102l20 11-20 11z" fill="#1c0c12"/><g fill="#0e0508"><use href="#thug" transform="translate(150 96) scale(.5)"/><use href="#thug" transform="translate(220 96) scale(.5)"/></g><path d="M334 84h8v50h-8z" fill="#9a868c"/><rect x="322" y="50" width="32" height="36" fill="#8fe3f5"/><circle cx="338" cy="68" r="8" fill="#1c0c12"/></svg><div class="b"><h3>하역 컨베이어</h3><p>바닥을 움직이는 장치. 옆의 패널을 총으로 맞히면 약 8초 동안 벨트 위의 일반 적만 적 입구 쪽으로 민다</p><a class="pic" href="images/conveyor.png">그림으로 보기</a></div></article>
+    <article class="card"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><rect x="96" y="54" width="96" height="96" fill="#7a5233"/><path d="M96 54h96v96H96zM96 54l96 96M192 54l-96 96" fill="none" stroke="#4f321d" stroke-width="8"/><rect x="222" y="74" width="84" height="76" fill="#c8203a"/><path d="M256 74h16v76h-16zM222 104h84v14h-84zM264 74q-40-6-30-26 18-6 30 26 12-32 30-26 10 20-30 26z" fill="#fff7f0"/></svg><div class="b"><h3>부서지는 상자</h3><p>총알을 막는 엄폐물 14개. 나무상자(체력 100)와 선물 상자(체력 50) 모두 부술 수 있고, 5초 뒤 같은 자리에 다시 생긴다</p><a class="pic" href="images/crate.png">그림으로 보기</a></div></article>
   </div>
   <h4>고드름 기믹은 네 단계로 돈다</h4>
   <ol class="steps">
@@ -411,6 +431,7 @@ nav{gap:0 11px;font-size:14px}
     </svg>
   </div>
   <p class="s" style="margin-top:12px">평면도 초안이며 위치와 크기는 임시입니다. 하늘색은 고드름 기믹 4곳, 파란 원은 얼음 기둥 4곳, 주황 점선은 난간, 갈색과 초록 상자는 부술 수 있는 엄폐물입니다. 컨베이어를 켜는 패널은 벨트 옆에 두며 그림에는 없습니다.</p>
+  <p><a class="pic" href="images/map-concept-1.jpg">컨셉 일러스트 보기</a> <a class="pic" href="images/map-side.png">측면도 보기</a></p>
 
   <h2 class="next">완성되면 이런 화면이 된다</h2>
   <p>설명을 위해 직접 그린 1라운드 보스전 예시입니다. 보스가 가운데 통로의 고드름 아래로 들어왔습니다. 지금 부수면 보스와 적이 한꺼번에 잔해에 맞습니다.</p>
@@ -504,6 +525,35 @@ nav{gap:0 11px;font-size:14px}
   </ol>
   <h4>조작키</h4>
   <div class="keys"><span><kbd>WASD</kbd>이동</span><span><kbd>왼쪽 클릭</kbd>공격</span><span><kbd>오른쪽 클릭</kbd>정조준 (트위그)</span><span><kbd>Shift</kbd>스킬 1</span><span><kbd>E</kbd>스킬 2</span><span><kbd>Q</kbd>궁극기</span><span><kbd>R</kbd>재장전</span><span><kbd>Ctrl</kbd>앉기</span><span><kbd>Space</kbd>점프</span></div>
+</div></section>
+
+<section class="band wine" id="art"><div class="in">
+  <h2>기획서 그림</h2>
+  <p>그림을 누르면 크게 볼 수 있습니다. 기획서 v0.9.5에 실린 그림이라, 이후에 바뀐 규칙은 이 페이지의 글이 맞습니다.</p>
+  <div class="tabs" role="tablist" aria-label="기획서 그림" hidden>
+    <button role="tab" id="t-amap" aria-controls="p-amap">맵<span>그림 4장</span></button>
+    <button role="tab" id="t-askill" aria-controls="p-askill">스킬<span>그림 4장</span></button>
+    <button role="tab" id="t-adev" aria-controls="p-adev">지형 장치<span>그림 4장</span></button>
+  </div>
+  <div class="panel pics" role="tabpanel" id="p-amap" aria-labelledby="t-amap">
+      <a class="thumb" href="images/map-concept-1.jpg" data-cap="컨셉 일러스트: 위에서 본 모습"><img src="images/map-concept-1.jpg" alt="" loading="lazy"><span>컨셉 일러스트: 위에서 본 모습</span></a>
+      <a class="thumb" href="images/map-concept-2.jpg" data-cap="컨셉 일러스트: 비스듬히 본 모습"><img src="images/map-concept-2.jpg" alt="" loading="lazy"><span>컨셉 일러스트: 비스듬히 본 모습</span></a>
+      <a class="thumb" href="images/map-top.png" data-cap="평면도"><img src="images/map-top.png" alt="" loading="lazy"><span>평면도</span></a>
+      <a class="thumb" href="images/map-side.png" data-cap="측면도"><img src="images/map-side.png" alt="" loading="lazy"><span>측면도</span></a>
+  </div>
+  <div class="panel pics" role="tabpanel" id="p-askill" aria-labelledby="t-askill">
+      <a class="thumb" href="images/ember-charge-1.png" data-cap="엠버 뿔 들이받기 1: 시전, 밀어내기, 벽"><img src="images/ember-charge-1.png" alt="" loading="lazy"><span>엠버 뿔 들이받기 1: 시전, 밀어내기, 벽</span></a>
+      <a class="thumb" href="images/ember-charge-2.png" data-cap="엠버 뿔 들이받기 2: 상자, 얼음 기둥"><img src="images/ember-charge-2.png" alt="" loading="lazy"><span>엠버 뿔 들이받기 2: 상자, 얼음 기둥</span></a>
+      <a class="thumb" href="images/sled-1.png" data-cap="가짜 산타 썰매 소환 1: 시전, 끌려감, 벽"><img src="images/sled-1.png" alt="" loading="lazy"><span>가짜 산타 썰매 소환 1: 시전, 끌려감, 벽</span></a>
+      <a class="thumb" href="images/sled-2.png" data-cap="가짜 산타 썰매 소환 2: 상자, 얼음 기둥"><img src="images/sled-2.png" alt="" loading="lazy"><span>가짜 산타 썰매 소환 2: 상자, 얼음 기둥</span></a>
+  </div>
+  <div class="panel pics" role="tabpanel" id="p-adev" aria-labelledby="t-adev">
+      <a class="thumb" href="images/icicle.png" data-cap="고드름 기믹"><img src="images/icicle.png" alt="" loading="lazy"><span>고드름 기믹</span></a>
+      <a class="thumb" href="images/ice-pillar.png" data-cap="얼음 기둥"><img src="images/ice-pillar.png" alt="" loading="lazy"><span>얼음 기둥</span></a>
+      <a class="thumb" href="images/conveyor.png" data-cap="하역 컨베이어"><img src="images/conveyor.png" alt="" loading="lazy"><span>하역 컨베이어</span></a>
+      <a class="thumb" href="images/crate.png" data-cap="부서지는 상자"><img src="images/crate.png" alt="" loading="lazy"><span>부서지는 상자</span></a>
+  </div>
+  <p class="after"><a class="pic" href="https://github.com/Marine-Rescue-Team/z-axis-coop-fps/raw/dev/Planning/design-doc/herofps-design-v0.9.5.docx">기획서 v0.9.5 내려받기 (Word, 4MB)</a></p>
 </div></section>
 
 <section class="band umber" id="flow"><div class="in">
@@ -621,6 +671,37 @@ document.querySelectorAll('[role=tablist]').forEach(list => {
   list.hidden = false;
   pick(tabs[0]);
 });
+</script>
+<dialog id="view" aria-labelledby="vcap"><div class="vbar"><b id="vcap"></b><button id="vprev">이전</button><button id="vnext">다음</button><button id="vclose">닫기</button></div><img id="vimg" alt=""></dialog>
+<script>
+// 그림 크게 보기. 스크립트가 꺼져 있으면 링크가 그림 파일을 바로 엶
+{
+  const view = document.getElementById('view');
+  const thumbs = [...document.querySelectorAll('.thumb')];
+  let now = 0;
+  const show = i => {
+    now = (i + thumbs.length) % thumbs.length;
+    const t = thumbs[now];
+    document.getElementById('vcap').textContent = t.dataset.cap;
+    const img = document.getElementById('vimg');
+    img.src = t.getAttribute('href');
+    img.alt = t.dataset.cap;
+    view.scrollTop = 0;
+  };
+  document.querySelectorAll('a[href^="images/"]').forEach(a => a.addEventListener('click', e => {
+    e.preventDefault();
+    show(thumbs.findIndex(t => t.getAttribute('href') === a.getAttribute('href')));
+    view.showModal();
+  }));
+  document.getElementById('vprev').onclick = () => show(now - 1);
+  document.getElementById('vnext').onclick = () => show(now + 1);
+  document.getElementById('vclose').onclick = () => view.close();
+  view.addEventListener('click', e => { if (e.target === view) view.close(); });
+  view.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') show(now - 1);
+    if (e.key === 'ArrowRight') show(now + 1);
+  });
+}
 </script>
 </body>
 </html>
