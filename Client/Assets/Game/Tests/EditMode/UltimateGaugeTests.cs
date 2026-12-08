@@ -138,14 +138,269 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void DownedOwnersBulletsStillInFlight_StillCharge()
+        public void DamageWhileOwnerDowned_DoesNotCharge()
         {
-            // 쏜 뒤 날아가서 맞는 공격은 맞는 순간 주인이 쓰러져 있을 수 있다. 일반 공격 피해라 센다.
+            // 기획서 v0.9.5: 쓰러져 있는 동안에는 자동 충전과 피해 충전 모두 멈춘다.
+            // 쏜 뒤 날아가서 맞는 공격이 주인이 쓰러진 뒤 맞아도 차지 않는다.
             ember.TakeDamage(new DamageInfo(ember.CurrentHealth, DamageKind.NormalAttack, enemy));
 
             enemy.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack, ember));
 
-            Assert.AreEqual(10, gauge.Current);
+            Assert.AreEqual(0, gauge.Current);
+        }
+
+        [Test]
+        public void DamageAfterOwnerRemoved_DoesNotCharge()
+        {
+            ember.Remove();
+
+            enemy.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack, ember));
+            gauge.Tick(10f);
+
+            Assert.AreEqual(0, gauge.Current);
+        }
+
+        // ---- 자동 충전 ----
+
+        private const int AutoMax = 10000;
+
+        private UltimateGauge AutoGauge()
+        {
+            return new UltimateGauge(registry, ember, AutoMax);
+        }
+
+        private static void TickFrames(UltimateGauge target, float dt, int frames)
+        {
+            for (var i = 0; i < frames; i++)
+            {
+                target.Tick(dt);
+            }
+        }
+
+        [Test]
+        public void AutoCharge_DefaultIsFivePerSecond()
+        {
+            Assert.AreEqual(5, UltimateGauge.DefaultAutoChargePerSecond);
+            Assert.AreEqual(5, gauge.AutoChargePerSecond);
+        }
+
+        [TestCase(30)]
+        [TestCase(60)]
+        [TestCase(144)]
+        [TestCase(240)]
+        [TestCase(7)]
+        [TestCase(1)]
+        public void AutoCharge_OneSecondAtAnyFrameRate_IsExactlyFive(int fps)
+        {
+            var target = AutoGauge();
+
+            TickFrames(target, 1f / fps, fps);
+
+            Assert.AreEqual(5, target.Current);
+        }
+
+        [TestCase(30)]
+        [TestCase(60)]
+        [TestCase(144)]
+        [TestCase(240)]
+        public void AutoCharge_TenSecondsAndLongRun_HasNoDrift(int fps)
+        {
+            var target = AutoGauge();
+
+            TickFrames(target, 1f / fps, fps * 10);
+            Assert.AreEqual(50, target.Current);
+
+            // 100초 더 흘려도 어긋나지 않는다.
+            TickFrames(target, 1f / fps, fps * 100);
+            Assert.AreEqual(550, target.Current);
+        }
+
+        [Test]
+        public void AutoCharge_IrregularFrames_CarryRemainder()
+        {
+            var target = AutoGauge();
+            var frames = new[] { 0.013f, 0.05f, 0.0071f, 0.1f, 0.0299f, 0.3f, 0.5f };
+            var elapsed = 0d;
+            for (var round = 0; round < 50; round++)
+            {
+                foreach (var dt in frames)
+                {
+                    target.Tick(dt);
+                    elapsed += dt;
+
+                    // 어느 순간이든 지금까지 흐른 시간 × 5의 정수 부분이다.
+                    Assert.AreEqual((int)Math.Floor(elapsed * 5d + 1e-4), target.Current);
+                }
+            }
+
+            // 한 바퀴가 1초라 50바퀴면 250.
+            Assert.AreEqual(250, target.Current);
+        }
+
+        [Test]
+        public void AutoCharge_SmallFramesBelowOneUnit_AddUp()
+        {
+            var target = AutoGauge();
+
+            target.Tick(0.1f);
+            Assert.AreEqual(0, target.Current);
+            target.Tick(0.1f);
+            Assert.AreEqual(1, target.Current);
+            target.Tick(0.05f);
+            Assert.AreEqual(1, target.Current);
+        }
+
+        [Test]
+        public void AutoCharge_LongFrame_ChargesAllAndStopsAtMax()
+        {
+            var target = AutoGauge();
+
+            target.Tick(3f);
+            Assert.AreEqual(15, target.Current);
+
+            gauge.Tick(19.9f);
+            Assert.AreEqual(99, gauge.Current);
+            gauge.Tick(1000f);
+            Assert.AreEqual(Max, gauge.Current);
+            Assert.IsTrue(gauge.IsFull);
+            gauge.Tick(10f);
+            Assert.AreEqual(Max, gauge.Current);
+        }
+
+        [Test]
+        public void AutoCharge_IgnoresInvalidDeltaTime()
+        {
+            gauge.Tick(0f);
+            gauge.Tick(-1f);
+            gauge.Tick(float.NaN);
+            gauge.Tick(float.PositiveInfinity);
+            gauge.Tick(float.NegativeInfinity);
+
+            Assert.AreEqual(0, gauge.Current);
+
+            gauge.Tick(1f);
+            Assert.AreEqual(5, gauge.Current);
+        }
+
+        [Test]
+        public void AutoCharge_AddsOnTopOfNormalAttackDamage()
+        {
+            var target = AutoGauge();
+
+            target.Tick(1f);
+            enemy.TakeDamage(new DamageInfo(15, DamageKind.NormalAttack, ember));
+            target.Tick(1f);
+
+            Assert.AreEqual(25, target.Current);
+        }
+
+        [Test]
+        public void AutoCharge_SkillTerrainAndOthersDamage_AddNothingBeyondAuto()
+        {
+            var target = AutoGauge();
+
+            enemy.TakeDamage(new DamageInfo(30, DamageKind.Skill, ember));
+            enemy.TakeDamage(new DamageInfo(30, DamageKind.TerrainDevice, ember));
+            enemy.TakeDamage(new DamageInfo(30, DamageKind.NormalAttack, ally));
+            target.Tick(2f);
+
+            Assert.AreEqual(10, target.Current);
+        }
+
+        [Test]
+        public void AutoCharge_ZeroRate_DoesNotAutoCharge()
+        {
+            var target = new UltimateGauge(registry, ember, Max, 0);
+
+            target.Tick(100f);
+            Assert.AreEqual(0, target.Current);
+
+            enemy.TakeDamage(new DamageInfo(7, DamageKind.NormalAttack, ember));
+            Assert.AreEqual(7, target.Current);
+        }
+
+        [Test]
+        public void AutoCharge_CustomRate()
+        {
+            var target = new UltimateGauge(registry, ember, Max, 3);
+
+            TickFrames(target, 1f / 60f, 600);
+
+            Assert.AreEqual(30, target.Current);
+        }
+
+        [Test]
+        public void Constructor_NegativeAutoCharge_Throws()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => new UltimateGauge(registry, ember, Max, -1));
+        }
+
+        [Test]
+        public void AutoCharge_Blocked_StopsAndResumes()
+        {
+            var target = AutoGauge();
+            target.Tick(1f);
+
+            target.ChargeBlocked = true;
+            target.Tick(5f);
+            Assert.AreEqual(5, target.Current);
+
+            target.ChargeBlocked = false;
+            target.Tick(1f);
+            Assert.AreEqual(10, target.Current);
+        }
+
+        [Test]
+        public void AutoCharge_StopsWhileDowned_ResumesAfterRevive_KeepsValue()
+        {
+            var target = AutoGauge();
+            target.Tick(2f);
+            Assert.AreEqual(10, target.Current);
+
+            ember.TakeDamage(new DamageInfo(ember.CurrentHealth, DamageKind.NormalAttack, enemy));
+            Assert.AreEqual(UnitLifeState.Downed, ember.State);
+            TickFrames(target, 1f / 60f, 60 * 5);
+            Assert.AreEqual(10, target.Current);
+
+            registry.Tick(TestDefinitions.PlayerReviveDelay);
+            Assert.AreEqual(UnitLifeState.Alive, ember.State);
+            Assert.AreEqual(10, target.Current);
+
+            TickFrames(target, 1f / 60f, 60);
+            Assert.AreEqual(15, target.Current);
+        }
+
+        [Test]
+        public void TryConsume_ThenAutoCharge_StartsFromZeroWithoutLeftover()
+        {
+            gauge.Tick(19.9f); // 99.5: 99, 남은 몫 0.5
+            Assert.AreEqual(99, gauge.Current);
+            gauge.Tick(0.2f); // 가득 차며 남은 몫은 버린다
+            Assert.IsTrue(gauge.IsFull);
+
+            Assert.IsTrue(gauge.TryConsume());
+            Assert.AreEqual(0, gauge.Current);
+
+            gauge.Tick(0.19f); // 0.95: 남은 몫이 넘어왔다면 1이 된다
+            Assert.AreEqual(0, gauge.Current);
+            gauge.Tick(0.01f);
+            Assert.AreEqual(1, gauge.Current);
+        }
+
+        [Test]
+        public void AutoCharge_RaisesChangedOnlyWhenValueChanges()
+        {
+            var changes = 0;
+            gauge.Changed += _ => changes++;
+
+            gauge.Tick(0.1f);
+            Assert.AreEqual(0, changes);
+            gauge.Tick(0.1f);
+            Assert.AreEqual(1, changes);
+            gauge.Tick(100f);
+            Assert.AreEqual(2, changes);
+            gauge.Tick(100f);
+            Assert.AreEqual(2, changes);
         }
 
         // ---- 쓰기 ----

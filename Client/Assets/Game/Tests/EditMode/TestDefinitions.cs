@@ -83,7 +83,7 @@ namespace Game.Core.Tests
             return new AttackDefinition(AxeDamage, AxeFireInterval, AxeRange, magazineSize: 0, reloadTime: 0f);
         }
 
-        public const int EmberUltimateMax = 3000;
+        public const int EmberUltimateMax = 4300;
         public const float EmberSharedGap = 0f;
         public const float ChargeCooldown = 8f;
         public const float ChargeDuration = 0.4f;

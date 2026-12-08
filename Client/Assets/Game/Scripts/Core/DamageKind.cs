@@ -2,7 +2,7 @@ namespace Game.Core
 {
     /// <summary>
     /// 피해를 준 수단의 종류. 궁극기 피해는 Skill에 속한다.
-    /// 궁극기 게이지는 NormalAttack 피해로만 찬다.
+    /// 궁극기 게이지는 피해 중에서는 NormalAttack 피해로만 찬다(시간에 따른 자동 충전은 따로 찬다).
     /// </summary>
     public enum DamageKind
     {

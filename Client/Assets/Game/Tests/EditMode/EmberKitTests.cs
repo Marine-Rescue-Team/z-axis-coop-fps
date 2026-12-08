@@ -281,6 +281,108 @@ namespace Game.Core.Tests
             Assert.AreEqual(TestDefinitions.RifleDamage, kit.Hero.Gauge.Current);
         }
 
+        // ---- 궁극기 게이지 자동 충전 (#126) ----
+
+        [Test]
+        public void Tick_AutoChargesFivePerSecond_UpToEmberMax()
+        {
+            var kit = Kit();
+            var gauge = kit.Hero.Gauge;
+
+            for (var i = 0; i < 600; i++)
+            {
+                kit.Tick(1f / 60f);
+            }
+
+            Assert.AreEqual(50, gauge.Current);
+
+            // 엠버 최대치 4300은 860초.
+            kit.Tick(TestDefinitions.EmberUltimateMax / 5f);
+            Assert.AreEqual(TestDefinitions.EmberUltimateMax, gauge.Current);
+            Assert.IsTrue(kit.Hero.Abilities.CanUse(AbilitySlot.Ultimate));
+        }
+
+        [Test]
+        public void Frenzy_NoAutoChargeDuringIt_RestartsFromZeroAfter()
+        {
+            var kit = Kit();
+            var gauge = kit.Hero.Gauge;
+            UseFrenzy(kit);
+            Assert.AreEqual(0, gauge.Current);
+
+            // 폭주 8초를 60fps로 흘린다. 효과 중에는 차지 않는다.
+            var frames = (int)Math.Round(TestDefinitions.FrenzyDuration * 60f);
+            for (var i = 0; i < frames - 1; i++)
+            {
+                kit.Tick(1f / 60f);
+                Assert.AreEqual(0, gauge.Current);
+            }
+
+            Assert.IsTrue(kit.Hero.Abilities.Get(AbilitySlot.Ultimate).IsActive);
+            kit.Tick(1f / 30f); // 이 Tick 안에서 폭주가 끝난다
+            Assert.IsFalse(kit.Hero.Abilities.Get(AbilitySlot.Ultimate).IsActive);
+            Assert.AreEqual(0, gauge.Current);
+
+            // 끝난 뒤에는 0부터 초당 5.
+            for (var i = 0; i < 60; i++)
+            {
+                kit.Tick(1f / 60f);
+            }
+
+            Assert.AreEqual(5, gauge.Current);
+        }
+
+        [Test]
+        public void Frenzy_EndedByDowned_NoAutoChargeUntilRevive()
+        {
+            var kit = Kit();
+            var gauge = kit.Hero.Gauge;
+            UseFrenzy(kit);
+            kit.Tick(1f);
+
+            Kill(emberUnit);
+            Assert.IsFalse(gauge.ChargeBlocked);
+            kit.Tick(5f);
+            Assert.AreEqual(0, gauge.Current);
+
+            registry.Tick(TestDefinitions.PlayerReviveDelay);
+            Assert.AreEqual(UnitLifeState.Alive, emberUnit.State);
+            kit.Tick(1f);
+            Assert.AreEqual(5, gauge.Current);
+        }
+
+        [Test]
+        public void Downed_NoAutoCharge_ReviveKeepsValue()
+        {
+            var kit = Kit();
+            var gauge = kit.Hero.Gauge;
+            kit.Tick(4f);
+            Assert.AreEqual(20, gauge.Current);
+
+            Kill(emberUnit);
+            kit.Tick(5f);
+            Assert.AreEqual(20, gauge.Current);
+
+            registry.Tick(TestDefinitions.PlayerReviveDelay);
+            Assert.AreEqual(20, gauge.Current);
+            kit.Tick(1f);
+            Assert.AreEqual(25, gauge.Current);
+        }
+
+        [Test]
+        public void ChargeSkillDamage_AddsOnlyAutoCharge()
+        {
+            var kit = Kit();
+            var gauge = kit.Hero.Gauge;
+            enemy.Position = new Vector3(0, 0, 0.5f);
+
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.2f);
+
+            Assert.AreEqual(TestDefinitions.MaxHealth - TestDefinitions.ChargeDamage, enemy.CurrentHealth);
+            Assert.AreEqual(1, gauge.Current);
+        }
+
         [Test]
         public void Frenzy_GaugeChargesDuringIt_WhenFrenzyChargesGauge()
         {
