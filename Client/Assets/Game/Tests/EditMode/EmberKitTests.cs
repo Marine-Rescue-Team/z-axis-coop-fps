@@ -437,6 +437,54 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void HornCall_UsedDuringReload_SpeedsUpRemainingReload()
+        {
+            var kit = Kit();
+            var ally = Ally(new Vector3(5, 0, 0));
+            Assert.IsTrue(ally.Attack.TryFire());
+            Assert.IsTrue(ally.Attack.StartReload());
+
+            // 재장전 2초 중 1초를 기본 속도로 진행한 뒤 방울 호령. 남은 1초는 1 / 1.3초(약 0.77초)에 끝난다.
+            ally.Attack.Tick(1f);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            var remaining = 1f / TestDefinitions.HornCallReloadSpeedMultiplier;
+
+            ally.Attack.Tick(remaining - 0.01f);
+            Assert.IsTrue(ally.Attack.IsReloading);
+
+            ally.Attack.Tick(0.02f);
+            Assert.IsFalse(ally.Attack.IsReloading);
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize, ally.Attack.Ammo);
+        }
+
+        [Test]
+        public void HornCall_EndsDuringReload_RemainderAtNormalSpeed()
+        {
+            var kit = Kit();
+            var ally = Ally(new Vector3(5, 0, 0));
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+
+            // 효과가 0.5초 남았을 때 재장전을 시작한다.
+            kit.Tick(TestDefinitions.HornCallDuration - 0.5f);
+            Assert.IsTrue(ally.Attack.TryFire());
+            Assert.IsTrue(ally.Attack.StartReload());
+
+            // 0.5초를 1.3배로 진행하면 기본 시간 0.65초가 줄어 1.35초가 남는다. 그 사이 효과가 끝난다.
+            ally.Attack.Tick(0.5f);
+            kit.Tick(0.5f);
+            Assert.AreEqual(1f, ally.Attack.ReloadSpeedMultiplier);
+            Assert.IsTrue(ally.Attack.IsReloading);
+
+            var remaining = TestDefinitions.RifleReloadTime - 0.5f * TestDefinitions.HornCallReloadSpeedMultiplier;
+            ally.Attack.Tick(remaining - 0.01f);
+            Assert.IsTrue(ally.Attack.IsReloading);
+
+            ally.Attack.Tick(0.02f);
+            Assert.IsFalse(ally.Attack.IsReloading);
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize, ally.Attack.Ammo);
+        }
+
+        [Test]
         public void HornCall_TargetsAliveSameTeamHeroesInRadiusIncludingEmber()
         {
             var kit = Kit();

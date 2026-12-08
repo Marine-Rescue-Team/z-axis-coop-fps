@@ -417,18 +417,42 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void ReloadSpeedMultiplier_ChangedDuringReload_AppliesFromNextReload()
+        public void ReloadSpeedMultiplier_RaisedDuringReload_SpeedsUpOnlyRemainder()
         {
+            // 재장전 2초. 1초를 1배로 진행하면 1초가 남고, 2배로 올리면 남은 부분은 0.5초에 끝난다.
             var attack = Rifle();
             attack.TryFire();
             attack.StartReload();
 
-            attack.ReloadSpeedMultiplier = 4f;
             attack.Tick(1f);
+            attack.ReloadSpeedMultiplier = 2f;
+
+            attack.Tick(0.49f);
             Assert.IsTrue(attack.IsReloading);
 
-            attack.Tick(1.01f);
+            attack.Tick(0.02f);
             Assert.IsFalse(attack.IsReloading);
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize, attack.Ammo);
+        }
+
+        [Test]
+        public void ReloadSpeedMultiplier_LoweredDuringReload_RemainderAtNormalSpeed()
+        {
+            // 2배로 0.5초 진행하면 기본 시간 1초가 줄어 1초가 남고, 1배로 되돌리면 남은 부분은 1초가 걸린다.
+            var attack = Rifle();
+            attack.ReloadSpeedMultiplier = 2f;
+            attack.TryFire();
+            attack.StartReload();
+
+            attack.Tick(0.5f);
+            attack.ReloadSpeedMultiplier = 1f;
+
+            attack.Tick(0.99f);
+            Assert.IsTrue(attack.IsReloading);
+
+            attack.Tick(0.02f);
+            Assert.IsFalse(attack.IsReloading);
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize, attack.Ammo);
         }
 
         // ---- 탄을 쓰지 않는 효과 ----
