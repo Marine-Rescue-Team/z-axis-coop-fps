@@ -1,0 +1,205 @@
+using System.Collections.Generic;
+using Game.Core;
+using UnityEngine;
+
+namespace Game.Runtime
+{
+    /// <summary>
+    /// 뿔 들이받기가 끌고 가는 적을 옮긴다(#127, Unity 쪽). EmberKitDriver가 하나 가지고, 매 프레임 kit.Tick 뒤
+    /// 엠버의 앞 살핌(ChargeSweep)과 엠버의 이동보다 먼저 Move를 부른다. 규칙(누가 끌려가는지, 자리, 막히면 어떻게 되는지)은
+    /// EmberKit과 ChargeCarryRule에 있다.
+    /// <list type="bullet">
+    /// <item>자리: 끌고 가는 적마다 엠버 기준의 지금 자리(오브젝트 위치)에서 kit.GetCarryLayout의 자리로 ChargeCarryRule.Smooth만큼 다가가고
+    /// (KeepClear로 엠버 몸과 겹치지 않게), 그 자리를 이번 프레임에 엠버가 갈 곳(엠버 위치 + kit.ChargeStep) 기준으로 놓는다.
+    /// 그래서 적은 엠버의 돌진만큼 함께 가고, 자리 보정은 부드럽게 더해진다.</item>
+    /// <item>순서: 엠버와 적의 이동 드라이버가 같은 실행 순서(0)라 누가 먼저 움직일지 정해지지 않는다. 그래서 적은 여기서
+    /// UnitMotorDriver.MoveNow로 바로 옮긴다(엠버보다 먼저, 앞에 있는 적부터). 적 자신의 이동(중력, 낙하)은 그 뒤 적의 드라이버가 한다.</item>
+    /// <item>이어 닿기: 옮기기 전에 각 적의 캡슐로 이번 이동 방향을 살펴, 몸이 닿을 살아 있는 유닛을 kit.TryCarry에 넘긴다
+    /// (닿을 수 있는 적이면 끌고 가는 목록에 들어간다). 들어온 적이 있으면 자리를 다시 정해 그 적도 이번 프레임에 함께 옮긴다.</item>
+    /// <item>막힘: Knockback과 같은 기준(Knockback.TryFindBlocker: 유닛이 아닌 가파른 면, stepOffset 위)에 더해, 닿은 자리에서 턱인지도
+    /// 본다(stepAtContact, ChargeSweep.IsClimbableStep과 같음: 계단은 넘어간다). 막히면 이번 이동은 하고(벽·상자 앞에서 멈추는 것은
+    /// 컨트롤러의 충돌이 한다), 옮긴 자리를 Unit.Position에 맞춘 뒤 kit.TryCarryBlocked에 막은 상자(DestructibleLink, 벽이면 null)를 넘긴다.
+    /// 엠버의 길에 있는지는 kit이 그 실제 옆 위치로 본다.</item>
+    /// </list>
+    /// 끌고 가는 적의 오브젝트(UnitLink)나 UnitMotorDriver·CharacterController가 없거나 꺼져 있으면 그 적은 옮기지 않는다.
+    /// 프레임 사이에 남기는 상태는 없다.
+    /// </summary>
+    internal sealed class ChargeCarry
+    {
+        // 이어 닿기를 살피는 거리에 컨트롤러의 접촉 여유(skinWidth)에 더해 앞을 더 본다, m. Knockback·ChargeSweep과 같은 값이다.
+        private const float ContactExtra = 0.05f;
+
+        // 한 프레임에 이어 닿기로 목록을 다시 정하는 최대 횟수. 한 번에 한 겹씩 늘어나므로 뭉친 무리도 몇 번이면 끝난다.
+        private const int MaxChainPasses = 4;
+
+        private struct Move
+        {
+            public Unit Unit;
+            public UnitLink Link;
+            public UnitMotorDriver Motor;
+            public CharacterController Controller;
+            public Vector3 Displacement;
+
+            // 정한 자리의 앞 위치. 앞에 있는 적부터 옮긴다.
+            public float Forward;
+        }
+
+        private static readonly RaycastHit[] Hits = new RaycastHit[16];
+
+        private readonly List<System.Numerics.Vector2> layout = new List<System.Numerics.Vector2>();
+        private readonly List<Move> moves = new List<Move>();
+
+        /// <summary>이번 프레임의 끌고 가기. 끌고 가는 적이 없거나 엠버의 컨트롤러가 없거나 꺼져 있으면 아무 일도 하지 않는다.</summary>
+        public void Step(EmberKit kit, CharacterController ember, float deltaTime)
+        {
+            if (kit == null || ember == null || !ember.enabled || kit.Carried.Count == 0)
+            {
+                return;
+            }
+
+            Plan(kit, ember, deltaTime);
+            for (var pass = 0; pass < MaxChainPasses && AddTouched(kit); pass++)
+            {
+                Plan(kit, ember, deltaTime);
+            }
+
+            moves.Sort((a, b) => b.Forward.CompareTo(a.Forward));
+            foreach (var move in moves)
+            {
+                // 앞서 엠버의 길이 막혀 함께 놓인 적은 옮기지 않는다(그 자리에 남는다).
+                if (!Contains(kit.Carried, move.Unit))
+                {
+                    continue;
+                }
+
+                var blocked = Knockback.TryFindBlocker(move.Controller, move.Displacement, out var blocker, true);
+                move.Motor.MoveNow(move.Displacement);
+                if (blocked)
+                {
+                    move.Link.SyncPosition();
+                    var destructible = blocker.GetComponentInParent<DestructibleLink>();
+                    kit.TryCarryBlocked(move.Unit, destructible != null ? destructible.Destructible : null);
+                }
+            }
+
+            moves.Clear();
+        }
+
+        /// <summary>
+        /// 자리를 정할 때 쓰는 컨트롤러 몸의 수평 반지름(월드), m. 없으면 0.
+        /// 컨트롤러끼리는 반지름 합에 접촉 여유(skinWidth)만큼 더 떨어져 막히므로, 반지름에 접촉 여유의 절반을 더한다.
+        /// 그래서 두 몸의 반지름 합이 실제로 막히는 거리가 되고, 엠버의 길(ChargeCarryRule.IsInPath)도 실제로 몸이 닿는 폭이 된다.
+        /// </summary>
+        internal static float Radius(CharacterController body)
+        {
+            if (body == null)
+            {
+                return 0f;
+            }
+
+            var scale = body.transform.lossyScale;
+            return (body.radius + body.skinWidth * 0.5f) * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z));
+        }
+
+        // 끌고 가는 적마다 이번 프레임에 옮길 만큼을 정한다.
+        private void Plan(EmberKit kit, CharacterController ember, float deltaTime)
+        {
+            moves.Clear();
+            kit.GetCarryLayout(layout);
+            var forward = kit.ChargeDirection.ToUnity();
+            var right = new Vector3(forward.z, 0f, -forward.x);
+            var emberPosition = ember.transform.position;
+            var emberEnd = emberPosition + kit.ChargeStep.ToUnity();
+            var emberRadius = Radius(ember);
+            var carried = kit.Carried;
+            for (var i = 0; i < carried.Count; i++)
+            {
+                var unit = carried[i];
+                if (!UnitLink.TryFind(unit, out var link) || !link.isActiveAndEnabled
+                    || !link.TryGetComponent<UnitMotorDriver>(out var motor) || !motor.enabled
+                    || !motor.TryGetComponent<CharacterController>(out var controller) || !controller.enabled)
+                {
+                    continue;
+                }
+
+                var position = motor.transform.position;
+                var offset = position - emberPosition;
+                var current = new System.Numerics.Vector2(Vector3.Dot(offset, right), Vector3.Dot(offset, forward));
+                var next = ChargeCarryRule.KeepClear(
+                    ChargeCarryRule.Smooth(current, layout[i], deltaTime, kit.Definition.CarrySmoothTime),
+                    emberRadius + Radius(controller));
+                var displacement = emberEnd + right * next.X + forward * next.Y - position;
+                displacement.y = 0f;
+                moves.Add(new Move
+                {
+                    Unit = unit, Link = link, Motor = motor, Controller = controller, Displacement = displacement,
+                    Forward = layout[i].Y
+                });
+            }
+
+            layout.Clear();
+        }
+
+        // 이번 이동에서 몸이 닿을 유닛을 kit.TryCarry에 넘긴다. 새로 끌고 가게 된 적이 있으면 true.
+        private bool AddTouched(EmberKit kit)
+        {
+            if (!kit.IsCharging)
+            {
+                return false;
+            }
+
+            var added = false;
+            foreach (var move in moves)
+            {
+                var length = move.Displacement.magnitude;
+                if (!(length > 1e-6f))
+                {
+                    continue;
+                }
+
+                var controller = move.Controller;
+                var controllerTransform = controller.transform;
+                var radius = Radius(controller);
+                var height = Mathf.Max(controller.height * Mathf.Abs(controllerTransform.lossyScale.y), radius * 2f);
+                var center = controllerTransform.TransformPoint(controller.center);
+                var half = Vector3.up * (height * 0.5f - radius);
+
+                // 처음부터 맞닿아 있는 유닛도 거리 0으로 들어온다(닿은 것으로 본다).
+                var count = Physics.CapsuleCastNonAlloc(center + half, center - half, radius, move.Displacement / length,
+                    Hits, length + controller.skinWidth + ContactExtra, Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Ignore);
+                for (var i = 0; i < count; i++)
+                {
+                    var hitCollider = Hits[i].collider;
+                    Hits[i] = default;
+                    if (hitCollider == null || hitCollider == controller || !hitCollider.enabled)
+                    {
+                        continue;
+                    }
+
+                    var link = hitCollider.GetComponentInParent<UnitLink>();
+                    if (link != null && link.Unit != null && !ReferenceEquals(link.Unit, move.Unit)
+                        && kit.TryCarry(link.Unit))
+                    {
+                        added = true;
+                    }
+                }
+            }
+
+            return added;
+        }
+
+        private static bool Contains(IReadOnlyList<Unit> units, Unit unit)
+        {
+            for (var i = 0; i < units.Count; i++)
+            {
+                if (ReferenceEquals(units[i], unit))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+}

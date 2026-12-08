@@ -141,6 +141,17 @@ namespace Game.Core.Tests
             Assert.AreEqual(30f, defaults.PushMaxAngle);
             Assert.AreEqual(10, defaults.PushBlockedDamage);
             Assert.AreEqual(2f, defaults.PushBlockedStunDuration);
+            Assert.AreEqual(0.8f, defaults.CarrySideFactor);
+            Assert.AreEqual(0.1f, defaults.CarrySmoothTime);
+            Assert.DoesNotThrow(() => new EmberKitDefinition(1, 0f, ability, 1f, 0f, 0f, 0f, 0, ability, 1f, 1f, false,
+                ability, 1f, 1f, 0f, carrySideFactor: 0f, carrySmoothTime: 0f));
+            foreach (var bad in new[] { -1f, float.NaN, float.PositiveInfinity })
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => new EmberKitDefinition(1, 0f, ability, 1f, 0f, 0f,
+                    0f, 0, ability, 1f, 1f, false, ability, 1f, 1f, 0f, carrySideFactor: bad), "carrySideFactor " + bad);
+                Assert.Throws<ArgumentOutOfRangeException>(() => new EmberKitDefinition(1, 0f, ability, 1f, 0f, 0f,
+                    0f, 0, ability, 1f, 1f, false, ability, 1f, 1f, 0f, carrySmoothTime: bad), "carrySmoothTime " + bad);
+            }
 
             Assert.DoesNotThrow(() => Make());
             Assert.DoesNotThrow(() => Make(wallStopAngle: 0f));

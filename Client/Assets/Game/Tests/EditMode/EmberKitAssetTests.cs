@@ -29,6 +29,8 @@ namespace Game.Core.Tests
                 serialized.FindProperty("pushMaxAngle").floatValue = 60f;
                 serialized.FindProperty("pushBlockedDamage").intValue = 7;
                 serialized.FindProperty("pushBlockedStunDuration").floatValue = 1.5f;
+                serialized.FindProperty("carrySideFactor").floatValue = 0.6f;
+                serialized.FindProperty("carrySmoothTime").floatValue = 0.2f;
                 serialized.FindProperty("frenzyCooldown").floatValue = 1f;
                 serialized.FindProperty("frenzyDuration").floatValue = 7f;
                 serialized.FindProperty("frenzyDamageMultiplier").floatValue = 1.1f;
@@ -56,6 +58,8 @@ namespace Game.Core.Tests
                 Assert.AreEqual(60f, definition.PushMaxAngle);
                 Assert.AreEqual(7, definition.PushBlockedDamage);
                 Assert.AreEqual(1.5f, definition.PushBlockedStunDuration);
+                Assert.AreEqual(0.6f, definition.CarrySideFactor);
+                Assert.AreEqual(0.2f, definition.CarrySmoothTime);
                 Assert.AreEqual(1f, definition.Frenzy.Cooldown);
                 Assert.AreEqual(7f, definition.Frenzy.Duration);
                 Assert.AreEqual(1.1f, definition.FrenzyDamageMultiplier);
@@ -107,6 +111,8 @@ namespace Game.Core.Tests
             Assert.AreEqual(TestDefinitions.PushMaxAngle, definition.PushMaxAngle);
             Assert.AreEqual(TestDefinitions.PushBlockedDamage, definition.PushBlockedDamage);
             Assert.AreEqual(TestDefinitions.PushBlockedStunDuration, definition.PushBlockedStunDuration);
+            Assert.AreEqual(0.8f, definition.CarrySideFactor, "임시 값(#127)");
+            Assert.AreEqual(0.1f, definition.CarrySmoothTime, "임시 값(#127)");
             Assert.AreEqual(TestDefinitions.ChargeDamage, definition.ChargeDamage);
             Assert.AreEqual(TestDefinitions.FrenzyCooldown, definition.Frenzy.Cooldown);
             Assert.AreEqual(TestDefinitions.FrenzyDuration, definition.Frenzy.Duration);

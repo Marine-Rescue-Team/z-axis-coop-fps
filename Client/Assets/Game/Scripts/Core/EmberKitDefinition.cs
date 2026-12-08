@@ -19,10 +19,10 @@ namespace Game.Core
         /// <summary>돌진 속도, m/s. 0 초과.</summary>
         public float ChargeSpeed { get; }
 
-        /// <summary>돌진 판정 반경, m. 돌진 중 엠버에서 이 거리 안의 적을 밀어낸다. 0 이상.</summary>
+        /// <summary>돌진 판정 반경, m. 돌진 중 엠버에서 이 거리 안의 적이 닿는다(피해를 받고 끌려간다). 0 이상.</summary>
         public float ChargeHitRadius { get; }
 
-        /// <summary>밀어내는 거리, m. 0 이상.</summary>
+        /// <summary>밀어내는 거리, m. 돌진이 끝날 때 끌고 가던 적을 이만큼 민다. 0 이상.</summary>
         public float PushDistance { get; }
 
         /// <summary>
@@ -39,6 +39,18 @@ namespace Game.Core
 
         /// <summary>밀리던 적이 벽이나 상자에 막혔을 때 기절시키는 시간, 초. 0이면 기절시키지 않는다. 0 이상. 기본 2(기획서).</summary>
         public float PushBlockedStunDuration { get; }
+
+        /// <summary>
+        /// 끌고 가는 적의 옆 간격 배율. 닿은 순간 엠버와의 옆 간격에 이 값을 곱한 자리로 끌고 간다(ChargeCarryRule). 0 이상.
+        /// 임시 값이다(#127). 기본 0.8.
+        /// </summary>
+        public float CarrySideFactor { get; }
+
+        /// <summary>
+        /// 끌고 가는 적을 정한 자리로 옮기는 지수 보정의 시간 상수, 초(ChargeCarryRule.Smooth). 0이면 바로 그 자리. 0 이상.
+        /// 임시 값이다(#127). 기본 0.1.
+        /// </summary>
+        public float CarrySmoothTime { get; }
 
         /// <summary>밀어내는 시간, 초. 이 시간 동안 나눠 민다. 0이면 한 번에 민다. 0 이상.</summary>
         public float PushDuration { get; }
@@ -83,7 +95,8 @@ namespace Game.Core
             bool frenzyChargesGauge,
             AbilityDefinition hornCall, float hornCallMoveSpeedMultiplier, float hornCallReloadSpeedMultiplier,
             float hornCallRadius, float chargeWallStopAngle = 45f, float pushMaxAngle = 30f,
-            int pushBlockedDamage = 10, float pushBlockedStunDuration = 2f)
+            int pushBlockedDamage = 10, float pushBlockedStunDuration = 2f, float carrySideFactor = 0.8f,
+            float carrySmoothTime = 0.1f)
         {
             if (ultimateMax < 1)
             {
@@ -132,6 +145,8 @@ namespace Game.Core
             PushMaxAngle = pushMaxAngle;
             PushBlockedDamage = pushBlockedDamage;
             PushBlockedStunDuration = CheckNonNegative(pushBlockedStunDuration, nameof(pushBlockedStunDuration));
+            CarrySideFactor = CheckNonNegative(carrySideFactor, nameof(carrySideFactor));
+            CarrySmoothTime = CheckNonNegative(carrySmoothTime, nameof(carrySmoothTime));
         }
 
         private static float CheckPositive(float value, string name)

@@ -42,6 +42,14 @@ namespace Game.Core.Tests
             unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.NormalAttack));
         }
 
+        // 돌진을 끝까지 보내고 끌고 가던 적을 놓는다(바깥 계층이 하듯 FinishCarry). 밀어내기는 이때 올라온다(#127).
+        private static void EndCharge(EmberKit kit)
+        {
+            kit.Tick(TestDefinitions.ChargeDuration);
+            Assert.IsFalse(kit.IsCharging);
+            kit.FinishCarry();
+        }
+
         private static float ChargeCooldownRemaining(EmberKit kit)
         {
             return kit.Hero.Abilities.Get(AbilitySlot.Skill1).CooldownRemaining;
@@ -232,18 +240,22 @@ namespace Game.Core.Tests
         public void ChargeStep_ZeroWhenCancelledDuringTick()
         {
             var kit = Kit();
-            Enemy(new Vector3(1, 0, 0));
-            kit.ChargePushed += (_, _) => Kill(emberUnit);
+            var enemy = Enemy(new Vector3(1, 0, 0));
+            enemy.Damaged += (_, _) => Kill(emberUnit);
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
 
             kit.Tick(0.1f);
 
-            Assert.AreEqual(1, pushes.Count);
+            // 닿은 적의 피해를 듣는 쪽이 엠버를 쓰러뜨렸다. 끌고 가지도 밀지도 않는다.
+            Assert.AreEqual(0, kit.Carried.Count);
+            Assert.IsFalse(enemy.IsHeld);
+            Assert.AreEqual(0, pushes.Count);
             Assert.IsFalse(kit.IsCharging);
             Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
         }
 
         // ---- 판정과 밀어내기 ----
+        // 닿은 적은 돌진 동안 끌려가고(Carried), 돌진이 끝나야 밀린다(ChargePushed, #127).
 
         [Test]
         public void Charge_PushesAliveEnemiesInRadiusOnly()
@@ -260,6 +272,9 @@ namespace Game.Core.Tests
 
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             kit.Tick(0.1f);
+            CollectionAssert.AreEqual(new[] { near, edge }, kit.Carried);
+            Assert.AreEqual(0, pushes.Count, "끝나기 전에는 밀지 않는다");
+            EndCharge(kit);
 
             // 옆(+X, 중심선에서 1m)에서 닿은 대상은 돌진 방향(+Z)에서 +X 쪽으로 기운 대각선으로, 중심선 위의 대상은 앞으로 밀린다.
             Assert.AreEqual(2, pushes.Count);
@@ -280,28 +295,32 @@ namespace Game.Core.Tests
             var later = Enemy(new Vector3(0, 0, 10));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
 
+            var damaged = new List<Unit>();
+            registry.UnitDamaged += (unit, _) => damaged.Add(unit);
+
             kit.Tick(0.1f);
             kit.Tick(0.1f);
-            Assert.AreEqual(1, pushes.Count);
+            CollectionAssert.AreEqual(new[] { near }, damaged);
 
             // 돌진해서 다가간 것처럼 엠버를 옮긴다.
             emberUnit.Position = new Vector3(0, 0, 9);
             kit.Tick(0.1f);
-            Assert.AreEqual(2, pushes.Count);
-            Assert.AreEqual(later, pushes[1].target);
+            CollectionAssert.AreEqual(new[] { near, later }, damaged);
+            CollectionAssert.AreEqual(new[] { near, later }, kit.Carried);
 
-            // 다음 돌진에서는 다시 밀 수 있다.
+            // 끝나면 한 번씩 밀고, 다음 돌진에서는 다시 닿을 수 있다.
             kit.Tick(TestDefinitions.ChargeDuration);
             kit.Tick(TestDefinitions.ChargeCooldown);
+            CollectionAssert.AreEqual(new[] { near, later }, pushes.ConvertAll(p => p.target));
             emberUnit.Position = Vector3.Zero;
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             kit.Tick(0.1f);
-            Assert.AreEqual(3, pushes.Count);
-            Assert.AreEqual(near, pushes[2].target);
+            CollectionAssert.AreEqual(new[] { near, later, near }, damaged);
+            CollectionAssert.AreEqual(new[] { near }, kit.Carried);
         }
 
         [Test]
-        public void Charge_PushesForwardLeaningToTheSideItWasOn_FromAnySide()
+        public void Charge_PushesForwardLeaningToTheSideItWasOn_BehindStartIsNotTouched()
         {
             var kit = Kit();
             var front = Enemy(new Vector3(1, 0, 0));
@@ -311,10 +330,13 @@ namespace Game.Core.Tests
             Assert.IsTrue(kit.TryCharge(new Vector3(2, 0, 0)));
 
             kit.Tick(0.1f);
+            EndCharge(kit);
 
-            // 돌진 방향 +X의 오른쪽은 -Z. 중심선 위(앞, 뒤)는 +X로, 왼쪽(+Z)·오른쪽(-Z)은 그쪽 앞 대각선으로 밀린다.
-            Assert.AreEqual(4, pushes.Count);
-            CollectionAssert.AreEquivalent(new[] { front, behind, left, right }, pushes.ConvertAll(p => p.target));
+            // 돌진 방향 +X의 오른쪽은 -Z. 중심선 위(앞)는 +X로, 왼쪽(+Z)·오른쪽(-Z)은 그쪽 앞 대각선으로 밀린다.
+            // 돌진 시작점보다 뒤(-X)의 적은 닿지 않는다(임시 규칙): 피해도 밀어내기도 없다.
+            Assert.AreEqual(3, pushes.Count);
+            CollectionAssert.AreEquivalent(new[] { front, left, right }, pushes.ConvertAll(p => p.target));
+            Assert.AreEqual(TestDefinitions.MaxHealth, behind.CurrentHealth);
             var pushRight = -Vector3.UnitZ;
             var sideT = 1f / TestDefinitions.ChargeHitRadius;
             foreach (var push in pushes)
@@ -333,6 +355,7 @@ namespace Game.Core.Tests
             Assert.IsTrue(kit.TryCharge(new Vector3(0, 0, -2)));
 
             kit.Tick(0.1f);
+            EndCharge(kit);
 
             Assert.AreEqual(1, pushes.Count);
             AssertVector(new Vector3(0, 0, -TestDefinitions.PushDistance), pushes[0].displacement);
@@ -350,6 +373,7 @@ namespace Game.Core.Tests
             kit.Tick(0f);
 
             Assert.AreEqual(0, pushes.Count);
+            Assert.AreEqual(0, kit.Carried.Count);
         }
 
         [Test]
@@ -361,7 +385,7 @@ namespace Game.Core.Tests
 
             kit.Tick(0.1f);
 
-            Assert.AreEqual(1, pushes.Count);
+            CollectionAssert.AreEqual(new[] { enemy }, kit.Carried);
             Assert.AreEqual(TestDefinitions.MaxHealth, enemy.CurrentHealth);
         }
 
@@ -415,6 +439,8 @@ namespace Game.Core.Tests
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
 
             kit.Tick(0.1f);
+            CollectionAssert.AreEqual(new[] { enemy }, kit.Carried);
+            EndCharge(kit);
 
             Assert.AreEqual(1, pushes.Count);
             Assert.AreEqual(health, enemy.CurrentHealth);
@@ -534,6 +560,7 @@ namespace Game.Core.Tests
                 emberUnit.Position += kit.ChargeStep;
             }
 
+            kit.FinishCarry();
             Assert.AreEqual(2, pushes.Count);
             Assert.AreEqual(TestDefinitions.ChargeSpeed * TestDefinitions.ChargeDuration, total.Length(), 1e-4f);
         }

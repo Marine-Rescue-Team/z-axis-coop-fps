@@ -6,10 +6,18 @@ namespace Game.Core
 {
     /// <summary>
     /// 엠버의 전투 묶음(Hero)을 만들고 스킬 효과를 낸다.
-    /// 스킬 1 뿔 들이받기: 지속 시간 동안 정한 방향으로 돌진하며, 닿은 적을 한 번씩 밀어낸다(TryCharge로 쓴다).
+    /// 스킬 1 뿔 들이받기: 지속 시간 동안 정한 방향으로 돌진한다(TryCharge로 쓴다). 닿은 적은 한 번 피해를 받고, 돌진이 끝날 때까지
+    /// 엠버 앞에 붙어 끌려간다(Carried, 끌려가는 동안 Unit.IsHeld). 자리는 ChargeCarryRule이 정하고, 옮기는 일은 바깥 계층이 한다.
+    /// 닿음: 엠버에서 판정 반경 안의 살아 있는 적, 그리고 끌려가던 적과 몸이 닿은 살아 있는 적(TryCarry, 바깥 계층이 알려 준다).
+    /// 돌진 시작점보다 뒤(돌진 방향 기준)에 있는 적은 닿지 않는다(임시 규칙).
+    /// 끌려가던 적이 벽이나 상자에 막히면 그 자리에 남고 추가 피해와 기절을 받으며, 막은 상자는 부서진다(TryCarryBlocked).
+    /// 막힌 적이 엠버의 길에 있으면 길에 있는 끌려가던 적 모두가 막힌 것이 되고 돌진이 멈춘다.
+    /// 돌진이 끝나면(끝까지 가서, 길이 막혀서, 엠버가 벽·상자에 막혀서) 막히지 않은 적을 엠버가 멈춘 자리에서 한 번 밀어낸다(ChargePushed).
     /// 미는 방향은 돌진 방향을 주로 하고 돌진 경로의 중심선에서 치우친 만큼 옆으로 기운다(ChargePushRule).
+    /// 엠버가 쓰러지거나 빠져 끝나면 밀지 않고 그 자리에 놓는다.
     /// 밀리던 적이 벽이나 상자에 막히면 추가 피해를 주고 기절시키며, 막은 상자는 부순다(TryPushBlocked, 바깥 계층이 알려 준다).
-    /// 살아 있는 적에 닿아도 멈추지 않는다. 닿은 파괴 가능한 물체는 돌진 공통 규칙(Breaker)으로 부수고 그 자리에서 멈춘다.
+    /// 추가 피해와 기절은 한 번의 돌진에 대상마다 한 번이다(끌려가다 막힌 적은 밀지 않는다).
+    /// 닿은 파괴 가능한 물체는 돌진 공통 규칙(Breaker)으로 부수고 그 자리에서 멈춘다.
     /// 벽에 정면으로 막히면 돌진이 끝난다(TryStopAtWall, 임시 규칙). 물체나 벽이 닿았는지는 바깥 계층이 알려 준다(ICharge).
     /// 돌진 중에는 점프할 수 없다(CanJump).
     /// 스킬 2 방울 호령: 지속 시간 동안 반경 안 아군(엠버 포함)의 이동 속도와 재장전 속도를 올린다.
@@ -19,7 +27,7 @@ namespace Game.Core
     /// 바로 끝나고(기획서: 쓰러지면 본인에게 걸린 효과는 모두 사라짐), 뒤에 지속 시간이 끝나도 다시 나누지 않는다.
     /// 폭주는 엠버 자신에게만 거는 효과라 효과가 끝나면 궁극기도 끝난다(Ended). 호령은 남은 대상이 있어도 지속 시간까지 켜져 있다.
     /// 시간은 EmberKit.Tick 한 곳으로만 흘린다(돌진 판정 후 Hero.Abilities.Tick을 부른다). Hero.Abilities.Tick을 따로 부르지 않는다.
-    /// 실제 이동(돌진 이동, 밀려나는 이동)은 바깥 계층이 IsCharging, ChargeDirection, ChargePushed를 보고 한다.
+    /// 실제 이동(돌진 이동, 끌고 가기, 밀려나는 이동)은 바깥 계층이 IsCharging, ChargeStep, Carried, GetCarryLayout, ChargePushed를 보고 한다.
     /// 기절의 시간은 대상 유닛의 것이라 UnitRegistry.Tick이 흘린다(Unit.Stun).
     /// </summary>
     public sealed class EmberKit : ICharge
@@ -74,13 +82,25 @@ namespace Game.Core
         public ChargeBreaker Breaker { get; }
 
         /// <summary>
-        /// 돌진이 적을 밀어냈다. (대상, 밀어낼 수평 변위 m). 변위는 ChargePushRule.Direction(ChargeStart, ChargeDirection,
-        /// 닿은 순간 대상의 위치, ChargeHitRadius, PushMaxAngle) × PushDistance다. 중심선 위의 대상은 돌진 방향 그대로,
+        /// 돌진이 끝나 끌고 가던 적을 밀어냈다. (대상, 밀어낼 수평 변위 m). 변위는 ChargePushRule.Direction(ChargeStart, ChargeDirection,
+        /// 그때 대상의 위치, ChargeHitRadius, PushMaxAngle) × PushDistance다. 중심선 위의 대상은 돌진 방향 그대로,
         /// 판정 반경만큼 옆에 있던 대상은 그쪽 앞으로 PushMaxAngle만큼 기운 대각선으로 밀린다.
-        /// 한 번의 돌진에 대상마다 한 번만 올린다.
+        /// 끌려가다 막힌 대상과, 엠버가 쓰러지거나 빠져 끝난 돌진의 대상에게는 올리지 않는다. 한 번의 돌진에 대상마다 많아야 한 번이다.
         /// 실제로 옮기는 일(PushDuration 동안 나눠 밀기, 막힘 살피기)은 듣는 쪽이 하고, 막히면 TryPushBlocked로 알린다.
         /// </summary>
         public event Action<Unit, Vector3> ChargePushed;
+
+        /// <summary>
+        /// 지금 끌고 가는 적, 닿은 순서. 닿을 때 넣고, 막히거나, 돌진이 끝나 놓거나, 쓰러지거나 빠지면 뺀다.
+        /// 여기 있는 적은 붙잡혀 있다(Unit.IsHeld).
+        /// </summary>
+        public IReadOnlyList<Unit> Carried => carried;
+
+        /// <summary>
+        /// 유닛의 몸 반지름, m. 끌고 가는 자리(GetCarryLayout)와 엠버의 길인지(TryCarryBlocked)를 정할 때 엠버와 대상에게 쓴다.
+        /// 몸은 바깥 계층이 알므로 바깥 계층이 넣는다. 없거나 0 이하·NaN을 돌려주면 0으로 본다.
+        /// </summary>
+        public Func<Unit, float> BodyRadius { get; set; }
 
         private static readonly Team[] Teams = (Team[])Enum.GetValues(typeof(Team));
 
@@ -93,10 +113,18 @@ namespace Game.Core
         private readonly Ability charge;
         private readonly Ability frenzy;
         private UnitEffect frenzyEffect;
+        // 이번 돌진에서 닿은 대상(끌려가는 중이든, 막혔든, 쓰러졌든). 한 번의 돌진에 대상마다 한 번만 닿는다.
         private readonly HashSet<Unit> chargePushed = new HashSet<Unit>();
 
-        // 이번 돌진에서 민 대상 중 막혀 기절시킨 대상. 밀어내기 한 번에 한 번만 기절시킨다.
+        // 이번 돌진에서 닿은 대상 중 막혀 기절시킨 대상(끌려가다 막혔든, 마지막에 밀리다 막혔든). 돌진 한 번에 한 번만 기절시킨다.
         private readonly HashSet<Unit> pushBlocked = new HashSet<Unit>();
+
+        // 끌고 가는 적과, 같은 순서로 닿은 순간 정한 옆 위치(배율을 곱한 값)와 붙잡은 효과.
+        private readonly List<Unit> carried = new List<Unit>();
+        private readonly List<float> carriedSides = new List<float>();
+        private readonly List<UnitEffect> carriedHolds = new List<UnitEffect>();
+        private readonly List<float> layoutRadii = new List<float>();
+        private readonly List<float> layoutForwards = new List<float>();
         private readonly List<Unit> chargeCandidates = new List<Unit>();
         private Vector3 nextChargeDirection = Vector3.UnitZ;
         private bool frenzyBlockedGauge;
@@ -123,8 +151,9 @@ namespace Game.Core
             charge.Started += _ => StartCharge();
 
             // 쓰러지거나 빠지는 즉시 돌진을 끝낸다. Tick을 기다리지 않으므로 그 프레임의 이동부터 돌진이 멈춘다.
-            unit.Downed += _ => charge.Cancel();
-            unit.Removed += _ => charge.Cancel();
+            // 끌고 가던 적은 밀지 않고 그 자리에 놓는다.
+            unit.Downed += _ => StopByEmberLoss();
+            unit.Removed += _ => StopByEmberLoss();
 
             // 호령과 폭주의 효과는 대상 유닛의 효과로 걸어, 쓰러지거나 빠지면 Unit이 끝낸다.
             hornCall.Started += _ => StartHornCall();
@@ -172,13 +201,16 @@ namespace Game.Core
                 return;
             }
 
+            // 바깥 계층이 지난 프레임에 FinishCarry를 부르지 않았어도 끝난 돌진의 적을 놓는다.
+            FinishCarry();
+
             if (IsCharging)
             {
                 var unit = Hero.Unit;
                 if (unit.State != UnitLifeState.Alive || unit.IsRemoved)
                 {
                     // Downed 이벤트 없이 상태가 바뀐 경우까지 막는 안전장치.
-                    charge.Cancel();
+                    StopByEmberLoss();
                 }
                 else
                 {
@@ -217,11 +249,138 @@ namespace Game.Core
         }
 
         /// <summary>
-        /// 바깥 계층이, 이번 돌진(지금 또는 마지막)에서 민 대상이 밀리던 중 벽이나 상자에 막혔다고 알린다.
+        /// 바깥 계층이, 끌고 가던 적이 아직 닿지 않은 살아 있는 유닛과 몸이 닿았다고 알린다. 돌진 중이고, 그 유닛이 엠버의 적이며
+        /// 살아 있고(제거 안 됨) 이번 돌진에서 아직 닿지 않았고 돌진 시작점보다 뒤가 아니면, 엠버에 닿은 것과 똑같이 피해를 주고
+        /// 끌고 간다(Carried 끝에 넣는다). 그러면 true. 아니면 아무 일도 하지 않고 false.
+        /// 옆 위치는 그 순간 엠버와의 옆 간격으로 정하므로, 앞의 적과 겹치는 자리는 GetCarryLayout이 그 앞으로 민다.
+        /// </summary>
+        public bool TryCarry(Unit target)
+        {
+            if (target == null)
+            {
+                throw new ArgumentNullException(nameof(target));
+            }
+
+            return IsCharging && Touch(target);
+        }
+
+        /// <summary>
+        /// 끌고 가는 적(Carried와 같은 순서)이 있어야 할 자리를 offsets에 채운다(먼저 비운다). X는 엠버 중심에서 오른쪽으로의 옆 위치,
+        /// Y는 돌진 방향으로의 앞 위치, m(ChargeHitRadius 등과 같은 수평 거리). 규칙은 ChargeCarryRule, 몸 반지름은 BodyRadius.
+        /// </summary>
+        public void GetCarryLayout(List<Vector2> offsets)
+        {
+            if (offsets == null)
+            {
+                throw new ArgumentNullException(nameof(offsets));
+            }
+
+            offsets.Clear();
+            layoutRadii.Clear();
+            foreach (var target in carried)
+            {
+                layoutRadii.Add(RadiusOf(target));
+            }
+
+            ChargeCarryRule.Layout(RadiusOf(Hero.Unit), carriedSides, layoutRadii, layoutForwards);
+            for (var i = 0; i < carried.Count; i++)
+            {
+                offsets.Add(new Vector2(carriedSides[i], layoutForwards[i]));
+            }
+
+            layoutRadii.Clear();
+            layoutForwards.Clear();
+        }
+
+        /// <summary>
+        /// 바깥 계층이, 끌고 가던 적이 벽이나 상자에 막혔다고 알린다. 막은 것이 상자(파괴 가능한 물체)면 obstacle로 넘기고, 벽이면 null.
+        /// 유닛에 막힌 것은 넘기지 않는다(닿지 않은 적이면 TryCarry). 끌고 가는 적이 아니면 아무 일도 하지 않고 false.
+        /// 그 적이 엠버의 길에 있으면(지금 Position이 이번 이동을 마친 엠버 중심(Hero.Unit.Position + ChargeStep)보다 돌진 방향으로 앞이고
+        /// 옆 위치가 ChargeCarryRule.IsInPath) 길에 있는 끌려가던 적 모두가 막힌 것이 되고 돌진이 멈춘다.
+        /// 바깥 계층은 막힌 적의 Position을 지금 자리로 맞춘 뒤 부른다.
+        /// 길 밖이면 그 적만 막힌 것이 되고 돌진은 계속된다. 막힌 적은 놓아(그 자리에 남는다) 끝에 밀지 않고,
+        /// 각각 TryPushBlocked와 같이 추가 피해와 기절을 받는다(상자는 알린 적의 것만 부순다). 그러면 true.
+        /// </summary>
+        public bool TryCarryBlocked(Unit target, Destructible obstacle)
+        {
+            if (target == null)
+            {
+                throw new ArgumentNullException(nameof(target));
+            }
+
+            var index = carried.IndexOf(target);
+            if (index < 0)
+            {
+                return false;
+            }
+
+            var blocked = new List<Unit>();
+            var inPath = IsInPath(index);
+            if (inPath)
+            {
+                for (var i = 0; i < carried.Count; i++)
+                {
+                    if (IsInPath(i))
+                    {
+                        blocked.Add(carried[i]);
+                    }
+                }
+            }
+            else
+            {
+                blocked.Add(target);
+            }
+
+            // 먼저 놓고, 길이 막혔으면 돌진을 끝낸 뒤 피해를 준다(피해를 듣는 쪽은 끝난 상태를 본다).
+            foreach (var unit in blocked)
+            {
+                carriedHolds[carried.IndexOf(unit)].End();
+            }
+
+            if (inPath)
+            {
+                charge.Cancel();
+            }
+
+            foreach (var unit in blocked)
+            {
+                TryPushBlocked(unit, ReferenceEquals(unit, target) ? obstacle : null);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 돌진이 끝났으면 끌고 가던 적을 놓고, 엠버가 살아 있으면(쓰러지거나 빠져 끝난 게 아니면) 남은 적마다 ChargePushed를 올린다.
+        /// 돌진 중이거나 끌고 가는 적이 없으면 아무 일도 하지 않는다. 바깥 계층은 돌진이 끝난 프레임의 마지막 끌고 가기를 마친 뒤 부른다.
+        /// 부르지 않아도 다음 Tick이 처음에 부른다.
+        /// </summary>
+        public void FinishCarry()
+        {
+            if (IsCharging)
+            {
+                return;
+            }
+
+            var ember = Hero.Unit;
+            EndCarry(ember.State == UnitLifeState.Alive && !ember.IsRemoved);
+        }
+
+        /// <summary>
+        /// 끌고 가던 적을 밀지 않고 모두 놓는다(그 자리에 남는다). 돌진은 건드리지 않는다.
+        /// 바깥 계층의 연결이 풀려 더 옮길 수 없을 때(Unbind, 꺼짐) 붙잡힘이 남지 않게 부른다.
+        /// </summary>
+        public void ReleaseCarry()
+        {
+            EndCarry(false);
+        }
+
+        /// <summary>
+        /// 바깥 계층이, 돌진이 끝나 민 대상(ChargePushed)이 밀리던 중 벽이나 상자에 막혔다고 알린다.
         /// 막은 것이 상자(파괴 가능한 물체)면 obstacle로 넘기고, 벽이면 null. 유닛(적, 아군, 엠버)에 막힌 것은 넘기지 않는다.
-        /// 대상이 살아 있고 이번 돌진에서 민 대상이며 아직 막힌 적이 없으면: 상자를 부수고(체력과 상관없이), 추가 피해
+        /// 대상이 살아 있고 이번 돌진에서 닿은 대상이며 아직 막힌 적이 없으면: 상자를 부수고(체력과 상관없이), 추가 피해
         /// (PushBlockedDamage, 스킬 피해, 무적이면 무시)를 준 뒤 아직 살아 있으면 PushBlockedStunDuration초 기절시키고 true.
-        /// 아니면 아무 일도 하지 않고 false. 그래서 한 대상은 한 번의 밀어내기에서 한 번만 기절한다.
+        /// 아니면 아무 일도 하지 않고 false. 그래서 한 대상은 한 번의 돌진에서 한 번만 기절한다(끌려가다 막힌 것 포함).
         /// 엠버가 그사이 쓰러졌어도 적용한다(밀어내기는 이미 시작됐다).
         /// </summary>
         public bool TryPushBlocked(Unit target, Destructible obstacle)
@@ -259,10 +418,19 @@ namespace Game.Core
 
         private void StartCharge()
         {
+            // 앞 돌진의 적이 아직 남아 있으면(FinishCarry 없이 바로 다시 쓴 경우) 앞 돌진의 기준으로 마저 민다.
+            EndCarry(true);
             ChargeDirection = nextChargeDirection;
             ChargeStart = Hero.Unit.Position;
             chargePushed.Clear();
             pushBlocked.Clear();
+        }
+
+        // 엠버가 쓰러지거나 빠졌다. 돌진을 끝내고 끌고 가던 적은 밀지 않고 놓는다.
+        private void StopByEmberLoss()
+        {
+            charge.Cancel();
+            EndCarry(false);
         }
 
         private void DetectChargeHits()
@@ -276,20 +444,18 @@ namespace Game.Core
                 }
 
                 // 판정 대상은 CanBeDamaged가 아니라 살아 있는(Alive, 제거 안 됨) 유닛이다.
-                // 밀어내기는 피해가 아니므로 부활 직후 무적인 적도 밀린다. 피해는 TakeDamage가 무적이면 무시한다.
+                // 끌고 가기는 피해가 아니므로 부활 직후 무적인 적도 끌려간다. 피해는 TakeDamage가 무적이면 무시한다.
                 registry.GetUnits(team, UnitLifeState.Alive, chargeCandidates);
                 foreach (var target in chargeCandidates)
                 {
-                    if (target.IsRemoved || chargePushed.Contains(target)
-                        || !(Vector3.Distance(target.Position, ember.Position) <= Definition.ChargeHitRadius))
+                    if (!(Vector3.Distance(target.Position, ember.Position) <= Definition.ChargeHitRadius))
                     {
                         continue;
                     }
 
-                    chargePushed.Add(target);
-                    PushAndHit(target);
+                    Touch(target);
 
-                    // 이벤트를 듣는 쪽이 엠버를 쓰러뜨렸다면 돌진은 이미 끝났다.
+                    // 피해를 듣는 쪽이 엠버를 쓰러뜨렸다면 돌진은 이미 끝났다.
                     if (!IsCharging)
                     {
                         chargeCandidates.Clear();
@@ -301,17 +467,103 @@ namespace Game.Core
             chargeCandidates.Clear();
         }
 
-        private void PushAndHit(Unit target)
+        // 적 하나가 닿는다. 닿을 수 있으면 피해를 주고, 그 뒤에도 돌진 중이고 대상이 살아 있으면 끌고 간다. 닿았으면 true.
+        private bool Touch(Unit target)
         {
-            // 밀 방향: 돌진 방향을 주로 하고, 돌진 시작점에서 뻗은 중심선에서 치우친 만큼 옆으로 기운다.
             var ember = Hero.Unit;
-            var direction = ChargePushRule.Direction(ChargeStart, ChargeDirection, target.Position,
-                Definition.ChargeHitRadius, Definition.PushMaxAngle);
-            ChargePushed?.Invoke(target, direction * Definition.PushDistance);
+            if (target.Team == ember.Team || target.State != UnitLifeState.Alive || target.IsRemoved
+                || chargePushed.Contains(target)
+                || Vector3.Dot(target.Position - ChargeStart, ChargeDirection) < 0f)
+            {
+                return false;
+            }
+
+            chargePushed.Add(target);
+
+            // 옆 위치는 닿은 순간 엠버와의 옆 간격에 배율을 곱해 정해 둔다. 오른쪽은 돌진 방향의 수평 오른쪽(+Z로 가면 +X).
+            var right = new Vector3(ChargeDirection.Z, 0f, -ChargeDirection.X);
+            var side = Vector3.Dot(target.Position - ember.Position, right) * Definition.CarrySideFactor;
             if (Definition.ChargeDamage > 0)
             {
                 target.TakeDamage(new DamageInfo(Definition.ChargeDamage, DamageKind.Skill, ember));
             }
+
+            if (IsCharging && target.State == UnitLifeState.Alive && !target.IsRemoved)
+            {
+                carried.Add(target);
+                carriedSides.Add(side);
+                carriedHolds.Add(target.Hold(() => ForgetCarried(target)));
+            }
+
+            return true;
+        }
+
+        // 붙잡은 효과가 끝났다(놓음, 쓰러짐, 빠짐). 끌고 가는 목록에서 뺀다.
+        private void ForgetCarried(Unit target)
+        {
+            var index = carried.IndexOf(target);
+            if (index < 0)
+            {
+                return;
+            }
+
+            carried.RemoveAt(index);
+            carriedSides.RemoveAt(index);
+            carriedHolds.RemoveAt(index);
+        }
+
+        // 끌고 가던 적을 모두 놓고, push면 살아 있는 적마다 ChargePushed를 올린다(놓은 뒤에 올린다).
+        private void EndCarry(bool push)
+        {
+            if (carried.Count == 0)
+            {
+                return;
+            }
+
+            var released = carried.ToArray();
+            while (carriedHolds.Count > 0)
+            {
+                carriedHolds[carriedHolds.Count - 1].End();
+            }
+
+            if (!push)
+            {
+                return;
+            }
+
+            foreach (var target in released)
+            {
+                if (target.State != UnitLifeState.Alive || target.IsRemoved)
+                {
+                    continue;
+                }
+
+                // 밀 방향: 돌진 방향을 주로 하고, 돌진 시작점에서 뻗은 중심선에서 치우친 만큼 옆으로 기운다.
+                var direction = ChargePushRule.Direction(ChargeStart, ChargeDirection, target.Position,
+                    Definition.ChargeHitRadius, Definition.PushMaxAngle);
+                ChargePushed?.Invoke(target, direction * Definition.PushDistance);
+            }
+        }
+
+        // 길에 있는지는 정한 자리(옆 간격 × 배율)가 아니라 지금 실제로 있는 자리로 본다. 막힌 적은 그 자리에 남으므로,
+        // 엠버가 곧게 나아가며 실제로 그 몸에 걸리는지가 기준이다(엠버는 Hero.Unit.Position, 적은 Position).
+        // 엠버 바로 앞(진로와 겹치는) 적만 길에 있다: 옆 위치가 길 폭 안이고, 돌진 방향으로 엠버 중심보다 앞이어야 한다.
+        // 앞인지는 이번 프레임 이동을 마친 엠버(Position + ChargeStep) 기준이다. 낮은 프레임(20fps면 한 프레임 1m)에서
+        // 이번 이동으로 엠버가 옆이나 앞을 지나칠 적은 길에 있지 않다. 정면 적은 늘 그 자리보다 앞에 놓인다(GetCarryLayout).
+        private bool IsInPath(int index)
+        {
+            var target = carried[index];
+            var ember = Hero.Unit;
+            var offset = target.Position - (ember.Position + ChargeStep);
+            var right = new Vector3(ChargeDirection.Z, 0f, -ChargeDirection.X);
+            return Vector3.Dot(offset, ChargeDirection) > 0f
+                   && ChargeCarryRule.IsInPath(Vector3.Dot(offset, right), RadiusOf(ember), RadiusOf(target));
+        }
+
+        private float RadiusOf(Unit unit)
+        {
+            var radius = BodyRadius?.Invoke(unit) ?? 0f;
+            return radius > 0f && !float.IsInfinity(radius) ? radius : 0f;
         }
 
         private void StartFrenzy()

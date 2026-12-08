@@ -9,7 +9,10 @@ namespace Game.Runtime
     /// 시간: 이 컴포넌트의 Update가 kit.Tick을 부르는 유일한 곳이다. 다른 곳에서 kit.Tick이나 Hero.Abilities.Tick을 부르지 않는다.
     /// 매 프레임 motor.SpeedMultiplier를 kit.EffectiveMoveSpeedMultiplier로, motor.JumpBlocked를 !kit.CanJump(돌진 중 점프 불가)로 맞추고,
     /// 돌진 이동(kit.ChargeStep)은 AddSelfPropelledDisplacement(땅을 따라간다)로 넣는다.
-    /// 돌진이 민 적(kit.ChargePushed)은 공용 Knockback으로 PushDuration 동안 나눠 민다(대상의 오브젝트는 UnitLink로 찾고,
+    /// 돌진이 끌고 가는 적(kit.Carried)은 ChargeCarry가 엠버보다 먼저 옮긴다(이어 닿기와 막힘 알림 포함). 몸 반지름(kit.BodyRadius)은
+    /// 엠버는 이 컴포넌트의 CharacterController, 적은 UnitLink로 찾은 오브젝트의 CharacterController에서 넣는다(ChargeCarry.Radius).
+    /// 끌고 가기를 마친 뒤 돌진이 끝나 있으면 kit.FinishCarry로 적을 놓고 민다.
+    /// 돌진이 끝나 민 적(kit.ChargePushed)은 공용 Knockback으로 PushDuration 동안 나눠 민다(대상의 오브젝트는 UnitLink로 찾고,
     /// 그 오브젝트에 UnitMotorDriver가 없으면 밀지 않는다). 살아 있는 대상만 밀고, 도중에 쓰러지거나 빠지면 남은 밀어내기를 Knockback이 버린다.
     /// 밀리던 적이 벽이나 상자에 막히면(Knockback의 막힘 알림) kit.TryPushBlocked에 막은 상자(DestructibleLink의 Destructible, 벽이면 null)를
     /// 넘긴다. 추가 피해, 기절, 상자 부수기는 EmberKit이 한다.
@@ -20,6 +23,7 @@ namespace Game.Runtime
     /// 입력은 읽지 않는다(바깥이 UseSkill1/UseSkill2/UseUltimate를 부른다).
     /// 오브젝트 위치를 Unit.Position에 옮기는 일은 하지 않는다(판정은 Unit.Position으로 하므로 바깥이 맞춰야 한다).
     /// 이번 프레임에 넣은 이동이 같은 프레임에 반영되도록 UnitMotorDriver(기본 순서 0)보다 먼저 돈다.
+    /// 연결이 풀리거나 이 컴포넌트가 꺼지면 끌고 가던 적을 밀지 않고 놓는다(kit.ReleaseCarry, 붙잡힘이 남지 않게).
     /// </summary>
     [DefaultExecutionOrder(-10)]
     public sealed class EmberKitDriver : MonoBehaviour
@@ -33,8 +37,10 @@ namespace Game.Runtime
         public event Action<EmberKitDriver> KitChanged;
 
         private readonly ChargeSweep sweep = new ChargeSweep();
+        private readonly ChargeCarry carry = new ChargeCarry();
         private UnitMotorDriver motor;
         private CharacterController controller;
+        private Func<Unit, float> bodyRadius;
 
         /// <param name="kit">엠버 스킬.</param>
         /// <param name="emberMotor">엠버의 이동.</param>
@@ -46,6 +52,8 @@ namespace Game.Runtime
             motor = emberMotor ? emberMotor : throw new ArgumentNullException(nameof(emberMotor));
             controller = motor.GetComponent<CharacterController>();
             Kit.ChargePushed += OnChargePushed;
+            bodyRadius ??= BodyRadiusOf;
+            Kit.BodyRadius = bodyRadius;
             KitChanged?.Invoke(this);
         }
 
@@ -84,6 +92,10 @@ namespace Game.Runtime
 
             if (motor)
             {
+                // 끌고 가는 적은 엠버의 앞 살핌보다 먼저 옮긴다. 엠버의 길에 선 적이 엠버보다 먼저 벽·상자에 닿으므로,
+                // 그 적이 막히면 돌진이 여기서 끝나 아래 살핌이 그 너머의 벽·상자로 돌진을 끝내지 않는다.
+                carry.Step(Kit, controller, dt);
+
                 // 옮기기 전에 살펴야 같은 프레임의 이동(UnitMotorDriver.Update)이 부서진 물체에 막히지 않는다.
                 // 부수면 돌진이 여기서 끝나므로, 속도 배율과 점프는 살핀 뒤의 상태로 맞춘다.
                 sweep.BeforeMove(Kit, controller);
@@ -92,6 +104,20 @@ namespace Game.Runtime
                 // 돌진은 스스로 하는 이동이라 계단·내리막을 따라 땅에 붙어 내려간다(#109). 밀려나는 이동(Knockback)은 붙이지 않는다.
                 motor.AddSelfPropelledDisplacement(Kit.ChargeStep.ToUnity());
             }
+
+            // 이번 프레임에 돌진이 끝났으면(끝까지 감, 길이 막힘, 벽·상자) 마지막 끌고 가기까지 마친 뒤 적을 놓고 민다.
+            Kit?.FinishCarry();
+        }
+
+        // 몸 반지름: 엠버는 이 연결의 컨트롤러, 적은 UnitLink로 찾은 오브젝트의 컨트롤러.
+        private float BodyRadiusOf(Unit unit)
+        {
+            if (Kit != null && ReferenceEquals(unit, Kit.Hero.Unit))
+            {
+                return ChargeCarry.Radius(controller);
+            }
+
+            return UnitLink.TryFind(unit, out var link) ? ChargeCarry.Radius(link.GetComponent<CharacterController>()) : 0f;
         }
 
         private void OnChargePushed(Unit target, System.Numerics.Vector3 displacement)
@@ -110,7 +136,8 @@ namespace Game.Runtime
 
         /// <summary>
         /// 연결을 푼다. Kit이 null이 된다. 연결돼 있지 않으면 아무 일도 하지 않는다.
-        /// 이미 시작한 밀어내기는 대상 쪽 Knockback의 것이라 그대로 간다(대상이 쓰러지거나 빠지거나 연결이 풀리면 Knockback이 버린다).
+        /// 끌고 가던 적은 밀지 않고 놓는다. 이미 시작한 밀어내기는 대상 쪽 Knockback의 것이라 그대로 간다
+        /// (대상이 쓰러지거나 빠지거나 연결이 풀리면 Knockback이 버린다).
         /// </summary>
         public void Unbind()
         {
@@ -127,6 +154,12 @@ namespace Game.Runtime
             if (hadKit)
             {
                 Kit.ChargePushed -= OnChargePushed;
+                if (Kit.BodyRadius == bodyRadius)
+                {
+                    Kit.BodyRadius = null;
+                }
+
+                Kit.ReleaseCarry();
             }
 
             if (motor)
@@ -138,6 +171,12 @@ namespace Game.Runtime
             motor = null;
             controller = null;
             return hadKit;
+        }
+
+        private void OnDisable()
+        {
+            // 꺼진 동안은 끌고 가는 적을 옮기지 않으므로 붙잡아 두지 않는다.
+            Kit?.ReleaseCarry();
         }
 
         private void OnDestroy()

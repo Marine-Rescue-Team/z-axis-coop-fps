@@ -113,7 +113,8 @@ namespace Game.Runtime
         // 면 바로 바깥쪽(엠버 쪽)을 내려다봐 그 앞 바닥을 찾아, 높이 차가 stepOffset 이하면 턱이다.
         // 윗면이 닿은 점에서 stepOffset 위까지 없거나(높은 벽: 시작점이 벽 안이라 맞지 않는다) 걸을 수 없는 면(가파른 경사)이면,
         // 또는 앞 바닥이 윗면보다 stepOffset 넘게 낮으면 턱이 아니다.
-        private static bool IsClimbableStep(RaycastHit hit, CharacterController controller, float stepOffset)
+        // 끌고 가는 적의 막힘 판정(Knockback.TryFindBlocker, stepAtContact)도 같은 기준으로 쓴다.
+        internal static bool IsClimbableStep(RaycastHit hit, CharacterController controller, float stepOffset)
         {
             var flat = new Vector3(hit.normal.x, 0f, hit.normal.z);
             if (flat.sqrMagnitude < 1e-6f)

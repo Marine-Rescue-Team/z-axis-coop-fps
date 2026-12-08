@@ -25,6 +25,8 @@ MonoBehaviour:
   chargeWallStopAngle: 45
   pushBlockedDamage: 10
   pushBlockedStunDuration: 2
+  carrySideFactor: 0.8
+  carrySmoothTime: 0.1
   frenzyCooldown: 0
   frenzyDuration: 8
   frenzyDamageMultiplier: 1.3

@@ -177,7 +177,7 @@ namespace Game.Runtime
                 var displacement = last
                     ? push.RemainingDisplacement
                     : push.RemainingDisplacement * (deltaTime / push.RemainingTime);
-                if (push.Blocked != null && TryFindBlocker(displacement, out var blocker))
+                if (push.Blocked != null && TryFindBlocker(controller, displacement, out var blocker))
                 {
                     // 막힌 조각도 넣는다. 벽 앞에서 멈추는 것은 컨트롤러의 충돌이 한다. 남은 몫은 버린다.
                     motor.AddDisplacement(displacement);
@@ -222,8 +222,14 @@ namespace Game.Runtime
             }
         }
 
-        // 대상 캡슐로 이번 조각 방향을 살펴, 막는 가장 가까운 콜라이더를 찾는다. 기준은 클래스 설명의 막힘 알림.
-        private bool TryFindBlocker(Vector3 step, out Collider blocker)
+        /// <summary>
+        /// 컨트롤러 캡슐로 수평 이동 step 방향을 살펴(길이 + 접촉 여유), 막는 가장 가까운 콜라이더를 찾는다. 기준은 클래스 설명의 막힘 알림.
+        /// 컨트롤러가 없거나 꺼져 있거나 수평 길이가 0이면 false. 뿔 들이받기의 끌고 가기(ChargeCarry)도 같은 기준으로 쓴다.
+        /// stepAtContact가 true면(끌고 가기) 닿은 자리에서 턱인지도 본다(ChargeSweep.IsClimbableStep). 한 프레임 이동이 길어 몇 칸 앞의
+        /// 계단 디딤판에 닿아도 그 앞 디딤판보다 stepOffset 이하로 높으면 막힌 것이 아니다. 밀어내기는 지금처럼 false로 쓴다.
+        /// </summary>
+        internal static bool TryFindBlocker(CharacterController controller, Vector3 step, out Collider blocker,
+            bool stepAtContact = false)
         {
             blocker = null;
             step.y = 0f;
@@ -258,7 +264,8 @@ namespace Game.Runtime
                     || (hit.distance <= 0f && hit.point == Vector3.zero)
                     || Mathf.Abs(hit.normal.normalized.y) >= WallNormalMaxY
                     || hit.point.y <= bottom + stepOffset
-                    || hitCollider.GetComponentInParent<UnitLink>() != null)
+                    || hitCollider.GetComponentInParent<UnitLink>() != null
+                    || (stepAtContact && ChargeSweep.IsClimbableStep(hit, controller, stepOffset)))
                 {
                     continue;
                 }

@@ -26,10 +26,10 @@ namespace Game.Data
         [Tooltip("돌진 속도, m/s.")]
         [SerializeField, Min(0.01f)] private float chargeSpeed = 20f;
 
-        [Tooltip("돌진 판정 반경, m. 돌진 중 엠버에서 이 거리 안의 적을 밀어낸다.")]
+        [Tooltip("돌진 판정 반경, m. 돌진 중 엠버에서 이 거리 안의 적이 닿는다(피해를 받고 끌려간다).")]
         [SerializeField, Min(0f)] private float chargeHitRadius = 1.5f;
 
-        [Tooltip("밀어내는 거리, m.")]
+        [Tooltip("밀어내는 거리, m. 돌진이 끝날 때 끌고 가던 적을 이만큼 민다.")]
         [SerializeField, Min(0f)] private float pushDistance = 1f;
 
         [Tooltip("밀어내는 방향의 최대 각도, 도(0~90). 돌진 방향을 주로 하고, 돌진 경로의 중심선에서 판정 반경만큼 치우친 적은 " +
@@ -51,6 +51,12 @@ namespace Game.Data
 
         [Tooltip("밀리던 적이 벽이나 상자에 막혔을 때 기절시키는 시간, 초. 기절한 적은 움직이지도 공격하지도 않는다. 0이면 기절시키지 않는다.")]
         [SerializeField, Min(0f)] private float pushBlockedStunDuration = 2f;
+
+        [Tooltip("끌고 가는 적의 옆 간격 배율. 닿은 순간 엠버와의 옆 간격에 이 값을 곱한 자리로 끌고 간다. 임시 값(#127).")]
+        [SerializeField, Min(0f)] private float carrySideFactor = 0.8f;
+
+        [Tooltip("끌고 가는 적을 정한 자리로 옮기는 부드러움, 초(지수 보정의 시간 상수). 0이면 바로 그 자리. 임시 값(#127).")]
+        [SerializeField, Min(0f)] private float carrySmoothTime = 0.1f;
 
         [Header("붉은 코 폭주 (궁극기)")]
         [Tooltip("재사용 대기, 초. 게이지가 조건이라 보통 0.")]
@@ -94,7 +100,7 @@ namespace Game.Data
                 frenzyFireRateMultiplier, frenzyChargesGauge,
                 new AbilityDefinition(hornCallCooldown, hornCallDuration), hornCallMoveSpeedMultiplier,
                 hornCallReloadSpeedMultiplier, hornCallRadius, chargeWallStopAngle, pushMaxAngle, pushBlockedDamage,
-                pushBlockedStunDuration);
+                pushBlockedStunDuration, carrySideFactor, carrySmoothTime);
         }
     }
 }

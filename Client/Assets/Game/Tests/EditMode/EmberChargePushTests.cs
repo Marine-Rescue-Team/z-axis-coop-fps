@@ -5,7 +5,7 @@ using NUnit.Framework;
 
 namespace Game.Core.Tests
 {
-    /// <summary>뿔 들이받기의 밀어내기 방향과 막혔을 때의 추가 피해·기절(#127).</summary>
+    /// <summary>뿔 들이받기의 밀어내기 방향과 막혔을 때의 추가 피해·기절(#127). 밀어내기는 돌진이 끝날 때 올라온다.</summary>
     public class EmberChargePushTests
     {
         private const float Radius = TestDefinitions.ChargeHitRadius;
@@ -34,6 +34,21 @@ namespace Game.Core.Tests
         private Unit Enemy(Vector3 position)
         {
             return registry.Create(TestDefinitions.Boss(), Team.Enemy, position);
+        }
+
+        // 돌진을 끝까지 보내고 끌고 가던 적을 놓는다(바깥 계층이 하듯 FinishCarry). 밀어내기는 이때 올라온다.
+        private static void EndCharge(EmberKit kit)
+        {
+            kit.Tick(TestDefinitions.ChargeDuration);
+            Assert.IsFalse(kit.IsCharging);
+            kit.FinishCarry();
+        }
+
+        // 한 번 닿게 하고 돌진을 끝낸다.
+        private static void TouchAndEnd(EmberKit kit)
+        {
+            kit.Tick(0.05f);
+            EndCharge(kit);
         }
 
         // 수평 각도(도). 앞 forward에서 오른쪽 right로 기운 만큼 +.
@@ -118,10 +133,10 @@ namespace Game.Core.Tests
             var kit = Kit();
             Enemy(new Vector3(0, 0, 1));
             Enemy(new Vector3(0.6f, 0, 0.5f));
-            Enemy(new Vector3(-1.2f, 0, -0.3f));
+            Enemy(new Vector3(-1.2f, 0, 0.3f));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
 
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
 
             Assert.AreEqual(3, pushes.Count);
             foreach (var push in pushes)
@@ -140,7 +155,7 @@ namespace Game.Core.Tests
             var right = Enemy(new Vector3(Radius * 0.99f, 0, 0.1f));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
 
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
 
             Assert.AreEqual(3, pushes.Count);
             var byTarget = new Dictionary<Unit, Vector3>();
@@ -165,7 +180,7 @@ namespace Game.Core.Tests
             // 시작점의 중심선(x=0)에서는 판정 반경만큼 오른쪽이라 최대 각도의 대각선으로 밀려야 한다.
             emberUnit.Position = new Vector3(Radius, 0, 5f);
             Enemy(new Vector3(Radius, 0, 5.5f));
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
 
             Assert.AreEqual(1, pushes.Count);
             Assert.AreEqual(30f, SignedAngle(Vector3.UnitZ, Vector3.UnitX, pushes[0].displacement), 1e-3f);
@@ -199,6 +214,8 @@ namespace Game.Core.Tests
                 kit.Tick(0.05f);
             }
 
+            Assert.AreEqual(0, pushes.Count, "끝나기 전에는 밀지 않는다");
+            EndCharge(kit);
             Assert.AreEqual(1, pushes.Count);
             Assert.AreEqual(enemy, pushes[0].target);
         }
@@ -211,7 +228,7 @@ namespace Game.Core.Tests
             var kit = Kit();
             var enemy = Enemy(new Vector3(0, 0, 1));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
             var afterCharge = enemy.CurrentHealth;
             var kinds = new List<DamageKind>();
             registry.UnitDamaged += (_, damage) =>
@@ -242,7 +259,7 @@ namespace Game.Core.Tests
             var enemy = Enemy(new Vector3(0, 0, 1));
             var crate = new Destructible(10000);
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
 
             Assert.IsTrue(kit.TryPushBlocked(enemy, crate));
 
@@ -262,7 +279,7 @@ namespace Game.Core.Tests
             Assert.IsFalse(kit.TryPushBlocked(pushed, null));
 
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
             var health = other.CurrentHealth;
 
             Assert.IsFalse(kit.TryPushBlocked(other, crate));
@@ -280,7 +297,7 @@ namespace Game.Core.Tests
             var downed = Enemy(new Vector3(0, 0, 1));
             var removed = Enemy(new Vector3(0.3f, 0, 1));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
             downed.TakeDamage(new DamageInfo(downed.CurrentHealth, DamageKind.NormalAttack));
             removed.Remove();
             var crate = new Destructible(50);
@@ -298,7 +315,7 @@ namespace Game.Core.Tests
             var kit = Kit();
             var enemy = Enemy(new Vector3(0, 0, 1));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
             enemy.TakeDamage(new DamageInfo(enemy.CurrentHealth - 1, DamageKind.NormalAttack));
 
             Assert.IsTrue(kit.TryPushBlocked(enemy, null));
@@ -318,7 +335,7 @@ namespace Game.Core.Tests
             var kit = Kit(definition);
             var enemy = Enemy(new Vector3(0, 0, 1));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
 
             Assert.IsTrue(kit.TryPushBlocked(enemy, null));
 
@@ -332,15 +349,14 @@ namespace Game.Core.Tests
             var kit = Kit();
             var enemy = Enemy(new Vector3(0, 0, 1));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
             Assert.IsTrue(kit.TryPushBlocked(enemy, null));
             registry.Tick(TestDefinitions.PushBlockedStunDuration);
             Assert.IsFalse(enemy.IsStunned);
 
-            kit.Tick(TestDefinitions.ChargeDuration);
             kit.Tick(TestDefinitions.ChargeCooldown);
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
 
             Assert.AreEqual(2, pushes.Count);
             Assert.IsTrue(kit.TryPushBlocked(enemy, null));
@@ -353,7 +369,7 @@ namespace Game.Core.Tests
             var kit = Kit();
             var enemy = Enemy(new Vector3(0, 0, 1));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
-            kit.Tick(0.05f);
+            TouchAndEnd(kit);
             emberUnit.TakeDamage(new DamageInfo(emberUnit.CurrentHealth, DamageKind.NormalAttack));
 
             Assert.IsTrue(kit.TryPushBlocked(enemy, null));

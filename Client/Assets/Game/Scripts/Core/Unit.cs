@@ -44,6 +44,13 @@ namespace Game.Core
         public bool IsStunned => StunRemaining > 0f;
 
         /// <summary>
+        /// 붙잡혀 있는지(#127, 뿔 들이받기에 끌려가는 중). Hold로 건 효과가 하나라도 남아 있으면 true.
+        /// 붙잡힌 유닛은 스스로 움직이지도 공격하지도 않는다(두뇌가 본다). 시간이 정해진 상태가 아니라 효과를 끝내면 풀린다.
+        /// 효과라서 쓰러지거나 빠지면 그 즉시 풀린다.
+        /// </summary>
+        public bool IsHeld => holdCount > 0;
+
+        /// <summary>
         /// 피해를 받아 체력이 깎였다. 쓰러뜨린 피해에도 Downed보다 먼저 불리며, 그때 유닛은 이미 쓰러진 상태다.
         /// </summary>
         public event Action<Unit, DamageInfo> Damaged;
@@ -56,6 +63,7 @@ namespace Game.Core
 
         private readonly List<UnitEffect> effects = new List<UnitEffect>();
         private int downedCount;
+        private int holdCount;
 
         internal Unit(int id, Team team, UnitDefinition definition, Vector3 position)
         {
@@ -187,6 +195,21 @@ namespace Game.Core
             {
                 StunRemaining = Math.Max(0f, StunRemaining - deltaTime);
             }
+        }
+
+        /// <summary>
+        /// 살아 있는 유닛을 붙잡는다(IsHeld). 돌려받은 효과를 끝내면 풀리고, 그때 end(있으면)를 부른다.
+        /// 쓰러지거나 빠지면 다른 효과와 함께 끝난다. 쓰러졌거나 빠진 유닛에는 걸 수 없다(InvalidOperationException, AddEffect와 같다).
+        /// </summary>
+        public UnitEffect Hold(Action end = null)
+        {
+            var effect = AddEffect(() =>
+            {
+                holdCount--;
+                end?.Invoke();
+            });
+            holdCount++;
+            return effect;
         }
 
         /// <summary>게임에서 완전히 뺀다. 살아 있든 쓰러져 있든 가능하다.</summary>
