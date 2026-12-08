@@ -32,7 +32,7 @@ namespace Game.Dev.CharacterTest
     /// 상자는 Prefabs/Crates/의 나무상자(WoodenCrate)와 선물 상자(GiftCrate) 프리팹이다(#97). 부서지면 5초 뒤 제자리에 다시 생기고(DestructibleLink),
     /// 새 판마다 MatchRunner가 되살린다. 여기서는 목록에 체력과 재생성까지 남은 시간을 보이기만 한다.
     /// </para>
-    /// 시험용 키: K 플레이어 쓰러뜨림, B 거점 체력 0, Enter 재시작, G 궁극기 게이지 가득(일반 공격 피해를 넣은 것으로 친다). 시험용 표시와 조준점을 OnGUI로 그린다.
+    /// 시험용 키: K 플레이어 쓰러뜨림, B 거점 체력 0, Enter 재시작, G 궁극기 게이지 가득(일반 공격 피해를 넣은 것으로 친다). 시험용 표시를 OnGUI로 그린다. 조준점은 플레이어 프리팹의 PlayerCrosshair가 그린다(#134).
     /// </summary>
     public sealed class CharacterTestBootstrap : MonoBehaviour
     {
@@ -324,8 +324,6 @@ namespace Game.Dev.CharacterTest
 
         private void OnGUI()
         {
-            DrawCrosshair();
-
             var match = runner.Current;
             if (match == null)
             {
@@ -485,17 +483,6 @@ namespace Game.Dev.CharacterTest
             GUILayout.Label(label + ": " + (abilities.CanUse(slot) ? "READY" : "-")
                             + "   active " + ability.ActiveRemaining.ToString("0.0")
                             + "   cooldown " + ability.CooldownRemaining.ToString("0.0"));
-        }
-
-        private static void DrawCrosshair()
-        {
-            const float size = 12f;
-            const float thickness = 2f;
-            var center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
-            GUI.DrawTexture(new Rect(center.x - size * 0.5f, center.y - thickness * 0.5f, size, thickness),
-                Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(center.x - thickness * 0.5f, center.y - size * 0.5f, thickness, size),
-                Texture2D.whiteTexture);
         }
 
         private readonly struct TargetColorHandlers
