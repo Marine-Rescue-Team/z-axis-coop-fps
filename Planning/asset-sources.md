@@ -8,4 +8,5 @@
 
 | 에셋 (경로) | 종류 | 출처 (주소) | 라이선스 | 재배포 가능 | 만든 도구 | 추가한 사람 | 날짜 |
 |---|---|---|---|---|---|---|---|
-| | | | | | | | |
+| `Planning/intro-page/images/*.png` 10장, `Planning/design-doc/`의 같은 그림 | 기획서 도면과 도해 | 기획서 v0.9.5 | 팀 제작 | 가능 | Figma | pyc6269 | 2026-12-08 |
+| `Planning/intro-page/images/map-concept-*.jpg` 2장, `Planning/design-doc/`의 같은 그림 | 맵 컨셉 일러스트 (임시) | 기획서 v0.9.5 | 팀 제작 (AI 생성) | 가능 | ChatGPT | pyc6269 | 2026-12-08 |
