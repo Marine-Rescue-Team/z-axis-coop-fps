@@ -28,6 +28,9 @@ namespace Game.Waves
         [Tooltip("같은 입구에서 나오는 적의 수평 흩기 반경(m).")]
         [SerializeField, Min(0f)] private float spawnSpread = 1f;
 
+        [Tooltip("M1 빌드는 보스가 없어, 켜면 일반 구간의 적이 다 나온 순간 같은 웨이브 구성을 처음부터 반복한다.")]
+        [SerializeField] private bool repeatRound;
+
         private const double GoldenAngle = 2.399963229728653;
 
         private readonly Dictionary<EnemyTypeAsset, UnitDefinition> definitions =
@@ -165,7 +168,7 @@ namespace Game.Waves
                     }
 
                     var definition = roundAsset.ToDefinition();
-                    var waveRunner = new WaveRunner(definition);
+                    var waveRunner = new WaveRunner(definition) { Repeat = repeatRound };
                     foreach (var wave in definition.Waves)
                     {
                         foreach (var entry in wave.Entries)
