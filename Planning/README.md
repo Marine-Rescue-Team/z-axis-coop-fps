@@ -9,6 +9,7 @@
 | [workflow/](workflow) | **작업 방식 안내**(`index.html`). 폴더 담당, 브랜치, 티켓 처리 순서, 다른 담당에게 요청하는 법 |
 | [intro-page/](intro-page) | 소개 페이지(`index.html`). 대회와 기획 소개, 화면 예시 그림 |
 | [design-doc/](design-doc) | 기획서 원문(Word). 공개 저장소라 팀원 이름과 출처 확인 전 이미지를 뺀 사본. 최신 규칙은 `02-game-design.md` |
+| [models/](models) | 캐릭터 3D 모델 원본(FBX). 게임에 넣기 전 단계라 Unity 프로젝트 밖에 둠 |
 
 ## 마일스톤은 어디서 보나
 
