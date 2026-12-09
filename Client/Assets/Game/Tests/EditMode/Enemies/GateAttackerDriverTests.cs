@@ -201,6 +201,33 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
+        public void UnitDownedButNotRemoved_HoldsStillAndDoesNotAttack()
+        {
+            // 쓰러진 몸이 남는 적(#145): 연결은 유지되지만 움직이거나 거점을 치지 않는다.
+            var driver = CreateEnemy(Origin);
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f));
+            var unit = registry.Create(LingeringEnemyDefinition(), Team.Enemy, Origin.ToNumerics());
+            driver.GetComponent<UnitLink>().Bind(unit);
+            driver.Step(0.1f, Origin + new Vector3(0f, 0f, 9f));
+            Assert.That(driver.LastIntent.Direction.Z, Is.EqualTo(1f).Within(1e-5f));
+            var rotation = driver.transform.rotation;
+
+            unit.TakeDamage(new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
+            driver.Step(0.5f, Origin + new Vector3(0f, 0f, 9f));
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+
+            driver.Step(0.5f, Origin + new Vector3(1f, 0f, 0f));
+
+            Assert.That(unit.IsRemoved, Is.False);
+            Assert.That(driver.Brain, Is.Not.Null);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(MotorIntent(driver.GetComponent<UnitMotorDriver>()).Direction,
+                Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(GateDamageTaken, Is.Zero);
+            Assert.That(Quaternion.Angle(driver.transform.rotation, rotation), Is.LessThan(0.01f));
+        }
+
+        [Test]
         public void RebindToNewUnit_MakesNewBrainForThatUnit()
         {
             var driver = CreateEnemy(Origin);
@@ -556,6 +583,12 @@ namespace Game.Enemies.Tests
         private static UnitDefinition EnemyDefinition()
         {
             return new UnitDefinition(100, removeOnDowned: true, autoRevive: false, autoReviveDelay: 0f,
+                revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+        }
+
+        private static UnitDefinition LingeringEnemyDefinition()
+        {
+            return new UnitDefinition(100, removeOnDowned: false, autoRevive: false, autoReviveDelay: 0f,
                 revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
         }
 

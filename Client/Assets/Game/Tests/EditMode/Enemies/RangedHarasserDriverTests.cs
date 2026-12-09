@@ -124,6 +124,33 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
+        public void Step_WhenOwnUnitIsDownedButNotRemoved_HoldsStillAndDoesNotThrow()
+        {
+            // 쓰러진 몸이 남는 적(#145): 연결은 유지되지만 움직이거나 던지거나 돌아서지 않는다.
+            Initialize();
+            var definition = new UnitDefinition(100, removeOnDowned: false, autoRevive: false, autoReviveDelay: 0f,
+                revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            var unit = registry.Create(definition, Team.Enemy, Origin.ToNumerics());
+            driver.GetComponent<UnitLink>().Bind(unit);
+            CreateUnit(Team.Player, Origin + Vector3.forward * 20f);
+            driver.Step(0.1f);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.UnitZ));
+            var rotation = driver.transform.rotation;
+
+            unit.TakeDamage(new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
+            // 살아 있었다면 좌우로 움직이며 던지고 돌아설 거리의 플레이어.
+            CreateUnit(Team.Player, Origin + Vector3.right * 12f);
+            driver.Step(0.5f);
+
+            Assert.That(unit.IsRemoved, Is.False);
+            Assert.That(driver.Brain, Is.Not.Null);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(driver.LastIntent.Jump, Is.False);
+            Assert.That(spawner.SpawnCount, Is.Zero);
+            Assert.That(Quaternion.Angle(driver.transform.rotation, rotation), Is.LessThan(0.01f));
+        }
+
+        [Test]
         public void Step_ThrowsAtNearestAlivePlayerAndLaunchesSpawnedProjectile()
         {
             Initialize();

@@ -143,7 +143,8 @@ namespace Game.EnemyWave.Editor
             var unit = WriteAsset<UnitDefinitionAsset>(PotbellyUnitPath, data =>
             {
                 data.FindProperty("maxHealth").intValue = 100;
-                data.FindProperty("removeOnDowned").boolValue = true;
+                // 쓰러진 몸은 남아 있다가 적 종류의 남는 시간 뒤에 스포너가 제거한다(#145). 자동 부활은 기본값(꺼짐) 그대로.
+                data.FindProperty("removeOnDowned").boolValue = false;
                 data.FindProperty("maxSpeed").floatValue = 3.5f;
                 data.FindProperty("jumpSpeed").floatValue = 0f;
             });
@@ -166,6 +167,8 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("prefab").objectReferenceValue = prefab;
                 data.FindProperty("attack").objectReferenceValue = attack;
                 data.FindProperty("gateArrivalDelay").floatValue = 1.5f;
+                // 기획서: 쓰러진 적은 약 5초 남아 있다가 사라진다.
+                data.FindProperty("corpseLingerTime").floatValue = 5f;
             });
         }
 
@@ -197,7 +200,7 @@ namespace Game.EnemyWave.Editor
             var unit = WriteAsset<UnitDefinitionAsset>(LankyUnitPath, data =>
             {
                 data.FindProperty("maxHealth").intValue = 60;
-                data.FindProperty("removeOnDowned").boolValue = true;
+                data.FindProperty("removeOnDowned").boolValue = false;
                 data.FindProperty("maxSpeed").floatValue = 3f;
                 data.FindProperty("jumpSpeed").floatValue = 0f;
             });
@@ -220,6 +223,7 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("unit").objectReferenceValue = unit;
                 data.FindProperty("prefab").objectReferenceValue = prefab;
                 data.FindProperty("attack").objectReferenceValue = attack;
+                data.FindProperty("corpseLingerTime").floatValue = 5f;
                 data.FindProperty("preferredDistance").floatValue = 12f;
                 data.FindProperty("distanceTolerance").floatValue = 1.5f;
                 data.FindProperty("strafeSwitchInterval").floatValue = 2f;
