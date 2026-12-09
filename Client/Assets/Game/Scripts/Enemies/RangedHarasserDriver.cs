@@ -9,6 +9,7 @@ namespace Game.Enemies
 {
     /// <summary>
     /// 피폐한 키다리의 연결부. 두뇌가 고른 방향으로 움직이고, 다가갈 때만 길찾기를 쓴다.
+    /// 대상이 벽에 가려 보이지 않으면(LineOfSight) 두뇌가 던지지 않고 다가가므로, 보일 때까지 길찾기 경로를 따라간다.
     /// Initialize와 유닛 연결의 순서는 상관없다. 연결이 풀리면 두뇌를 버린다.
     /// 풀에 돌아가면 이번 스폰의 설정도 버린다. 판이 진행 중이 아니면 멈추고 두뇌를 돌리지 않는다.
     /// </summary>
@@ -16,6 +17,9 @@ namespace Game.Enemies
     [RequireComponent(typeof(UnitLink), typeof(UnitMotorDriver), typeof(EnemyNavigator))]
     public sealed class RangedHarasserDriver : MonoBehaviour, IPoolable
     {
+        // 던지는 손 높이. 발에서 몸(CharacterController) 높이의 이 비율.
+        internal const float ThrowHandHeightRatio = 0.85f;
+
         [Tooltip("플레이어 쪽으로 몸을 돌리는 속도, 도/초.")]
         [SerializeField, Min(0f)] private float turnSpeed = 540f;
 
@@ -146,7 +150,10 @@ namespace Game.Enemies
             var registry = enemyContext.Registry;
             var target = registry == null ? null : TargetSelector.NearestAlivePlayer(registry, brain.Owner.Position, players);
             var targetPosition = target?.Position;
-            var decision = brain.Tick(deltaTime, targetPosition);
+            // 던지는 손 높이에서 대상의 몸 중심까지 벽이 없어야 던진다.
+            var targetVisible = target != null && LineOfSight.IsClear(ThrowSightOrigin(brain.Owner),
+                LineOfSight.BodyCenter(target), Physics.AllLayers);
+            var decision = brain.Tick(deltaTime, targetPosition, targetVisible);
             // 피격 알림에서 연결이 바뀌었으면 이전 유닛의 이동 결정을 버린다.
             if (!ReferenceEquals(Brain, brain))
             {
@@ -181,6 +188,22 @@ namespace Game.Enemies
             }
 
             Face(EnemyNavigator.HorizontalDirection(position, destination), deltaTime);
+        }
+
+        /// <summary>
+        /// 던지기 시야 검사의 원점. 자기 CharacterController 캡슐에서 발부터 높이의 ThrowHandHeightRatio인 손 높이(스케일 반영)다.
+        /// 발 높이에서 보면 낮은 단차·계단·위층 바닥판 가장자리에 쉽게 가려져, 어느 층의 플레이어에게나 던진다는 기획과 어긋나기 때문이다.
+        /// 컨트롤러가 없으면 주인 위치에서 GroundLift만큼 띄운 점을 쓴다.
+        /// </summary>
+        private Vector3 ThrowSightOrigin(Unit owner)
+        {
+            if (TryGetComponent<CharacterController>(out var controller))
+            {
+                var handOffset = controller.height * (ThrowHandHeightRatio - 0.5f);
+                return transform.TransformPoint(controller.center + Vector3.up * handOffset);
+            }
+
+            return owner.Position.ToUnity() + Vector3.up * LineOfSight.GroundLift;
         }
 
         // 에디트 모드 테스트에서는 Awake가 불리지 않으므로 처음 쓸 때 찾는다.

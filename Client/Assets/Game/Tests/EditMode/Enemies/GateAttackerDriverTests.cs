@@ -14,7 +14,7 @@ namespace Game.Enemies.Tests
     /// </summary>
     public class GateAttackerDriverTests
     {
-        private const int AxeDamage = 20;
+        private const int AxeDamage = 15;
         private const float AxeInterval = 2f;
         private const float AxeRange = 1.5f;
         private const int GateDurability = 1000;

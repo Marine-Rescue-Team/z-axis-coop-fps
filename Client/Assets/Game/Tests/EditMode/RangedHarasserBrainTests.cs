@@ -227,6 +227,54 @@ namespace Game.Core.Tests
             Assert.AreEqual(2, throws);
         }
 
+        // 물러날 거리, 좌우로 움직일 거리, 다가갈 거리 모두 사거리 안이다.
+        [TestCase(5f)]
+        [TestCase(12f)]
+        [TestCase(15f)]
+        public void Tick_HiddenTarget_ApproachesWithoutThrowingEvenInRange(float distance)
+        {
+            var throws = 0;
+            brain.Thrown += (_, _, _) => throws++;
+            var target = new Vector3(0f, 0f, distance);
+
+            var result = brain.Tick(0.25f, target, false);
+
+            Assert.AreEqual((Vector3.UnitZ, RangedHarasserState.Approach), result);
+            Assert.AreEqual(0, throws);
+            Assert.IsTrue(attack.CanFire);
+        }
+
+        [Test]
+        public void Tick_VisibleTarget_KeepsDistanceRulesAndThrows()
+        {
+            var throws = 0;
+            brain.Thrown += (_, _, _) => throws++;
+
+            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.25f, StrafeTarget, true).State);
+            Assert.AreEqual(1, throws);
+            Assert.AreEqual((-Vector3.UnitZ, RangedHarasserState.Retreat),
+                brain.Tick(0.25f, new Vector3(0f, 0f, 5f), true));
+        }
+
+        [Test]
+        public void Tick_HiddenWhenReadyToThrow_SkipsThatThrowAndThrowsOnFirstVisibleStep()
+        {
+            var throws = 0;
+            brain.Thrown += (_, _, _) => throws++;
+            brain.Tick(0.25f, StrafeTarget, true);
+            Assert.AreEqual(1, throws);
+
+            // 대기시간이 끝나는 스텝에 가려졌다. 던지지 않고 다가가며, 대기시간은 그대로 흘렀다.
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(FireInterval, StrafeTarget, false).State);
+            Assert.AreEqual(1, throws);
+            Assert.IsTrue(attack.CanFire);
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.25f, StrafeTarget, false).State);
+            Assert.AreEqual(1, throws);
+
+            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.01f, StrafeTarget, true).State);
+            Assert.AreEqual(2, throws);
+        }
+
         [Test]
         public void Thrown_UsesLaunchPositionsAfterUpdatingTimersWithoutApplyingDamage()
         {

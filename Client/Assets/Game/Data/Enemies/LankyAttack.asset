@@ -17,3 +17,12 @@ MonoBehaviour:
   range: 16
   magazineSize: 0
   reloadTime: 0
+  spreadPerShot: 0
+  maxSpread: 0
+  spreadRecoveryDelay: 0.3
+  spreadRecoveryRate: 3
+  headshotMultiplier: 1.5
+  useDistanceFalloff: 0
+  falloffStartDistance: 30
+  falloffEndDistance: 60
+  falloffMinMultiplier: 0.5

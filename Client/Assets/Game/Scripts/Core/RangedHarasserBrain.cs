@@ -47,12 +47,22 @@ namespace Game.Core
 
         private bool IsOwnerAlive => owner.State == UnitLifeState.Alive && !owner.IsRemoved;
 
+        /// <summary>대상이 보인다고 보고 Tick(dt, targetPosition, true)를 부른다.</summary>
+        public (Vector3 Direction, RangedHarasserState State) Tick(float dt, Vector3? targetPosition)
+        {
+            return Tick(dt, targetPosition, true);
+        }
+
         /// <summary>
         /// 대상의 월드 좌표를 받아 수평 단위 방향(또는 0)과 이동 상태를 돌려준다.
         /// 주인이 살아 있는 동안 공격 시간이 흐르고, 좌우 전환 시간은 Strafe일 때만 흐른다.
         /// 0 이하, NaN, 무한대는 이동 방향만 정하고 시간을 흘리거나 던지지 않는다.
+        /// targetVisible은 던지는 위치에서 대상이 벽에 가리지 않고 보이는지다(바깥에서 판정한다).
+        /// 보이지 않으면 거리와 관계없이 다가가고(Approach) 던지지 않는다. 던질지는 던지는 그 스텝에 보이는지로만 정한다.
+        /// 그래서 대기시간이 끝났어도 가려져 있으면 그 투척은 하지 않고 다가가며, 다시 보이는 첫 스텝에 던진다.
+        /// 대기시간은 보이는지와 관계없이 흐른다.
         /// </summary>
-        public (Vector3 Direction, RangedHarasserState State) Tick(float dt, Vector3? targetPosition)
+        public (Vector3 Direction, RangedHarasserState State) Tick(float dt, Vector3? targetPosition, bool targetVisible)
         {
             if (!IsOwnerAlive)
             {
@@ -87,7 +97,7 @@ namespace Game.Core
                 ? new Vector3((float)(x / distance), 0f, (float)(z / distance))
                 : Vector3.Zero;
             RangedHarasserState state;
-            if (distance > farthestStrafeDistance)
+            if (!targetVisible || distance > farthestStrafeDistance)
             {
                 state = RangedHarasserState.Approach;
             }
@@ -102,7 +112,7 @@ namespace Game.Core
                 direction = Strafe(direction, dt);
             }
 
-            if (dt > 0f && distance <= attack.Definition.Range)
+            if (targetVisible && dt > 0f && distance <= attack.Definition.Range)
             {
                 var fired = attack.TryFire();
                 // 발사·재장전 알림을 듣는 쪽에서 주인을 쓰러뜨리거나 제거할 수 있다.

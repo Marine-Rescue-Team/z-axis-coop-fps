@@ -137,7 +137,8 @@ namespace Game.EnemyWave.Editor
             });
             var attack = WriteAsset<AttackDefinitionAsset>(PotbellyAttackPath, data =>
             {
-                data.FindProperty("damage").intValue = 20;
+                // 기획서: 거점 도착 약 1.5초 뒤부터 2초마다 15.
+                data.FindProperty("damage").intValue = 15;
                 data.FindProperty("fireInterval").floatValue = 2f;
                 data.FindProperty("range").floatValue = 1.6f;
                 data.FindProperty("magazineSize").intValue = 0;
@@ -190,7 +191,7 @@ namespace Game.EnemyWave.Editor
             });
             var attack = WriteAsset<AttackDefinitionAsset>(LankyAttackPath, data =>
             {
-                // 기획서 v0.9.1: 거점 피해 15. 플레이어 피해는 따로 정해지지 않아 같은 폭발 피해를 쓴다.
+                // 기획서: 투척 피해는 플레이어와 거점 모두 15.
                 data.FindProperty("damage").intValue = 15;
                 data.FindProperty("fireInterval").floatValue = 2.5f;
                 data.FindProperty("range").floatValue = 16f;

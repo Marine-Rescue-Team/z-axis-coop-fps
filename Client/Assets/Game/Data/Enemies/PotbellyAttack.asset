@@ -12,8 +12,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e4e48c450be643e8a980dd17f2426641, type: 3}
   m_Name: PotbellyAttack
   m_EditorClassIdentifier: Game.Data::Game.Data.AttackDefinitionAsset
-  damage: 20
+  damage: 15
   fireInterval: 2
   range: 1.6
   magazineSize: 0
   reloadTime: 0
+  spreadPerShot: 0
+  maxSpread: 0
+  spreadRecoveryDelay: 0.3
+  spreadRecoveryRate: 3
+  headshotMultiplier: 1.5
+  useDistanceFalloff: 0
+  falloffStartDistance: 30
+  falloffEndDistance: 60
+  falloffMinMultiplier: 0.5

@@ -379,11 +379,11 @@ namespace Game.Enemies.Tests
             Assert.That(Vector3.Distance(displacement, push), Is.LessThan(1e-5f));
         }
 
-        // 기획 미정: 투척물과 범위 공격으로 파괴 가능한 상자가 부서지는지는 기획서에 아직 없다. 이 테스트는 지금 동작을 적어 둔다.
-        // 지금은 상자(DestructibleLink, Team.Environment)도 UnitLink.TryGetDamageable에 잡혀 적의 폭발 피해를 받고,
+        // 기획서: 투척으로 상자가 피해를 받는 것은 지금 구현 그대로다.
+        // 상자(DestructibleLink, Team.Environment)도 UnitLink.TryGetDamageable에 잡혀 적의 폭발 피해를 받고,
         // 유닛이 아니라 넉백 대상에는 들지 않는다.
         [Test]
-        public void Step_CrateInBlastRadius_TakesDamageButIsNotKnockedBack_CurrentBehaviorUndecidedInDesign()
+        public void Step_CrateInBlastRadius_TakesDamageButIsNotKnockedBack()
         {
             var crate = CreateObject("Crate", Impact + Vector3.left);
             crate.AddComponent<BoxCollider>();
@@ -404,6 +404,57 @@ namespace Game.Enemies.Tests
             var knockbacks = Object.FindObjectsByType<Knockback>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             Assert.That(knockbacks.Length, Is.EqualTo(1));
             Assert.That(knockbacks[0].gameObject, Is.SameAs(playerLink.gameObject));
+        }
+
+        // 폭발 지점 오른쪽에 벽이 있다. 벽 너머(오른쪽)의 플레이어·거점·상자는 반경 안이어도 피해와 넉백을 받지 않고,
+        // 같은 폭발에서 벽 이쪽(왼쪽)의 대상은 그대로 받는다.
+        [Test]
+        public void Step_WallBlocksBlastForTargetsBehindIt_ButNotForVisibleTargets()
+        {
+            CreateWall(Impact + Vector3.right * 0.9f, new Vector3(0.2f, 4f, 6f));
+            var hiddenSide = Impact + Vector3.right * 1.8f;
+            var hiddenPlayer = CreateTarget(Team.Player, hiddenSide, withMotor: true);
+            var hiddenGate = CreateGate(hiddenSide + Vector3.back * 1.2f);
+            var hiddenCrate = CreateCrate(hiddenSide + Vector3.forward * 1.2f);
+            var visibleSide = Impact + Vector3.left;
+            var visiblePlayer = CreateTarget(Team.Player, visibleSide, withMotor: true);
+            var visibleGate = CreateGate(visibleSide + Vector3.back * 1.2f);
+            var visibleCrate = CreateCrate(visibleSide + Vector3.forward * 1.2f);
+            var crateHealth = visibleCrate.Destructible.MaxHealth;
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(hiddenPlayer.CurrentHealth, Is.EqualTo(hiddenPlayer.MaxHealth));
+            Assert.That(hiddenGate.CurrentDurability, Is.EqualTo(hiddenGate.MaxDurability));
+            Assert.That(hiddenCrate.Destructible.CurrentHealth, Is.EqualTo(crateHealth));
+            Assert.That(UnitLink.TryFind(hiddenPlayer, out var hiddenLink), Is.True);
+            Assert.That(hiddenLink.GetComponent<Knockback>(), Is.Null);
+
+            Assert.That(visiblePlayer.CurrentHealth, Is.EqualTo(visiblePlayer.MaxHealth - Damage));
+            Assert.That(visibleGate.CurrentDurability, Is.EqualTo(visibleGate.MaxDurability - Damage));
+            Assert.That(visibleCrate.Destructible.CurrentHealth, Is.EqualTo(crateHealth - Damage));
+            Assert.That(UnitLink.TryFind(visiblePlayer, out var visibleLink), Is.True);
+            Assert.That(visibleLink.GetComponent<Knockback>(), Is.Not.Null);
+            Assert.That(projectile.gameObject.activeSelf, Is.False);
+        }
+
+        // 대상보다 먼 벽(대상 뒤)과 다른 유닛·거점은 폭발을 막지 않는다.
+        [Test]
+        public void Step_WallBehindTargetAndUnitsInBetween_DoNotBlockBlast()
+        {
+            var player = CreateTarget(Team.Player, Impact + Vector3.right * 1.5f, withMotor: true);
+            CreateWall(Impact + Vector3.right * 2.3f, new Vector3(0.2f, 4f, 6f));
+            CreateTarget(Team.Enemy, Impact + Vector3.right * 0.75f);
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth - Damage));
+            Assert.That(UnitLink.TryFind(player, out var link), Is.True);
+            Assert.That(link.GetComponent<Knockback>(), Is.Not.Null);
         }
 
         [TestCase(1)]
@@ -492,6 +543,23 @@ namespace Game.Enemies.Tests
             gate ??= new Gate(Team.Player, 5000);
             gameObject.AddComponent<GateLink>().Bind(gate);
             return gate;
+        }
+
+        // 피해 대상이 없는 맵 지형(벽).
+        private void CreateWall(Vector3 position, Vector3 size)
+        {
+            var wall = CreateObject("Wall", position);
+            wall.transform.localScale = size;
+            wall.AddComponent<BoxCollider>();
+        }
+
+        private DestructibleLink CreateCrate(Vector3 position)
+        {
+            var crate = CreateObject("Crate", position);
+            crate.AddComponent<BoxCollider>();
+            var link = crate.AddComponent<DestructibleLink>();
+            link.ResetNew();
+            return link;
         }
 
         private GameObject CreateObject(string name, Vector3 position)

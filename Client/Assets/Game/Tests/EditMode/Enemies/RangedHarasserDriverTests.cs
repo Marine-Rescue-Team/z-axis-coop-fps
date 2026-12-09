@@ -134,6 +134,70 @@ namespace Game.Enemies.Tests
             Assert.That(spawner.DespawnCount, Is.Zero);
         }
 
+        [Test]
+        public void Step_WallBetweenPlayer_ApproachesWithoutThrowing_ThenThrowsWhenClear()
+        {
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + Vector3.forward * 12f);
+            var wall = CreateObject("Wall");
+            wall.transform.position = Origin + Vector3.forward * 6f;
+            wall.transform.localScale = new Vector3(4f, 4f, 0.5f);
+            wall.AddComponent<BoxCollider>();
+            Physics.SyncTransforms();
+
+            // 좌우로 움직일 거리지만 벽에 가려 보이지 않으니 던지지 않고 다가간다.
+            driver.Step(0.1f);
+
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.UnitZ));
+            Assert.That(spawner.SpawnCount, Is.Zero);
+
+            Object.DestroyImmediate(wall);
+            Physics.SyncTransforms();
+            driver.Step(0.1f);
+
+            Assert.That(spawner.SpawnCount, Is.EqualTo(1));
+            Assert.That(driver.LastIntent.Direction.Z, Is.Zero);
+        }
+
+        // 키다리(빌더와 같은 높이 2.8m 몸)의 발 높이는 가리지만 손 높이(약 2.38m)는 가리지 않는 0.6m 벽이면 던지고,
+        // 손 높이까지 가리는 3m 벽이면 던지지 않는다.
+        [TestCase(0.6f, 1)]
+        [TestCase(3f, 0)]
+        public void Step_ThrowSightStartsAtHandHeight(float wallHeight, int throwCount)
+        {
+            var controller = driver.GetComponent<CharacterController>();
+            controller.height = 2.8f;
+            controller.radius = 0.3f;
+            controller.center = new Vector3(0f, 1.4f, 0f);
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + Vector3.forward * 12f);
+            var wall = CreateObject("Wall");
+            wall.transform.position = Origin + new Vector3(0f, wallHeight * 0.5f, 6f);
+            wall.transform.localScale = new Vector3(4f, wallHeight, 0.5f);
+            wall.AddComponent<BoxCollider>();
+            Physics.SyncTransforms();
+
+            driver.Step(0.1f);
+
+            Assert.That(spawner.SpawnCount, Is.EqualTo(throwCount));
+        }
+
+        [Test]
+        public void Step_OtherUnitBetweenPlayer_StillThrows()
+        {
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + Vector3.forward * 12f);
+            CreateBlockingEnemy(Origin + Vector3.forward * 6f);
+            Physics.SyncTransforms();
+
+            driver.Step(0.1f);
+
+            Assert.That(spawner.SpawnCount, Is.EqualTo(1));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void InitializeAndBind_WorkInEitherOrder_AndRebindWithoutPoolingResetsAttack(bool bindFirst)
