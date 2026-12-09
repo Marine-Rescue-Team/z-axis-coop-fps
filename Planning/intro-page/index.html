@@ -261,9 +261,9 @@ nav{gap:0 7px;font-size:14px}
     </div>
     <ol class="sk">
       <li><svg viewBox="0 0 96 96" aria-hidden="true"><path d="M8 40h52V28l28 20-28 20V56H8z" fill="#6b4a3b"/><circle cx="34" cy="20" r="9" fill="#f3e7dd"/><circle cx="46" cy="78" r="9" fill="#f3e7dd"/><path d="M34 34v-4M46 62v5" stroke="#e25563" stroke-width="5"/></svg><div>
-        <h4><kbd>Shift</kbd>뿔 들이받기</h4><p>앞으로 돌진하며 길 위의 적을 옆으로 밀어냅니다.</p>
+        <h4><kbd>Shift</kbd>뿔 들이받기</h4><p>앞으로 돌진하며 길 위의 적을 앞쪽으로 밀어냅니다.</p>
         <dl class="num"><div><dt>돌진</dt><dd>8m, 0.4초</dd></div><div><dt>피해</dt><dd>30</dd></div><div><dt>밀어내기</dt><dd>1m</dd></div><div><dt>대기시간</dt><dd>8초</dd></div></dl>
-        <ul><li>적과 부딪혀도 멈추지 않고, 밀려난 적은 공격이 끊깁니다. 보스는 밀리지 않습니다.</li><li>밀린 적이 벽, 상자, 얼음 기둥에 막히면 추가 피해와 2초 기절을 받습니다.</li><li>엠버가 상자에 부딪히면 상자를 부수고 그 자리에서 멈춥니다.</li></ul><a class="pic" href="images/ember-charge-1.png">그림으로 보기</a></div></li>
+        <ul><li>길 가장자리에 맞은 적은 바깥쪽으로 살짝 비스듬히(최대 약 30°) 밀립니다.</li><li>적과 부딪혀도 멈추지 않고, 밀려난 적은 공격이 끊깁니다. 보스는 밀리지 않습니다.</li><li>밀린 적이 벽, 상자, 얼음 기둥에 막히면 추가 피해와 2초 기절을 받습니다.</li><li>엠버가 상자에 부딪히면 상자를 부수고 그 자리에서 멈춥니다.</li></ul><a class="pic" href="images/ember-charge-1.png">그림으로 보기</a></div></li>
       <li><svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="42" fill="none" stroke="#6b4a3b" stroke-width="4"/><circle cx="48" cy="48" r="31" fill="none" stroke="#6b4a3b" stroke-width="3"/><path d="M28 60q8-6 8-18 0-14 12-14t12 14q0 12 8 18z" fill="#e0a04a"/><circle cx="48" cy="66" r="6" fill="#f3e7dd"/></svg><div>
         <h4><kbd>E</kbd>방울 호령</h4><p>방울을 울려 주변 아군과 자신을 빠르게 만듭니다.</p>
         <dl class="num"><div><dt>범위</dt><dd>반경 10m</dd></div><div><dt>이동 속도</dt><dd>+20%</dd></div><div><dt>재장전 속도</dt><dd>+30%</dd></div><div><dt>지속</dt><dd>6초</dd></div><div><dt>대기시간</dt><dd>14초</dd></div></dl>
@@ -389,6 +389,7 @@ nav{gap:0 7px;font-size:14px}
 <section class="band dark" id="map"><div class="in">
   <h2>맵: 선물 제작 하역장</h2>
   <p>한 판 동안 구조가 바뀌지 않는 하나의 고정 맵입니다. 왼쪽 벽 가운데의 거점을 지키고, 적은 오른쪽 세 입구에서 들어옵니다. 2F 고지대, 1.5F, 1F 지면의 세 높이가 계단으로 이어지고, 통로 하나에 플레이어 한 명씩 맡습니다.</p>
+  <p>크기는 가로 약 60m, 세로 약 35m입니다. 2F는 1F 지면에서 약 6.3m, 1.5F는 약 3.1m 높습니다. 엠버 키는 180cm, 배불뚝이 160cm, 키다리 200cm입니다. 모두 임시입니다.</p>
   <div class="scroll" tabindex="0" aria-label="맵 평면도">
     <svg class="screen map" viewBox="0 20 1716 1014" role="img" aria-label="위에서 본 하역장 평면도 초안. 왼쪽 벽 가운데 거점과 부활 구역, 오른쪽 벽 적 입구 세 곳, 위쪽과 왼쪽의 2F 고지대, 왼쪽 아래 1.5F, 나머지 1F 지면, 계단 세 곳, 컨베이어 두 곳, 고드름 기믹 네 곳, 얼음 기둥 네 곳, 상자 열네 개.">
       <defs>
@@ -431,7 +432,7 @@ nav{gap:0 7px;font-size:14px}
     </svg>
   </div>
   <p class="s" style="margin-top:12px">평면도 초안이며 위치와 크기는 임시입니다. 하늘색은 고드름 기믹 4곳, 파란 원은 얼음 기둥 4곳, 주황 점선은 난간, 갈색과 초록 상자는 부술 수 있는 엄폐물입니다. 컨베이어를 켜는 패널은 벨트 옆에 두며 그림에는 없습니다.</p>
-  <p><a class="pic" href="images/map-concept-1.jpg">컨셉 일러스트 보기</a> <a class="pic" href="images/map-side.png">측면도 보기</a></p>
+  <p><a class="pic" href="images/map-concept-1.jpg">컨셉 일러스트 보기</a> <a class="pic" href="images/map-side.png">측면도 보기</a> <a class="pic" href="images/map-size.png">치수 보기</a> <a class="pic" href="images/enemy-routes.png">적 진입 경로 보기</a></p>
 
   <h2 class="next">완성되면 이런 화면이 된다</h2>
   <p>설명을 위해 직접 그린 1라운드 보스전 예시입니다. 보스가 가운데 통로의 고드름 아래로 들어왔습니다. 지금 부수면 보스와 적이 한꺼번에 잔해에 맞습니다.</p>
@@ -529,9 +530,9 @@ nav{gap:0 7px;font-size:14px}
 
 <section class="band wine" id="art"><div class="in">
   <h2>기획서 그림</h2>
-  <p>그림을 누르면 크게 볼 수 있습니다. 기획서 v0.9.5에 실린 그림이라, 이후에 바뀐 규칙은 이 페이지의 글이 맞습니다.</p>
+  <p>그림을 누르면 크게 볼 수 있습니다. 기획서 v0.14에 실린 그림이라, 이후에 바뀐 규칙은 이 페이지의 글이 맞습니다.</p>
   <div class="tabs" role="tablist" aria-label="기획서 그림" hidden>
-    <button role="tab" id="t-amap" aria-controls="p-amap">맵<span>그림 4장</span></button>
+    <button role="tab" id="t-amap" aria-controls="p-amap">맵<span>그림 6장</span></button>
     <button role="tab" id="t-askill" aria-controls="p-askill">스킬<span>그림 4장</span></button>
     <button role="tab" id="t-adev" aria-controls="p-adev">지형 장치<span>그림 4장</span></button>
   </div>
@@ -540,6 +541,8 @@ nav{gap:0 7px;font-size:14px}
       <a class="thumb" href="images/map-concept-2.jpg" data-cap="컨셉 일러스트: 비스듬히 본 모습"><img src="images/map-concept-2.jpg" alt="" loading="lazy"><span>컨셉 일러스트: 비스듬히 본 모습</span></a>
       <a class="thumb" href="images/map-top.png" data-cap="평면도"><img src="images/map-top.png" alt="" loading="lazy"><span>평면도</span></a>
       <a class="thumb" href="images/map-side.png" data-cap="측면도"><img src="images/map-side.png" alt="" loading="lazy"><span>측면도</span></a>
+      <a class="thumb" href="images/map-size.png" data-cap="치수와 캐릭터 크기"><img src="images/map-size.png" alt="" loading="lazy"><span>치수와 캐릭터 크기</span></a>
+      <a class="thumb" href="images/enemy-routes.png" data-cap="입구별 배불뚝이 진입 경로"><img src="images/enemy-routes.png" alt="" loading="lazy"><span>입구별 배불뚝이 진입 경로</span></a>
   </div>
   <div class="panel pics" role="tabpanel" id="p-askill" aria-labelledby="t-askill">
       <a class="thumb" href="images/ember-charge-1.png" data-cap="엠버 뿔 들이받기 1: 시전, 밀어내기, 벽"><img src="images/ember-charge-1.png" alt="" loading="lazy"><span>엠버 뿔 들이받기 1: 시전, 밀어내기, 벽</span></a>
@@ -553,7 +556,7 @@ nav{gap:0 7px;font-size:14px}
       <a class="thumb" href="images/conveyor.png" data-cap="하역 컨베이어"><img src="images/conveyor.png" alt="" loading="lazy"><span>하역 컨베이어</span></a>
       <a class="thumb" href="images/crate.png" data-cap="부서지는 상자"><img src="images/crate.png" alt="" loading="lazy"><span>부서지는 상자</span></a>
   </div>
-  <p class="after"><a class="pic" href="https://github.com/Marine-Rescue-Team/z-axis-coop-fps/raw/dev/Planning/design-doc/herofps-design-v0.9.5.docx">기획서 v0.9.5 내려받기 (Word, 4MB)</a></p>
+  <p class="after"><a class="pic" href="https://github.com/Marine-Rescue-Team/z-axis-coop-fps/raw/dev/Planning/design-doc/herofps-design-v0.14.docx">기획서 v0.14 내려받기 (Word, 4MB)</a></p>
 </div></section>
 
 <section class="band umber" id="flow"><div class="in">
