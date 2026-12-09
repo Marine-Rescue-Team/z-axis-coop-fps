@@ -17,7 +17,7 @@ namespace Game.Data
         [SerializeField] private UnitDefinitionAsset unit;
 
         [Tooltip("쓰러진 몸이 남아 있다가 사라지기까지의 시간, 초. 그동안 이동과 공격에 영향이 없고 총알이 통과한다. " +
-            "0이면 쓰러진 순간 사라진다. 유닛 정의의 RemoveOnDowned가 켜져 있으면 이 값과 관계없이 쓰러진 순간 사라진다.")]
+            "0(음수·NaN·무한대도 0으로 본다)이면 다음 프레임에 사라진다. 유닛 정의의 RemoveOnDowned가 켜져 있으면 이 값과 관계없이 쓰러진 순간 사라진다.")]
         [SerializeField, Min(0f)] private float corpseLingerTime = 5f;
 
         [Tooltip("스폰할 적 프리팹. 루트에 UnitLink가 있어야 한다.")]
@@ -59,7 +59,10 @@ namespace Game.Data
         public string DisplayName => displayName;
         public UnitDefinitionAsset Unit => unit;
 
-        /// <summary>쓰러진 몸이 남는 시간, 초. 직렬화 값 그대로다. 웨이브 스포너가 이 시간 뒤에 유닛을 제거한다.</summary>
+        /// <summary>
+        /// 쓰러진 몸이 남는 시간, 초. 직렬화 값 그대로다. 웨이브 스포너가 이 시간 뒤에 유닛을 제거한다.
+        /// 0 이하, NaN, 무한대는 스포너가 0(다음 Tick에 제거)으로 다룬다.
+        /// </summary>
         public float CorpseLingerTime => corpseLingerTime;
 
         public GameObject Prefab => prefab;

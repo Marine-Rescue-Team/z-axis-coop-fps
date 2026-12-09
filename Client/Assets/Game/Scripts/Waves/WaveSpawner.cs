@@ -16,7 +16,8 @@ namespace Game.Waves
     /// 제거되면 연결이 풀려 풀로 돌아간다(살아 있을 때 제거된 적과 같은 길). 남는 동안 몸 콜라이더는 UnitLink(DownedBodyColliders)가 꺼 두고,
     /// 쓰러진 유닛은 피해를 받지 않으며 두뇌도 움직이거나 공격하지 않는다.
     /// 시간은 Tick의 deltaTime으로 재며, 판이 끝난 뒤(승패 뒤)에도 흘러 남은 몸은 제때 사라진다. 웨이브 진행은 판이 끝나면 멈춘다.
-    /// 새 판, 스포너가 꺼지거나 파괴될 때는 남아 있던 몸을 바로 치운다. 남는 중에 되살아나면 타이머를 버린다.
+    /// 새 판, 스포너가 꺼지거나 파괴될 때는 남아 있던 몸을 바로 치우고, 꺼져 있는 동안 쓰러진 적은 타이머 없이 바로 제거한다.
+    /// 남는 중에 되살아나면 타이머를 버리고, 다시 쓰러지면 처음부터 잰다. 쓰러짐 알림 안에서는 제거하지 않는다(남는 시간 0이면 다음 Tick).
     /// 유닛 정의의 RemoveOnDowned가 켜져 있으면 코어가 쓰러진 순간 제거하므로 남는 시간은 쓰이지 않는다.
     /// </para>
     /// </summary>
@@ -48,12 +49,13 @@ namespace Game.Waves
         private readonly Dictionary<string, EnemyTypeAsset> enemyTypes =
             new Dictionary<string, EnemyTypeAsset>(StringComparer.Ordinal);
         private readonly Dictionary<int, int> entranceSpawnCounts = new Dictionary<int, int>();
-        private readonly Dictionary<UnitLink, (Unit Unit, Action<UnitLink> OnUnbound, Action<Unit> OnLifeChanged)> enemies =
-            new Dictionary<UnitLink, (Unit Unit, Action<UnitLink> OnUnbound, Action<Unit> OnLifeChanged)>();
+        private readonly Dictionary<UnitLink, (Unit Unit, Action<UnitLink> OnUnbound, Action<Unit> OnDowned, Action<Unit> OnRevived)> enemies =
+            new Dictionary<UnitLink, (Unit Unit, Action<UnitLink> OnUnbound, Action<Unit> OnDowned, Action<Unit> OnRevived)>();
         private readonly HashSet<string> warnings = new HashSet<string>();
 
-        // 쓰러진 채 남아 있는 몸과 사라지기까지 남은 시간, 초. 모두 enemies에 있는 유닛이다.
-        private readonly List<(Unit Unit, float Remaining)> corpses = new List<(Unit Unit, float Remaining)>();
+        // 쓰러진 채 남아 있는 몸(연결된 오브젝트와 유닛)과 사라지기까지 남은 시간, 초. 모두 enemies에 있는 유닛이다.
+        private readonly List<(UnitLink Link, Unit Unit, float Remaining)> corpses =
+            new List<(UnitLink Link, Unit Unit, float Remaining)>();
 
         // 이번 스텝에 시간이 다 된 몸. 프레임마다 새로 만들지 않고 다시 쓴다.
         private readonly List<Unit> dueCorpses = new List<Unit>();
@@ -158,13 +160,14 @@ namespace Game.Waves
         }
 
         /// <summary>
-        /// 남아 있는 몸의 시간을 줄이고 다 된 몸의 유닛을 제거한다. 판이 끝난 뒤에도 돈다. 0 이하나 NaN은 무시한다.
+        /// 남아 있는 몸의 시간을 줄이고 다 된 몸의 유닛을 제거한다. 판이 끝난 뒤에도 돈다.
+        /// 0 이하, NaN, 무한대는 WaveRunner.Tick과 같이 무시한다.
         /// 제거 알림(Unbound → 풀 반환)을 듣는 쪽이 다른 적을 제거하거나 새 판을 시작할 수 있어, 다 된 몸을 먼저 모은 뒤 하나씩 다시 확인한다.
         /// 그 알림 안에서 다시 Tick을 부르면 몸은 바깥 호출이 마저 처리한다(안쪽은 웨이브만 진행한다).
         /// </summary>
         private void TickCorpses(float deltaTime)
         {
-            if (tickingCorpses || corpses.Count == 0 || !(deltaTime > 0f))
+            if (tickingCorpses || corpses.Count == 0 || !(deltaTime > 0f) || float.IsInfinity(deltaTime))
             {
                 return;
             }
@@ -192,10 +195,11 @@ namespace Game.Waves
                         continue;
                     }
 
+                    var link = corpses[index].Link;
                     corpses.RemoveAt(index);
                     try
                     {
-                        unit.Remove();
+                        RemoveBody(link, unit);
                     }
                     catch (Exception exception)
                     {
@@ -217,15 +221,41 @@ namespace Game.Waves
             while (corpses.Count > 0)
             {
                 var last = corpses.Count - 1;
-                var unit = corpses[last].Unit;
+                var corpse = corpses[last];
                 corpses.RemoveAt(last);
                 try
                 {
-                    unit.Remove();
+                    RemoveBody(corpse.Link, corpse.Unit);
                 }
                 catch (Exception exception)
                 {
                     Debug.LogException(exception, this);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 타이머를 이미 버린 몸 하나를 제거하고 풀로 돌려보낸다.
+        /// 지금 살아 있으면(되살아남 알림을 앞선 구독자의 예외로 놓친 경우) 제거하지 않는다. 타이머만 버린 것으로 끝난다.
+        /// Removed를 UnitLink보다 먼저 듣는 쪽(UnitRegistry.UnitRemoved 등)이 예외를 던지면 연결이 풀리지 않으므로,
+        /// 제거한 뒤에도 아직 추적 중이면 여기서 연결을 풀고 풀로 돌려보낸다. 예외는 그대로 호출자에게 간다.
+        /// </summary>
+        private void RemoveBody(UnitLink link, Unit unit)
+        {
+            if (!unit.IsRemoved && unit.State != UnitLifeState.Downed)
+            {
+                return;
+            }
+
+            try
+            {
+                unit.Remove();
+            }
+            finally
+            {
+                if (unit.IsRemoved)
+                {
+                    ReleaseTrackedEnemy(link, unit, returnToPool: true);
                 }
             }
         }
@@ -423,8 +453,9 @@ namespace Game.Waves
             var unit = currentMatch.Registry.Create(definition, Team.Enemy, position.ToNumerics());
             Action<UnitLink> onUnbound = unboundLink => OnEnemyUnbound(unboundLink, unit);
             var lingerTime = enemy.CorpseLingerTime;
-            Action<Unit> onLifeChanged = changed => OnEnemyLifeChanged(link, changed, lingerTime);
-            enemies.Add(link, (unit, onUnbound, onLifeChanged));
+            Action<Unit> onDowned = downed => OnEnemyDowned(link, downed, lingerTime);
+            Action<Unit> onRevived = revived => OnEnemyRevived(link, revived);
+            enemies.Add(link, (unit, onUnbound, onDowned, onRevived));
             link.Unbound += onUnbound;
             try
             {
@@ -437,16 +468,17 @@ namespace Game.Waves
             }
 
             // 연결한 뒤에 들어, 쓰러짐 알림은 연결부(UnitLink)와 표시(UnitFeedback)가 먼저 받는다.
-            // 그래서 남는 시간이 0이어도 코어의 RemoveOnDowned처럼 다른 쪽이 쓰러짐을 다 받은 뒤에 제거한다.
+            // 쓰러짐 알림 안에서는 제거하지 않고 타이머만 넣으므로(남는 시간 0이어도 다음 Tick에 제거),
+            // 이 뒤에 Downed를 구독한 쪽(EnemySpawned를 듣는 쪽 등)도 아직 제거되지 않은 유닛을 받는다.
             if (IsTracked(link, unit) && !unit.IsRemoved)
             {
-                unit.Downed += onLifeChanged;
-                unit.Revived += onLifeChanged;
+                unit.Downed += onDowned;
+                unit.Revived += onRevived;
 
                 // 연결 알림을 듣는 쪽이 그 안에서 쓰러뜨렸으면 놓친 쓰러짐을 여기서 받는다.
                 if (unit.State == UnitLifeState.Downed)
                 {
-                    onLifeChanged(unit);
+                    onDowned(unit);
                 }
             }
 
@@ -501,34 +533,38 @@ namespace Game.Waves
         }
 
         /// <summary>
-        /// 내보낸 적의 Downed·Revived. 지금 상태를 본다: 쓰러져 있으면 남는 시간을 재기 시작하고(이미 재고 있으면 그대로),
-        /// 살아 있으면(되살아남) 재던 시간을 버린다. 남는 시간이 0 이하이거나 숫자가 아니면 바로 제거한다.
+        /// 내보낸 적이 쓰러졌다. 쓰러질 때마다 남는 시간을 처음부터 잰다(되살아난 알림 안에서 다시 쓰러진 경우도 새 쓰러짐이다).
+        /// 남는 시간이 0 이하, NaN, 무한대이면 0으로 본다: 알림 안에서는 제거하지 않고 다음 Tick에 제거한다.
+        /// 스포너가 꺼져 있거나 오브젝트가 비활성이면 Tick이 돌지 않으므로 타이머 없이 바로 제거한다.
         /// </summary>
-        private void OnEnemyLifeChanged(UnitLink link, Unit unit, float lingerTime)
+        private void OnEnemyDowned(UnitLink link, Unit unit, float lingerTime)
         {
-            if (!IsTracked(link, unit) || unit.IsRemoved)
+            if (!IsTracked(link, unit) || unit.IsRemoved || unit.State != UnitLifeState.Downed)
             {
                 return;
             }
 
-            if (unit.State != UnitLifeState.Downed)
+            RemoveCorpse(unit);
+            if (!enabled || !gameObject.activeInHierarchy)
+            {
+                RemoveBody(link, unit);
+                return;
+            }
+
+            var remaining = lingerTime > 0f && !float.IsInfinity(lingerTime) ? lingerTime : 0f;
+            corpses.Add((link, unit, remaining));
+        }
+
+        /// <summary>
+        /// 내보낸 적이 되살아났다. 지금 살아 있을 때만 재던 시간을 버린다.
+        /// 앞선 구독자가 이 알림 안에서 다시 쓰러뜨렸으면 이 알림은 늦게 도착한 것이라 새 쓰러짐의 타이머를 그대로 둔다.
+        /// </summary>
+        private void OnEnemyRevived(UnitLink link, Unit unit)
+        {
+            if (IsTracked(link, unit) && unit.State == UnitLifeState.Alive)
             {
                 RemoveCorpse(unit);
-                return;
             }
-
-            if (FindCorpse(unit) >= 0)
-            {
-                return;
-            }
-
-            if (!(lingerTime > 0f))
-            {
-                unit.Remove();
-                return;
-            }
-
-            corpses.Add((unit, lingerTime));
         }
 
         private bool IsTracked(UnitLink link, Unit unit)
@@ -567,7 +603,7 @@ namespace Game.Waves
 
             // Unbound와 풀 반환을 듣는 쪽에서 다른 적을 제거하거나 새 판을 시작할 수 있다.
             var previousEnemies =
-                new List<KeyValuePair<UnitLink, (Unit Unit, Action<UnitLink> OnUnbound, Action<Unit> OnLifeChanged)>>(enemies);
+                new List<KeyValuePair<UnitLink, (Unit Unit, Action<UnitLink> OnUnbound, Action<Unit> OnDowned, Action<Unit> OnRevived)>>(enemies);
             enemies.Clear();
             foreach (var entry in previousEnemies)
             {
@@ -587,11 +623,11 @@ namespace Game.Waves
             }
         }
 
-        private void ReleaseEnemy(UnitLink link, (Unit Unit, Action<UnitLink> OnUnbound, Action<Unit> OnLifeChanged) enemy,
+        private void ReleaseEnemy(UnitLink link, (Unit Unit, Action<UnitLink> OnUnbound, Action<Unit> OnDowned, Action<Unit> OnRevived) enemy,
             bool returnToPool)
         {
-            enemy.Unit.Downed -= enemy.OnLifeChanged;
-            enemy.Unit.Revived -= enemy.OnLifeChanged;
+            enemy.Unit.Downed -= enemy.OnDowned;
+            enemy.Unit.Revived -= enemy.OnRevived;
             RemoveCorpse(enemy.Unit);
             link.Unbound -= enemy.OnUnbound;
             try

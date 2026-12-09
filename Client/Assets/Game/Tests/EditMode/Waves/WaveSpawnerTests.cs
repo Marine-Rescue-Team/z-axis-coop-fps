@@ -652,18 +652,31 @@ namespace Game.Waves.Tests
             Assert.That(body.CanBeDamaged, Is.False);
         }
 
-        [Test]
-        public void ZeroLingerTime_RemovesInTheStepItIsDowned()
+        [TestCase(0f)]
+        [TestCase(-1f)]
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        public void ZeroOrInvalidLingerTime_RemovesOnNextTickNotDuringDownedNotification(float lingerTime)
         {
             SetRemoveOnDowned(false);
-            SetCorpseLingerTime(enemy, 0f);
+            SetCorpseLingerTime(enemy, lingerTime);
             SetWave((enemy, 0, 1, 0f));
             StartMatch();
             spawner.Tick(0.1f);
             var link = spawned[0];
             var unit = link.Unit;
+            // 스포너보다 늦게 쓰러짐을 듣는 쪽(EnemySpawned를 듣고 붙는 쪽 등).
+            bool? removedWhenNotified = null;
+            unit.Downed += downed => removedWhenNotified = downed.IsRemoved;
 
             Down(unit);
+
+            Assert.That(removedWhenNotified, Is.False);
+            Assert.That(unit.IsRemoved, Is.False);
+            Assert.That(link.Unit, Is.SameAs(unit));
+            Assert.That(spawner.LingeringBodyCount, Is.EqualTo(1));
+
+            spawner.Tick(0.01f);
 
             Assert.That(unit.IsRemoved, Is.True);
             Assert.That(link.Unit, Is.Null);
@@ -900,6 +913,282 @@ namespace Game.Waves.Tests
             Assert.That(link.gameObject.activeSelf, Is.False);
             Assert.That(spawned, Has.Count.EqualTo(1));
             Assert.That(spawner.Runner.Elapsed, Is.EqualTo(0.1f));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DisabledSpawner_EnemyDownedAfterwards_IsRemovedWithoutTimer(bool deactivateObject)
+        {
+            SetRemoveOnDowned(false);
+            SetWave((enemy, 0, 1, 0f));
+            StartMatch();
+            spawner.Tick(0.1f);
+            var link = spawned[0];
+            var unit = link.Unit;
+            if (deactivateObject)
+            {
+                spawner.gameObject.SetActive(false);
+            }
+            else
+            {
+                spawner.enabled = false;
+            }
+
+            // 꺼진 스포너는 Tick이 돌지 않으므로 타이머를 넣으면 몸이 영영 남는다.
+            Down(unit);
+
+            Assert.That(unit.IsRemoved, Is.True);
+            Assert.That(link.Unit, Is.Null);
+            Assert.That(link.gameObject.activeSelf, Is.False);
+            Assert.That(spawner.LingeringBodyCount, Is.Zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ExpiringBody_WhenRemovedNotificationThrowsBeforeUnitLink_StillReturnsToPool(bool viaDisable)
+        {
+            SetRemoveOnDowned(false);
+            SetWave((enemy, 0, 2, 0f));
+            if (viaDisable)
+            {
+                // 에디트 모드에서도 OnDisable이 불리게 한다.
+                spawner.runInEditMode = true;
+            }
+
+            StartMatch();
+            spawner.Tick(0.1f);
+            var links = new List<UnitLink>(spawned);
+            var first = links[0].Unit;
+            var second = links[1].Unit;
+            Down(first);
+            Down(second);
+            // 레지스트리는 UnitLink보다 먼저 Removed를 듣는다. 여기서 예외가 나면 UnitLink까지 알림이 가지 않는다.
+            matchRunner.Current.Registry.UnitRemoved += removed =>
+            {
+                if (ReferenceEquals(removed, first))
+                {
+                    throw new InvalidOperationException("몸 제거 알림 테스트 예외");
+                }
+            };
+            LogAssert.Expect(LogType.Exception, new Regex("몸 제거 알림 테스트 예외"));
+
+            if (viaDisable)
+            {
+                spawner.enabled = false;
+            }
+            else
+            {
+                spawner.Tick(5.1f);
+            }
+
+            Assert.That(first.IsRemoved, Is.True);
+            Assert.That(second.IsRemoved, Is.True);
+            foreach (var link in links)
+            {
+                Assert.That(link.Unit, Is.Null);
+                Assert.That(link.gameObject.activeSelf, Is.False);
+            }
+
+            Assert.That(spawner.LingeringBodyCount, Is.Zero);
+            var stats = new List<PoolStats>();
+            pool.GetStats(stats);
+            Assert.That(stats[0].Active, Is.Zero);
+            Assert.That(stats[0].Inactive, Is.EqualTo(2));
+            if (!viaDisable)
+            {
+                Assert.DoesNotThrow(() => spawner.Tick(1f));
+            }
+
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void ReviveThenDownAgainInSameNotification_RestartsLingerTime()
+        {
+            SetRemoveOnDowned(false);
+            SetWave((enemy, 0, 1, 0f));
+            StartMatch();
+            spawner.Tick(0.1f);
+            var link = spawned[0];
+            var unit = link.Unit;
+            var registry = matchRunner.Current.Registry;
+            Down(unit);
+            spawner.Tick(4.9f);
+            registry.UnitRevived += DownAgain;
+
+            // 레지스트리가 스포너보다 먼저 Revived를 들어, 스포너는 이미 다시 쓰러진 상태에서 늦은 Revived를 받는다.
+            Assert.That(registry.Revive(unit), Is.True);
+
+            Assert.That(unit.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(spawner.LingeringBodyCount, Is.EqualTo(1));
+
+            spawner.Tick(0.2f);
+
+            Assert.That(unit.IsRemoved, Is.False);
+            Assert.That(link.Unit, Is.SameAs(unit));
+
+            spawner.Tick(4.9f);
+
+            Assert.That(unit.IsRemoved, Is.True);
+            Assert.That(link.gameObject.activeSelf, Is.False);
+
+            void DownAgain(Unit revived)
+            {
+                registry.UnitRevived -= DownAgain;
+                Down(revived);
+            }
+        }
+
+        [Test]
+        public void RevivedNotificationMissedByException_ExpiryKeepsAliveEnemy()
+        {
+            SetRemoveOnDowned(false);
+            SetWave((enemy, 0, 1, 0f));
+            StartMatch();
+            spawner.Tick(0.1f);
+            var link = spawned[0];
+            var unit = link.Unit;
+            var registry = matchRunner.Current.Registry;
+            Down(unit);
+            spawner.Tick(1f);
+            // 레지스트리의 부활 알림을 듣는 쪽이 예외를 던져 스포너가 Revived를 받지 못한다.
+            registry.UnitRevived += _ => throw new InvalidOperationException("부활 알림 테스트 예외");
+
+            Assert.Throws<InvalidOperationException>(() => registry.Revive(unit));
+            Assert.That(unit.State, Is.EqualTo(UnitLifeState.Alive));
+
+            spawner.Tick(5f);
+
+            Assert.That(unit.IsRemoved, Is.False);
+            Assert.That(link.Unit, Is.SameAs(unit));
+            Assert.That(link.gameObject.activeSelf, Is.True);
+            Assert.That(spawner.LingeringBodyCount, Is.Zero);
+            Assert.That(spawner.AliveEnemyCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void ZeroNegativeNaNOrInfiniteDeltaTime_DoesNotAdvanceLingerTime()
+        {
+            SetRemoveOnDowned(false);
+            SetWave((enemy, 0, 1, 0f));
+            StartMatch();
+            spawner.Tick(0.1f);
+            var link = spawned[0];
+            var unit = link.Unit;
+            Down(unit);
+
+            spawner.Tick(0f);
+            spawner.Tick(-1f);
+            spawner.Tick(float.NaN);
+            spawner.Tick(float.PositiveInfinity);
+            spawner.Tick(4.9f);
+
+            Assert.That(unit.IsRemoved, Is.False);
+            Assert.That(spawner.LingeringBodyCount, Is.EqualTo(1));
+
+            spawner.Tick(0.2f);
+
+            Assert.That(unit.IsRemoved, Is.True);
+            Assert.That(link.gameObject.activeSelf, Is.False);
+        }
+
+        [Test]
+        public void ExpiringBody_WhenRemovedListenerTicksSpawnerAgain_ReleasesAllBodies()
+        {
+            SetRemoveOnDowned(false);
+            SetWave((enemy, 0, 2, 0f));
+            StartMatch();
+            spawner.Tick(0.1f);
+            var links = new List<UnitLink>(spawned);
+            var first = links[0].Unit;
+            var second = links[1].Unit;
+            Down(first);
+            Down(second);
+            first.Removed += _ => spawner.Tick(1f);
+
+            Assert.DoesNotThrow(() => spawner.Tick(5.1f));
+
+            Assert.That(first.IsRemoved, Is.True);
+            Assert.That(second.IsRemoved, Is.True);
+            foreach (var link in links)
+            {
+                Assert.That(link.Unit, Is.Null);
+                Assert.That(link.gameObject.activeSelf, Is.False);
+            }
+
+            Assert.That(spawner.LingeringBodyCount, Is.Zero);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void EnemyDownedDuringBoundNotification_StillLingersThenDisappears()
+        {
+            SetRemoveOnDowned(false);
+            SetWave((enemy, 0, 1, 0f));
+            var instance = pool.Spawn(enemy.Prefab, Vector3.zero, Quaternion.identity);
+            var link = instance.GetComponent<UnitLink>();
+            link.Bound += DownOnBind;
+            pool.Despawn(instance);
+            StartMatch();
+
+            spawner.Tick(0.1f);
+
+            var unit = link.Unit;
+            Assert.That(unit, Is.Not.Null);
+            Assert.That(unit.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(unit.IsRemoved, Is.False);
+            Assert.That(spawner.LingeringBodyCount, Is.EqualTo(1));
+            Assert.That(spawner.AliveEnemyCount, Is.Zero);
+
+            spawner.Tick(5.1f);
+
+            Assert.That(unit.IsRemoved, Is.True);
+            Assert.That(link.gameObject.activeSelf, Is.False);
+
+            void DownOnBind(UnitLink bound)
+            {
+                bound.Bound -= DownOnBind;
+                Down(bound.Unit);
+            }
+        }
+
+        [Test]
+        public void RemoveOnDownedWithLingerTime_RemovesAtOnceWithoutTimer()
+        {
+            // SetUp은 RemoveOnDowned를 켜 둔다. 남는 시간은 기본 5초.
+            SetWave((enemy, 0, 1, 0f));
+            StartMatch();
+            spawner.Tick(0.1f);
+            var link = spawned[0];
+            var unit = link.Unit;
+
+            Down(unit);
+
+            Assert.That(unit.IsRemoved, Is.True);
+            Assert.That(link.Unit, Is.Null);
+            Assert.That(link.gameObject.activeSelf, Is.False);
+            Assert.That(spawner.LingeringBodyCount, Is.Zero);
+        }
+
+        [Test]
+        public void AttachToOtherRunner_WhileBodyLingers_ReturnsBodyAndDropsTimer()
+        {
+            SetRemoveOnDowned(false);
+            SetWave((enemy, 0, 1, 0f));
+            StartMatch();
+            spawner.Tick(0.1f);
+            var link = spawned[0];
+            var unit = link.Unit;
+            Down(unit);
+
+            spawner.Attach(NewObject("Other MatchRunner").AddComponent<MatchRunner>());
+
+            Assert.That(unit.IsRemoved, Is.True);
+            Assert.That(link.Unit, Is.Null);
+            Assert.That(link.gameObject.activeSelf, Is.False);
+            Assert.That(spawner.LingeringBodyCount, Is.Zero);
+            Assert.DoesNotThrow(() => spawner.Tick(10f));
+            LogAssert.NoUnexpectedReceived();
         }
 
         [Test]
