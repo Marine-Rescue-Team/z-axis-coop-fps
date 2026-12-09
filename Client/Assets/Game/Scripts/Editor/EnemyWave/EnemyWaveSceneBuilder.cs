@@ -4,6 +4,7 @@ using Game.Core;
 using Game.Data;
 using Game.Dev.EnemyWave;
 using Game.Enemies;
+using Game.Hud;
 using Game.MatchFlow;
 using Game.Pooling;
 using Game.Runtime;
@@ -66,6 +67,7 @@ namespace Game.EnemyWave.Editor
         private const string EmberPrefabPath = GameFolder + "/Prefabs/EmberPlayer.prefab";
         private const string EmberUnitPath = GameFolder + "/Data/Heroes/Ember.asset";
         private const string FeedbackPrefabFolder = PrefabFolder + "/Feedback";
+        private const string HudPrefabPath = PrefabFolder + "/UI/MatchHud.prefab";
 
         // 피격·쓰러짐 표시가 뜨는 자리. 머리 위로 이만큼(m).
         private const float FeedbackHeadClearance = 0.3f;
@@ -88,6 +90,7 @@ namespace Game.EnemyWave.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             EnsureFolder(DataFolder, "Enemies");
             EnsureFolder(PrefabFolder, "Enemies");
+            EnsureFolder(PrefabFolder, "UI");
             var potbellyType = BuildPotbelly(enemyMaterial);
             var lankyType = BuildLanky(enemyMaterial);
             var round = BuildRound(potbellyType, lankyType);
@@ -117,6 +120,7 @@ namespace Game.EnemyWave.Editor
             var entrances = BuildEntrances(enemyMaterial);
             ConnectScene(scene, emberPrefab, emberUnit, gate, gateObject.GetComponent<BoxCollider>(), surface,
                 entrances, round);
+            PrefabUtility.InstantiatePrefab(BuildHudPrefab(), scene);
 
             AssetDatabase.SaveAssets();
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
@@ -264,6 +268,23 @@ namespace Game.EnemyWave.Editor
                 Object.DestroyImmediate(root.GetComponent<Collider>());
                 root.AddComponent<EnemyProjectile>();
                 return SavePrefab(root, LankyProjectilePath);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        /// <summary>
+        /// 최소 HUD(#36) 프리팹. 참조는 비워 둔다. 씬에 놓이면 켜질 때 MatchRunner와 WaveSpawner를 스스로 찾는다.
+        /// </summary>
+        private static GameObject BuildHudPrefab()
+        {
+            var root = new GameObject(Path.GetFileNameWithoutExtension(HudPrefabPath));
+            try
+            {
+                root.AddComponent<MatchHud>();
+                return SavePrefab(root, HudPrefabPath);
             }
             finally
             {

@@ -9,6 +9,7 @@
         "Game.Pooling",
         "Game.Waves",
         "Game.Enemies",
+        "Game.Hud",
         "Game.Dev.EnemyWave",
         "Unity.AI.Navigation"
     ],
