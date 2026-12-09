@@ -41,6 +41,7 @@ namespace Game.Enemies
         private Attack currentAttack;
         private Vector3 throwSightOrigin;
         private Func<Unit, bool> isTargetVisible;
+        private readonly RangedTargetTracker targetTracker = new RangedTargetTracker();
 
         /// <summary>지금 두뇌. 유닛 연결 전이나 Initialize 전이면 null.</summary>
         public RangedHarasserBrain Brain { get; private set; }
@@ -151,8 +152,9 @@ namespace Game.Enemies
 
             var generation = enemyContext.MatchGeneration;
             var registry = enemyContext.Registry;
-            // 던지는 손 높이에서 대상의 몸 중심까지 벽이 없어야 던진다. 검사 거리 안에서 보이는 가장 가까운 플레이어를 먼저 고르고,
-            // 없으면 가장 가까운 플레이어에게 다가간다. 검사 거리는 유지 거리 상한과 사거리 가운데 큰 값이다(그보다 먼 대상에는 레이를 쏘지 않는다).
+            // 던지는 손 높이에서 대상의 몸 중심까지 벽이 없어야 던진다. 대상은 RangedTargetTracker가 고르고 붙잡아 둔다
+            // (보이는 가장 가까운 플레이어, 없으면 가장 가까운 플레이어. 시야가 깜박여도 프레임마다 바꾸지 않는다).
+            // 검사 거리는 유지 거리 상한과 사거리 가운데 큰 값이다(그보다 먼 대상에는 레이를 쏘지 않는다).
             Unit target = null;
             var targetVisible = false;
             if (registry != null)
@@ -161,8 +163,17 @@ namespace Game.Enemies
                 isTargetVisible ??= IsTargetVisible;
                 var checkDistance = Math.Max(settings.PreferredDistance + settings.DistanceTolerance,
                     attackDefinition.Range);
-                target = TargetSelector.NearestVisibleOrNearestPlayer(registry, brain.Owner.Position, checkDistance,
-                    isTargetVisible, players, out targetVisible);
+                target = targetTracker.Update(deltaTime, registry, brain.Owner.Position, checkDistance,
+                    isTargetVisible, players, out targetVisible, out var targetChanged);
+                if (targetChanged)
+                {
+                    // 이전 대상을 쫓던 상태(다가가기, 다시 보인 뒤의 유예)를 새 대상에 넘기지 않는다.
+                    brain.ResetChase();
+                }
+            }
+            else
+            {
+                targetTracker.Reset();
             }
 
             var targetPosition = target?.Position;
@@ -292,6 +303,8 @@ namespace Game.Enemies
 
             currentAttack = null;
             players.Clear();
+            // 풀 반환·다시 연결 뒤 새 두뇌는 대상을 처음부터 고른다. 새 판은 이전 대상이 새 유닛 목록에 없어 자연히 다시 고른다.
+            targetTracker.Reset();
             StopApproach();
         }
 

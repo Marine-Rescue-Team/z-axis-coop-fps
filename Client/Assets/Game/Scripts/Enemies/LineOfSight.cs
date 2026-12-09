@@ -27,9 +27,6 @@ namespace Game.Enemies
         /// <summary>시야 원점을 올리다 벽에 막히면 막힌 점에서 이만큼 아래에 둔다, m.</summary>
         internal const float LiftMargin = 0.02f;
 
-        // 원점을 올릴 때 이 거리 안에서 맞은 면은 출발점이 닿아 있는 면(밟고 있는 바닥)으로 본다, m.
-        private const float ContactTolerance = 0.001f;
-
         internal const int InitialBufferSize = 16;
 
         private static RaycastHit[] hits = new RaycastHit[InitialBufferSize];
@@ -55,12 +52,12 @@ namespace Game.Enemies
                 return false;
             }
 
-            return !(distance > 0f) || !FindWall(from, direction, distance, layerMask, false, 0f, out _);
+            return !(distance > 0f) || !FindWall(from, direction, distance, layerMask, false, out _);
         }
 
         /// <summary>
         /// from에서 to 쪽으로 가다 처음 만나는 벽 바로 앞(LiftMargin 아래)까지의 점. 벽이 없으면 to.
-        /// from이 닿아 있는 면(ContactTolerance 안)은 벽으로 보지 않는다. 좌표가 유한하지 않으면 from.
+        /// 좌표가 유한하지 않으면 from. 밟고 있는 바닥에서 위로 올릴 때 그 바닥은 레이가 멀어지는 면이라 맞지 않는다.
         /// 바닥 위의 점을 띄워 시야 원점으로 쓸 때, 띄운 점이 위의 층판이나 벽 안에 들어가 그 벽을 못 보는 일을 막는다.
         /// </summary>
         public static Vector3 ClearPointToward(Vector3 from, Vector3 to, int layerMask)
@@ -70,7 +67,7 @@ namespace Game.Enemies
                 return from;
             }
 
-            if (!FindWall(from, direction, distance, layerMask, true, ContactTolerance, out var wallDistance))
+            if (!FindWall(from, direction, distance, layerMask, true, out var wallDistance))
             {
                 return to;
             }
@@ -125,10 +122,9 @@ namespace Game.Enemies
 
         /// <summary>
         /// 구간 안의 벽을 찾는다. nearest면 가장 가까운 벽의 거리를, 아니면 처음 찾은 벽의 거리를 wallDistance에 담는다.
-        /// ignoreWithin 이하 거리에서 맞은 것은 건너뛴다.
         /// </summary>
         private static bool FindWall(Vector3 from, Vector3 direction, float distance, int layerMask, bool nearest,
-            float ignoreWithin, out float wallDistance)
+            out float wallDistance)
         {
             wallDistance = float.PositiveInfinity;
             while (true)
@@ -139,7 +135,7 @@ namespace Game.Enemies
                 for (var i = 0; i < count; i++)
                 {
                     var hit = hits[i];
-                    if (hit.distance <= ignoreWithin || !IsWall(hit.collider))
+                    if (!IsWall(hit.collider))
                     {
                         continue;
                     }

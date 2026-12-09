@@ -202,7 +202,8 @@ namespace Game.Core
             }
         }
 
-        private void ResetChase()
+        /// <summary>"가려져 다가가는 중"과 그 유예를 지운다. 대상이 바뀌면 바깥에서 부른다(이전 대상 기준의 상태를 넘기지 않는다).</summary>
+        public void ResetChase()
         {
             chasing = false;
             revealed = false;

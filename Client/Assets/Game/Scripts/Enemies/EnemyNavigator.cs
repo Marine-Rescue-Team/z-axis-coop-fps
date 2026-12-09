@@ -35,6 +35,7 @@ namespace Game.Enemies
         private float repathRemaining;
         private Vector3 requestedDestination;
         private bool pathPartial;
+        private bool startOnNavMesh;
 
         /// <summary>지금 따라가는 NavMesh 길이 있는지. 없으면 Steer는 곧장 목적지로 향한다.</summary>
         public bool HasPath => cornerCount >= 2;
@@ -43,10 +44,10 @@ namespace Game.Enemies
         public int NextCornerIndex => nextCorner;
 
         /// <summary>
-        /// 마지막 Steer 기준으로 더 갈 길이 없는지. 길을 못 구했거나(NavMesh가 없거나 목적지 근처에 NavMesh가 없음),
-        /// 끝까지 못 가는 길(PathPartial)의 마지막 모퉁이까지 왔으면 true. 이때 Steer는 목적지로 곧장 향하므로
-        /// 그 방향이 벽을 향할 수 있다. 다음 재계산(간격, 목적지 이동, ResetPath)에서 길이 생기면 false로 돌아간다.
-        /// Steer를 부르기 전이나 ResetPath 뒤에는 false.
+        /// 마지막 Steer 기준으로 목적지 쪽에 더 갈 길이 없는지. 출발점은 NavMesh 위인데, 목적지 근처에 NavMesh가 없거나
+        /// 길이 없거나(PathInvalid), 끝까지 못 가는 길(PathPartial)의 마지막 모퉁이까지 왔으면 true. 이때 Steer는 목적지로 곧장 향하므로
+        /// 그 방향이 벽을 향할 수 있다. 출발점이 NavMesh 밖이거나 NavMesh가 아예 없으면 false다(곧장 가서 NavMesh로 돌아가게 둔다).
+        /// 다음 재계산(간격, 목적지 이동, ResetPath)에서 길이 생기면 false로 돌아간다. Steer를 부르기 전이나 ResetPath 뒤에는 false.
         /// </summary>
         public bool IsDestinationUnreachable { get; private set; }
 
@@ -75,6 +76,9 @@ namespace Game.Enemies
                 var firstRequest = !hasRequested;
                 cornerCount = CalculatePath(position, destination, navMeshSampleDistance, path, corners);
                 pathPartial = cornerCount > 0 && path.status == NavMeshPathStatus.PathPartial;
+                // 출발점이 NavMesh 밖이거나 NavMesh가 아예 없으면 목적지 쪽 사정을 알 수 없다. 그때는 예전처럼 곧장 가게 둔다.
+                startOnNavMesh = cornerCount > 0
+                                 || NavMesh.SamplePosition(position, out _, navMeshSampleDistance, NavMesh.AllAreas);
                 nextCorner = 1;
                 hasRequested = true;
                 requestedDestination = destination;
@@ -88,7 +92,7 @@ namespace Game.Enemies
                 return HorizontalDirection(position, corner);
             }
 
-            IsDestinationUnreachable = cornerCount == 0 || pathPartial;
+            IsDestinationUnreachable = startOnNavMesh && (cornerCount == 0 || pathPartial);
             return HorizontalDirection(position, destination);
         }
 
@@ -97,6 +101,7 @@ namespace Game.Enemies
         {
             IsDestinationUnreachable = false;
             pathPartial = false;
+            startOnNavMesh = false;
             cornerCount = 0;
             nextCorner = 1;
             hasRequested = false;

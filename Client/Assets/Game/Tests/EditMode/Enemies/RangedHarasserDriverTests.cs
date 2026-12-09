@@ -150,7 +150,7 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
-        public void Step_WallBetweenPlayer_DoesNotThrowAndStopsWithoutPath_ThenThrowsWhenClear()
+        public void Step_WallBetweenPlayer_DoesNotThrowAndApproachesStraightWithoutNavMesh_ThenThrowsWhenClear()
         {
             Initialize();
             BindEnemy();
@@ -163,10 +163,10 @@ namespace Game.Enemies.Tests
             Assert.That(driver.LastIntent.Direction.Z, Is.Zero);
             Assert.That(spawner.SpawnCount, Is.Zero);
 
-            // 유예가 지나 다가가야 하지만 이 자리엔 NavMesh가 없어 갈 길이 없다. 벽을 밀지 않고 선다.
+            // 유예가 지나 다가간다. 이 자리엔 NavMesh가 아예 없어(출발점도 NavMesh 밖) 길이 없다고 단정하지 않고 곧장 간다.
             driver.Step(0.25f);
-            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
-            Assert.That(driver.GetComponent<EnemyNavigator>().IsDestinationUnreachable, Is.True);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.UnitZ));
+            Assert.That(driver.GetComponent<EnemyNavigator>().IsDestinationUnreachable, Is.False);
             Assert.That(spawner.SpawnCount, Is.Zero);
 
             Object.DestroyImmediate(wall);
@@ -223,6 +223,70 @@ namespace Game.Enemies.Tests
             Assert.That(driver.GetComponent<EnemyNavigator>().IsDestinationUnreachable, Is.False);
             Assert.That(driver.LastIntent.Direction.Z, Is.GreaterThan(0.5f));
             Assert.That(spawner.SpawnCount, Is.Zero);
+        }
+
+        // 섬 두 개(키다리 쪽 z -2~6, 플레이어 쪽 z 10~18)가 떨어져 있어 길은 키다리 섬의 끝까지만 간다(PathPartial).
+        // 그 끝까지 걸어간 뒤에는 가려진 플레이어 쪽으로 더 걷지 않고 선다.
+        [Test]
+        public void Step_HiddenPlayerOnOtherIsland_WalksToPartialPathEndThenStands()
+        {
+            BuildNavMeshIslands(new[]
+            {
+                (Origin + new Vector3(0f, -0.5f, 2f), new Vector3(6f, 1f, 8f)),
+                (Origin + new Vector3(0f, -0.5f, 14f), new Vector3(6f, 1f, 8f)),
+            });
+            Initialize();
+            var enemy = BindEnemy();
+            CreateUnit(Team.Player, Origin + new Vector3(0f, 0f, 14f));
+            CreateWall(Origin + new Vector3(0f, 0f, 8f), new Vector3(6f, 4f, 0.5f));
+            Physics.SyncTransforms();
+            var navigator = driver.GetComponent<EnemyNavigator>();
+
+            var stopped = false;
+            for (var step = 0; step < 200; step++)
+            {
+                driver.Step(0.1f);
+                var direction = driver.LastIntent.Direction;
+                if (direction == System.Numerics.Vector3.Zero)
+                {
+                    stopped = true;
+                    break;
+                }
+
+                // 모터 대신 의도한 방향으로 0.2m씩 옮긴다.
+                var moved = driver.transform.position + direction.ToUnity() * 0.2f;
+                driver.transform.position = moved;
+                enemy.Position = moved.ToNumerics();
+                Physics.SyncTransforms();
+            }
+
+            Assert.That(stopped, Is.True);
+            Assert.That(navigator.IsDestinationUnreachable, Is.True);
+            // 섬의 플레이어 쪽 끝(z 6에서 에이전트 반지름만큼 안쪽) 가까이까지 걸어왔다.
+            Assert.That(driver.transform.position.z - Origin.z, Is.GreaterThan(4.5f).And.LessThan(6.2f));
+            Assert.That(spawner.SpawnCount, Is.Zero);
+        }
+
+        // 벽 뒤 플레이어 A를 쫓아 다가가다(chase), 가까이 보이는 B로 대상이 바뀌면 A 기준의 유예를 넘기지 않고
+        // 곧바로 B 기준 거리별 행동(5m라 물러남)을 한다.
+        [Test]
+        public void Step_TargetSwitchFromHiddenToVisible_ClearsChaseAndRetreats()
+        {
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + Vector3.forward * 8f);
+            CreateWall(Origin + Vector3.forward * 4f, new Vector3(4f, 4f, 0.5f));
+            Physics.SyncTransforms();
+            driver.Step(0.4f);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.UnitZ));
+
+            CreateUnit(Team.Player, Origin + Vector3.right * 5f);
+            // B가 보인 지 0.3초가 되기 전에는 A를 붙잡아 둔다.
+            driver.Step(0.2f);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.UnitZ));
+
+            driver.Step(0.2f);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(-System.Numerics.Vector3.UnitX));
         }
 
         // 키다리(빌더와 같은 높이 2.8m 몸)의 손 높이(약 2.38m)에서 본다. 0.6m 벽은 발 높이만 가리고,
@@ -560,18 +624,29 @@ namespace Game.Enemies.Tests
         // 위가 걸을 수 있는 상자 하나로 NavMesh를 굽는다. TearDown에서 뺀다.
         private void BuildNavMeshIsland(Vector3 center, Vector3 size)
         {
-            var sources = new List<NavMeshBuildSource>
+            BuildNavMeshIslands(new[] { (center, size) });
+        }
+
+        // 위가 걸을 수 있는 상자 여러 개로 NavMesh 하나를 굽는다. 상자끼리 떨어져 있으면 서로 닿지 않는 섬이 된다.
+        private void BuildNavMeshIslands((Vector3 Center, Vector3 Size)[] boxes)
+        {
+            var sources = new List<NavMeshBuildSource>();
+            var bounds = new Bounds(boxes[0].Center, boxes[0].Size);
+            foreach (var box in boxes)
             {
-                new NavMeshBuildSource
+                sources.Add(new NavMeshBuildSource
                 {
                     shape = NavMeshBuildSourceShape.Box,
-                    size = size,
-                    transform = Matrix4x4.TRS(center, Quaternion.identity, Vector3.one),
+                    size = box.Size,
+                    transform = Matrix4x4.TRS(box.Center, Quaternion.identity, Vector3.one),
                     area = 0,
-                },
-            };
-            navMeshData = NavMeshBuilder.BuildNavMeshData(NavMesh.GetSettingsByID(0), sources,
-                new Bounds(center, size + new Vector3(2f, 4f, 2f)), Vector3.zero, Quaternion.identity);
+                });
+                bounds.Encapsulate(new Bounds(box.Center, box.Size));
+            }
+
+            bounds.Expand(new Vector3(2f, 4f, 2f));
+            navMeshData = NavMeshBuilder.BuildNavMeshData(NavMesh.GetSettingsByID(0), sources, bounds, Vector3.zero,
+                Quaternion.identity);
             Assert.That(navMeshData, Is.Not.Null);
             navMesh = NavMesh.AddNavMeshData(navMeshData);
         }

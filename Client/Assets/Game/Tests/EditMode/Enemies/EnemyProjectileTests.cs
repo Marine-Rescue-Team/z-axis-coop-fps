@@ -494,6 +494,28 @@ namespace Game.Enemies.Tests
             Assert.That(gate.CurrentDurability, Is.EqualTo(gate.MaxDurability - Damage));
         }
 
+        // 폭 10.5m 거점의 끝부분 앞에 나란한 벽이 있다. 폭발 반경(2m) 안의 거점 표면은 모두 벽 뒤다.
+        // 5m 옆의 거점 중심으로 가는 비스듬한 선은 벽 끝을 비켜 가지만, 보조 표본점은 반경 안에 머물러 벽에 가린다.
+        [Test]
+        public void Step_WideGateWhosePartInRadiusIsBehindWall_IsNotHit()
+        {
+            var gate = new Gate(Team.Player, 5000);
+            var gateObject = CreateObject("Gate", Impact + new Vector3(1.25f, 1.5f, 5f));
+            gateObject.transform.localScale = new Vector3(0.5f, 3f, 10.5f);
+            gateObject.AddComponent<BoxCollider>();
+            gateObject.AddComponent<GateLink>().Bind(gate);
+            CreateWall(Impact + new Vector3(0.7f, 1.5f, -0.25f), new Vector3(0.2f, 4f, 3.5f));
+            Physics.SyncTransforms();
+            var sightOrigin = Impact + Vector3.up * 0.25f;
+            Assert.That(LineOfSight.IsClear(sightOrigin, gateObject.GetComponent<Collider>().bounds.center,
+                LineOfSight.Layers), Is.True);
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(gate.CurrentDurability, Is.EqualTo(gate.MaxDurability));
+        }
+
         // 비볼록 MeshCollider 상자가 비스듬한 벽 뒤에 있고, 폭발 지점이 상자의 경계 상자 안에 들어 있다.
         // 경계 상자의 가장 가까운 점은 원점 자신이라 그것으로는 보지 않고 중심을 본다.
         [Test]

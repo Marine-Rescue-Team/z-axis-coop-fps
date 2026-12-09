@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.AI;
 using Object = UnityEngine.Object;
 
 namespace Game.Enemies.Tests
@@ -11,10 +12,24 @@ namespace Game.Enemies.Tests
         private static readonly Vector3 FarAway = new Vector3(100000f, 0f, 100000f);
 
         private readonly List<GameObject> created = new List<GameObject>();
+        private NavMeshData navMeshData;
+        private NavMeshDataInstance navMesh;
 
         [TearDown]
         public void TearDown()
         {
+            if (navMesh.valid)
+            {
+                NavMesh.RemoveNavMeshData(navMesh);
+            }
+
+            navMesh = default;
+            if (navMeshData != null)
+            {
+                Object.DestroyImmediate(navMeshData);
+                navMeshData = null;
+            }
+
             foreach (var gameObject in created)
             {
                 if (gameObject != null)
@@ -276,17 +291,62 @@ namespace Game.Enemies.Tests
             Assert.That(count, Is.Zero);
         }
 
+        // NavMesh가 아예 없으면 길이 없다고 단정하지 않는다(곧장 간다).
         [Test]
-        public void Steer_WithoutPath_ReportsUnreachable_UntilResetPath()
+        public void Steer_WithoutNavMesh_IsNotUnreachableAndGoesStraight()
         {
             var navigator = CreateNavigator();
             Assert.That(navigator.IsDestinationUnreachable, Is.False);
 
-            navigator.Steer(FarAway, FarAway + Vector3.forward * 10f, 0.1f);
+            var direction = navigator.Steer(FarAway, FarAway + Vector3.forward * 10f, 0.1f);
+
+            Assert.That(direction, Is.EqualTo(Vector3.forward));
+            Assert.That(navigator.IsDestinationUnreachable, Is.False);
+        }
+
+        [Test]
+        public void Steer_OnNavMeshTowardOffMeshDestination_IsUnreachable_UntilResetPath()
+        {
+            BuildNavMeshIsland(FarAway + Vector3.down * 0.5f, new Vector3(6f, 1f, 6f));
+            var navigator = CreateNavigator();
+
+            navigator.Steer(FarAway, FarAway + Vector3.forward * 20f, 0.1f);
             Assert.That(navigator.IsDestinationUnreachable, Is.True);
 
             navigator.ResetPath();
             Assert.That(navigator.IsDestinationUnreachable, Is.False);
+        }
+
+        // 키다리 자신이 NavMesh 밖이면 목적지 쪽 사정을 모르므로 예전처럼 곧장 가게 둔다.
+        [Test]
+        public void Steer_FromOffNavMesh_IsNotUnreachable()
+        {
+            BuildNavMeshIsland(FarAway + Vector3.down * 0.5f, new Vector3(6f, 1f, 6f));
+            var navigator = CreateNavigator();
+            var start = FarAway + Vector3.back * 20f;
+
+            var direction = navigator.Steer(start, FarAway, 0.1f);
+
+            Assert.That(direction, Is.EqualTo(Vector3.forward));
+            Assert.That(navigator.IsDestinationUnreachable, Is.False);
+        }
+
+        private void BuildNavMeshIsland(Vector3 center, Vector3 size)
+        {
+            var sources = new List<NavMeshBuildSource>
+            {
+                new NavMeshBuildSource
+                {
+                    shape = NavMeshBuildSourceShape.Box,
+                    size = size,
+                    transform = Matrix4x4.TRS(center, Quaternion.identity, Vector3.one),
+                    area = 0,
+                },
+            };
+            navMeshData = NavMeshBuilder.BuildNavMeshData(NavMesh.GetSettingsByID(0), sources,
+                new Bounds(center, size + new Vector3(2f, 4f, 2f)), Vector3.zero, Quaternion.identity);
+            Assert.That(navMeshData, Is.Not.Null);
+            navMesh = NavMesh.AddNavMeshData(navMeshData);
         }
 
         private EnemyNavigator CreateNavigator()
