@@ -1,0 +1,26 @@
+{
+    "name": "Game.Maps.Editor",
+    "rootNamespace": "Game.Maps.Editor",
+    "references": [
+        "Game.Core",
+        "Game.Data",
+        "Game.Runtime",
+        "Game.MatchFlow",
+        "Game.MatchScene",
+        "Game.Pooling",
+        "Game.Waves",
+        "Game.Enemies",
+        "Unity.AI.Navigation"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
