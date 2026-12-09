@@ -18,7 +18,7 @@ namespace Game.Hud
         /// <summary>거점 체력. 판이 없으면 보이지 않는다.</summary>
         public HudBar Base { get; }
 
-        /// <summary>웨이브 진행. 웨이브 진행(WaveRunner)이 없으면 보이지 않는다.</summary>
+        /// <summary>웨이브 진행. 웨이브 진행(WaveRunner)이 없거나 웨이브가 0개인 라운드면 보이지 않는다.</summary>
         public HudWave Wave { get; }
 
         private HudReadout(HudBar player, bool playerDowned, HudBar baseBar, HudWave wave)
@@ -41,7 +41,8 @@ namespace Game.Hud
             var gate = match?.Base;
             var baseBar = gate != null ? new HudBar(gate.CurrentDurability, gate.MaxDurability) : default;
 
-            var wave = waves != null ? new HudWave(waves.CurrentWave, waves.WaveCount, waves.Cycle) : default;
+            // 웨이브가 없는 라운드는 보여줄 진행이 없다.
+            var wave = waves != null && waves.WaveCount > 0 ? new HudWave(waves.CurrentWave, waves.WaveCount, waves.Cycle) : default;
             return new HudReadout(playerBar, downed, baseBar, wave);
         }
 

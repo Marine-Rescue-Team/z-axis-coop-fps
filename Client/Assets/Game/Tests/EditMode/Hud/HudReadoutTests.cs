@@ -147,6 +147,17 @@ namespace Game.Hud.Tests
         }
 
         [Test]
+        public void From_RoundWithoutWaves_HidesWave()
+        {
+            var runner = new WaveRunner(new RoundWaveDefinition(10f, 1, Array.Empty<WaveDefinition>()));
+
+            var readout = HudReadout.From(null, null, runner);
+
+            Assert.That(runner.WaveCount, Is.Zero);
+            Assert.That(readout.Wave.Visible, Is.False);
+        }
+
+        [Test]
         public void From_BeforeFirstWave_ShowsReady()
         {
             var runner = new WaveRunner(new RoundWaveDefinition(10f, 1, new[] { Wave(1f), Wave(2f), Wave(3f) }));

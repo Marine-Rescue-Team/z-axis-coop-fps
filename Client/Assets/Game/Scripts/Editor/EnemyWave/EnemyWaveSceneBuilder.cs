@@ -119,8 +119,7 @@ namespace Game.EnemyWave.Editor
                 new Vector3(13f, 3f, 1f), wallMaterial).transform.SetParent(level.transform, true);
             var entrances = BuildEntrances(enemyMaterial);
             ConnectScene(scene, emberPrefab, emberUnit, gate, gateObject.GetComponent<BoxCollider>(), surface,
-                entrances, round);
-            PrefabUtility.InstantiatePrefab(BuildHudPrefab(), scene);
+                entrances, round, BuildHudPrefab());
 
             AssetDatabase.SaveAssets();
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
@@ -276,7 +275,8 @@ namespace Game.EnemyWave.Editor
         }
 
         /// <summary>
-        /// 최소 HUD(#36) 프리팹. 참조는 비워 둔다. 씬에 놓이면 켜질 때 MatchRunner와 WaveSpawner를 스스로 찾는다.
+        /// 최소 HUD(#36) 프리팹. 프리팹의 참조는 비워 둔다(다른 씬에 놓아도 MatchRunner와 WaveSpawner를 스스로 찾는다).
+        /// 개발 씬의 인스턴스에는 ConnectScene이 직접 잇는다.
         /// </summary>
         private static GameObject BuildHudPrefab()
         {
@@ -381,7 +381,7 @@ namespace Game.EnemyWave.Editor
 
         private static void ConnectScene(Scene scene, GameObject emberPrefab, UnitDefinitionAsset emberUnit,
             GateLink gate, BoxCollider gateCollider, NavMeshSurface surface, Transform[] entrances,
-            RoundWavesAsset round)
+            RoundWavesAsset round, GameObject hudPrefab)
         {
             var matchObject = new GameObject("Match");
             var runner = matchObject.AddComponent<MatchRunner>();
@@ -438,6 +438,12 @@ namespace Game.EnemyWave.Editor
             bootData.FindProperty("pool").objectReferenceValue = pool;
             bootData.FindProperty("navMeshSurface").objectReferenceValue = surface;
             bootData.ApplyModifiedPropertiesWithoutUndo();
+
+            var hud = (GameObject)PrefabUtility.InstantiatePrefab(hudPrefab, scene);
+            var hudData = new SerializedObject(hud.GetComponent<MatchHud>());
+            hudData.FindProperty("matchRunner").objectReferenceValue = runner;
+            hudData.FindProperty("waveSpawner").objectReferenceValue = spawner;
+            hudData.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static GameObject PlacePrimitive(PrimitiveType type, string name, Vector3 position, Vector3 scale,

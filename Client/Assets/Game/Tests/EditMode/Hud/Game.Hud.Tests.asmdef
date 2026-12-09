@@ -3,6 +3,7 @@
     "rootNamespace": "Game.Hud.Tests",
     "references": [
         "Game.Core",
+        "Game.Data",
         "Game.MatchFlow",
         "Game.Waves",
         "Game.Hud",
