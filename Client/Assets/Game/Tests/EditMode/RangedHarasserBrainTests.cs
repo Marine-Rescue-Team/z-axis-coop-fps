@@ -228,20 +228,100 @@ namespace Game.Core.Tests
         }
 
         // 물러날 거리, 좌우로 움직일 거리, 다가갈 거리 모두 사거리 안이다.
-        [TestCase(5f)]
-        [TestCase(12f)]
-        [TestCase(15f)]
-        public void Tick_HiddenTarget_ApproachesWithoutThrowingEvenInRange(float distance)
+        // 가려진 지 HiddenApproachDelay(0.3초)가 되기 전에는 거리별 행동을 그대로 하고, 그 뒤로는 다가간다. 그동안 던지지 않는다.
+        [TestCase(5f, RangedHarasserState.Retreat)]
+        [TestCase(12f, RangedHarasserState.Strafe)]
+        [TestCase(15f, RangedHarasserState.Approach)]
+        public void Tick_HiddenTarget_ApproachesAfterDelayWithoutThrowingEvenInRange(float distance,
+            RangedHarasserState beforeDelay)
         {
             var throws = 0;
             brain.Thrown += (_, _, _) => throws++;
             var target = new Vector3(0f, 0f, distance);
 
-            var result = brain.Tick(0.25f, target, false);
+            Assert.AreEqual(beforeDelay, brain.Tick(0.25f, target, false).State);
+            var result = brain.Tick(0.125f, target, false);
 
             Assert.AreEqual((Vector3.UnitZ, RangedHarasserState.Approach), result);
             Assert.AreEqual(0, throws);
             Assert.IsTrue(attack.CanFire);
+        }
+
+        // 모퉁이에서 시야가 프레임마다 깜박여도 이동 상태가 바뀌지 않는다(가려짐이 유예만큼 이어지지 않는다).
+        [TestCase(5f, false)]
+        [TestCase(12f, false)]
+        [TestCase(5f, true)]
+        [TestCase(12f, true)]
+        public void Tick_VisibilityFlickersEveryFrame_StateChangesAtMostOnce(float distance, bool chasingFirst)
+        {
+            var target = new Vector3(0f, 0f, distance);
+            if (chasingFirst)
+            {
+                Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.5f, target, false).State);
+            }
+
+            var previous = brain.Tick(1f / 60f, target, true).State;
+            var changes = 0;
+            for (var frame = 0; frame < 120; frame++)
+            {
+                var state = brain.Tick(1f / 60f, target, frame % 2 == 1).State;
+                if (state != previous)
+                {
+                    changes++;
+                    previous = state;
+                }
+            }
+
+            Assert.LessOrEqual(changes, 1);
+        }
+
+        [Test]
+        public void Tick_RevealedAtCloseRangeWhileChasing_StrafesBeforeRetreating()
+        {
+            var close = new Vector3(0f, 0f, 5f);
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.5f, close, false).State);
+
+            // 모퉁이를 돌아 막 보였다. 곧바로 물러나지 않는다.
+            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.25f, close, true).State);
+            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.125f, close, true).State);
+            // 다시 보인 지 RevealedApproachHold(0.5초)가 지나면 거리별 행동(물러남)으로 돌아간다.
+            Assert.AreEqual(RangedHarasserState.Retreat, brain.Tick(0.25f, close, true).State);
+        }
+
+        [Test]
+        public void Tick_RevealedFarWhileChasing_KeepsApproachingThenStrafesInBand()
+        {
+            var far = new Vector3(0f, 0f, 15f);
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.5f, StrafeTarget, false).State);
+
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.25f, far, true).State);
+            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.25f, StrafeTarget, true).State);
+        }
+
+        [Test]
+        public void Tick_HideDuringChaseHold_ShortKeepsHoldLongRestartsApproach()
+        {
+            var close = new Vector3(0f, 0f, 5f);
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.5f, close, false).State);
+            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.25f, close, true).State);
+
+            // 유예보다 짧게 가려지면 그대로 좌우로 움직인다.
+            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.0625f, close, false).State);
+            // 가려짐이 0.3초를 넘기면 다시 다가가고, 다시 보이면 유예를 처음부터 센다.
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.25f, close, false).State);
+            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.25f, close, true).State);
+            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.125f, close, true).State);
+            Assert.AreEqual(RangedHarasserState.Retreat, brain.Tick(0.25f, close, true).State);
+        }
+
+        [Test]
+        public void Tick_LosingTarget_ClearsChase()
+        {
+            var close = new Vector3(0f, 0f, 5f);
+            brain.Tick(0.5f, close, false);
+            Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(0.1f, null, false));
+
+            Assert.AreEqual(RangedHarasserState.Retreat, brain.Tick(0.1f, close, true).State);
         }
 
         [Test]

@@ -5,6 +5,7 @@ using Game.Pooling;
 using Game.Runtime;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace Game.Enemies.Tests
 {
@@ -18,6 +19,8 @@ namespace Game.Enemies.Tests
         private RangedHarasserDriver driver;
         private GameObject projectilePrefab;
         private SpawnProbe spawner;
+        private NavMeshData navMeshData;
+        private NavMeshDataInstance navMesh;
 
         [SetUp]
         public void SetUp()
@@ -37,6 +40,18 @@ namespace Game.Enemies.Tests
         [TearDown]
         public void TearDown()
         {
+            if (navMesh.valid)
+            {
+                NavMesh.RemoveNavMeshData(navMesh);
+            }
+
+            navMesh = default;
+            if (navMeshData != null)
+            {
+                Object.DestroyImmediate(navMeshData);
+                navMeshData = null;
+            }
+
             foreach (var gameObject in created)
             {
                 if (gameObject == null)
@@ -135,34 +150,85 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
-        public void Step_WallBetweenPlayer_ApproachesWithoutThrowing_ThenThrowsWhenClear()
+        public void Step_WallBetweenPlayer_DoesNotThrowAndStopsWithoutPath_ThenThrowsWhenClear()
         {
             Initialize();
             BindEnemy();
             CreateUnit(Team.Player, Origin + Vector3.forward * 12f);
-            var wall = CreateObject("Wall");
-            wall.transform.position = Origin + Vector3.forward * 6f;
-            wall.transform.localScale = new Vector3(4f, 4f, 0.5f);
-            wall.AddComponent<BoxCollider>();
+            var wall = CreateWall(Origin + Vector3.forward * 6f, new Vector3(4f, 4f, 0.5f));
             Physics.SyncTransforms();
 
-            // 좌우로 움직일 거리지만 벽에 가려 보이지 않으니 던지지 않고 다가간다.
+            // 가려진 지 유예(0.3초) 전에는 거리별 행동(좌우 이동)을 하되 던지지 않는다.
             driver.Step(0.1f);
+            Assert.That(driver.LastIntent.Direction.Z, Is.Zero);
+            Assert.That(spawner.SpawnCount, Is.Zero);
 
-            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.UnitZ));
+            // 유예가 지나 다가가야 하지만 이 자리엔 NavMesh가 없어 갈 길이 없다. 벽을 밀지 않고 선다.
+            driver.Step(0.25f);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(driver.GetComponent<EnemyNavigator>().IsDestinationUnreachable, Is.True);
             Assert.That(spawner.SpawnCount, Is.Zero);
 
             Object.DestroyImmediate(wall);
             Physics.SyncTransforms();
             driver.Step(0.1f);
 
+            // 다시 보이면 곧바로 던지고, 유예 동안은 좌우로 움직인다.
             Assert.That(spawner.SpawnCount, Is.EqualTo(1));
             Assert.That(driver.LastIntent.Direction.Z, Is.Zero);
+            Assert.That(driver.LastIntent.Direction.X, Is.Not.Zero);
         }
 
-        // 키다리(빌더와 같은 높이 2.8m 몸)의 발 높이는 가리지만 손 높이(약 2.38m)는 가리지 않는 0.6m 벽이면 던지고,
-        // 손 높이까지 가리는 3m 벽이면 던지지 않는다.
+        [Test]
+        public void Step_HiddenCloserPlayer_DoesNotBlockThrowAtVisiblePlayer()
+        {
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + Vector3.forward * 5f);
+            CreateWall(Origin + Vector3.forward * 2.5f, new Vector3(4f, 4f, 0.5f));
+            CreateUnit(Team.Player, Origin + Vector3.right * 12f);
+            Physics.SyncTransforms();
+
+            driver.Step(0.1f);
+
+            // 오른쪽 12m의 보이는 플레이어에게 던지고 그 플레이어 기준으로 좌우(±Z)로 움직인다.
+            Assert.That(spawner.SpawnCount, Is.EqualTo(1));
+            Assert.That(driver.LastIntent.Direction.X, Is.Zero);
+            spawner.Projectile.Step(0.4f);
+            Assert.That(spawner.Projectile.transform.position.x, Is.EqualTo(Origin.x + 6f).Within(0.02f));
+        }
+
+        [Test]
+        public void Step_HiddenPlayerWithoutPath_StandsStill_ThenMovesWhenPathAppears()
+        {
+            // 키다리 쪽에만 NavMesh 섬이 있다(x ±3, z -2~14).
+            BuildNavMeshIsland(Origin + new Vector3(0f, -0.5f, 6f), new Vector3(6f, 1f, 16f));
+            Initialize();
+            BindEnemy();
+            var player = CreateUnit(Team.Player, Origin + new Vector3(10f, 0f, 6f));
+            CreateWall(Origin + new Vector3(5f, 0f, 3f), new Vector3(0.5f, 4f, 8f));
+            CreateWall(Origin + new Vector3(0f, 0f, 9f), new Vector3(4f, 4f, 0.5f));
+            Physics.SyncTransforms();
+
+            // 섬 밖의 가려진 플레이어에게는 길이 없다. 유예가 지나도 벽을 향해 걷지 않고 선다.
+            driver.Step(0.2f);
+            driver.Step(0.2f);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(spawner.SpawnCount, Is.Zero);
+
+            // 플레이어가 섬 위(여전히 벽 뒤)로 옮기면 길이 생겨 다시 다가간다.
+            player.Position = (Origin + new Vector3(0f, 0f, 12f)).ToNumerics();
+            driver.Step(0.1f);
+
+            Assert.That(driver.GetComponent<EnemyNavigator>().IsDestinationUnreachable, Is.False);
+            Assert.That(driver.LastIntent.Direction.Z, Is.GreaterThan(0.5f));
+            Assert.That(spawner.SpawnCount, Is.Zero);
+        }
+
+        // 키다리(빌더와 같은 높이 2.8m 몸)의 손 높이(약 2.38m)에서 본다. 0.6m 벽은 발 높이만 가리고,
+        // 0.9m 벽은 몸 중심(1.4m)에서 본 시야까지 가리지만 손 높이는 가리지 않는다. 3m 벽은 손 높이까지 가린다.
         [TestCase(0.6f, 1)]
+        [TestCase(0.9f, 1)]
         [TestCase(3f, 0)]
         public void Step_ThrowSightStartsAtHandHeight(float wallHeight, int throwCount)
         {
@@ -173,10 +239,7 @@ namespace Game.Enemies.Tests
             Initialize();
             BindEnemy();
             CreateUnit(Team.Player, Origin + Vector3.forward * 12f);
-            var wall = CreateObject("Wall");
-            wall.transform.position = Origin + new Vector3(0f, wallHeight * 0.5f, 6f);
-            wall.transform.localScale = new Vector3(4f, wallHeight, 0.5f);
-            wall.AddComponent<BoxCollider>();
+            CreateWall(Origin + new Vector3(0f, wallHeight * 0.5f, 6f), new Vector3(4f, wallHeight, 0.5f));
             Physics.SyncTransforms();
 
             driver.Step(0.1f);
@@ -482,6 +545,35 @@ namespace Game.Enemies.Tests
             blocker.AddComponent<CapsuleCollider>();
             blocker.AddComponent<UnitLink>().Bind(CreateUnit(Team.Enemy, position));
             return blocker;
+        }
+
+        // 피해 대상이 없는 맵 지형(벽).
+        private GameObject CreateWall(Vector3 position, Vector3 size)
+        {
+            var wall = CreateObject("Wall");
+            wall.transform.position = position;
+            wall.transform.localScale = size;
+            wall.AddComponent<BoxCollider>();
+            return wall;
+        }
+
+        // 위가 걸을 수 있는 상자 하나로 NavMesh를 굽는다. TearDown에서 뺀다.
+        private void BuildNavMeshIsland(Vector3 center, Vector3 size)
+        {
+            var sources = new List<NavMeshBuildSource>
+            {
+                new NavMeshBuildSource
+                {
+                    shape = NavMeshBuildSourceShape.Box,
+                    size = size,
+                    transform = Matrix4x4.TRS(center, Quaternion.identity, Vector3.one),
+                    area = 0,
+                },
+            };
+            navMeshData = NavMeshBuilder.BuildNavMeshData(NavMesh.GetSettingsByID(0), sources,
+                new Bounds(center, size + new Vector3(2f, 4f, 2f)), Vector3.zero, Quaternion.identity);
+            Assert.That(navMeshData, Is.Not.Null);
+            navMesh = NavMesh.AddNavMeshData(navMeshData);
         }
 
         private GameObject CreateObject(string name)

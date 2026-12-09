@@ -457,6 +457,146 @@ namespace Game.Enemies.Tests
             Assert.That(link.GetComponent<Knockback>(), Is.Not.Null);
         }
 
+        // 거점 앞면에 붙은 두께 3cm 벽. 끝점을 거점 표면까지 그대로 보므로 얇은 벽도 놓치지 않는다.
+        [Test]
+        public void Step_ThinWallFlushAgainstGate_BlocksBlast()
+        {
+            var gate = CreateGate(Impact + Vector3.right * 1.5f);
+            CreateWall(Impact + Vector3.right * 0.985f, new Vector3(0.03f, 4f, 4f));
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(gate.CurrentDurability, Is.EqualTo(gate.MaxDurability));
+        }
+
+        // 거점이 벽의 개구부(z 0.5~2.5) 안으로 들어가 있다. 비스듬한 폭발에서 거점의 가장 가까운 점은 문틀에 가리지만
+        // 콜라이더 중심은 개구부로 보이므로 맞는다.
+        [Test]
+        public void Step_GateRecessedInOpening_ObliqueBlastStillHitsThroughOpening()
+        {
+            var gate = new Gate(Team.Player, 5000);
+            var gateObject = CreateObject("Gate", Impact + new Vector3(1.3f, 1.5f, 1.5f));
+            gateObject.transform.localScale = new Vector3(0.3f, 3f, 2f);
+            gateObject.AddComponent<BoxCollider>();
+            gateObject.AddComponent<GateLink>().Bind(gate);
+            CreateWall(Impact + new Vector3(1.15f, 1.5f, -1f), new Vector3(0.3f, 4f, 3f));
+            CreateWall(Impact + new Vector3(1.15f, 1.5f, 4f), new Vector3(0.3f, 4f, 3f));
+            Physics.SyncTransforms();
+            var sightOrigin = Impact + Vector3.up * 0.25f;
+            Assert.That(LineOfSight.IsClear(sightOrigin, gateObject.GetComponent<Collider>().ClosestPoint(sightOrigin),
+                LineOfSight.Layers), Is.False);
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(gate.CurrentDurability, Is.EqualTo(gate.MaxDurability - Damage));
+        }
+
+        // 비볼록 MeshCollider 상자가 비스듬한 벽 뒤에 있고, 폭발 지점이 상자의 경계 상자 안에 들어 있다.
+        // 경계 상자의 가장 가까운 점은 원점 자신이라 그것으로는 보지 않고 중심을 본다.
+        [Test]
+        public void Step_NonConvexMeshCrateBehindWall_IsNotHitWhenBlastIsInsideItsBounds()
+        {
+            var primitive = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var cubeMesh = primitive.GetComponent<MeshFilter>().sharedMesh;
+            Object.DestroyImmediate(primitive);
+            var rotation = Quaternion.Euler(0f, 45f, 0f);
+            var crate = CreateObject("Crate", Impact + new Vector3(1.2f, 0f, 1.2f));
+            crate.transform.SetPositionAndRotation(crate.transform.position, rotation);
+            crate.transform.localScale = new Vector3(4f, 2f, 0.2f);
+            var meshCollider = crate.AddComponent<MeshCollider>();
+            meshCollider.convex = false;
+            meshCollider.sharedMesh = cubeMesh;
+            var crateLink = crate.AddComponent<DestructibleLink>();
+            crateLink.ResetNew();
+            CreateWall(Impact + new Vector3(0.707f, 0f, 0.707f), new Vector3(4f, 4f, 0.2f)).transform.rotation = rotation;
+            Physics.SyncTransforms();
+            Assert.That(meshCollider.bounds.Contains(Impact + Vector3.up * 0.25f), Is.True);
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(crateLink.Destructible.CurrentHealth, Is.EqualTo(crateLink.Destructible.MaxHealth));
+        }
+
+        // 폭발이 위층 바닥판 위에서 났다. 바닥판 아래(아래층)의 플레이어는 가려지고, 같은 층의 플레이어는 맞는다.
+        [Test]
+        public void Step_TargetBelowFloorSlab_IsBlocked()
+        {
+            CreateWall(Impact + Vector3.down * 0.15f, new Vector3(6f, 0.3f, 6f));
+            var below = CreateTarget(Team.Player, Impact + Vector3.down * 1.6f, withMotor: true);
+            SetPlayerBody(below);
+            var sameFloor = CreateTarget(Team.Player, Impact + Vector3.right, withMotor: true);
+            SetPlayerBody(sameFloor);
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(below.CurrentHealth, Is.EqualTo(below.MaxHealth));
+            Assert.That(sameFloor.CurrentHealth, Is.EqualTo(sameFloor.MaxHealth - Damage));
+        }
+
+        // 폭발 지점 바로 위 0.1m에 바닥판의 아랫면이 있다. 시야 원점을 0.25m 올리면 바닥판 안에 들어가 그 바닥판을 못 보므로,
+        // 바닥판 앞까지만 올려 위층 플레이어를 가린다. 같은 층(바닥판 아래)의 플레이어는 맞는다.
+        [Test]
+        public void Step_SlabJustAboveBlastPoint_StillBlocksTargetAbove()
+        {
+            CreateWall(Impact + Vector3.up * 0.25f, new Vector3(6f, 0.3f, 6f));
+            var above = CreateTarget(Team.Player, Impact + Vector3.up * 0.4f, withMotor: true);
+            SetPlayerBody(above);
+            var sameFloor = CreateTarget(Team.Player, Impact + Vector3.right, withMotor: true);
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(above.CurrentHealth, Is.EqualTo(above.MaxHealth));
+            Assert.That(sameFloor.CurrentHealth, Is.EqualTo(sameFloor.MaxHealth - Damage));
+        }
+
+        // 바닥 위에서 터지고 폭발 지점 가까이 0.3m 턱이 있다. 시야 원점을 GroundLift(0.25m)만큼 띄우므로 턱 너머 플레이어의
+        // 몸 중심이 보인다(띄우지 않으면 턱에 가린다).
+        [Test]
+        public void Step_OnFloorWithLowCurbNearBlast_LiftedSightStillHitsPlayer()
+        {
+            CreateWall(Impact + Vector3.down * 0.5f, new Vector3(8f, 1f, 8f));
+            CreateWall(Impact + new Vector3(0.4f, 0.15f, 0f), new Vector3(0.1f, 0.3f, 4f));
+            var player = CreateTarget(Team.Player, Impact + Vector3.right * 1.5f, withMotor: true);
+            SetPlayerBody(player);
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth - Damage));
+        }
+
+        // 콜라이더가 둘인 거점. 한쪽은 벽 뒤, 다른 쪽은 보인다. 하나라도 보이면 한 번 맞는다.
+        [Test]
+        public void Step_TargetWithManyColliders_HitOnceWhenAnyColliderVisible()
+        {
+            var gate = new Gate(Team.Player, 5000);
+            var gateObject = CreateObject("Gate", Impact);
+            gateObject.AddComponent<GateLink>().Bind(gate);
+            foreach (var offset in new[] { Vector3.right * 1.5f, Vector3.left * 1.5f })
+            {
+                var part = CreateObject("Gate Part", Impact + offset);
+                part.transform.SetParent(gateObject.transform, true);
+                part.AddComponent<BoxCollider>();
+            }
+
+            CreateWall(Impact + Vector3.right * 0.9f, new Vector3(0.2f, 4f, 6f));
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(gate.CurrentDurability, Is.EqualTo(gate.MaxDurability - Damage));
+        }
+
         [TestCase(1)]
         [TestCase(20)]
         public void Step_IgnoresTriggerColliders_AndHitsEveryTargetWhenOverlapBufferGrows(int targetCount)
@@ -546,11 +686,21 @@ namespace Game.Enemies.Tests
         }
 
         // 피해 대상이 없는 맵 지형(벽).
-        private void CreateWall(Vector3 position, Vector3 size)
+        private GameObject CreateWall(Vector3 position, Vector3 size)
         {
             var wall = CreateObject("Wall", position);
             wall.transform.localScale = size;
             wall.AddComponent<BoxCollider>();
+            return wall;
+        }
+
+        // 플레이어처럼 발이 원점이고 몸 중심이 0.9m 위인 컨트롤러를 둔다(withMotor로 만든 대상만).
+        private static void SetPlayerBody(Unit unit)
+        {
+            Assert.That(UnitLink.TryFind(unit, out var link), Is.True);
+            var controller = link.GetComponent<CharacterController>();
+            controller.height = 1.8f;
+            controller.center = new Vector3(0f, 0.9f, 0f);
         }
 
         private DestructibleLink CreateCrate(Vector3 position)

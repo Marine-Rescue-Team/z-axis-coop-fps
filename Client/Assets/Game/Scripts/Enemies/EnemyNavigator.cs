@@ -34,12 +34,21 @@ namespace Game.Enemies
         private bool hasRequested;
         private float repathRemaining;
         private Vector3 requestedDestination;
+        private bool pathPartial;
 
         /// <summary>지금 따라가는 NavMesh 길이 있는지. 없으면 Steer는 곧장 목적지로 향한다.</summary>
         public bool HasPath => cornerCount >= 2;
 
         /// <summary>지금 길에서 다음에 향할 모퉁이의 번호. 길을 새로 구하면 1이고, 모퉁이를 지날 때만 커진다.</summary>
         public int NextCornerIndex => nextCorner;
+
+        /// <summary>
+        /// 마지막 Steer 기준으로 더 갈 길이 없는지. 길을 못 구했거나(NavMesh가 없거나 목적지 근처에 NavMesh가 없음),
+        /// 끝까지 못 가는 길(PathPartial)의 마지막 모퉁이까지 왔으면 true. 이때 Steer는 목적지로 곧장 향하므로
+        /// 그 방향이 벽을 향할 수 있다. 다음 재계산(간격, 목적지 이동, ResetPath)에서 길이 생기면 false로 돌아간다.
+        /// Steer를 부르기 전이나 ResetPath 뒤에는 false.
+        /// </summary>
+        public bool IsDestinationUnreachable { get; private set; }
 
         /// <summary>
         /// 이번 스텝에 갈 수평 방향(길이 1, 또는 이미 목적지 위면 0)을 돌려준다. 매 스텝 부른다.
@@ -65,6 +74,7 @@ namespace Game.Enemies
                 // 매번 같은 프레임에 길을 다시 구하지 않게 한다.
                 var firstRequest = !hasRequested;
                 cornerCount = CalculatePath(position, destination, navMeshSampleDistance, path, corners);
+                pathPartial = cornerCount > 0 && path.status == NavMeshPathStatus.PathPartial;
                 nextCorner = 1;
                 hasRequested = true;
                 requestedDestination = destination;
@@ -74,15 +84,19 @@ namespace Game.Enemies
             if (TryPickNextCorner(corners, cornerCount, position, cornerReachDistance, ref nextCorner,
                     out var corner))
             {
+                IsDestinationUnreachable = false;
                 return HorizontalDirection(position, corner);
             }
 
+            IsDestinationUnreachable = cornerCount == 0 || pathPartial;
             return HorizontalDirection(position, destination);
         }
 
         /// <summary>따라가던 길을 버린다. 다음 Steer에서 바로 다시 구한다. 풀에서 꺼낼 때 부른다.</summary>
         public void ResetPath()
         {
+            IsDestinationUnreachable = false;
+            pathPartial = false;
             cornerCount = 0;
             nextCorner = 1;
             hasRequested = false;

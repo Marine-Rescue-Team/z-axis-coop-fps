@@ -14,9 +14,6 @@ namespace Game.Enemies
     [DisallowMultipleComponent]
     public sealed class EnemyProjectile : MonoBehaviour, IPoolable
     {
-        // 폭발 시야 검사의 끝점을 폭발 쪽으로 당기는 거리, m.
-        private const float SightEndSlack = 0.05f;
-
         [Tooltip("비행 거리 1m당 포물선의 꼭대기에 더할 높이(m).")]
         [SerializeField, Min(0f)] private float arcHeightPerMeter = 0.2f;
 
@@ -221,7 +218,9 @@ namespace Game.Enemies
             }
 
             // 폭발 지점은 바닥 위라 그대로 쏘면 바닥 면에 막힐 수 있어 조금 띄운 곳에서 본다.
-            var sightOrigin = destination + Vector3.up * LineOfSight.GroundLift;
+            // 띄우는 길에 층판이나 벽이 있으면 그 앞까지만 띄운다(벽 안에서 쏜 레이는 그 벽을 못 본다).
+            var sightOrigin = LineOfSight.ClearPointToward(destination, destination + Vector3.up * LineOfSight.GroundLift,
+                LineOfSight.Layers);
             targets.Clear();
             for (var i = 0; i < count; i++)
             {
@@ -239,23 +238,30 @@ namespace Game.Enemies
         }
 
         /// <summary>
-        /// 폭발 지점에서 대상이 벽에 가리지 않는지. 유닛은 몸 중심을, 거점·상자처럼 큰 것은 그 콜라이더에서 폭발 지점에 가장 가까운 점을 본다.
-        /// 끝점은 대상 표면이나 바닥에 닿아 있을 수 있어(몸 중심이 없는 유닛은 발) 폭발 쪽으로 조금 당겨, 맞닿은 벽·바닥 면에 걸리지 않게 한다.
+        /// 폭발 지점에서 대상이 벽에 가리지 않는지. 유닛은 몸 중심(LineOfSight.BodyCenter)을 본다.
+        /// 거점·상자처럼 큰 것은 그 콜라이더에서 폭발 지점에 가장 가까운 점을 표면까지 그대로 본다(대상 자신의 콜라이더는 벽이 아니다).
+        /// 그래서 대상 표면에 붙은 얇은 벽도 놓치지 않는다. 가장 가까운 점이 가려지면 콜라이더 경계 상자의 중심을 한 번 더 보고,
+        /// 둘 중 하나라도 보이면 맞는다. 거점이 벽의 개구부 안으로 들어가 있을 때 비스듬한 폭발이 문틀 모서리에만 걸려 빠지지 않게 하기 위해서다.
         /// </summary>
         private static bool IsInSight(Vector3 sightOrigin, IDamageable target, Collider collider)
         {
-            var end = target is Unit unit ? LineOfSight.BodyCenter(unit) : ClosestPoint(collider, sightOrigin);
-            end = Vector3.MoveTowards(end, sightOrigin, SightEndSlack);
-            return LineOfSight.IsClear(sightOrigin, end, Physics.AllLayers);
-        }
+            if (target is Unit unit)
+            {
+                return LineOfSight.IsClear(sightOrigin, LineOfSight.BodyCenter(unit), LineOfSight.Layers);
+            }
 
-        // ClosestPoint는 Box·Sphere·Capsule·볼록 Mesh만 받으므로 그 밖의 콜라이더는 경계 상자에서 고른다.
-        private static Vector3 ClosestPoint(Collider collider, Vector3 point)
-        {
-            return collider is BoxCollider || collider is SphereCollider || collider is CapsuleCollider
-                || (collider is MeshCollider mesh && mesh.convex)
-                ? collider.ClosestPoint(point)
-                : collider.bounds.ClosestPoint(point);
+            // ClosestPoint는 Box·Sphere·Capsule·볼록 Mesh만 받는다. 그 밖(비볼록 Mesh 등)은 경계 상자에서 고르는데,
+            // 원점이 경계 상자 안이면 원점 자신이 나와 실제 표면과 상관없이 길이 0 검사가 통과하므로 그때는 중심만 본다.
+            var exact = collider is BoxCollider || collider is SphereCollider || collider is CapsuleCollider
+                        || (collider is MeshCollider mesh && mesh.convex);
+            var nearest = exact ? collider.ClosestPoint(sightOrigin) : collider.bounds.ClosestPoint(sightOrigin);
+            if ((exact || nearest != sightOrigin) && LineOfSight.IsClear(sightOrigin, nearest, LineOfSight.Layers))
+            {
+                return true;
+            }
+
+            // 중심도 원점과 같으면 같은 점이라 보이는 것으로 본다.
+            return LineOfSight.IsClear(sightOrigin, collider.bounds.center, LineOfSight.Layers);
         }
 
         private void ReturnToPool()

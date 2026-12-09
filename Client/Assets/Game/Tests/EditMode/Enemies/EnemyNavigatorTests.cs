@@ -276,6 +276,19 @@ namespace Game.Enemies.Tests
             Assert.That(count, Is.Zero);
         }
 
+        [Test]
+        public void Steer_WithoutPath_ReportsUnreachable_UntilResetPath()
+        {
+            var navigator = CreateNavigator();
+            Assert.That(navigator.IsDestinationUnreachable, Is.False);
+
+            navigator.Steer(FarAway, FarAway + Vector3.forward * 10f, 0.1f);
+            Assert.That(navigator.IsDestinationUnreachable, Is.True);
+
+            navigator.ResetPath();
+            Assert.That(navigator.IsDestinationUnreachable, Is.False);
+        }
+
         private EnemyNavigator CreateNavigator()
         {
             var gameObject = new GameObject("Navigator");
