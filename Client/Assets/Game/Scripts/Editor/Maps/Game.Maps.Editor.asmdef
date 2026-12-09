@@ -10,6 +10,7 @@
         "Game.Pooling",
         "Game.Waves",
         "Game.Enemies",
+        "Game.Hud",
         "Unity.AI.Navigation"
     ],
     "includePlatforms": [

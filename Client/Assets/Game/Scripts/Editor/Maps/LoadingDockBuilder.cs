@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Game.Core;
 using Game.Data;
 using Game.Enemies;
+using Game.Hud;
 using Game.MatchFlow;
 using Game.MatchScene;
 using Game.Pooling;
@@ -21,6 +23,7 @@ namespace Game.Maps.Editor
     /// <summary>
     /// 하역장(#54) 더미 맵 프리팹과 한 판을 할 수 있는 개발 씬을 만든다. 배치는 LoadingDockLayout. 여러 번 돌려도 같은 결과를 낸다.
     /// NavMesh는 굽지 않는다. 맵 프리팹의 LevelNavMeshBaker가 플레이를 시작할 때 굽는다(구운 데이터를 커밋하지 않기 위해).
+    /// 다시 빌드할 때 프리팹 안의 오브젝트는 이름으로 짝지어지므로, 모든 오브젝트 이름을 프리팹 전체에서 고유하게 짓는다.
     /// </summary>
     public static class LoadingDockBuilder
     {
@@ -58,10 +61,11 @@ namespace Game.Maps.Editor
         // 바깥 바닥판은 입구 밖 공간까지 덮는다.
         private const float GroundThickness = 1f;
 
-        private const float SpawnSpread = 2.5f;
-
         // 거점 표시는 문 앞면에서 조금 앞.
         private const float GateFeedbackForward = 1.1f;
+
+        // 트리 잎(더미): 겹친 원기둥 세 단. 아래에서 위로 지름 비율과 높이(m).
+        private static readonly (float DiameterRatio, float Height)[] TreeTiers = { (1f, 1.6f), (0.72f, 1.4f), (0.42f, 1.2f) };
 
         [MenuItem("Game/Dev/Build Loading Dock Scene")]
         public static void Build()
@@ -98,10 +102,16 @@ namespace Game.Maps.Editor
             light.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
 
             var map = (GameObject)PrefabUtility.InstantiatePrefab(mapPrefab, scene);
-            ConnectScene(scene, map, emberPrefab, emberUnit, round);
-            PrefabUtility.InstantiatePrefab(hudPrefab, scene);
+            var hud = (GameObject)PrefabUtility.InstantiatePrefab(hudPrefab, scene);
+            ConnectScene(scene, map, hud, emberPrefab, emberUnit, round);
 
-            AssetDatabase.SaveAssets();
+            // 이 빌더가 만든 에셋만 저장한다(프리팹은 SaveAsPrefabAsset이 이미 저장했다).
+            foreach (var material in materials.All)
+            {
+                AssetDatabase.SaveAssetIfDirty(material);
+            }
+
+            AssetDatabase.SaveAssetIfDirty(round);
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
             {
                 throw new InvalidOperationException($"개발 씬을 저장하지 못했다. {ScenePath}");
@@ -122,6 +132,15 @@ namespace Game.Maps.Editor
             public readonly Material Gate = WriteMaterial("LoadingDock_Gate", new Color(0.91f, 0.83f, 0.45f));
             public readonly Material Conveyor = WriteMaterial("LoadingDock_Conveyor", new Color(0.42f, 0.42f, 0.42f));
             public readonly Material Gantry = WriteMaterial("LoadingDock_Gantry", new Color(0.75f, 0.47f, 0.23f));
+            public readonly Material Icicle = WriteMaterial("LoadingDock_Icicle", new Color(0.55f, 0.84f, 0.93f));
+            public readonly Material TreeTrunk = WriteMaterial("LoadingDock_TreeTrunk", new Color(0.52f, 0.3f, 0.18f));
+            public readonly Material TreeFoliage = WriteMaterial("LoadingDock_TreeFoliage", new Color(0.19f, 0.41f, 0.3f));
+
+            public IEnumerable<Material> All => new[]
+            {
+                Floor2, Floor15, Floor1, Stairs, Railing, Wall, Ice, Entrance, Gate, Conveyor, Gantry, Icicle, TreeTrunk,
+                TreeFoliage,
+            };
         }
 
         private static GameObject BuildMapPrefab(MapMaterials materials, GameObject woodenCrate, GameObject giftCrate,
@@ -138,14 +157,19 @@ namespace Game.Maps.Editor
                 baker.FindProperty("surface").objectReferenceValue = surface;
                 baker.ApplyModifiedPropertiesWithoutUndo();
 
-                BuildFloors(Group(root, "Floors"), materials);
-                BuildStairs(Group(root, "Stairs"), materials);
-                BuildWalls(Group(root, "Walls"), materials);
-                BuildRailings(Group(root, "Railings"), materials);
-                BuildGantry(Group(root, "Rails"), materials);
-                BuildProps(root, materials, woodenCrate, giftCrate);
-                BuildGate(Group(root, "Gate"), materials, gateDamaged, gateDestroyed);
-                BuildEntrances(Group(root, "Entrances"), materials);
+                var rails = Group(root.transform, "Rails");
+                BuildFloors(Group(root.transform, "Floors"), materials);
+                BuildStairs(Group(root.transform, "Stairs"), materials);
+                BuildWalls(Group(root.transform, "Walls"), materials);
+                BuildRailings(Group(root.transform, "Railings"), materials);
+                BuildGantry(rails, materials);
+                BuildProps(materials, woodenCrate, giftCrate, Group(root.transform, "Crates"),
+                    Group(root.transform, "GiftBoxes"), Group(root.transform, "IcePillars"),
+                    Group(root.transform, "Conveyors"), rails);
+                BuildIcicleMarks(Group(root.transform, "Icicles"), materials);
+                BuildTree(Group(root.transform, "Tree"), materials);
+                BuildGate(Group(root.transform, "Gate"), materials, gateDamaged, gateDestroyed);
+                BuildEntrances(Group(root.transform, "Entrances"), materials);
 
                 var revive = new GameObject("RevivePoint").transform;
                 revive.SetParent(root.transform, false);
@@ -198,25 +222,27 @@ namespace Game.Maps.Editor
         {
             foreach (var ramp in LoadingDockLayout.Ramps)
             {
-                var group = Group(parent.gameObject, ramp.Name);
+                var group = Group(parent, ramp.Name);
                 if (ramp.Low > LoadingDockLayout.Floor1)
                 {
-                    PlaceBox(group, "Support", ramp.Area, LoadingDockLayout.Floor1, ramp.Low, materials.Stairs);
+                    PlaceBox(group, $"{ramp.Name} Support", ramp.Area, LoadingDockLayout.Floor1, ramp.Low,
+                        materials.Stairs);
                 }
 
                 PlaceRampCollider(group, ramp);
+
+                // 디딤판 i의 윗면은 그 칸의 낮은 쪽 끝(앞 모서리)의 경사면 높이다. 경사면이 디딤판 앞 모서리들을 이어
+                // 발이 디딤판에 묻히지 않는다. 마지막 칸은 윗면이 아래층 높이라 아래층 바닥이 대신한다.
                 var steps = Mathf.CeilToInt(ramp.Rise / StepRise);
-                for (var i = 0; i < steps; i++)
+                for (var i = 0; i < steps - 1; i++)
                 {
                     var from = ramp.Run * i / steps;
                     var to = ramp.Run * (i + 1) / steps;
                     var area = ramp.DescendsAlongX
                         ? new MapRect(ramp.Area.MinX + from, ramp.Area.MinY, ramp.Area.MinX + to, ramp.Area.MaxY)
                         : new MapRect(ramp.Area.MinX, ramp.Area.MinY + from, ramp.Area.MaxX, ramp.Area.MinY + to);
-
-                    // 디딤판 윗면이 경사면과 칸 가운데에서 만나게 한다.
-                    var top = ramp.High - ramp.Rise * (i + 0.5f) / steps;
-                    var step = PlaceBox(group, $"Step {i}", area, ramp.Low, top, materials.Stairs);
+                    var top = ramp.High - ramp.Rise * (i + 1) / steps;
+                    var step = PlaceBox(group, $"{ramp.Name} Step {i:00}", area, ramp.Low, top, materials.Stairs);
                     Object.DestroyImmediate(step.GetComponent<Collider>());
                 }
             }
@@ -246,7 +272,7 @@ namespace Game.Maps.Editor
                 size = new Vector3(ramp.Width, thickness, length);
             }
 
-            var collider = new GameObject("Ramp Collider");
+            var collider = new GameObject($"{ramp.Name} Ramp Collider");
             collider.transform.SetParent(parent, false);
             collider.transform.localPosition = top - rotation * Vector3.up * (thickness * 0.5f);
             collider.transform.localRotation = rotation;
@@ -299,14 +325,9 @@ namespace Game.Maps.Editor
             }
         }
 
-        private static void BuildProps(GameObject root, MapMaterials materials, GameObject woodenCrate,
-            GameObject giftCrate)
+        private static void BuildProps(MapMaterials materials, GameObject woodenCrate, GameObject giftCrate,
+            Transform crates, Transform giftBoxes, Transform icePillars, Transform conveyors, Transform rails)
         {
-            var crates = Group(root, "Crates");
-            var giftBoxes = Group(root, "GiftBoxes");
-            var icePillars = Group(root, "IcePillars");
-            var conveyors = Group(root, "Conveyors");
-            var rails = root.transform.Find("Rails");
             foreach (var prop in LoadingDockLayout.Props)
             {
                 var floor = LoadingDockLayout.FloorAt(prop.Area.CenterX, prop.Area.CenterY);
@@ -319,7 +340,8 @@ namespace Game.Maps.Editor
                         PlaceCrate(giftBoxes, giftCrate, GiftCrateSize, prop, floor);
                         break;
                     case PropKind.IcePillar:
-                        PlaceIcePillar(icePillars, prop, floor, materials.Ice);
+                        PlaceCylinder(icePillars, prop.Name, prop.Area.CenterX, prop.Area.CenterY, prop.Area.SizeX,
+                            floor, floor + prop.Height, materials.Ice, true);
                         break;
                     case PropKind.GantryPillar:
                         PlaceBox(rails, prop.Name, prop.Area, floor, floor + prop.Height, materials.Gantry);
@@ -330,6 +352,36 @@ namespace Game.Maps.Editor
                     default:
                         throw new ArgumentOutOfRangeException(nameof(prop), prop.Kind, prop.Name);
                 }
+            }
+        }
+
+        /// <summary>고드름 기믹 자리의 더미 표시. 레일 보 아래에 매단 상자이고 콜라이더가 없다.</summary>
+        private static void BuildIcicleMarks(Transform parent, MapMaterials materials)
+        {
+            var top = LoadingDockLayout.GantryTop - LoadingDockLayout.GantryBeamThickness;
+            for (var i = 0; i < LoadingDockLayout.IcicleMarks.Length; i++)
+            {
+                var mark = PlaceBox(parent, $"Icicle Mark {i + 1}", LoadingDockLayout.IcicleMarks[i],
+                    top - LoadingDockLayout.IcicleMarkHeight, top, materials.Icicle);
+                Object.DestroyImmediate(mark.GetComponent<Collider>());
+            }
+        }
+
+        /// <summary>왼쪽 위 트리 더미. 줄기만 콜라이더가 있고, 잎은 겹친 원기둥이다.</summary>
+        private static void BuildTree(Transform parent, MapMaterials materials)
+        {
+            var area = LoadingDockLayout.TreeFoliage;
+            var floor = LoadingDockLayout.FloorAt(area.CenterX, area.CenterY);
+            var bottom = floor + LoadingDockLayout.TreeTrunkHeight;
+            PlaceCylinder(parent, "Tree Trunk", area.CenterX, area.CenterY, LoadingDockLayout.TreeTrunkDiameter, floor,
+                bottom, materials.TreeTrunk, true);
+            var diameter = Mathf.Min(area.SizeX, area.SizeY);
+            for (var i = 0; i < TreeTiers.Length; i++)
+            {
+                var (ratio, height) = TreeTiers[i];
+                PlaceCylinder(parent, $"Tree Foliage {i + 1}", area.CenterX, area.CenterY, diameter * ratio, bottom,
+                    bottom + height, materials.TreeFoliage, false);
+                bottom += height;
             }
         }
 
@@ -344,18 +396,27 @@ namespace Game.Maps.Editor
             crate.transform.localScale = new Vector3(prop.Area.SizeX, prop.Height, prop.Area.SizeY) / prefabSize;
         }
 
-        private static void PlaceIcePillar(Transform parent, Prop prop, float floor, Material material)
+        /// <summary>
+        /// 평면도 점 (x, y)에 bottom~top 높이의 원기둥을 세운다. 기본 원기둥은 지름 1, 높이 2다.
+        /// 콜라이더를 남길 때는 캡슐 대신 볼록 메시 콜라이더(둥근 끝 없음)로 바꾼다.
+        /// </summary>
+        private static void PlaceCylinder(Transform parent, string name, float x, float y, float diameter, float bottom,
+            float top, Material material, bool collides)
         {
-            // 기본 원기둥은 지름 1, 높이 2다. 콜라이더는 캡슐이라 둥근 끝 대신 원기둥 메시 콜라이더로 바꾼다.
-            var pillar = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            pillar.name = prop.Name;
-            Object.DestroyImmediate(pillar.GetComponent<Collider>());
-            pillar.AddComponent<MeshCollider>().sharedMesh = pillar.GetComponent<MeshFilter>().sharedMesh;
-            pillar.GetComponent<Renderer>().sharedMaterial = material;
-            pillar.transform.SetParent(parent, false);
-            pillar.transform.localPosition = LoadingDockLayout.ToUnity(prop.Area.CenterX, prop.Area.CenterY,
-                floor + prop.Height * 0.5f);
-            pillar.transform.localScale = new Vector3(prop.Area.SizeX, prop.Height * 0.5f, prop.Area.SizeY);
+            var cylinder = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            cylinder.name = name;
+            Object.DestroyImmediate(cylinder.GetComponent<Collider>());
+            if (collides)
+            {
+                var collider = cylinder.AddComponent<MeshCollider>();
+                collider.sharedMesh = cylinder.GetComponent<MeshFilter>().sharedMesh;
+                collider.convex = true;
+            }
+
+            cylinder.GetComponent<Renderer>().sharedMaterial = material;
+            cylinder.transform.SetParent(parent, false);
+            cylinder.transform.localPosition = LoadingDockLayout.ToUnity(x, y, (bottom + top) * 0.5f);
+            cylinder.transform.localScale = new Vector3(diameter, (top - bottom) * 0.5f, diameter);
         }
 
         /// <summary>
@@ -394,8 +455,8 @@ namespace Game.Maps.Editor
 
                 var markArea = new MapRect(entrance.Area.MinX, entrance.MinY,
                     LoadingDockLayout.Width + LoadingDockLayout.EntranceAlcoveDepth, entrance.MaxY);
-                var mark = PlaceBox(parent, "Marker", markArea, entrance.Floor, entrance.Floor + 0.02f,
-                    materials.Entrance);
+                var mark = PlaceBox(parent, $"Entrance {entrance.Number} Marker", markArea, entrance.Floor,
+                    entrance.Floor + 0.02f, materials.Entrance);
                 Object.DestroyImmediate(mark.GetComponent<Collider>());
                 mark.transform.SetParent(point, true);
             }
@@ -456,8 +517,11 @@ namespace Game.Maps.Editor
             entry.FindPropertyRelative("startDelay").floatValue = delay;
         }
 
-        /// <summary>Match 씬과 같은 구성으로 판·웨이브·적·풀·재시작 키를 잇는다. 플레이어는 부활 구역 가운데(2F)에서 시작한다.</summary>
-        private static void ConnectScene(Scene scene, GameObject map, GameObject emberPrefab,
+        /// <summary>
+        /// Match 씬과 같은 구성으로 판·웨이브·적·풀·재시작 키를 잇는다. HUD는 EnemyWave 개발 씬처럼 직접 잇는다.
+        /// 플레이어는 부활 구역 가운데(2F)에서 시작한다.
+        /// </summary>
+        private static void ConnectScene(Scene scene, GameObject map, GameObject hud, GameObject emberPrefab,
             UnitDefinitionAsset emberUnit, RoundWavesAsset round)
         {
             var gate = map.GetComponentInChildren<GateLink>();
@@ -504,7 +568,7 @@ namespace Game.Maps.Editor
             spawnerData.FindProperty("runner").objectReferenceValue = runner;
             spawnerData.FindProperty("round").objectReferenceValue = round;
             spawnerData.FindProperty("pool").objectReferenceValue = pool;
-            spawnerData.FindProperty("spawnSpread").floatValue = SpawnSpread;
+            spawnerData.FindProperty("spawnSpread").floatValue = LoadingDockLayout.EntranceSpawnSpread;
             spawnerData.FindProperty("repeatRound").boolValue = true;
             var entranceArray = spawnerData.FindProperty("entrances");
             entranceArray.arraySize = entrances.Length;
@@ -526,6 +590,11 @@ namespace Game.Maps.Editor
             initializerData.FindProperty("context").objectReferenceValue = context;
             initializerData.FindProperty("pool").objectReferenceValue = pool;
             initializerData.ApplyModifiedPropertiesWithoutUndo();
+
+            var hudData = new SerializedObject(hud.GetComponent<MatchHud>());
+            hudData.FindProperty("matchRunner").objectReferenceValue = runner;
+            hudData.FindProperty("waveSpawner").objectReferenceValue = spawner;
+            hudData.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static Transform FindRequired(Transform root, string path)
@@ -534,16 +603,11 @@ namespace Game.Maps.Editor
             return found != null ? found : throw new InvalidOperationException($"맵 프리팹에 {path}가 없다.");
         }
 
-        private static Transform Group(GameObject root, string name)
-        {
-            var group = new GameObject(name).transform;
-            group.SetParent(root.transform, false);
-            return group;
-        }
-
         private static Transform Group(Transform parent, string name)
         {
-            return Group(parent.gameObject, name);
+            var group = new GameObject(name).transform;
+            group.SetParent(parent, false);
+            return group;
         }
 
         /// <summary>평면도 사각형 위에 bottom~top 높이의 상자를 놓는다(콜라이더 포함).</summary>

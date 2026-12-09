@@ -22,17 +22,24 @@ namespace Game.Maps.Tests
         private const float PositionTolerance = 1e-3f;
 
         private Scene scene;
+        private bool openedHere;
 
         [OneTimeSetUp]
         public void OpenScene()
         {
-            scene = EditorSceneManager.OpenScene(LoadingDockBuilder.ScenePath, OpenSceneMode.Additive);
+            // 이미 열어 둔 씬이면 그대로 쓰고 닫지 않는다(편집 중인 내용을 잃지 않게).
+            scene = SceneManager.GetSceneByPath(LoadingDockBuilder.ScenePath);
+            openedHere = !scene.isLoaded;
+            if (openedHere)
+            {
+                scene = EditorSceneManager.OpenScene(LoadingDockBuilder.ScenePath, OpenSceneMode.Additive);
+            }
         }
 
         [OneTimeTearDown]
         public void CloseScene()
         {
-            if (scene.IsValid())
+            if (openedHere && scene.IsValid())
             {
                 EditorSceneManager.CloseScene(scene, true);
             }
@@ -56,6 +63,8 @@ namespace Game.Maps.Tests
 
             Assert.That(data.FindProperty("runner").objectReferenceValue, Is.SameAs(runner));
             Assert.That(data.FindProperty("pool").objectReferenceValue, Is.SameAs(Single<PoolService>()));
+            Assert.That(data.FindProperty("spawnSpread").floatValue, Is.EqualTo(LoadingDockLayout.EntranceSpawnSpread),
+                "흩기 반경은 배치 데이터(프리팹 스폰 테스트가 쓰는 값)와 같다.");
             var entrances = data.FindProperty("entrances");
             Assert.That(entrances.arraySize, Is.EqualTo(LoadingDockLayout.Entrances.Length));
             for (var i = 0; i < entrances.arraySize; i++)
@@ -77,11 +86,10 @@ namespace Game.Maps.Tests
             Assert.That(AssetDatabase.GetAssetPath(round), Is.EqualTo(LoadingDockBuilder.RoundPath));
             Assert.That(round.Validate(), Is.Empty);
             Assert.That(round.EntranceCount, Is.EqualTo(LoadingDockLayout.Entrances.Length));
-            var used = round.ToDefinition().Waves.SelectMany(wave => wave.Entries).Select(entry => entry.Entrance).ToArray();
-            for (var i = 0; i < LoadingDockLayout.Entrances.Length; i++)
-            {
-                Assert.That(used.Contains(i) || used.Contains(WaveSpawnEntry.AllEntrances), Is.True, $"입구 번호 {i}");
-            }
+
+            // 표시(AllEntrances)가 아니라 실제로 펼친 스폰 일정에 입구 번호가 모두 나온다.
+            var used = WaveSchedule.Build(round.ToDefinition()).Select(spawn => spawn.Entrance).Distinct().OrderBy(i => i);
+            Assert.That(used, Is.EqualTo(Enumerable.Range(0, LoadingDockLayout.Entrances.Length)));
         }
 
         [Test]
@@ -128,13 +136,15 @@ namespace Game.Maps.Tests
         }
 
         [Test]
-        public void RestartInputAndHud_ArePresent()
+        public void RestartInputAndHud_PointAtRunnerAndSpawner()
         {
             var runner = Single<MatchRunner>();
 
             Assert.That(new SerializedObject(Single<MatchRestartInput>()).FindProperty("runner").objectReferenceValue,
                 Is.SameAs(runner));
-            Assert.That(Single<MatchHud>(), Is.Not.Null);
+            var hud = new SerializedObject(Single<MatchHud>());
+            Assert.That(hud.FindProperty("matchRunner").objectReferenceValue, Is.SameAs(runner));
+            Assert.That(hud.FindProperty("waveSpawner").objectReferenceValue, Is.SameAs(Single<WaveSpawner>()));
         }
 
         [Test]

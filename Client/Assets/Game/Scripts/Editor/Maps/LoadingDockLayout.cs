@@ -179,11 +179,20 @@ namespace Game.Maps.Editor
     /// 1) 계단 세 곳의 진행을 늘렸다. 평면도대로면 가운데 56도, 2F→1.5F 39도, 1.5F→1F 35도라 이동 한계(slopeLimit·NavMesh 45도)를 넘거나 붙는다.
     ///    가운데는 위쪽 끝(x 21)과 폭 9.7m를 두고 아래쪽으로 4.2 → 10.5m(약 31도). 2F→1.5F는 아래쪽 끝(y 25)을 두고 위쪽으로 4 → 5.3m(약 31도).
     ///    1.5F→1F는 위쪽 끝(x 5.3)을 두고 아래쪽으로 4.4 → 5.2m(약 31도).
-    /// 2) 늘린 가운데 계단에 걸리는 선물 상자(x 29~31.4)를 x 32.5~34.9로 3.5m 옮겼다.
-    /// 3) 난간과 겹치는 선물 상자 둘을 2F 안쪽으로 옮겼다. y 8.2~12.1 → 8~11.9, y 23.3~25.2 → 22.9~24.8.
+    /// 2) 늘린 가운데 계단에 걸리는 선물 상자 3(x 29~31.4)을 x 32.4~34.8로 3.6m 옮겼다(갠트리 기둥과의 틈을 1.8m로).
+    /// 3) 난간과 겹치는 선물 상자 둘을 2F 안쪽으로 옮겼다. 상자 1은 y 8.2~12.1 → 8~11.9(0.2m),
+    ///    상자 5는 y 23.3~25.2 → 22.75~24.65(0.55m. 양옆 난간과의 틈을 0.75m·0.15m로).
     /// 4) 난간을 더 둘렀다. 늘린 가운데 계단 양옆(y 12.1 선을 x 21부터, y 21.8 선), 2F→1.5F 계단 옆(x 5.3 선), y 25 선을 x 5.3부터.
-    ///    낮아지는 계단 옆으로 떨어지거나 NavMesh가 계단 옆면을 턱으로 잇지 않게 한다. 가운데 계단의 1F 쪽 옆에는 옆벽을 둔다.
+    ///    낮아지는 계단 옆으로 떨어지거나 NavMesh가 계단 옆면을 턱으로 잇지 않게 한다. 가운데 계단의 1F 쪽 옆(계단 바깥)에는 옆벽을 둔다.
+    ///    난간 높이는 엠버 점프(7² / (2 × 20) ≈ 1.23m)로 넘지 못하게 1.5m.
     /// 5) 갠트리 레일 중심을 평면도 그림에서 다시 재어 x 37.9, 51.45로 둔다(간격 13.5m). 아래쪽 기둥은 y 32.2~34.8.
+    /// 6) NavMesh(에이전트 반지름 0.5m)는 열리지만 배불뚝이(반지름 0.65m + 접촉 여유 0.08m)는 못 지나가는 틈을 없앴다.
+    ///    길을 막는 물체끼리, 벽·층 벽·난간과의 틈이 0.8m 이하이거나 1.8m 이상이 되게 옮겼다.
+    ///    나무상자 1 y +0.45m(북쪽 벽과 1.4 → 1.85m), 나무상자 3 y +0.1m(난간 끝과 1.77 → 1.84m),
+    ///    나무상자 5 x +0.25m(나무상자 4와 1.6 → 1.85m), 얼음 기둥 1 y −0.4m(나무상자 2와 1.07 → 0.75m),
+    ///    얼음 기둥 3 y −0.5m(2F 벽과 1.25 → 0.75m).
+    /// 7) 나무상자 7의 아래쪽 끝을 평면도대로 y 24.1로 맞췄다.
+    /// 8) 적이 나오는 자리를 입구 벽 쪽(x 59.3)으로 옮기고 흩기 반경을 2m로 줄였다. 컨베이어 판 위에서 나오지 않게.
     /// </para>
     /// </summary>
     internal static class LoadingDockLayout
@@ -201,7 +210,7 @@ namespace Game.Maps.Editor
         /// </summary>
         public const float MaxRampAngle = 33f;
 
-        public const float RailingHeight = 1.1f;
+        public const float RailingHeight = 1.8f;
         public const float RailingThickness = 0.2f;
 
         // 바깥 벽. 2F(6.3m)에서 뛰어도 넘지 못하고 거점 구조물(2F 위 6.8m)보다 높게.
@@ -214,8 +223,10 @@ namespace Game.Maps.Editor
         // 입구 표시(분홍 칸)는 벽 안쪽 1.4m.
         public const float EntranceMarkMinX = 58.6f;
 
-        // 적이 나오는 자리. 스포너의 흩기 반경(2.5m)이 벽과 입구 폭 안에 들게 벽에서 3m 안쪽.
-        public const float EntranceSpawnX = 57f;
+        // 적이 나오는 자리와 스포너의 흩기 반경. 흩기 원 + 배불뚝이 반지름(0.65m)이 컨베이어 끝(x 56.5),
+        // 입구 양옆 벽(폭 5.6m), 입구 밖 공간의 뒷벽(x 63) 안에 든다: x 56.65~61.95, 입구 가운데 ± 2.65m.
+        public const float EntranceSpawnX = 59.3f;
+        public const float EntranceSpawnSpread = 2f;
 
         // 갠트리 레일: 머리 위라 길을 막지 않는다. 상단 15.8m, 보 두께는 임시.
         public const float GantryTop = 15.8f;
@@ -246,8 +257,8 @@ namespace Game.Maps.Editor
             new Ramp("Stairs 1.5F-1F", new MapRect(5.3f, 25f, 10.5f, 35f), Floor15, Floor1, true),
         };
 
-        // 가운데 계단의 1F 쪽 옆벽 높이: 2F 덩어리가 끝나는 x 28.5에서 계단 면 높이(1.8m) + 난간 높이.
-        private const float CenterStairGuardTop = 2.9f;
+        // 가운데 계단의 1F 쪽 옆벽 높이: 2F 덩어리가 끝나는 x 28.5에서의 계단 면 높이(1.8m) + 난간 높이.
+        private static readonly float CenterStairGuardTop = Ramps[0].HeightAt(28.5f, 21.8f) + RailingHeight;
 
         public static readonly Railing[] Railings =
         {
@@ -256,7 +267,8 @@ namespace Game.Maps.Editor
             new Railing("Railing x28.5", new MapRect(28.3f, 21.8f, 28.5f, 25f), Floor2, Floor2 + RailingHeight),
             new Railing("Railing y25", new MapRect(5.3f, 24.8f, 28.5f, 25f), Floor2, Floor2 + RailingHeight),
             new Railing("Railing x5.3", new MapRect(5.3f, 19.7f, 5.5f, 24.8f), Floor2, Floor2 + RailingHeight),
-            new Railing("Center Stairs Guard", new MapRect(28.5f, 21.6f, 31.5f, 21.8f), Floor1, CenterStairGuardTop),
+            // 계단 폭을 줄이지 않게 계단 바깥(1F)에 세운다.
+            new Railing("Center Stairs Guard", new MapRect(28.5f, 21.8f, 31.5f, 22f), Floor1, CenterStairGuardTop),
         };
 
         public static readonly Entrance[] Entrances =
@@ -273,32 +285,49 @@ namespace Game.Maps.Editor
             new MapRect(50.8f, 12.4f, 52.1f, 35f),
         };
 
+        // 고드름 기믹 자리(더미 표시만, 동작과 콜라이더 없음). 두 레일과 입구 2·3 길이 만나는 곳의 고드름 묶음 범위.
+        // 레일 보 아래에 매단다.
+        public static readonly MapRect[] IcicleMarks =
+        {
+            new MapRect(36.2f, 15.6f, 40.4f, 20.4f),
+            new MapRect(49.7f, 15.6f, 53.9f, 20.4f),
+            new MapRect(36.2f, 27.4f, 40.4f, 31.5f),
+            new MapRect(49.7f, 27.4f, 53.9f, 31.5f),
+        };
+
+        public const float IcicleMarkHeight = 1.2f;
+
+        // 왼쪽 위 2F의 트리(더미). 잎은 평면도 그림의 범위, 줄기는 잎 가운데. 콜라이더는 줄기에만 둔다.
+        public static readonly MapRect TreeFoliage = new MapRect(2.3f, 0.8f, 6.6f, 4.6f);
+        public const float TreeTrunkDiameter = 0.8f;
+        public const float TreeTrunkHeight = 2f;
+
         private const float IcePillarDiameter = 1.9f;
 
         public static readonly Prop[] Props =
         {
             // 나무상자: 높이 2.5m, 가장 큰 것 5.1m.
-            new Prop("Wooden Crate 1 (Large)", PropKind.WoodenCrate, new MapRect(12.7f, 1.4f, 17.3f, 6.6f), 5.1f),
+            new Prop("Wooden Crate 1 (Large)", PropKind.WoodenCrate, new MapRect(12.7f, 1.85f, 17.3f, 7.05f), 5.1f),
             new Prop("Wooden Crate 2", PropKind.WoodenCrate, new MapRect(20.3f, 3.7f, 23f, 6.3f), 2.5f),
-            new Prop("Wooden Crate 3", PropKind.WoodenCrate, new MapRect(17.3f, 13.3f, 19.7f, 15.7f), 2.5f),
+            new Prop("Wooden Crate 3", PropKind.WoodenCrate, new MapRect(17.3f, 13.4f, 19.7f, 15.8f), 2.5f),
             new Prop("Wooden Crate 4", PropKind.WoodenCrate, new MapRect(9f, 21.1f, 11.9f, 24f), 2.5f),
-            new Prop("Wooden Crate 5", PropKind.WoodenCrate, new MapRect(13.5f, 21.1f, 16.4f, 24f), 2.5f),
+            new Prop("Wooden Crate 5", PropKind.WoodenCrate, new MapRect(13.75f, 21.1f, 16.65f, 24f), 2.5f),
             new Prop("Wooden Crate 6", PropKind.WoodenCrate, new MapRect(12.6f, 29.4f, 15.2f, 31.9f), 2.5f),
-            new Prop("Wooden Crate 7", PropKind.WoodenCrate, new MapRect(54.7f, 21.6f, 57.2f, 24.3f), 2.5f),
+            new Prop("Wooden Crate 7", PropKind.WoodenCrate, new MapRect(54.7f, 21.6f, 57.2f, 24.1f), 2.5f),
 
             // 선물 상자: 높이 1~2.7m. 평면도에 높이가 따로 없어 큰 것을 높게 둔다.
             new Prop("Gift Box 1", PropKind.GiftCrate, new MapRect(34.3f, 8f, 36.7f, 11.9f), 2f),
             new Prop("Gift Box 2", PropKind.GiftCrate, new MapRect(43.7f, 7.6f, 46f, 10f), 1.2f),
-            new Prop("Gift Box 3", PropKind.GiftCrate, new MapRect(32.5f, 14.8f, 34.9f, 17.1f), 1.5f),
+            new Prop("Gift Box 3", PropKind.GiftCrate, new MapRect(32.4f, 14.8f, 34.8f, 17.1f), 1.5f),
             new Prop("Gift Box 4", PropKind.GiftCrate, new MapRect(43f, 19.4f, 47f, 23.3f), 2.7f),
-            new Prop("Gift Box 5", PropKind.GiftCrate, new MapRect(24.9f, 22.9f, 28.3f, 24.8f), 1f),
+            new Prop("Gift Box 5", PropKind.GiftCrate, new MapRect(24.9f, 22.75f, 28.3f, 24.65f), 1f),
             new Prop("Gift Box 6", PropKind.GiftCrate, new MapRect(41.1f, 25.2f, 43.6f, 27.6f), 1.5f),
             new Prop("Gift Box 7", PropKind.GiftCrate, new MapRect(18.6f, 32.1f, 20.8f, 35f), 1.2f),
 
             // 얼음 기둥: 지름 1.9m, 높이 4.2~4.6m. 2F 두 곳, 1F 두 곳.
-            new Prop("Ice Pillar 1", PropKind.IcePillar, MapRect.Around(24.1f, 8f, IcePillarDiameter), 4.4f),
+            new Prop("Ice Pillar 1", PropKind.IcePillar, MapRect.Around(24.1f, 7.6f, IcePillarDiameter), 4.4f),
             new Prop("Ice Pillar 2", PropKind.IcePillar, MapRect.Around(55.5f, 10.8f, IcePillarDiameter), 4.6f),
-            new Prop("Ice Pillar 3", PropKind.IcePillar, MapRect.Around(46.5f, 14.3f, IcePillarDiameter), 4.2f),
+            new Prop("Ice Pillar 3", PropKind.IcePillar, MapRect.Around(46.5f, 13.8f, IcePillarDiameter), 4.2f),
             new Prop("Ice Pillar 4", PropKind.IcePillar, MapRect.Around(31.4f, 27f, IcePillarDiameter), 4.5f),
 
             // 갠트리 레일 양 끝 기둥(약 2.6 × 2.6m). 레일 상단까지 솟는다.
@@ -385,6 +414,13 @@ namespace Game.Maps.Editor
             {
                 yield return ($"Gantry Beam {i}", GantryBeams[i]);
             }
+
+            for (var i = 0; i < IcicleMarks.Length; i++)
+            {
+                yield return ($"Icicle Mark {i + 1}", IcicleMarks[i]);
+            }
+
+            yield return ("Tree", TreeFoliage);
 
             foreach (var prop in Props)
             {
