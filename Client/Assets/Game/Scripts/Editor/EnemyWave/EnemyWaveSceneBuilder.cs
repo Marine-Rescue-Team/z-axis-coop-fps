@@ -52,10 +52,14 @@ namespace Game.EnemyWave.Editor
         };
 
         // 배불뚝이 몸: 가로로 넓은 캡슐. CharacterController와 보이는 모양을 같은 치수로 맞춘다.
-        private const float PotbellyRadius = 0.65f;
-        private const float PotbellyHeight = 1.9f;
-        private const float LankyRadius = 0.3f;
-        private const float LankyHeight = 2.8f;
+        // 머리 판정 치수 테스트(HeadHitboxTests)가 같은 값을 쓰도록 internal로 연다.
+        internal const float PotbellyRadius = 0.65f;
+        internal const float PotbellyHeight = 1.9f;
+        internal const float LankyRadius = 0.3f;
+        internal const float LankyHeight = 2.8f;
+
+        // 머리 구 반경의 상한, m. README_HeadHitbox.md 예시(사람 크기 몸)의 머리 크기.
+        private const float MaxHeadRadius = 0.3f;
         private const float LankyProjectileDiameter = 0.35f;
 
         private const string CharacterTestFolder = GameFolder + "/Scenes/Dev/CharacterTest";
@@ -242,6 +246,14 @@ namespace Game.EnemyWave.Editor
                 root.AddComponent<BlockAvoidance>();
                 root.AddComponent<T>();
 
+                // 머리 판정(#144). 콜라이더 없는 구라 이동·돌진 같은 물리에는 영향이 없다(Scripts/Runtime/README_HeadHitbox.md).
+                // 프리팹은 매번 새 root에서 만들어 덮어쓰므로 Head가 겹쳐 생기지 않는다.
+                HeadSphere(radius, height, controller.skinWidth, out var headHeight, out var headRadius);
+                var head = new GameObject("Head");
+                head.transform.SetParent(root.transform, false);
+                head.transform.localPosition = new Vector3(0f, headHeight, 0f);
+                head.AddComponent<HeadHitbox>().Radius = headRadius;
+
                 // 기본 캡슐은 반지름 0.5, 높이 2다. 치수를 CharacterController와 같게 늘린다.
                 var visual = PlacePrimitive(PrimitiveType.Capsule, "Visual", bodyCenter,
                     new Vector3(radius * 2f, height * 0.5f, radius * 2f), material);
@@ -254,6 +266,25 @@ namespace Game.EnemyWave.Editor
             {
                 Object.DestroyImmediate(root);
             }
+        }
+
+        /// <summary>
+        /// 몸 캡슐(발이 원점, 반지름 bodyRadius, 높이 bodyHeight, CharacterController의 skinWidth)에 맞춘 머리 구.
+        /// centerHeight는 Head 오브젝트의 높이(발 기준), headRadius는 HeadHitbox의 Radius다.
+        /// 사격 레이는 CharacterController에서 보이는 캡슐보다 반지름과 위아래가 skin만큼 안쪽인 면에 맞고,
+        /// 머리는 몸에 맞은 레이만 본다(HeadHitbox). 그래서 머리 구 전체를 그 실제 맞는 면 안에 넣는다.
+        /// 그러면 보이는 캡슐 안에도 들고, 머리 구를 지나는 레이는 어디든 몸에 먼저 맞아 머리로 판정된다.
+        /// - 반경: 실제 맞는 면의 반지름(bodyRadius - skin)을 넘지 않게, 사람 머리 크기(MaxHeadRadius)까지.
+        ///   굵은 배불뚝이는 상한 0.3, 가는 키다리는 0.3 - 0.08 = 0.22가 된다.
+        /// - 높이: 머리 꼭대기를 bodyHeight - 2 * skin에 맞춘다. 실제 맞는 꼭대기(bodyHeight - skin)에서 skin만큼 더 내려
+        ///   README의 측정(높이 2, skin 0.08이면 꼭대기 1.8m 남짓)처럼 꼭대기가 조금 더 낮아도 머리가 거의 다 맞게 한다.
+        ///   머리 반경이 맞는 면 반지름 이하이므로 위쪽 반구 안에서도 머리가 옆으로 삐져나오지 않는다.
+        /// </summary>
+        internal static void HeadSphere(float bodyRadius, float bodyHeight, float skinWidth, out float centerHeight,
+            out float headRadius)
+        {
+            headRadius = Mathf.Min(MaxHeadRadius, bodyRadius - skinWidth);
+            centerHeight = bodyHeight - 2f * skinWidth - headRadius;
         }
 
         private static GameObject BuildLankyProjectilePrefab(Material material)

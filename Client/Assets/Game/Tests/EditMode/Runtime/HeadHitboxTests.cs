@@ -1,4 +1,5 @@
 using Game.Core;
+using Game.EnemyWave.Editor;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -240,6 +241,81 @@ namespace Game.Runtime.Tests
             Assert.That(link.Unit.State, Is.EqualTo(UnitLifeState.Downed));
             Assert.That(Shoot(new Vector3(0f, HeadHeight, 0f), out _, out var nearest), Is.Null);
             Assert.That(nearest, Is.Null);
+        }
+
+        // ---- 빌더가 만드는 적(배불뚝이, 키다리)의 머리(#144) ----
+
+        [TestCase(EnemyWaveSceneBuilder.PotbellyRadius, EnemyWaveSceneBuilder.PotbellyHeight)]
+        [TestCase(EnemyWaveSceneBuilder.LankyRadius, EnemyWaveSceneBuilder.LankyHeight)]
+        public void BuiltEnemyHead_InsideBody_AndInsideSkinHitSurface(float radius, float height)
+        {
+            var skin = DefaultSkinWidth();
+            EnemyWaveSceneBuilder.HeadSphere(radius, height, skin, out var centerHeight, out var headRadius);
+
+            Assert.That(headRadius, Is.GreaterThan(0.1f), "맞힐 만한 크기");
+            Assert.That(SphereInsideCapsule(centerHeight, headRadius, radius, 0f, height), Is.True,
+                "보이는 몸 캡슐 안");
+            // 실제 맞는 면은 반지름과 위아래가 skin만큼 안쪽이다. 머리 구가 통째로 그 안이면 겹치는 영역은 머리 전체다.
+            Assert.That(SphereInsideCapsule(centerHeight, headRadius, radius - skin, skin, height - skin), Is.True,
+                "skin을 뺀 실제 맞는 면 안");
+            Assert.That(centerHeight - headRadius, Is.GreaterThan(height * 0.5f), "몸 가운데(가슴)보다 위");
+        }
+
+        [TestCase(EnemyWaveSceneBuilder.PotbellyRadius, EnemyWaveSceneBuilder.PotbellyHeight)]
+        [TestCase(EnemyWaveSceneBuilder.LankyRadius, EnemyWaveSceneBuilder.LankyHeight)]
+        public void BuiltEnemy_RayAtHeadHeightIsHead_AtChestHeightIsBody(float radius, float height)
+        {
+            var skin = DefaultSkinWidth();
+            EnemyWaveSceneBuilder.HeadSphere(radius, height, skin, out var centerHeight, out var headRadius);
+            var position = new Vector3(0f, 0f, 10f);
+            var root = objects.NewGameObject("Enemy");
+            root.transform.position = position;
+            // 에디트 모드에서는 CharacterController가 레이에 잡히지 않으므로, 실제 맞는 면(skin만큼 안쪽) 크기의 캡슐을 몸으로 쓴다.
+            var body = root.AddComponent<CapsuleCollider>();
+            body.radius = radius - skin;
+            body.height = height - 2f * skin;
+            body.center = new Vector3(0f, height * 0.5f, 0f);
+            var link = root.AddComponent<UnitLink>();
+            var headObject = new GameObject("Head");
+            headObject.transform.SetParent(root.transform, false);
+            headObject.transform.localPosition = new Vector3(0f, centerHeight, 0f);
+            headObject.AddComponent<HeadHitbox>().Radius = headRadius;
+            var definition = new UnitDefinition(100, removeOnDowned: false, autoRevive: false,
+                autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            link.Bind(registry.Create(definition, Team.Enemy, position.ToNumerics()));
+            Physics.SyncTransforms();
+
+            Assert.That(Shoot(new Vector3(0f, centerHeight, 0f), out var headZone, out _), Is.SameAs(link.Unit));
+            Assert.That(headZone, Is.EqualTo(HitZone.Head));
+            Assert.That(Shoot(new Vector3(0f, centerHeight + headRadius * 0.8f, 0f), out var crownZone, out _),
+                Is.SameAs(link.Unit), "머리 윗부분도 몸에 맞는다");
+            Assert.That(crownZone, Is.EqualTo(HitZone.Head));
+            Assert.That(Shoot(new Vector3(0f, height * 0.5f, 0f), out var chestZone, out _), Is.SameAs(link.Unit));
+            Assert.That(chestZone, Is.EqualTo(HitZone.Body));
+        }
+
+        /// <summary>빌더가 바꾸지 않는 CharacterController의 기본 skinWidth.</summary>
+        private static float DefaultSkinWidth()
+        {
+            // 레이 판정에 끼지 않게 값만 읽고 바로 지운다.
+            var probe = new GameObject("SkinProbe");
+            try
+            {
+                return probe.AddComponent<CharacterController>().skinWidth;
+            }
+            finally
+            {
+                Object.DestroyImmediate(probe);
+            }
+        }
+
+        /// <summary>축(발 쪽 bottom ~ 머리 쪽 top, 세로) 위에 중심이 있는 구가 캡슐 안에 통째로 드는지.</summary>
+        private static bool SphereInsideCapsule(float sphereHeight, float sphereRadius, float capsuleRadius, float bottom,
+            float top)
+        {
+            // 구 중심에서 캡슐 축 선분까지의 거리에 구 반경을 더해 캡슐 반지름을 넘지 않으면 안이다.
+            var axisDistance = Mathf.Max(0f, sphereHeight - (top - capsuleRadius), bottom + capsuleRadius - sphereHeight);
+            return axisDistance + sphereRadius <= capsuleRadius + 1e-5f;
         }
 
         // ---- 탄 퍼짐 방향 ----
