@@ -15,6 +15,7 @@ MonoBehaviour:
   id: lanky
   displayName: "\uD53C\uD3D0\uD55C \uD0A4\uB2E4\uB9AC"
   unit: {fileID: 11400000, guid: 83e043698eaff9f438232bd602069f49, type: 2}
+  corpseLingerTime: 5
   prefab: {fileID: 8160684096104716791, guid: c2c8e9119566c1144bf8ffc4a4513fdf, type: 3}
   attack: {fileID: 11400000, guid: 77cfae0d2a415dc498203edd61d6de90, type: 2}
   gateArrivalDelay: 1.5

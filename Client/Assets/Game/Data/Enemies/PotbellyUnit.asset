@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: PotbellyUnit
   m_EditorClassIdentifier: Game.Data::Game.Data.UnitDefinitionAsset
   maxHealth: 100
-  removeOnDowned: 1
+  removeOnDowned: 0
   autoRevive: 0
   autoReviveDelay: 10
   revivePoint: 0

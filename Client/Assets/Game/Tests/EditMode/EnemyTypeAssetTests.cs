@@ -23,6 +23,27 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void CorpseLingerTime_DefaultsToFiveSecondsAndIsExposed()
+        {
+            var asset = ScriptableObject.CreateInstance<EnemyTypeAsset>();
+            try
+            {
+                // 기획서: 쓰러진 적은 약 5초 남아 있다가 사라진다.
+                Assert.That(asset.CorpseLingerTime, Is.EqualTo(5f));
+
+                var serialized = new SerializedObject(asset);
+                serialized.FindProperty("corpseLingerTime").floatValue = 0f;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+
+                Assert.That(asset.CorpseLingerTime, Is.Zero);
+            }
+            finally
+            {
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        [Test]
         public void SerializedAttackAndArrivalDelay_AreExposed()
         {
             var asset = ScriptableObject.CreateInstance<EnemyTypeAsset>();

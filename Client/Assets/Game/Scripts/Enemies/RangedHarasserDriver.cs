@@ -150,6 +150,15 @@ namespace Game.Enemies
                 return;
             }
 
+            // 쓰러진 몸(#145)은 대상을 고르거나 시야 레이를 쏘지 않는다. 두뇌도 쓰러진 주인으로는 움직이거나 던지지 않는다.
+            var owner = brain.Owner;
+            if (owner.State != UnitLifeState.Alive || owner.IsRemoved)
+            {
+                StopApproach();
+                SetIntent(MoveIntent.None);
+                return;
+            }
+
             var generation = enemyContext.MatchGeneration;
             var registry = enemyContext.Registry;
             // 던지는 손 높이에서 대상의 몸 중심까지 벽이 없어야 던진다. 대상은 RangedTargetTracker가 고르고 붙잡아 둔다
