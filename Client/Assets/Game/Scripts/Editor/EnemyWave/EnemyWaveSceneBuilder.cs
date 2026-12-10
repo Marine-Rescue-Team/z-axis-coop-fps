@@ -4,6 +4,7 @@ using Game.Core;
 using Game.Data;
 using Game.Dev.EnemyWave;
 using Game.Enemies;
+using Game.Hud;
 using Game.MatchFlow;
 using Game.Pooling;
 using Game.Runtime;
@@ -78,6 +79,7 @@ namespace Game.EnemyWave.Editor
         private const string EmberPrefabPath = GameFolder + "/Prefabs/EmberPlayer.prefab";
         private const string EmberUnitPath = GameFolder + "/Data/Heroes/Ember.asset";
         private const string FeedbackPrefabFolder = PrefabFolder + "/Feedback";
+        private const string HudPrefabPath = PrefabFolder + "/UI/MatchHud.prefab";
 
         // 피격·쓰러짐 표시가 뜨는 자리. 머리 위로 이만큼(m).
         private const float FeedbackHeadClearance = 0.3f;
@@ -100,6 +102,7 @@ namespace Game.EnemyWave.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             EnsureFolder(DataFolder, "Enemies");
             EnsureFolder(PrefabFolder, "Enemies");
+            EnsureFolder(PrefabFolder, "UI");
             var potbellyType = BuildPotbelly(enemyMaterial);
             var lankyType = BuildLanky(enemyMaterial);
             var round = BuildRound(potbellyType, lankyType);
@@ -128,7 +131,7 @@ namespace Game.EnemyWave.Editor
                 new Vector3(13f, 3f, 1f), wallMaterial).transform.SetParent(level.transform, true);
             var entrances = BuildEntrances(enemyMaterial);
             ConnectScene(scene, emberPrefab, emberUnit, gate, gateObject.GetComponent<BoxCollider>(), surface,
-                entrances, round);
+                entrances, round, BuildHudPrefab());
 
             AssetDatabase.SaveAssets();
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
@@ -326,6 +329,24 @@ namespace Game.EnemyWave.Editor
             }
         }
 
+        /// <summary>
+        /// 최소 HUD(#36) 프리팹. 프리팹의 참조는 비워 둔다(다른 씬에 놓아도 MatchRunner와 WaveSpawner를 스스로 찾는다).
+        /// 개발 씬의 인스턴스에는 ConnectScene이 직접 잇는다.
+        /// </summary>
+        private static GameObject BuildHudPrefab()
+        {
+            var root = new GameObject(Path.GetFileNameWithoutExtension(HudPrefabPath));
+            try
+            {
+                root.AddComponent<MatchHud>();
+                return SavePrefab(root, HudPrefabPath);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
         private static GameObject SavePrefab(GameObject root, string path)
         {
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
@@ -415,7 +436,7 @@ namespace Game.EnemyWave.Editor
 
         private static void ConnectScene(Scene scene, GameObject emberPrefab, UnitDefinitionAsset emberUnit,
             GateLink gate, BoxCollider gateCollider, NavMeshSurface surface, Transform[] entrances,
-            RoundWavesAsset round)
+            RoundWavesAsset round, GameObject hudPrefab)
         {
             var matchObject = new GameObject("Match");
             var runner = matchObject.AddComponent<MatchRunner>();
@@ -472,6 +493,12 @@ namespace Game.EnemyWave.Editor
             bootData.FindProperty("pool").objectReferenceValue = pool;
             bootData.FindProperty("navMeshSurface").objectReferenceValue = surface;
             bootData.ApplyModifiedPropertiesWithoutUndo();
+
+            var hud = (GameObject)PrefabUtility.InstantiatePrefab(hudPrefab, scene);
+            var hudData = new SerializedObject(hud.GetComponent<MatchHud>());
+            hudData.FindProperty("matchRunner").objectReferenceValue = runner;
+            hudData.FindProperty("waveSpawner").objectReferenceValue = spawner;
+            hudData.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static GameObject PlacePrimitive(PrimitiveType type, string name, Vector3 position, Vector3 scale,
