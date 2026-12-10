@@ -5,6 +5,7 @@
         "Game.Core",
         "Game.Data",
         "Game.Runtime",
+        "Game.EnemyWave.Editor",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

@@ -15,6 +15,7 @@ MonoBehaviour:
   id: potbelly
   displayName: "\uC2EC\uC220\uAD82\uC740 \uBC30\uBD88\uB69D\uC774"
   unit: {fileID: 11400000, guid: c55ca9b2500bdca41b0e1e0e1bfd6987, type: 2}
+  corpseLingerTime: 5
   prefab: {fileID: 8172400370668950755, guid: 30777ae3b89c766468837c7e01dea07f, type: 3}
   attack: {fileID: 11400000, guid: ec6dfebf03aca894f8d5e72ee610cdea, type: 2}
   gateArrivalDelay: 1.5

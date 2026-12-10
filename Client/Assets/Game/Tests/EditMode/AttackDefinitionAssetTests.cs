@@ -145,6 +145,22 @@ namespace Game.Core.Tests
             }
         }
 
+        // 적 종류 에셋이 실제로 가리키는 공격 수치를 본다. 에셋은 개발 씬 빌더(EnemyWaveSceneBuilder)가 만든다.
+        // 기획서: 배불뚝이는 거점에 2초마다 15, 키다리 투척 피해는 15.
+        [TestCase("Assets/Game/Data/Enemies/PotbellyType.asset", 15, 2f)]
+        [TestCase("Assets/Game/Data/Enemies/LankyType.asset", 15, 2.5f)]
+        public void EnemyTypeAsset_AttackHasDesignDamage(string path, int damage, float fireInterval)
+        {
+            var type = AssetDatabase.LoadAssetAtPath<EnemyTypeAsset>(path);
+            Assert.IsNotNull(type, path);
+            Assert.IsNotNull(type.Attack, path);
+
+            var definition = type.Attack.ToDefinition();
+
+            Assert.AreEqual(damage, definition.Damage);
+            Assert.AreEqual(fireInterval, definition.FireInterval);
+        }
+
         [Test]
         public void EmberRifleAsset_HasTemporaryRifleValues()
         {

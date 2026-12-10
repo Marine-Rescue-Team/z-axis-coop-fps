@@ -8,7 +8,7 @@ namespace Game.Core.Tests
     public class GateAttackerBrainTests
     {
         // 배불뚝이의 임시 수치: 도끼 20, 2초마다, 도착 1.5초 뒤부터.
-        private const int AxeDamage = 20;
+        private const int AxeDamage = 15;
         private const float AxeInterval = 2f;
         private const float AxeRange = 1.5f;
         private const float ArrivalDelay = 1.5f;
