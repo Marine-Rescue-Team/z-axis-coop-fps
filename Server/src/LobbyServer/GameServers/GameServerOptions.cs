@@ -44,6 +44,10 @@ public sealed class GameServerOptions : IValidatableObject
     [Range(1, 3600)]
     public int EmptyRoomTimeoutSeconds { get; set; } = 120;
 
+    /// <summary>빠른 참가로 배정한 자리를 방 서버 인원 보고에 잡힐 때까지 잡아 두는 시간. 지나면 다른 사람에게 다시 배정한다.</summary>
+    [Range(1, 600)]
+    public int JoinReservationSeconds { get; set; } = 15;
+
     /// <summary>방 정리(응답 없음, 빈 방)를 확인하는 간격.</summary>
     [Range(1, 600)]
     public int SweepIntervalSeconds { get; set; } = 5;
@@ -52,6 +56,7 @@ public sealed class GameServerOptions : IValidatableObject
     public TimeSpan HeartbeatTimeout => TimeSpan.FromSeconds(HeartbeatTimeoutSeconds);
     public TimeSpan EmptyRoomTimeout => TimeSpan.FromSeconds(EmptyRoomTimeoutSeconds);
     public TimeSpan SweepInterval => TimeSpan.FromSeconds(SweepIntervalSeconds);
+    public TimeSpan JoinReservation => TimeSpan.FromSeconds(JoinReservationSeconds);
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
