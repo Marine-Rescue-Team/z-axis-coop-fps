@@ -10,9 +10,20 @@ Meshy **Z-Axis Awards** 게임 트랙 출품작. 세 명이 거점의 문을 지
 
 | 폴더 | 내용 |
 |---|---|
-| [`Client/`](Client) | Unity 프로젝트 |
-| [`Server/`](Server) | 서버 코드 |
+| [`Client/`](Client) | Unity 프로젝트. 클라 빌드와 방 서버(Mirror 헤드리스 Dedicated Server) 빌드를 모두 여기서 만듭니다 |
+| [`Server/`](Server) | 메타 서버(.NET 10: 방 만들기, 방 코드 입장, 빠른 참가, 방 서버 실행·정리)와 서버 문서 |
+| [`Shared/`](Shared) | 클라·방 서버와 메타 서버가 함께 쓰는 계약(요청·응답 형식, 방 코드 규칙, 프로토콜 버전). Unity 로컬 패키지 |
 | [`Planning/`](Planning) | 기획 문서, 대회 정보, 마일스톤과 작업 목록 |
+| [`Rnd/`](Rnd) | 기술 시험용 프로젝트. 본 게임에는 쓰지 않습니다 |
+
+```mermaid
+flowchart LR
+    C["Client/<br/>클라 빌드"] -- "HTTP: 방 만들기·입장" --> M["Server/<br/>메타 서버"]
+    M -- "실행·정리" --> G["Client/<br/>방 서버 빌드"]
+    C -- "Mirror UDP" --> G
+    SH["Shared/<br/>공용 계약"] -.-> C
+    SH -.-> M
+```
 
 ## 먼저 읽을 문서
 
