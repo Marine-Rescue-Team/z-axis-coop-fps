@@ -1,0 +1,7 @@
+{
+  "name": "com.mrt.shared",
+  "version": "0.1.0",
+  "displayName": "Game Shared",
+  "description": "클라, 방 서버, 메타 서버가 함께 쓰는 계약(요청·응답 형식, 방 코드 규칙, 프로토콜 버전). 엔진과 Mirror를 참조하지 않는다.",
+  "unity": "6000.3"
+}
