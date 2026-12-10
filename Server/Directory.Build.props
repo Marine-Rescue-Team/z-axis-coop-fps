@@ -1,0 +1,9 @@
+<Project>
+  <!-- Server/의 .NET 프로젝트 공통 설정. Game.Shared는 Unity와 맞추려고 자기 csproj에서 일부를 덮어쓴다. -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>

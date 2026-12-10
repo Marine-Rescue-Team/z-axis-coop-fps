@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    루트 Shared/Runtime의 소스를 메타 서버에서 쓰기 위한 프로젝트. 소스는 Shared/에 한 벌만 있고 여기서는 링크만 한다.
+    Shared/ 안에 csproj를 두면 dotnet build가 만든 obj/의 .cs를 Unity가 가져와 컴파일하므로 여기에 둔다.
+    Unity(6000.3)와 같은 조건으로 컴파일한다: .NET Standard 2.1, C# 9, nullable 꺼짐.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Game.Shared</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../../../Shared/Runtime/**/*.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+</Project>

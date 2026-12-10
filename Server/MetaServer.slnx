@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Game.Shared/Game.Shared.csproj" />
+    <Project Path="src/MetaServer/MetaServer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MetaServer.Tests/MetaServer.Tests.csproj" />
+  </Folder>
+</Solution>
