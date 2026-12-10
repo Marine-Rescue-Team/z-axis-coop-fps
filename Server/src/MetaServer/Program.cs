@@ -1,11 +1,37 @@
 using Game.Shared;
+using MetaServer.Endpoints;
+using MetaServer.GameServers;
+using MetaServer.Hosting;
+using MetaServer.Rooms;
 
-// 메타 서버: 방 코드 발급·조회, 빠른 참가 매칭, 방 서버 프로세스 관리.
-// 지금은 실행 확인용 /health만 있다. 기능은 Endpoints/, Rooms/, Matchmaking/, GameServers/에 나눠 넣는다(Server/README.md).
+// 메타 서버: 방 코드 발급·조회, 방 서버 프로세스 관리. 구조는 Server/README.md.
 var builder = WebApplication.CreateBuilder(args);
+
+// Unity JsonUtility와 같은 JSON이 되도록 공유 형식의 public 필드를 이름 그대로 쓴다. 열거형은 숫자다.
+builder.Services.ConfigureHttpJsonOptions(json =>
+{
+    json.SerializerOptions.IncludeFields = true;
+    json.SerializerOptions.PropertyNamingPolicy = null;
+});
+
+builder.Services.AddOptions<GameServerOptions>()
+    .Bind(builder.Configuration.GetSection(GameServerOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<PortPool>();
+builder.Services.AddSingleton<IGameServerLauncher, ProcessGameServerLauncher>();
+builder.Services.AddSingleton<RoomCodeGenerator>();
+builder.Services.AddSingleton<RoomRegistry>();
+builder.Services.AddSingleton<RoomService>();
+builder.Services.AddHostedService<RoomJanitor>();
+
 var app = builder.Build();
 
 app.MapGet("/health", () => new HealthResponse("ok", ProtocolVersion.Current));
+app.MapRoomEndpoints();
+app.MapGameServerEndpoints();
 
 app.Run();
 
