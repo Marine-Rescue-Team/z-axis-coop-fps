@@ -52,10 +52,22 @@ namespace Game.EnemyWave.Editor
         };
 
         // 배불뚝이 몸: 가로로 넓은 캡슐. CharacterController와 보이는 모양을 같은 치수로 맞춘다.
-        private const float PotbellyRadius = 0.65f;
-        private const float PotbellyHeight = 1.9f;
-        private const float LankyRadius = 0.3f;
-        private const float LankyHeight = 2.8f;
+        // 머리 판정 치수 테스트(HeadHitboxTests)가 같은 값을 쓰도록 internal로 연다.
+        internal const float PotbellyRadius = 0.65f;
+        internal const float PotbellyHeight = 1.9f;
+        internal const float LankyRadius = 0.3f;
+        internal const float LankyHeight = 2.8f;
+
+        // 머리 구(HeadSphere). 근거는 HeadSphere 주석.
+        // 반경 상한, m. 굵은 배불뚝이의 머리 아랫면이 가슴까지 내려오지 않게 한다.
+        private const float MaxHeadRadius = 0.25f;
+        // HeadHitbox.Radius의 최소값.
+        private const float MinHeadRadius = 0.01f;
+        // 실측 맞는 캡슐: 위아래는 몸 중심에서 반 높이의 이 배율, 반지름은 몸 반지름의 이 배율(실측 최소 0.71보다 작게).
+        private const float HitHalfHeightRatio = 0.8f;
+        private const float HitRadiusRatio = 0.7f;
+        // 머리 꼭대기를 맞는 꼭대기에서 이만큼 아래에 둔다, m.
+        private const float HeadTopClearance = 0.02f;
         private const float LankyProjectileDiameter = 0.35f;
 
         private const string CharacterTestFolder = GameFolder + "/Scenes/Dev/CharacterTest";
@@ -242,6 +254,14 @@ namespace Game.EnemyWave.Editor
                 root.AddComponent<BlockAvoidance>();
                 root.AddComponent<T>();
 
+                // 머리 판정(#144). 콜라이더 없는 구라 이동·돌진 같은 물리에는 영향이 없다(Scripts/Runtime/README_HeadHitbox.md).
+                // 프리팹은 매번 새 root에서 만들어 덮어쓰므로 Head가 겹쳐 생기지 않는다.
+                HeadSphere(radius, height, out var headHeight, out var headRadius);
+                var head = new GameObject("Head");
+                head.transform.SetParent(root.transform, false);
+                head.transform.localPosition = new Vector3(0f, headHeight, 0f);
+                head.AddComponent<HeadHitbox>().Radius = headRadius;
+
                 // 기본 캡슐은 반지름 0.5, 높이 2다. 치수를 CharacterController와 같게 늘린다.
                 var visual = PlacePrimitive(PrimitiveType.Capsule, "Visual", bodyCenter,
                     new Vector3(radius * 2f, height * 0.5f, radius * 2f), material);
@@ -253,6 +273,36 @@ namespace Game.EnemyWave.Editor
             finally
             {
                 Object.DestroyImmediate(root);
+            }
+        }
+
+        /// <summary>
+        /// 몸 캡슐(발이 원점, 중심 높이 bodyHeight / 2, 반지름 bodyRadius, 높이 bodyHeight)에 맞춘 머리 구.
+        /// centerHeight는 Head 오브젝트의 높이(발 기준), headRadius는 HeadHitbox의 Radius다.
+        /// 머리는 몸에 맞은 레이만 본다(HeadHitbox). 그래서 머리 구 전체를 사격 레이가 실제로 맞는 캡슐 안에 넣는다.
+        /// 그러면 머리 구를 지나는 레이는 어디든 몸에 먼저 맞아 머리로 판정된다.
+        /// 실제 맞는 캡슐은 보이는 캡슐에서 skin만큼 안쪽이 아니다. 플레이 모드에서 실제 프리팹의 CharacterController에
+        /// 수평 레이를 높이별로 쏴 잰 값(skin 0.08):
+        /// - 배불뚝이(반지름 0.65, 높이 1.9): 꼭대기 1.705~1.710, 바닥 0.190~0.195, 몸 중간의 반지름 0.460~0.461
+        /// - 키다리(반지름 0.3, 높이 2.8): 꼭대기 2.510, 높이 50~80%의 반지름 0.262, 85%(2.38m)의 반지름 0.239
+        /// 위아래는 둘 다 중심에서 반 높이의 0.8배(꼭대기 = 0.9 × 높이)이고, 반지름은 몸 반지름의 0.71배~0.87배로 일정하지 않다.
+        /// 그래서 맞는 캡슐을 꼭대기 = 중심 + 0.8 × 반 높이, 반지름 = 0.7 × 몸 반지름(실측 최소 비율보다 작게)으로 잡는다.
+        /// - 반경: min(MaxHeadRadius, 0.7 × 몸 반지름). 맞는 반지름 이하라 위쪽 반구 안에서도 옆으로 삐져나오지 않는다.
+        /// - 높이: 머리 꼭대기를 맞는 꼭대기에서 HeadTopClearance만큼 아래에 둔다.
+        /// 결과: 배불뚝이 반경 0.25, 중심 1.44(1.19~1.69). 키다리 반경 0.21, 중심 2.29(2.08~2.50).
+        /// 몸이 작아 머리 구가 최소 반경으로도 맞는 캡슐에 들지 않거나 머리 아랫면이 몸 중심 아래로 내려가면 거부한다.
+        /// </summary>
+        internal static void HeadSphere(float bodyRadius, float bodyHeight, out float centerHeight, out float headRadius)
+        {
+            var hitRadius = HitRadiusRatio * bodyRadius;
+            headRadius = Mathf.Max(MinHeadRadius, Mathf.Min(MaxHeadRadius, hitRadius));
+            var bodyCenterHeight = bodyHeight * 0.5f;
+            var hitTop = bodyCenterHeight + HitHalfHeightRatio * bodyCenterHeight;
+            centerHeight = hitTop - HeadTopClearance - headRadius;
+            if (headRadius > hitRadius || centerHeight - headRadius < bodyCenterHeight)
+            {
+                throw new ArgumentOutOfRangeException(nameof(bodyRadius),
+                    $"몸(반지름 {bodyRadius}, 높이 {bodyHeight})이 작아 머리 구가 맞는 캡슐에 들어가지 않는다.");
             }
         }
 
