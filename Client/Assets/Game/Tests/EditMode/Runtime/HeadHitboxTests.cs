@@ -1,5 +1,7 @@
 using Game.Core;
+using Game.EnemyWave.Editor;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace Game.Runtime.Tests
@@ -240,6 +242,113 @@ namespace Game.Runtime.Tests
             Assert.That(link.Unit.State, Is.EqualTo(UnitLifeState.Downed));
             Assert.That(Shoot(new Vector3(0f, HeadHeight, 0f), out _, out var nearest), Is.Null);
             Assert.That(nearest, Is.Null);
+        }
+
+        // ---- 빌더가 만드는 적(배불뚝이, 키다리)의 머리(#144) ----
+        // 실측 맞는 캡슐: 플레이 모드에서 실제 프리팹의 CharacterController(skin 0.08)에 수평 레이를 쏴 잰 값을
+        // 보수적으로 줄인 것. 위아래는 몸 중심에서 반 높이의 0.8배, 반지름은 몸 반지름의 0.7배
+        // (실측: 배불뚝이 꼭대기 1.705, 반지름 0.460 = 0.71배 / 키다리 꼭대기 2.510, 반지름 0.262 = 0.87배).
+        private const float HitHalfHeightRatio = 0.8f;
+        private const float HitRadiusRatio = 0.7f;
+
+        [TestCase("Assets/Game/Prefabs/Enemies/Potbelly.prefab")]
+        [TestCase("Assets/Game/Prefabs/Enemies/Lanky.prefab")]
+        public void EnemyPrefab_HasOneHead_InsideMeasuredHitCapsule(string path)
+        {
+            // 빌더를 다시 돌리지 않아 프리팹이 낡았으면 여기서 실패한다.
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            Assert.That(prefab, Is.Not.Null, path);
+            var root = prefab.transform;
+
+            Transform headTransform = null;
+            var headCount = 0;
+            foreach (Transform child in root)
+            {
+                if (child.name == "Head")
+                {
+                    headTransform = child;
+                    headCount++;
+                }
+            }
+
+            Assert.That(headCount, Is.EqualTo(1), "맨 위 오브젝트 바로 아래 Head는 하나");
+            Assert.That(prefab.GetComponentsInChildren<HeadHitbox>(true).Length, Is.EqualTo(1));
+            Assert.That(headTransform.gameObject.activeSelf, Is.True);
+            Assert.That(headTransform.GetComponent<Collider>(), Is.Null);
+            Assert.That(headTransform.localScale, Is.EqualTo(Vector3.one));
+            var hitbox = headTransform.GetComponent<HeadHitbox>();
+            Assert.That(hitbox, Is.Not.Null);
+            Assert.That(hitbox.enabled, Is.True);
+
+            var controller = prefab.GetComponent<CharacterController>();
+            Assert.That(controller, Is.Not.Null);
+            var bodyCenter = controller.center;
+            var hitHalfHeight = HitHalfHeightRatio * controller.height * 0.5f;
+            var hitRadius = HitRadiusRatio * controller.radius;
+            var headCenter = root.InverseTransformPoint(hitbox.WorldCenter);
+            var headRadius = hitbox.WorldRadius;
+
+            Assert.That(SphereInsideCapsule(headCenter - bodyCenter, headRadius, hitRadius, hitHalfHeight), Is.True,
+                $"머리 구(중심 {headCenter.y:F3}, 반경 {headRadius:F3})가 실측 맞는 캡슐" +
+                $"(꼭대기 {bodyCenter.y + hitHalfHeight:F3}, 반지름 {hitRadius:F3}) 안");
+            Assert.That(headCenter.y - headRadius, Is.GreaterThan(bodyCenter.y), "머리 아랫면이 몸 중심보다 위");
+        }
+
+        [TestCase(EnemyWaveSceneBuilder.PotbellyRadius, EnemyWaveSceneBuilder.PotbellyHeight)]
+        [TestCase(EnemyWaveSceneBuilder.LankyRadius, EnemyWaveSceneBuilder.LankyHeight)]
+        public void BuiltEnemy_RayAtHeadHeightIsHead_AtChestHeightIsBody(float radius, float height)
+        {
+            EnemyWaveSceneBuilder.HeadSphere(radius, height, out var centerHeight, out var headRadius);
+            var position = new Vector3(0f, 0f, 10f);
+            var root = objects.NewGameObject("Enemy");
+            root.transform.position = position;
+            // 에디트 모드에서는 CharacterController가 레이에 잡히지 않으므로, 실측 맞는 캡슐 크기의 캡슐을 몸으로 쓴다.
+            var hitTop = height * 0.5f * (1f + HitHalfHeightRatio);
+            var body = root.AddComponent<CapsuleCollider>();
+            body.radius = HitRadiusRatio * radius;
+            body.height = HitHalfHeightRatio * height;
+            body.center = new Vector3(0f, height * 0.5f, 0f);
+            var link = root.AddComponent<UnitLink>();
+            var headObject = new GameObject("Head");
+            headObject.transform.SetParent(root.transform, false);
+            headObject.transform.localPosition = new Vector3(0f, centerHeight, 0f);
+            headObject.AddComponent<HeadHitbox>().Radius = headRadius;
+            var definition = new UnitDefinition(100, removeOnDowned: false, autoRevive: false,
+                autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            link.Bind(registry.Create(definition, Team.Enemy, position.ToNumerics()));
+            Physics.SyncTransforms();
+
+            Assert.That(Shoot(new Vector3(0f, centerHeight, 0f), out var headZone, out _), Is.SameAs(link.Unit));
+            Assert.That(headZone, Is.EqualTo(HitZone.Head));
+            Assert.That(Shoot(new Vector3(0f, centerHeight + headRadius * 0.8f, 0f), out var crownZone, out _),
+                Is.SameAs(link.Unit), "머리 윗부분도 몸에 맞는다");
+            Assert.That(crownZone, Is.EqualTo(HitZone.Head));
+            Assert.That(Shoot(new Vector3(0f, height * 0.5f, 0f), out var chestZone, out _), Is.SameAs(link.Unit));
+            Assert.That(chestZone, Is.EqualTo(HitZone.Body));
+            // 맞는 꼭대기보다 위(키다리면 2.6m)는 보이는 몸 안이라도 아무것도 맞지 않는다.
+            Assert.That(Shoot(new Vector3(0f, hitTop + 0.08f, 0f), out _, out var aboveTop), Is.Null);
+            Assert.That(aboveTop, Is.Null);
+        }
+
+        [TestCase(0.01f, 2f)]
+        [TestCase(0.65f, 0.6f)]
+        public void HeadSphere_BodyTooSmall_Throws(float radius, float height)
+        {
+            Assert.Throws<System.ArgumentOutOfRangeException>(
+                () => EnemyWaveSceneBuilder.HeadSphere(radius, height, out _, out _));
+        }
+
+        /// <summary>
+        /// 구(캡슐 중심 기준 위치 offset, 반경 sphereRadius)가 세로 캡슐(반지름 capsuleRadius, 중심에서 위아래 끝까지 halfHeight)
+        /// 안에 통째로 드는지.
+        /// </summary>
+        private static bool SphereInsideCapsule(Vector3 offset, float sphereRadius, float capsuleRadius, float halfHeight)
+        {
+            // 구 중심에서 캡슐 축 선분까지의 거리에 구 반경을 더해 캡슐 반지름을 넘지 않으면 안이다.
+            var segmentHalf = Mathf.Max(0f, halfHeight - capsuleRadius);
+            var along = Mathf.Max(0f, Mathf.Abs(offset.y) - segmentHalf);
+            var axisDistance = Mathf.Sqrt(offset.x * offset.x + offset.z * offset.z + along * along);
+            return axisDistance + sphereRadius <= capsuleRadius + 1e-4f;
         }
 
         // ---- 탄 퍼짐 방향 ----

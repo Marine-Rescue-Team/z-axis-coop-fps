@@ -9,6 +9,7 @@ namespace Game.Enemies
 {
     /// <summary>
     /// 던진 지점에서 정해 둔 목표까지 날아가 한 번 폭발한다. 판이 바뀌거나 끝나면 폭발 없이 반환된다.
+    /// 폭발은 벽에 막힌다. 폭발 반경 안이어도 폭발 지점에서 벽(LineOfSight) 너머에 있는 대상은 피해와 넉백을 받지 않는다.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class EnemyProjectile : MonoBehaviour, IPoolable
@@ -216,18 +217,82 @@ namespace Game.Enemies
                     Physics.AllLayers, QueryTriggerInteraction.Ignore);
             }
 
+            // 폭발 지점은 바닥 위라 그대로 쏘면 바닥 면에 막힐 수 있어 조금 띄운 곳에서 본다.
+            // 띄우는 길에 층판이나 벽이 있으면 그 앞까지만 띄운다(벽 안에서 쏜 레이는 그 벽을 못 본다).
+            var sightOrigin = LineOfSight.ClearPointToward(destination, destination + Vector3.up * LineOfSight.GroundLift,
+                LineOfSight.Layers);
             targets.Clear();
             for (var i = 0; i < count; i++)
             {
-                if (UnitLink.TryGetDamageable(overlaps[i], out var target))
+                var collider = overlaps[i];
+                overlaps[i] = null;
+                // 콜라이더가 여럿인 대상은 하나라도 보이면 맞는다. 벽에 가려진 대상은 피해도 넉백도 받지 않는다.
+                if (UnitLink.TryGetDamageable(collider, out var target) && !targets.Contains(target)
+                    && IsInSight(sightOrigin, target, collider, destination, settings.BlastRadius))
                 {
                     targets.Add(target);
                 }
-
-                overlaps[i] = null;
             }
 
             Explode(targets);
+        }
+
+        /// <summary>
+        /// 폭발 지점에서 대상이 벽에 가리지 않는지. 유닛은 몸 중심(LineOfSight.BodyCenter)을 본다.
+        /// 거점·상자처럼 큰 것은 그 콜라이더에서 폭발 지점에 가장 가까운 점을 표면까지 그대로 본다(대상 자신의 콜라이더는 벽이 아니다).
+        /// 그래서 대상 표면에 붙은 얇은 벽도 놓치지 않는다. 가장 가까운 점이 가려지면 보조 표본점을 한 번 더 보고, 둘 중 하나라도 보이면 맞는다.
+        /// 보조 표본점은 가장 가까운 점에서 콜라이더 경계 상자의 중심 쪽으로 옮기되 폭발 반경 안(폭발 지점에서 radius 이내)에 머무는 가장 먼 점이다.
+        /// 거점이 벽의 개구부 안으로 들어가 있을 때 비스듬한 폭발이 문틀 모서리에만 걸려 빠지지 않게 하면서, 반경 밖의 먼 부분을 보고 맞히지는 않는다.
+        /// ClosestPoint를 받지 않는 콜라이더(비볼록 Mesh 등)는 폭발 지점에서 중심 쪽으로 반경 안에 머무는 점 하나만 본다.
+        /// </summary>
+        private static bool IsInSight(Vector3 sightOrigin, IDamageable target, Collider collider, Vector3 blastPoint,
+            float radius)
+        {
+            if (target is Unit unit)
+            {
+                return LineOfSight.IsClear(sightOrigin, LineOfSight.BodyCenter(unit), LineOfSight.Layers);
+            }
+
+            var center = collider.bounds.center;
+            var exact = collider is BoxCollider || collider is SphereCollider || collider is CapsuleCollider
+                        || (collider is MeshCollider mesh && mesh.convex);
+            if (!exact)
+            {
+                return LineOfSight.IsClear(sightOrigin, PointWithinRadius(blastPoint, center, blastPoint, radius),
+                    LineOfSight.Layers);
+            }
+
+            var nearest = collider.ClosestPoint(sightOrigin);
+            return LineOfSight.IsClear(sightOrigin, nearest, LineOfSight.Layers)
+                   || LineOfSight.IsClear(sightOrigin, PointWithinRadius(nearest, center, blastPoint, radius),
+                       LineOfSight.Layers);
+        }
+
+        /// <summary>
+        /// from에서 to로 가는 선분 위에서 sphereCenter로부터 radius 안에 머무는 가장 먼 점. to가 안이면 to,
+        /// from이 이미 밖이면 from이다.
+        /// </summary>
+        private static Vector3 PointWithinRadius(Vector3 from, Vector3 to, Vector3 sphereCenter, float radius)
+        {
+            var radiusSquared = radius * radius;
+            var offset = from - sphereCenter;
+            var c = offset.sqrMagnitude - radiusSquared;
+            if ((to - sphereCenter).sqrMagnitude <= radiusSquared || c > 0f)
+            {
+                return c > 0f ? from : to;
+            }
+
+            // |offset + t·d|² = r² 의 큰 근. c ≤ 0이라 판별식은 0 이상이다.
+            var d = to - from;
+            var a = d.sqrMagnitude;
+            if (!(a > 0f))
+            {
+                return from;
+            }
+
+            var b = Vector3.Dot(offset, d);
+            var t = (-b + Mathf.Sqrt(Mathf.Max(0f, b * b - a * c))) / a;
+            return from + d * Mathf.Clamp01(t);
         }
 
         private void ReturnToPool()
