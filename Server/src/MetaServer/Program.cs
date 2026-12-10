@@ -4,7 +4,7 @@ using MetaServer.GameServers;
 using MetaServer.Hosting;
 using MetaServer.Rooms;
 
-// 메타 서버: 방 코드 발급·조회, 방 서버 프로세스 관리. 구조는 Server/README.md.
+// 메타 서버: 방 코드 발급·조회, 빠른 참가, 방 서버 프로세스 관리. 구조는 Server/README.md.
 var builder = WebApplication.CreateBuilder(args);
 
 // Unity JsonUtility와 같은 JSON이 되도록 공유 형식의 public 필드를 이름 그대로 쓴다. 열거형은 숫자다.
@@ -31,6 +31,7 @@ var app = builder.Build();
 
 app.MapGet("/health", () => new HealthResponse("ok", ProtocolVersion.Current));
 app.MapRoomEndpoints();
+app.MapMatchmakingEndpoints();
 app.MapGameServerEndpoints();
 
 app.Run();

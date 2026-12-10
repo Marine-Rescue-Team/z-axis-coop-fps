@@ -6,6 +6,9 @@ namespace Game.Shared
         /// <summary>POST: 방 만들기(<see cref="Rooms.CreateRoomRequest"/> → <see cref="Rooms.RoomInfo"/>).</summary>
         public const string Rooms = "/rooms";
 
+        /// <summary>POST: 빠른 참가(<see cref="Matchmaking.QuickMatchRequest"/> → <see cref="Rooms.RoomInfo"/>).</summary>
+        public const string QuickMatch = "/matchmaking/quick";
+
         /// <summary>GET: 코드로 방 찾기. 쿼리 protocolVersion 필수.</summary>
         public static string Room(string code)
         {

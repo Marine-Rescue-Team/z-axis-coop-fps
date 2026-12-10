@@ -50,7 +50,8 @@ public sealed class RoomService
     }
 
     /// <summary>
-    /// 방을 만들고 방 서버가 준비될 때까지 기다린다. 싱글도 1인 방으로 같은 경로를 쓴다.
+    /// 친구용 방을 만들고 방 서버가 준비될 때까지 기다린다. 싱글도 1인 방으로 같은 경로를 쓴다.
+    /// 이 방은 비공개라 빠른 참가가 사람을 넣지 않는다. 친구는 방 코드로 들어온다.
     /// </summary>
     public async Task<RoomResult> CreateAsync(int protocolVersion, CancellationToken cancellationToken)
     {
@@ -59,13 +60,42 @@ public sealed class RoomService
             return VersionMismatch(protocolVersion);
         }
 
-        return await StartRoomAsync(cancellationToken).ConfigureAwait(false);
+        return await StartRoomAsync(isPublic: false, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// 포트와 코드를 잡고 방 서버를 띄운 뒤 준비를 기다린다. 요청이 취소되면 방도 끝낸다.
+    /// 빠른 참가. 자리가 남은 공개 방(<see cref="Matchmaking.QuickMatchPolicy"/>)에 자리를 예약해 넣고, 없으면 새 공개 방을 연다.
+    /// 고른 방이 아직 준비 중이면 준비될 때까지 함께 기다린다.
     /// </summary>
-    private async Task<RoomResult> StartRoomAsync(CancellationToken cancellationToken)
+    public async Task<RoomResult> QuickMatchAsync(int protocolVersion, CancellationToken cancellationToken)
+    {
+        if (!ProtocolVersion.IsCompatible(protocolVersion))
+        {
+            return VersionMismatch(protocolVersion);
+        }
+
+        Room? room;
+        lock (gate)
+        {
+            var now = time.GetUtcNow();
+            room = Matchmaking.QuickMatchPolicy.Choose(registry.Snapshot(), now);
+            room?.Reserve(now + options.JoinReservation);
+        }
+
+        if (room == null)
+        {
+            return await StartRoomAsync(isPublic: true, cancellationToken).ConfigureAwait(false);
+        }
+
+        return await WaitUntilJoinableAsync(room, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 포트와 코드를 잡고 방 서버를 띄운 뒤 준비를 기다린다. 공개 방이면 요청한 사람의 자리를 미리 예약한다.
+    /// 비공개 방은 요청이 취소되면 방도 끝낸다. 공개 방은 함께 기다리는 사람이 있을 수 있어 그대로 두고,
+    /// 준비되지 않으면 <see cref="Sweep"/>이 준비 시간 초과로 끝낸다.
+    /// </summary>
+    private async Task<RoomResult> StartRoomAsync(bool isPublic, CancellationToken cancellationToken)
     {
         if (!launcher.IsConfigured)
         {
@@ -85,12 +115,17 @@ public sealed class RoomService
             var now = time.GetUtcNow();
             try
             {
-                room = registry.Add(code => new Room(code, port, NewKey(), options.MaxPlayersPerRoom, now));
+                room = registry.Add(code => new Room(code, port, NewKey(), options.MaxPlayersPerRoom, isPublic, now));
             }
             catch
             {
                 ports.Return(port);
                 throw;
+            }
+
+            if (isPublic)
+            {
+                room.Reserve(now + options.JoinReservation);
             }
         }
 
@@ -125,7 +160,7 @@ public sealed class RoomService
 
             return result;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!isPublic)
         {
             Close(room, "만들기 요청이 취소됨");
             throw;
@@ -185,7 +220,8 @@ public sealed class RoomService
 
             switch (room.State)
             {
-                case RoomState.Waiting when room.PlayerCount >= room.MaxPlayers:
+                // 빠른 참가로 예약된 자리도 찬 자리로 센다.
+                case RoomState.Waiting when room.OccupiedSeats(time.GetUtcNow()) >= room.MaxPlayers:
                     return RoomResult.Fail(StatusCodes.Status409Conflict, MetaErrors.RoomFull, "방이 가득 찼다.");
                 case RoomState.Waiting:
                     return RoomResult.Ok(ToInfo(room));
@@ -226,6 +262,17 @@ public sealed class RoomService
             }
 
             var now = time.GetUtcNow();
+            if (room.State == RoomState.Starting)
+            {
+                // 준비 중에 받은 예약은 준비된 순간부터 다시 센다. 준비가 예약 시간보다 오래 걸려도 자리를 잃지 않게 한다.
+                room.RestartReservations(now + options.JoinReservation);
+            }
+
+            if (report.PlayerCount > room.PlayerCount)
+            {
+                room.ConsumeReservations(report.PlayerCount - room.PlayerCount);
+            }
+
             room.State = report.State;
             room.LastReportAt = now;
             if (report.PlayerCount == 0)
@@ -245,7 +292,8 @@ public sealed class RoomService
 
     /// <summary>
     /// 응답 없는 방(마지막 보고가 응답 없음 시간보다 오래됨)과 오래 빈 대기 방을 끝낸다. 끝낸 방 수를 돌려준다.
-    /// 준비 중인 방은 만들기 요청이 자기 시간 초과로 끝내므로 보지 않는다.
+    /// 준비 중인 방은 보통 만들기 요청이 자기 시간 초과로 끝낸다. 그 요청이 취소된 공개 방처럼 남은 경우에만
+    /// 준비 시간을 넘긴 방을 여기서 끝낸다.
     /// </summary>
     public int Sweep()
     {
@@ -257,6 +305,11 @@ public sealed class RoomService
             {
                 if (room.State == RoomState.Starting)
                 {
+                    if (now - room.CreatedAt > options.StartTimeout)
+                    {
+                        toClose.Add((room, "준비 시간 초과"));
+                    }
+
                     continue;
                 }
 
