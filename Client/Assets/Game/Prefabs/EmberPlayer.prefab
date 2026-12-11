@@ -328,6 +328,7 @@ GameObject:
   - component: {fileID: 5732628573155902874}
   - component: {fileID: 1209163958845953906}
   - component: {fileID: 7303044696617083760}
+  - component: {fileID: 9183479245257730419}
   m_Layer: 0
   m_Name: EmberPlayer
   m_TagString: Untagged
@@ -582,6 +583,21 @@ MonoBehaviour:
   lineLength: 8
   thickness: 2
   baseGap: 4
+--- !u!114 &9183479245257730419
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8802897792711008866}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 068598fea15a41e1b50aa10611dd246e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ChargeLookLock
+  look: {fileID: 9122540925636028127}
+  turnTime: 0.08
+  levelPitch: 1
 --- !u!1 &9068477582614947431
 GameObject:
   m_ObjectHideFlags: 0
