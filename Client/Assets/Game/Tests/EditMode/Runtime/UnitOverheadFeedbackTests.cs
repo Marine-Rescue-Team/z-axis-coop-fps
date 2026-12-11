@@ -394,6 +394,49 @@ namespace Game.Runtime.Tests
             }
         }
 
+        [Test]
+        public void Spawn_AppliesKeepInViewAndBillboard_InTheSameFrame()
+        {
+            // 뜬 프레임에 새 인스턴스의 LateUpdate가 돌지 않아도 자리·방향·크기가 맞아 있어야 한다(#156).
+            var cameraObject = objects.NewGameObject("Camera");
+            cameraObject.tag = "MainCamera";
+            var camera = cameraObject.AddComponent<Camera>();
+            camera.fieldOfView = 60f;
+            cameraObject.transform.SetPositionAndRotation(new Vector3(0f, 1.6f, -2.4f), Quaternion.Euler(5f, 15f, 0f));
+            Assert.That(Camera.main, Is.SameAs(camera));
+
+            var feedback = CreateFeedback(out var link);
+            link.transform.rotation = Quaternion.Euler(0f, 70f, 0f);
+            var prefab = objects.NewPrefab("Stunned");
+            prefab.AddComponent<FeedbackKeepInView>();
+            var billboardObject = objects.NewGameObject("Billboard");
+            billboardObject.transform.SetParent(prefab.transform, false);
+            billboardObject.AddComponent<FeedbackBillboard>();
+            FeedbackTestObjects.Set(feedback, "stunnedPrefab", prefab);
+            FeedbackTestObjects.Set(feedback, "offset", new Vector3(0f, 2.3f, 0f));
+            var unit = CreateUnit();
+            link.Bind(unit);
+            unit.Stun(3f);
+
+            feedback.UpdatePersistent();
+
+            var instance = feedback.StunnedInstance;
+            var position = instance.transform.position;
+            var scale = instance.transform.localScale;
+            var billboard = instance.GetComponentInChildren<FeedbackBillboard>().transform;
+            Assert.That(Quaternion.Angle(billboard.rotation, cameraObject.transform.rotation), Is.LessThan(0.01f),
+                "뜬 프레임에 이미 화면을 향한다");
+            Assert.That(scale.x, Is.LessThan(0.9f), "뜬 프레임에 이미 가까운 거리 크기로 줄어 있다");
+            Assert.That(Vector3.Distance(position, new Vector3(0f, 2.3f, 0f)), Is.GreaterThan(0.05f),
+                "뜬 프레임에 이미 화면 안으로 내려와 있다");
+
+            // 다음 프레임의 LateUpdate가 다시 맞춰도 달라지지 않는다.
+            instance.GetComponent<FeedbackKeepInView>().Apply(camera);
+            billboard.GetComponent<FeedbackBillboard>().Face(camera);
+            Assert.That(Vector3.Distance(instance.transform.position, position), Is.LessThan(1e-4f));
+            Assert.That(Vector3.Distance(instance.transform.localScale, scale), Is.LessThan(1e-4f));
+        }
+
         // 체력바 프리팹 대신 쓸 원본: 맨 위에 UnitHealthBar, 자식 Visual 아래에 Fill, Lag, Ticks/Tick.
         private GameObject HealthBarPrefab(out Transform fill, out Transform lag, out Transform tickTemplate)
         {

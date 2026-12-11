@@ -393,8 +393,6 @@ MonoBehaviour:
   definition: {fileID: 11400000, guid: b24ec3a1259cf5248a4b475b44548722, type: 2}
   groundSnapDistance: 0.1
   crouchHeight: 1.2
-  maxSubstepDistance: 0.25
-  maxSubstepsPerStep: 8
 --- !u!114 &928048568028007245
 MonoBehaviour:
   m_ObjectHideFlags: 0

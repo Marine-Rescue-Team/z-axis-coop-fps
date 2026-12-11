@@ -10,7 +10,8 @@ namespace Game.Runtime.Feedback
     /// <para>
     /// 어떤 외관을 쓸지는 이 컴포넌트를 붙인 프리팹이 슬롯으로 정한다(적은 적용 체력바, 플레이어 캐릭터는 아군용, 보스는 보스용).
     /// 띄우는 자리와 방식은 UnitFeedback과 같다: anchor 위치 + anchor 회전 × offset에 띄워 anchor의 자식으로 붙인다(월드 크기 유지).
-    /// 띄운 직후 인스턴스의 모든 IFeedbackUnit에 유닛을 넘긴다(체력바가 체력을 읽는 길).
+    /// 띄운 직후 인스턴스의 모든 IFeedbackUnit에 유닛을 넘기고(체력바가 체력을 읽는 길), 화면을 향하는 부분(FeedbackKeepInView, FeedbackBillboard)을
+    /// 그 자리에서 한 번 맞춘다(뜬 프레임부터 제자리·제 크기로 보이게).
     /// </para>
     /// <para>
     /// 내 캐릭터(1인칭): <see cref="IsLocalPlayer"/>가 true면 아무것도 띄우지 않는다(내 체력은 HUD에 있다).
@@ -162,12 +163,33 @@ namespace Game.Runtime.Feedback
             held = default;
         }
 
+        // 새로 띄운 표시의 LateUpdate는 이 프레임에 돌지 않을 수 있다(이 컴포넌트의 LateUpdate에서 띄웠을 때).
+        // 그대로 두면 뜬 프레임에 화면을 향하지 않은 채 제 크기·제자리가 아닌 모습으로 한 번 그려지므로, 띄운 직후 바로 맞춘다.
+        private static void FaceCameraNow(GameObject instance, Camera camera)
+        {
+            if (instance == null)
+            {
+                return;
+            }
+
+            foreach (var keep in instance.GetComponentsInChildren<FeedbackKeepInView>(true))
+            {
+                keep.Apply(camera);
+            }
+
+            foreach (var billboard in instance.GetComponentsInChildren<FeedbackBillboard>(true))
+            {
+                billboard.Face(camera);
+            }
+        }
+
         private GameObject SpawnAtAnchor(GameObject prefab)
         {
             var target = Anchor;
             var instance = instances.Spawn(prefab, target.position + target.rotation * offset, target.rotation, target,
                 this);
             FeedbackInstances.SetUnit(instance, unit);
+            FaceCameraNow(instance, Camera.main);
             return instance;
         }
     }
