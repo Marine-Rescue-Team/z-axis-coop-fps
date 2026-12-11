@@ -34,6 +34,10 @@ namespace Game.Dev.CharacterTest
     /// </para>
     /// 시험용 키: K 플레이어 쓰러뜨림, B 거점 체력 0, Enter 재시작, G 궁극기 게이지 가득(일반 공격 피해를 넣은 것으로 친다),
     /// T 스킬 쿨타임 초기화 모드 켜고 끄기(#154. 켜진 동안 스킬 1·2의 재사용 대기를 매 프레임 0으로 만든다. 궁극기와 게이지는 그대로). 시험용 표시를 OnGUI로 그린다. 조준점은 플레이어 프리팹의 PlayerCrosshair가 그린다(#134).
+    /// <para>
+    /// 최소 HUD(MatchHud 프리팹, #166)도 이 씬에 있다. 이 씬에는 웨이브가 없어 내 체력(왼쪽 아래)과 거점(위 가운데)만 보인다.
+    /// 시험용 표시는 그 두 줄을 비우고 사이에 그린다(PanelRect).
+    /// </para>
     /// </summary>
     public sealed class CharacterTestBootstrap : MonoBehaviour
     {
@@ -57,6 +61,21 @@ namespace Game.Dev.CharacterTest
 
         [Tooltip("아군 유닛의 최대 체력. 임시 값.")]
         [SerializeField, Min(1)] private int allyHealth = 100;
+
+        [Tooltip("시험용 표시가 화면 위쪽에서 비워 두는 높이(1920×1080 기준 픽셀). HUD의 거점 막대 줄이 들어간다.")]
+        [SerializeField, Min(0f)] private float hudTopReserve = 80f;
+
+        [Tooltip("시험용 표시가 화면 아래쪽에서 비워 두는 높이(1920×1080 기준 픽셀). HUD의 내 체력 막대 줄이 들어간다.")]
+        [SerializeField, Min(0f)] private float hudBottomReserve = 80f;
+
+        // 시험용 표시의 왼쪽 여백, 폭, 최대 높이. 화면 픽셀(화면 크기에 맞춰 늘리지 않는다).
+        private const float PanelLeft = 10f;
+        private const float PanelWidth = 680f;
+        private const float PanelMaxHeight = 1000f;
+
+        // HUD가 크기 값의 기준으로 삼는 화면(MatchHud.ReferenceWidth, ReferenceHeight와 같다).
+        private const float HudReferenceWidth = 1920f;
+        private const float HudReferenceHeight = 1080f;
 
         // 지금 판의 표적 유닛에 붙인 색 바꾸기 핸들러. 재시작하면 이전 판 유닛에서 떼어낸다.
         private readonly List<TargetColorHandlers> colorHandlers = new List<TargetColorHandlers>();
@@ -344,6 +363,18 @@ namespace Game.Dev.CharacterTest
             }
         }
 
+        /// <summary>
+        /// 시험용 표시의 화면 사각형(GUI 좌표). HUD가 쓰는 위·아래 줄을 비운다.
+        /// 비우는 높이는 기준 픽셀이고 HUD와 같은 배율(폭과 높이 중 좁은 쪽 비율)로 늘리고 줄인다.
+        /// </summary>
+        public static Rect PanelRect(float screenWidth, float screenHeight, float topReserve, float bottomReserve)
+        {
+            var scale = Mathf.Max(0f, Mathf.Min(screenWidth / HudReferenceWidth, screenHeight / HudReferenceHeight));
+            var top = topReserve * scale;
+            var bottom = screenHeight - bottomReserve * scale;
+            return new Rect(PanelLeft, top, PanelWidth, Mathf.Clamp(bottom - top, 0f, PanelMaxHeight));
+        }
+
         private void OnGUI()
         {
             var match = runner.Current;
@@ -352,7 +383,7 @@ namespace Game.Dev.CharacterTest
                 return;
             }
 
-            GUILayout.BeginArea(new Rect(10f, 10f, 680f, 1000f), GUI.skin.box);
+            GUILayout.BeginArea(PanelRect(Screen.width, Screen.height, hudTopReserve, hudBottomReserve), GUI.skin.box);
             GUILayout.Label("Character test scene   WASD: move   Space: jump   LCtrl: crouch   Mouse: look   LMB: fire   R: reload");
             GUILayout.Label("LShift: horn charge   E: horn call   Q: frenzy (full gauge)");
             GUILayout.Label("Dev: K down player   B base HP to 0   G fill gauge   T skill cooldown reset ["
