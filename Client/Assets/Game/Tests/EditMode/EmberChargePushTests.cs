@@ -64,6 +64,168 @@ namespace Game.Core.Tests
             Assert.AreEqual(expected.Z, actual.Z, tolerance, "Z");
         }
 
+        // ---- 세기: 오래 끌려온 적일수록 약하게 (#159) ----
+
+        private const float MinScale = TestDefinitions.PushMinScale;
+
+        [TestCase(0f, 1f)]
+        [TestCase(0.1f, 0.825f)]
+        [TestCase(0.2f, 0.65f)]
+        [TestCase(0.4f, 0.3f)]
+        [TestCase(1f, 0.3f)]
+        [TestCase(-1f, 1f)]
+        public void ScaleRule_ShrinksLinearlyWithCarriedTime(float carriedTime, float expected)
+        {
+            Assert.AreEqual(expected, ChargePushRule.Scale(carriedTime, 0.4f, MinScale), 1e-5f);
+        }
+
+        [Test]
+        public void ScaleRule_MinScaleOne_ZeroDuration_OrNaN_IsFull()
+        {
+            Assert.AreEqual(1f, ChargePushRule.Scale(0.4f, 0.4f, 1f));
+            Assert.AreEqual(1f, ChargePushRule.Scale(0.4f, 0f, MinScale));
+            Assert.AreEqual(1f, ChargePushRule.Scale(float.NaN, 0.4f, MinScale));
+            Assert.AreEqual(1f, ChargePushRule.Scale(0.4f, 0.4f, float.NaN));
+            Assert.AreEqual(0f, ChargePushRule.Scale(0.4f, 0.4f, -1f), "minScale은 0~1로 자른다");
+            Assert.AreEqual(1f, ChargePushRule.Scale(0.4f, 0.4f, 2f));
+        }
+
+        // 돌진을 before초 보낸 뒤 적을 판정 반경 안에 놓아 붙잡히게 하고, 끝까지 보낸다. 붙잡힌 때는 before다.
+        private Unit CarryFrom(EmberKit kit, float before)
+        {
+            var enemy = Enemy(new Vector3(0, 0, 100));
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            if (before > 0f)
+            {
+                kit.Tick(before);
+            }
+
+            enemy.Position = new Vector3(0, 0, 1);
+            kit.Tick(0.001f);
+            CollectionAssert.Contains(kit.Carried, enemy);
+            EndCharge(kit);
+            return enemy;
+        }
+
+        [Test]
+        public void Scale_CarriedFromStart_IsMinScale()
+        {
+            var kit = Kit(TestDefinitions.EmberKit(pushMinScale: MinScale));
+
+            var enemy = CarryFrom(kit, 0f);
+
+            Assert.AreEqual(MinScale, kit.PushScaleOf(enemy), 1e-4f);
+            AssertVector(Vector3.UnitZ * (TestDefinitions.PushDistance * MinScale), pushes[0].displacement, 1e-3f);
+        }
+
+        [Test]
+        public void Scale_TouchedAtTheEnd_IsAlmostFull()
+        {
+            var kit = Kit(TestDefinitions.EmberKit(pushMinScale: MinScale));
+
+            // 0.399초에 붙잡혀 0.001초 끌려갔다: r = 0.0025.
+            var enemy = CarryFrom(kit, TestDefinitions.ChargeDuration - 0.001f);
+
+            Assert.AreEqual(1f - (1f - MinScale) * 0.0025f, kit.PushScaleOf(enemy), 1e-4f);
+            Assert.AreEqual(TestDefinitions.PushDistance, pushes[0].displacement.Length(), 0.01f);
+        }
+
+        [TestCase(0.1f)]
+        [TestCase(0.2f)]
+        [TestCase(0.3f)]
+        public void Scale_CarriedPartOfTheCharge_IsLinear(float before)
+        {
+            var kit = Kit(TestDefinitions.EmberKit(pushMinScale: MinScale));
+
+            var enemy = CarryFrom(kit, before);
+
+            var r = (TestDefinitions.ChargeDuration - before) / TestDefinitions.ChargeDuration;
+            var expected = 1f + (MinScale - 1f) * r;
+            Assert.AreEqual(expected, kit.PushScaleOf(enemy), 1e-4f);
+            Assert.AreEqual(TestDefinitions.PushDistance * expected, pushes[0].displacement.Length(), 1e-3f);
+        }
+
+        // 기본(1)이면 끌려간 시간과 상관없이 전과 똑같이 PushDistance 그대로다.
+        [TestCase(0f)]
+        [TestCase(0.2f)]
+        public void Scale_MinScaleOne_AlwaysFullDistance(float before)
+        {
+            var kit = Kit();
+
+            var enemy = CarryFrom(kit, before);
+
+            Assert.AreEqual(1f, kit.PushScaleOf(enemy));
+            AssertVector(Vector3.UnitZ * TestDefinitions.PushDistance, pushes[0].displacement);
+        }
+
+        // 서로 다른 때 붙잡힌 둘은 세기가 다르다. 늦게 붙잡힌 쪽이 더 세다.
+        [Test]
+        public void Scale_TwoTargetsCarriedAtDifferentTimes_LaterIsStronger()
+        {
+            var kit = Kit(TestDefinitions.EmberKit(pushMinScale: MinScale));
+            var early = Enemy(new Vector3(0, 0, 1));
+            var late = Enemy(new Vector3(0, 0, 100));
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.2f);
+            late.Position = new Vector3(0, 0, 1.2f);
+            kit.Tick(0.001f);
+            EndCharge(kit);
+
+            Assert.AreEqual(MinScale, kit.PushScaleOf(early), 1e-4f);
+            Assert.AreEqual(0.65f, kit.PushScaleOf(late), 1e-4f);
+            Assert.AreEqual(2, pushes.Count);
+        }
+
+        // 벽에 막혀 돌진이 일찍 끝나도 끌려간 시간은 설정한 지속 시간으로 나눈다: 0.1초 끌려갔으면 r = 0.25.
+        [Test]
+        public void Scale_ChargeStoppedEarlyAtWall_RatioIsAgainstChargeDuration()
+        {
+            var kit = Kit(TestDefinitions.EmberKit(pushMinScale: MinScale));
+            var enemy = Enemy(new Vector3(0, 0, 1));
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.1f);
+            Assert.IsTrue(kit.TryStopAtWall(-Vector3.UnitZ));
+            kit.Tick(0.5f);
+
+            Assert.AreEqual(1, pushes.Count);
+            Assert.AreEqual(0.825f, kit.PushScaleOf(enemy), 1e-4f);
+            Assert.AreEqual(TestDefinitions.PushDistance * 0.825f, pushes[0].displacement.Length(), 1e-3f);
+        }
+
+        // 다음 돌진은 처음부터 다시 센다. 이번 돌진이 밀지 않은 대상의 세기는 1.
+        [Test]
+        public void Scale_NextCharge_StartsOver()
+        {
+            var kit = Kit(TestDefinitions.EmberKit(pushMinScale: MinScale));
+            var enemy = CarryFrom(kit, 0f);
+            Assert.AreEqual(MinScale, kit.PushScaleOf(enemy), 1e-4f);
+            pushes.Clear();
+            enemy.Position = new Vector3(0, 0, 100);
+            kit.Tick(TestDefinitions.ChargeCooldown);
+
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            Assert.AreEqual(1f, kit.PushScaleOf(enemy), "새 돌진이 시작되면 지운다");
+            kit.Tick(0.3f);
+            enemy.Position = new Vector3(0, 0, 1);
+            kit.Tick(0.001f);
+            EndCharge(kit);
+
+            Assert.AreEqual(0.825f, kit.PushScaleOf(enemy), 1e-3f);
+            Assert.AreEqual(1f, kit.PushScaleOf(null));
+        }
+
+        [Test]
+        public void Definition_PushMinScale_DefaultsToOne_RejectsOutOfRange()
+        {
+            Assert.AreEqual(1f, TestDefinitions.EmberKit().PushMinScale);
+            Assert.AreEqual(0f, TestDefinitions.EmberKit(pushMinScale: 0f).PushMinScale);
+            foreach (var bad in new[] { -0.1f, 1.1f, float.NaN, float.PositiveInfinity })
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => TestDefinitions.EmberKit(pushMinScale: bad),
+                    "pushMinScale " + bad);
+            }
+        }
+
         // ---- 방향 공식 (ChargePushRule) ----
 
         [Test]

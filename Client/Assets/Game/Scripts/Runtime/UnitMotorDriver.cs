@@ -19,6 +19,7 @@ namespace Game.Runtime
     /// 바깥 이동은 두 가지다. 밀려남(AddDisplacement)은 땅에 붙이는 거리에 넣지 않아 밀려서 턱을 넘으면 그대로 떨어진다(#24).
     /// 스스로 하는 이동(AddSelfPropelledDisplacement, 돌진)은 조각마다 발밑 땅을 살펴 stepOffset 이하 낙차의 계단·걸을 수 있는 내리막을 따라 내려간다(#109).
     /// 끌려가는 이동(MoveNow, #127)은 스텝을 기다리지 않고 그 자리에서 바로 옮긴다.
+    /// 띄우기(Launch, #159): 위쪽 속도를 한 번 주고, 정한 시간 동안은 유닛의 중력 대신 넘겨받은 중력으로 떨어뜨린다. 착지하면 끝난다(IsLaunched).
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class UnitMotorDriver : MonoBehaviour
@@ -76,6 +77,14 @@ namespace Game.Runtime
 
         private static readonly RaycastHit[] GroundHits = new RaycastHit[8];
 
+        // 띄우기(#159). launchStarting: 아직 첫 스텝을 돌지 않았다. launchGravityTime: 넘겨받은 중력을 쓰는 남은 시간.
+        private bool launched;
+        private bool launchStarting;
+        private float launchUpSpeed;
+        private float launchGravity;
+        private float launchGravityTime;
+        private System.Action launchEnded;
+
         private bool standingShapeCaptured;
         private float standingHeight;
         private Vector3 standingCenter;
@@ -94,6 +103,58 @@ namespace Game.Runtime
         /// <summary>앉아 있는지. 몸 판정은 이미 낮아져 있다. 눈높이(PlayerLook)가 이걸 본다.</summary>
         public bool IsCrouched => state.IsCrouched;
 
+        /// <summary>띄워져 아직 착지하지 않았는지(#159). Launch로 시작하고 착지하거나 움직임을 버리면(ResetMotion 등) 끝난다.</summary>
+        public bool IsLaunched => launched;
+
+        /// <summary>
+        /// 띄운다(#159). 다음 스텝에 세로 속도를 upSpeed(m/s, 위)로 바꾸고, 그때부터 gravityDuration초 동안은 유닛의 중력 대신
+        /// gravity(m/s²)로 떨어뜨린다. 띄워진 동안의 세로 이동은 스텝 앞뒤 속도의 평균으로 옮겨, 스텝 끝의 높이가 프레임 길이가
+        /// 들쭉날쭉해도 upSpeed × t − gravity × t² ÷ 2 위에 놓인다. 수평 이동은 건드리지 않는다(부르는 쪽이 Knockback으로 민다).
+        /// gravityDuration이 지나도 공중이면(낭떠러지 등) 그때부터는 유닛의 중력으로 계속 떨어진다(세로 속도는 이어진다).
+        /// 끝: 내려오다 발밑이 닿은 스텝(착지), ResetMotion, 컨트롤러나 이 컴포넌트가 꺼졌을 때, 다시 Launch했을 때(이전 것이 끝난다).
+        /// 끝날 때 ended를 한 번 부른다. 천장에 닿으면 세로 속도만 0이 되고 띄움은 착지까지 이어진다.
+        /// 이미 공중인 유닛도 띄울 수 있다(세로 속도를 바꾼다). 띄웠으면 true.
+        /// 컨트롤러가 꺼져 있거나 upSpeed·gravity·gravityDuration이 유한한 양수가 아니면 아무 일도 하지 않고 false(ended도 부르지 않는다).
+        /// </summary>
+        public bool Launch(float upSpeed, float gravity, float gravityDuration, System.Action ended = null)
+        {
+            if (controller == null)
+            {
+                controller = GetComponent<CharacterController>();
+            }
+
+            if (!controller.enabled || !IsPositiveFinite(upSpeed) || !IsPositiveFinite(gravity)
+                || !IsPositiveFinite(gravityDuration))
+            {
+                return false;
+            }
+
+            EndLaunch();
+            launched = true;
+            launchStarting = true;
+            launchUpSpeed = upSpeed;
+            launchGravity = gravity;
+            launchGravityTime = gravityDuration;
+            launchEnded = ended;
+            return true;
+        }
+
+        // 띄움을 끝내고 알린다. 띄워져 있지 않으면 아무 일도 하지 않는다. 속도는 건드리지 않는다.
+        private void EndLaunch()
+        {
+            if (!launched)
+            {
+                return;
+            }
+
+            launched = false;
+            launchStarting = false;
+            launchGravityTime = 0f;
+            var ended = launchEnded;
+            launchEnded = null;
+            ended?.Invoke();
+        }
+
         /// <summary>UnitDefinitionAsset 없이 이동 수치를 직접 넣는다. Awake 전후 언제 불러도 된다.</summary>
         public void Initialize(MotorSettings motorSettings)
         {
@@ -109,10 +170,11 @@ namespace Game.Runtime
         /// <summary>
         /// 쌓인 움직임을 버린다. 속도를 0으로, 아직 적용하지 않은 바깥 이동을 비운다. 접지는 다음 스텝에 다시 판정한다.
         /// 순간이동(부활 등) 직후에 불러 이전 낙하·이동 속도가 이어지지 않게 한다. 이동 의도와 앉은 자세는 그대로 둔다
-        /// (낮은 곳에 내려놓였을 때 머리 위를 살피지 않고 일어서지 않게 한다).
+        /// (낮은 곳에 내려놓였을 때 머리 위를 살피지 않고 일어서지 않게 한다). 띄워져 있었으면 띄움도 끝난다(#159).
         /// </summary>
         public void ResetMotion()
         {
+            EndLaunch();
             state = new MotorState(System.Numerics.Vector3.Zero, false, state.IsCrouched);
             pendingDisplacement = Vector3.zero;
             pendingSelfDisplacement = Vector3.zero;
@@ -200,6 +262,12 @@ namespace Game.Runtime
             Step(Time.deltaTime);
         }
 
+        private void OnDisable()
+        {
+            // 꺼진 동안은 스텝이 돌지 않아 착지를 알 수 없으므로 띄움을 끝낸다(띄운 쪽이 건 상태가 남지 않게).
+            EndLaunch();
+        }
+
         /// <summary>한 스텝 움직인다. Update가 부른다. 테스트에서 직접 부를 수 있게 internal로 둔다.</summary>
         internal void Step(float dt)
         {
@@ -221,14 +289,36 @@ namespace Game.Runtime
             {
                 pendingDisplacement = Vector3.zero;
                 pendingSelfDisplacement = Vector3.zero;
+                EndLaunch();
                 return;
             }
+
+            // 띄워진 동안(#159): 첫 스텝에 세로 속도를 넣고, 정한 시간 동안 넘겨받은 중력을 쓴다.
+            float? gravityOverride = null;
+            if (launched)
+            {
+                if (launchStarting)
+                {
+                    launchStarting = false;
+                    var launchVelocity = state.Velocity;
+                    launchVelocity.Y = launchUpSpeed;
+                    state = new MotorState(launchVelocity, false, state.IsCrouched);
+                }
+
+                if (launchGravityTime > 0f)
+                {
+                    gravityOverride = launchGravity;
+                    launchGravityTime -= dt;
+                }
+            }
+
+            var launchedVerticalBefore = state.Velocity.Y;
 
             // 앉아 있을 때만 머리 위를 살핀다. 서 있으면 볼 필요가 없다.
             var canStand = !state.IsCrouched || HasHeadroom();
             var stepIntent = JumpBlocked ? new MoveIntent(intent.Direction, false, intent.Crouch) : intent;
             state = UnitMotor.Step(state, stepIntent, settings, new GroundInfo(controller.isGrounded, canStand), dt,
-                SpeedMultiplier);
+                SpeedMultiplier, gravityOverride);
             ApplyCrouchShape(state.IsCrouched);
 
             var velocity = state.Velocity.ToUnity();
@@ -242,6 +332,12 @@ namespace Game.Runtime
                 && new Vector2(self.x, self.z).sqrMagnitude > FollowGroundMinStep * FollowGroundMinStep;
 
             var own = velocity * dt;
+            if (launched && !state.IsGrounded)
+            {
+                // 띄워진 동안의 세로 이동은 스텝 앞뒤 속도의 평균으로 옮긴다(일정한 중력에서 프레임 길이와 상관없이 정확하다).
+                own.y = (launchedVerticalBefore + velocity.y) * 0.5f * dt;
+            }
+
             var displacement = own + external;
             if (state.IsGrounded && external.y <= 0f)
             {
@@ -307,6 +403,12 @@ namespace Game.Runtime
             velocity.z = horizontal.z;
 
             state = new MotorState(velocity.ToNumerics(), state.IsGrounded, state.IsCrouched);
+
+            // 띄워진 유닛이 내려오다 발밑이 닿았으면(또는 땅에 선 것으로 계산됐으면) 착지다.
+            if (launched && (state.IsGrounded || ((flags & CollisionFlags.Below) != 0 && velocity.y <= 0f)))
+            {
+                EndLaunch();
+            }
         }
 
         /// <summary>
@@ -466,6 +568,11 @@ namespace Game.Runtime
         private static bool IsFinite(float value)
         {
             return !float.IsNaN(value) && !float.IsInfinity(value);
+        }
+
+        private static bool IsPositiveFinite(float value)
+        {
+            return value > 0f && !float.IsInfinity(value);
         }
     }
 }

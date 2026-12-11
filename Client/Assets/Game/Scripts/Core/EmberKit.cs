@@ -15,6 +15,7 @@ namespace Game.Core
     /// 끌려가던 적이 상자에 막히면 상자가 부서지고 그 적은 추가 피해와 기절을 받되 계속 끌려가며, 돌진은 잠깐 멈췄다가 이어진다.
     /// 돌진이 끝나면(끝까지 가서, 길이 막혀서, 엠버가 벽에 막혀서) 벽에 막히지 않은 적을 엠버가 멈춘 자리에서 한 번 밀어낸다(ChargePushed).
     /// 미는 방향은 돌진 방향을 주로 하고 돌진 경로의 중심선에서 치우친 만큼 옆으로 기운다(ChargePushRule).
+    /// 미는 세기는 그 적이 끌려간 시간이 길수록 약하다(PushScaleOf, #159).
     /// 엠버가 쓰러지거나 빠져 끝나면 밀지 않고 그 자리에 놓는다.
     /// 밀리던 적이 벽이나 상자에 막히면 추가 피해를 주고 기절시키며, 막은 상자는 부순다(TryPushBlocked, 바깥 계층이 알려 준다).
     /// 추가 피해와 기절은 한 번의 돌진에 대상마다 한 번이다(끌려가다 벽에 막힌 적은 밀지 않는다).
@@ -90,8 +91,9 @@ namespace Game.Core
 
         /// <summary>
         /// 돌진이 끝나 끌고 가던 적을 밀어냈다. (대상, 밀어낼 수평 변위 m). 변위는 ChargePushRule.Direction(ChargeStart, ChargeDirection,
-        /// 그때 대상의 위치, ChargeHitRadius, PushMaxAngle) × PushDistance다. 중심선 위의 대상은 돌진 방향 그대로,
+        /// 그때 대상의 위치, ChargeHitRadius, PushMaxAngle) × PushDistance × 세기(PushScaleOf(대상))다. 중심선 위의 대상은 돌진 방향 그대로,
         /// 판정 반경만큼 옆에 있던 대상은 그쪽 앞으로 PushMaxAngle만큼 기운 대각선으로 밀린다.
+        /// 듣는 쪽은 같은 세기를 PushScaleOf로 읽어 뜨는 높이와 시간도 줄인다(LaunchArc.Weakened).
         /// 끌려가다 벽에 막힌 대상과, 엠버가 쓰러지거나 빠져 끝난 돌진의 대상에게는 올리지 않는다. 한 번의 돌진에 대상마다 많아야 한 번이다.
         /// 실제로 옮기는 일(PushDuration 동안 나눠 밀기, 막힘 살피기)은 듣는 쪽이 하고, 막히면 TryPushBlocked로 알린다.
         /// </summary>
@@ -133,10 +135,15 @@ namespace Game.Core
         // 이번 돌진에서 닿은 대상 중 막혀 기절시킨 대상(끌려가다 막혔든, 마지막에 밀리다 막혔든). 돌진 한 번에 한 번만 기절시킨다.
         private readonly HashSet<Unit> pushBlocked = new HashSet<Unit>();
 
-        // 끌고 가는 적과, 같은 순서로 닿은 순간 정한 옆 위치(배율을 곱한 값)와 붙잡은 효과.
+        // 끌고 가는 적과, 같은 순서로 닿은 순간 정한 옆 위치(배율을 곱한 값)와 붙잡은 효과, 붙잡은 때(chargeElapsed).
         private readonly List<Unit> carried = new List<Unit>();
         private readonly List<float> carriedSides = new List<float>();
         private readonly List<UnitEffect> carriedHolds = new List<UnitEffect>();
+        private readonly List<float> carriedSince = new List<float>();
+
+        // 이번 돌진이 시작된 뒤 흐른 시간, 초(상자에 닿아 멈춘 시간 포함). 돌진이 끝나면 멈춘다. 그리고 이번 돌진이 민 대상의 세기.
+        private float chargeElapsed;
+        private readonly Dictionary<Unit, float> pushScales = new Dictionary<Unit, float>();
         private readonly List<float> layoutRadii = new List<float>();
         private readonly List<float> layoutForwards = new List<float>();
         private readonly List<Unit> chargeCandidates = new List<Unit>();
@@ -262,6 +269,7 @@ namespace Game.Core
                     if (IsCharging)
                     {
                         var moveTime = Math.Min(deltaTime, charge.ActiveRemaining);
+                        chargeElapsed += moveTime;
                         var paused = Math.Min(chargePauseRemaining, moveTime);
                         chargePauseRemaining -= paused;
                         chargeTickSpeed = Definition.ChargeSpeed;
@@ -472,6 +480,18 @@ namespace Game.Core
             return true;
         }
 
+        /// <summary>
+        /// 이번(마지막) 돌진이 끝에 민 대상의 세기, 0~1(#159). ChargePushed를 올리기 직전에 정해지고 다음 돌진이 시작될 때까지 남는다.
+        /// ChargePushRule.Scale(끌려간 시간, Charge.Duration, PushMinScale): 끌려간 시간은 그 대상이 이번 돌진에 붙잡힌 순간부터
+        /// 돌진이 끝날 때까지 흐른 돌진 시간이다(상자에 닿아 멈춘 시간 포함). 돌진이 벽에 막혀 일찍 끝나도 Charge.Duration으로 나눈다.
+        /// 막바지에 닿은 대상은 1, 처음부터 끝까지 끌려온 대상은 PushMinScale. 이번 돌진이 밀지 않은 대상이면 1.
+        /// ChargePushed의 변위에는 이미 곱해져 있고, 듣는 쪽은 이 값으로 뜨는 높이와 시간을 줄인다.
+        /// </summary>
+        public float PushScaleOf(Unit target)
+        {
+            return target != null && pushScales.TryGetValue(target, out var scale) ? scale : 1f;
+        }
+
         // 상자를 부쉈다. 돌진은 끝내지 않고, 이번 Tick에 distance만큼 가서 닿은 자리에서 ChargeCrateHitPause 동안 멈춘다.
         // 이번 Tick의 이동(chargeTickLength)에서 닿은 뒤의 시간은 먼저 멈춤에 쓰고, 남으면 그만큼 더 간다. 남은 멈춤은 다음 Tick이 뺀다.
         // 같은 Tick에 여러 번 불리면 가장 가까운 거리로 다시 셈한다. 멈춤은 늘 처음부터 다시 센다(겹쳐도 더하지 않는다).
@@ -501,6 +521,8 @@ namespace Game.Core
             ChargeDirection = nextChargeDirection;
             ChargeStart = Hero.Unit.Position;
             chargePauseRemaining = 0f;
+            chargeElapsed = 0f;
+            pushScales.Clear();
             chargePushed.Clear();
             pushBlocked.Clear();
         }
@@ -571,6 +593,7 @@ namespace Game.Core
             {
                 carried.Add(target);
                 carriedSides.Add(side);
+                carriedSince.Add(chargeElapsed);
                 carriedHolds.Add(target.Hold(() => ForgetCarried(target)));
             }
 
@@ -588,6 +611,7 @@ namespace Game.Core
 
             carried.RemoveAt(index);
             carriedSides.RemoveAt(index);
+            carriedSince.RemoveAt(index);
             carriedHolds.RemoveAt(index);
         }
 
@@ -600,6 +624,7 @@ namespace Game.Core
             }
 
             var released = carried.ToArray();
+            var since = carriedSince.ToArray();
             while (carriedHolds.Count > 0)
             {
                 carriedHolds[carriedHolds.Count - 1].End();
@@ -610,17 +635,22 @@ namespace Game.Core
                 return;
             }
 
-            foreach (var target in released)
+            for (var i = 0; i < released.Length; i++)
             {
+                var target = released[i];
                 if (target.State != UnitLifeState.Alive || target.IsRemoved)
                 {
                     continue;
                 }
 
                 // 밀 방향: 돌진 방향을 주로 하고, 돌진 시작점에서 뻗은 중심선에서 치우친 만큼 옆으로 기운다.
+                // 세기: 오래 끌려온 적일수록 약하다(#159).
                 var direction = ChargePushRule.Direction(ChargeStart, ChargeDirection, target.Position,
                     Definition.ChargeHitRadius, Definition.PushMaxAngle);
-                ChargePushed?.Invoke(target, direction * Definition.PushDistance);
+                var scale = ChargePushRule.Scale(chargeElapsed - since[i], Definition.Charge.Duration,
+                    Definition.PushMinScale);
+                pushScales[target] = scale;
+                ChargePushed?.Invoke(target, direction * (Definition.PushDistance * scale));
             }
         }
 

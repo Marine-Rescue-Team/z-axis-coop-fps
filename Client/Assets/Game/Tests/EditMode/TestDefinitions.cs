@@ -90,7 +90,13 @@ namespace Game.Core.Tests
         public const float ChargeSpeed = 20f;
         public const float ChargeHitRadius = 1.5f;
         public const float PushDistance = 2.5f;
-        public const float PushDuration = 0.15f;
+        public const float PushDuration = 0.25f;
+
+        /// <summary>임시 값(#159): 끝날 때 밀어내며 뜨는 높이. EmberKit.asset의 값이고, TestDefinitions.EmberKit에는 넣지 않는다(규칙 계층은 쓰지 않는다).</summary>
+        public const float PushHeight = 0.5f;
+
+        /// <summary>임시 값(#159): 돌진 처음부터 끝까지 끌려온 적이 밀려나는 세기의 비율. EmberKit.asset의 값이고, TestDefinitions.EmberKit의 기본은 1(줄이지 않는다)이다.</summary>
+        public const float PushMinScale = 0.3f;
 
         /// <summary>임시 값(#127): 미는 방향의 최대 각도, 막혔을 때의 추가 피해. 기절 2초는 기획서 값.</summary>
         public const float PushMaxAngle = 30f;
@@ -116,7 +122,7 @@ namespace Game.Core.Tests
         /// <summary>엠버 스킬: 기획서 v0.9.1 수치. 공용 간격, 폭주 중 게이지 충전, 돌진 피해, 폭주 재사용 대기만 바꿀 수 있다.</summary>
         public static EmberKitDefinition EmberKit(float sharedGap = EmberSharedGap, bool frenzyChargesGauge = false,
             int chargeDamage = ChargeDamage, float frenzyCooldown = FrenzyCooldown,
-            float chargeCrateHitPause = ChargeCrateHitPause)
+            float chargeCrateHitPause = ChargeCrateHitPause, float pushMinScale = 1f)
         {
             return new EmberKitDefinition(EmberUltimateMax, sharedGap,
                 new AbilityDefinition(ChargeCooldown, ChargeDuration), ChargeSpeed, ChargeHitRadius, PushDistance,
@@ -125,7 +131,7 @@ namespace Game.Core.Tests
                 FrenzyFireRateMultiplier, frenzyChargesGauge,
                 new AbilityDefinition(HornCallCooldown, HornCallDuration), HornCallMoveSpeedMultiplier,
                 HornCallReloadSpeedMultiplier, HornCallRadius, ChargeWallStopAngle, PushMaxAngle, PushBlockedDamage,
-                PushBlockedStunDuration, chargeCrateHitPause: chargeCrateHitPause);
+                PushBlockedStunDuration, chargeCrateHitPause: chargeCrateHitPause, pushMinScale: pushMinScale);
         }
     }
 }

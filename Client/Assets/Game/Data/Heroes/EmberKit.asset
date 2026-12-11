@@ -22,10 +22,12 @@ MonoBehaviour:
   chargeWallStopAngle: 45
   chargeCrateHitPause: 0.03
   pushDistance: 2.5
-  pushDuration: 0.15
+  pushDuration: 0.25
   pushMaxAngle: 30
   pushBlockedDamage: 10
   pushBlockedStunDuration: 2
+  pushHeight: 0.5
+  pushMinScale: 0.3
   carrySideFactor: 0.8
   carrySmoothTime: 0.1
   frenzyCooldown: 0

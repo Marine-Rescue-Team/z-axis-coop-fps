@@ -35,6 +35,11 @@ namespace Game.Runtime
     /// 모든 대상을 넘겨받은 앞 방향(forward)으로 앞에 있는 것부터 늘어놓아 UnitMotorDriver.MoveNow로 바로 옮긴다(StepFrontFirst).
     /// 조각 크기, 막힘 살핌과 알림, 정리는 보통 밀어내기와 같다. Apply로 넣은 밀어내기는 이 경로를 타지 않아 전과 똑같다.
     /// </para>
+    /// <para>
+    /// 시작 알림(선택, #159 띄우기 전용, internal): begin을 넘긴 밀어내기는 첫 조각을 옮기기 직전에 begin(true)를 한 번 부른다.
+    /// 첫 조각이 다음 프레임으로 밀려도(위의 "새로 붙었으면") 띄우기의 세로 움직임이 수평 움직임과 같은 프레임에 시작하게 한다.
+    /// 첫 조각 전에 버려지면(정리) begin(false)를 한 번 부른다.
+    /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(-5)]
@@ -51,6 +56,10 @@ namespace Game.Runtime
             // 앞에서부터 밀기(ApplyFrontFirst)인지와 그 앞 방향(길이 1, 수평).
             public bool FrontFirst;
             public Vector3 Forward;
+
+            // 시작 알림(없으면 null)과, 이미 첫 조각을 옮겼는지.
+            public Action<bool> Begin;
+            public bool Begun;
         }
 
         // 앞에서부터 밀기가 남아 있는 Knockback들과, 이번 프레임에 옮길 순서(앞 위치가 큰 것부터).
@@ -96,7 +105,14 @@ namespace Game.Runtime
         /// </summary>
         public static bool Apply(Unit unit, Vector3 displacement, float duration, Action<Collider> blocked)
         {
-            return Apply(unit, displacement, duration, blocked, false, default);
+            return Apply(unit, displacement, duration, blocked, false, default, null);
+        }
+
+        /// <summary>Apply(unit, displacement, duration, blocked)와 같고 시작 알림(클래스 설명)을 받는다. 띄우기(Launch)가 쓴다.</summary>
+        internal static bool Apply(Unit unit, Vector3 displacement, float duration, Action<Collider> blocked,
+            Action<bool> begin)
+        {
+            return Apply(unit, displacement, duration, blocked, false, default, begin);
         }
 
         /// <summary>
@@ -107,6 +123,13 @@ namespace Game.Runtime
         public static bool ApplyFrontFirst(Unit unit, Vector3 displacement, float duration, Vector3 forward,
             Action<Collider> blocked)
         {
+            return ApplyFrontFirst(unit, displacement, duration, forward, blocked, null);
+        }
+
+        /// <summary>ApplyFrontFirst와 같고 시작 알림(클래스 설명)을 받는다. 띄우기(Launch)가 쓴다.</summary>
+        internal static bool ApplyFrontFirst(Unit unit, Vector3 displacement, float duration, Vector3 forward,
+            Action<Collider> blocked, Action<bool> begin)
+        {
             forward.y = 0f;
             var sqr = forward.sqrMagnitude;
             if (!(sqr > 1e-12f) || float.IsInfinity(sqr))
@@ -114,11 +137,11 @@ namespace Game.Runtime
                 forward = new Vector3(displacement.x, 0f, displacement.z);
             }
 
-            return Apply(unit, displacement, duration, blocked, true, forward.normalized);
+            return Apply(unit, displacement, duration, blocked, true, forward.normalized, begin);
         }
 
         private static bool Apply(Unit unit, Vector3 displacement, float duration, Action<Collider> blocked,
-            bool frontFirst, Vector3 forward)
+            bool frontFirst, Vector3 forward, Action<bool> begin)
         {
             if (unit == null || unit.IsRemoved || unit.State != UnitLifeState.Alive
                 || !(duration >= 0f) || float.IsInfinity(duration))
@@ -152,12 +175,12 @@ namespace Game.Runtime
                 knockback = link.gameObject.AddComponent<Knockback>();
             }
 
-            knockback.AddPush(unit, link, motor, displacement, duration, blocked, frontFirst, forward);
+            knockback.AddPush(unit, link, motor, displacement, duration, blocked, frontFirst, forward, begin);
             return true;
         }
 
         private void AddPush(Unit target, UnitLink targetLink, UnitMotorDriver targetMotor, Vector3 displacement,
-            float duration, Action<Collider> blocked, bool frontFirst, Vector3 forward)
+            float duration, Action<Collider> blocked, bool frontFirst, Vector3 forward, Action<bool> begin)
         {
             if (unit != target || link != targetLink)
             {
@@ -177,7 +200,7 @@ namespace Game.Runtime
             pushes.Add(new Push
             {
                 RemainingDisplacement = displacement, RemainingTime = duration, Blocked = blocked,
-                FrontFirst = frontFirst, Forward = forward
+                FrontFirst = frontFirst, Forward = forward, Begin = begin
             });
             if (frontFirst && !frontFirstRegistered)
             {
@@ -297,6 +320,13 @@ namespace Game.Runtime
                 if (push.FrontFirst != frontFirst)
                 {
                     continue;
+                }
+
+                if (!push.Begun)
+                {
+                    push.Begun = true;
+                    pushes[i] = push;
+                    push.Begin?.Invoke(true);
                 }
 
                 var last = deltaTime >= push.RemainingTime;
@@ -446,6 +476,16 @@ namespace Game.Runtime
                 link.Unbound -= OnUnbound;
             }
 
+            // 첫 조각 전에 버려지는 밀어내기의 시작 알림은 모두 정리한 뒤에 부른다.
+            List<Action<bool>> unbegun = null;
+            foreach (var push in pushes)
+            {
+                if (!push.Begun && push.Begin != null)
+                {
+                    (unbegun ??= new List<Action<bool>>()).Add(push.Begin);
+                }
+            }
+
             pushes.Clear();
             if (frontFirstRegistered)
             {
@@ -457,6 +497,14 @@ namespace Game.Runtime
             link = null;
             motor = null;
             controller = null;
+
+            if (unbegun != null)
+            {
+                foreach (var begin in unbegun)
+                {
+                    begin(false);
+                }
+            }
         }
     }
 }
