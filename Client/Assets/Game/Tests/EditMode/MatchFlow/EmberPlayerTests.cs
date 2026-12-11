@@ -3,6 +3,7 @@ using Game.Data;
 using Game.Runtime;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -20,6 +21,7 @@ namespace Game.MatchFlow.Tests
         private PlayerSkillInput skillInput;
         private PlayerLook look;
         private EmberKitAsset kitAsset;
+        private AttackDefinitionAsset rifleAsset;
 
         [SetUp]
         public void SetUp()
@@ -36,8 +38,8 @@ namespace Game.MatchFlow.Tests
             kitDriver = player.GetComponent<EmberKitDriver>();
 
             kitAsset = objects.Add(ScriptableObject.CreateInstance<EmberKitAsset>());
-            MatchFlowTestObjects.Set(ember, "rifle",
-                objects.Add(ScriptableObject.CreateInstance<AttackDefinitionAsset>()));
+            rifleAsset = objects.Add(ScriptableObject.CreateInstance<AttackDefinitionAsset>());
+            MatchFlowTestObjects.Set(ember, "rifle", rifleAsset);
             MatchFlowTestObjects.Set(ember, "kit", kitAsset);
         }
 
@@ -258,6 +260,106 @@ namespace Game.MatchFlow.Tests
 
             Assert.That(ember.Kit.HornCallTargets, Has.No.Member(ally));
             Assert.That(ally.MoveSpeedMultiplier, Is.EqualTo(1f));
+        }
+
+        // ---- 플레이 중 수치 조정(#158) ----
+
+        private static void SetFloat(Object asset, string property, float value)
+        {
+            // 인스펙터 편집과 같은 경로다. 에셋의 OnValidate가 불려 EmberPlayer가 진행 중인 판에 반영한다.
+            var serialized = new SerializedObject(asset);
+            serialized.FindProperty(property).floatValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        [Test]
+        public void KitAssetEdited_AppliesToCurrentKit_KeepsKitAndState()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var kit = ember.Kit;
+            var attack = weapon.Attack;
+            runner.Player.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack));
+            var health = runner.Player.CurrentHealth;
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+            var hornCall = kit.Hero.Abilities.Get(AbilitySlot.Skill2);
+
+            SetFloat(kitAsset, "pushDistance", 7f);
+            SetFloat(kitAsset, "chargeCooldown", 3f);
+
+            Assert.That(ember.Kit, Is.SameAs(kit));
+            Assert.That(weapon.Attack, Is.SameAs(attack));
+            Assert.That(kit.Definition.PushDistance, Is.EqualTo(7f));
+            Assert.That(kit.Hero.Abilities.Get(AbilitySlot.Skill1).Definition.Cooldown, Is.EqualTo(3f));
+            Assert.That(runner.Player.CurrentHealth, Is.EqualTo(health));
+            Assert.That(hornCall.IsActive, Is.True);
+        }
+
+        [Test]
+        public void RifleAssetEdited_AppliesToCurrentAttack()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var attack = weapon.Attack;
+            Assert.That(attack.TryFire(), Is.True);
+            var ammo = attack.Ammo;
+
+            SetFloat(rifleAsset, "range", 12f);
+
+            Assert.That(weapon.Attack, Is.SameAs(attack));
+            Assert.That(attack.Definition.Range, Is.EqualTo(12f));
+            Assert.That(attack.Ammo, Is.EqualTo(ammo));
+        }
+
+        [Test]
+        public void KitAssetEdited_OutOfRange_KeepsLastValidValues_WarnsOnce_ThenAppliesWhenValidAgain()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var kit = ember.Kit;
+            var before = kit.Definition;
+            var warnings = 0;
+            void Count(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Warning && message.StartsWith("EmberPlayer:"))
+                {
+                    warnings++;
+                }
+            }
+
+            Application.logMessageReceived += Count;
+            try
+            {
+                // 돌진 속도 0은 범위 밖이다(치는 도중의 값). 여러 번 바뀌어도 경고는 한 번이다.
+                SetFloat(kitAsset, "chargeSpeed", 0f);
+                SetFloat(kitAsset, "pushDistance", 9f);
+                SetFloat(kitAsset, "chargeSpeed", -1f);
+
+                Assert.That(kit.Definition, Is.SameAs(before));
+                Assert.That(warnings, Is.EqualTo(1));
+
+                SetFloat(kitAsset, "chargeSpeed", 25f);
+
+                Assert.That(kit.Definition.ChargeSpeed, Is.EqualTo(25f));
+                Assert.That(kit.Definition.PushDistance, Is.EqualTo(9f));
+                Assert.That(warnings, Is.EqualTo(1));
+            }
+            finally
+            {
+                Application.logMessageReceived -= Count;
+            }
+        }
+
+        [Test]
+        public void AssetEdited_BeforeMatch_OrAfterPlayerDestroyed_DoesNothing()
+        {
+            Assert.DoesNotThrow(() => SetFloat(kitAsset, "pushDistance", 4f));
+
+            ember.Attach(runner);
+            runner.Restart();
+            Object.DestroyImmediate(ember.gameObject);
+
+            Assert.DoesNotThrow(() => SetFloat(kitAsset, "pushDistance", 5f));
         }
 
         private static UnitDefinition TestAllyDefinition()

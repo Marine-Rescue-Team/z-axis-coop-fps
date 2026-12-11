@@ -12,7 +12,7 @@ namespace Game.Core
     public sealed class Attack
     {
         public Unit Owner { get; }
-        public AttackDefinition Definition { get; }
+        public AttackDefinition Definition { get; private set; }
 
         /// <summary>남은 탄. 탄창 없는 공격이면 늘 0이고 의미 없다.</summary>
         public int Ammo { get; private set; }
@@ -102,6 +102,32 @@ namespace Game.Core
             Owner = owner ?? throw new ArgumentNullException(nameof(owner));
             Definition = definition ?? throw new ArgumentNullException(nameof(definition));
             Ammo = definition.MagazineSize;
+        }
+
+        /// <summary>
+        /// 수치를 바꿔 끼운다(플레이 중 수치 조정, #158). 다음 발, 다음 명중, 다음 재장전부터 새 값이다. 진행 상태는 그대로 두되
+        /// 새 값에 맞지 않는 것만 맞춘다: 탄은 새 탄창 크기를 넘지 않게(탄창이 새로 생겼으면 가득), 탄창이 없어지면 재장전을 끝내고,
+        /// 남은 재장전·남은 발사 간격·탄 퍼짐은 새 값보다 크지 않게 줄인다. 배율(피해, 연사, 재장전 속도)은 건드리지 않는다.
+        /// </summary>
+        public void SetDefinition(AttackDefinition definition)
+        {
+            if (definition == null)
+            {
+                throw new ArgumentNullException(nameof(definition));
+            }
+
+            var hadMagazine = HasMagazine;
+            Definition = definition;
+            Ammo = hadMagazine ? Math.Min(Ammo, definition.MagazineSize) : definition.MagazineSize;
+            if (IsReloading && (!HasMagazine || Ammo >= definition.MagazineSize))
+            {
+                IsReloading = false;
+                reloadRemaining = 0f;
+            }
+
+            reloadRemaining = Math.Min(reloadRemaining, definition.ReloadTime);
+            cooldownRemaining = Math.Min(cooldownRemaining, CurrentFireInterval);
+            CurrentSpread = definition.Spread != null ? Math.Min(CurrentSpread, definition.Spread.Max) : 0f;
         }
 
         /// <summary>
