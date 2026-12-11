@@ -18,6 +18,7 @@ namespace Game.Runtime
     /// 부딪힌 벽과 천장은 모든 조각을 합쳐 보고, 접지는 마지막 조각의 결과다. 보통 속도(걷기, 적, 점프)는 한 조각이라 나누기 전과 똑같다.
     /// 바깥 이동은 두 가지다. 밀려남(AddDisplacement)은 땅에 붙이는 거리에 넣지 않아 밀려서 턱을 넘으면 그대로 떨어진다(#24).
     /// 스스로 하는 이동(AddSelfPropelledDisplacement, 돌진)은 조각마다 발밑 땅을 살펴 stepOffset 이하 낙차의 계단·걸을 수 있는 내리막을 따라 내려간다(#109).
+    /// 끌려가는 이동(MoveNow, #127)은 스텝을 기다리지 않고 그 자리에서 바로 옮긴다.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class UnitMotorDriver : MonoBehaviour
@@ -149,6 +150,39 @@ namespace Game.Runtime
             }
 
             pendingSelfDisplacement += displacement;
+        }
+
+        /// <summary>
+        /// 다음 스텝을 기다리지 않고 지금 바로 옮긴다(#127, 뿔 들이받기가 적을 끌고 갈 때). Y는 버리고 수평으로만 옮긴다.
+        /// 길면 스텝과 같은 기준(maxSubstepDistance, #104)으로 나눠 Move를 부르므로 조각마다 stepOffset 이하의 턱은 올라선다.
+        /// 거의 움직이지 못한 조각(벽·높은 턱)에서 그만둔다. 땅에 붙이지 않고 속도·접지 상태도 바꾸지 않는다
+        /// (밀려남처럼, 턱 밖으로 나가면 다음 스텝부터 중력으로 떨어진다). 컨트롤러가 꺼져 있거나 숫자가 아닌 값이면 아무 일도 하지 않는다.
+        /// 같은 프레임에 이 유닛과 부딪힐 다른 이동(엠버)보다 먼저 옮겨야 할 때 쓴다.
+        /// </summary>
+        internal void MoveNow(Vector3 displacement)
+        {
+            if (controller == null)
+            {
+                controller = GetComponent<CharacterController>();
+            }
+
+            displacement.y = 0f;
+            if (!controller.enabled || !IsFinite(displacement.x) || !IsFinite(displacement.z))
+            {
+                return;
+            }
+
+            var count = SubstepCount(new Vector2(displacement.x, displacement.z).magnitude);
+            var substep = displacement / count;
+            for (var i = 0; i < count; i++)
+            {
+                var before = transform.position;
+                controller.Move(substep);
+                if (!controller.enabled || (transform.position - before).sqrMagnitude < StuckDistance * StuckDistance)
+                {
+                    break;
+                }
+            }
         }
 
         private void Awake()

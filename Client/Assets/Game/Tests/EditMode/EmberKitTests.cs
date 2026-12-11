@@ -113,11 +113,50 @@ namespace Game.Core.Tests
                 float chargeSpeed = 1f, float hitRadius = 0f, float pushDistance = 0f, float pushDuration = 0f,
                 int chargeDamage = 0, AbilityDefinition frenzy = null, float frenzyDamage = 1f,
                 float frenzyFireRate = 1f, AbilityDefinition hornCall = null, float hornMove = 1f,
-                float hornReload = 1f, float radius = 0f, float wallStopAngle = 45f)
+                float hornReload = 1f, float radius = 0f, float wallStopAngle = 45f, float pushMaxAngle = 30f,
+                int pushBlockedDamage = 10, float pushBlockedStun = 2f)
             {
                 return new EmberKitDefinition(max, gap, charge ?? ability, chargeSpeed, hitRadius, pushDistance,
                     pushDuration, chargeDamage, frenzy ?? ability, frenzyDamage, frenzyFireRate, false,
-                    hornCall ?? ability, hornMove, hornReload, radius, wallStopAngle);
+                    hornCall ?? ability, hornMove, hornReload, radius, wallStopAngle, pushMaxAngle, pushBlockedDamage,
+                    pushBlockedStun);
+            }
+
+            Assert.DoesNotThrow(() => Make(pushMaxAngle: 0f, pushBlockedDamage: 0, pushBlockedStun: 0f));
+            Assert.DoesNotThrow(() => Make(pushMaxAngle: 90f));
+            foreach (var bad in new[] { -1f, 90.5f, float.NaN, float.PositiveInfinity })
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => Make(pushMaxAngle: bad), "pushMaxAngle " + bad);
+            }
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => Make(pushBlockedDamage: -1));
+            foreach (var bad in new[] { -1f, float.NaN, float.PositiveInfinity })
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => Make(pushBlockedStun: bad), "pushBlockedStun " + bad);
+            }
+
+            // 새 인자를 주지 않으면 임시 기본값(30도, 10, 2초)이다.
+            var defaults = new EmberKitDefinition(1, 0f, ability, 1f, 0f, 0f, 0f, 0, ability, 1f, 1f, false, ability,
+                1f, 1f, 0f);
+            Assert.AreEqual(30f, defaults.PushMaxAngle);
+            Assert.AreEqual(10, defaults.PushBlockedDamage);
+            Assert.AreEqual(2f, defaults.PushBlockedStunDuration);
+            Assert.AreEqual(0.8f, defaults.CarrySideFactor);
+            Assert.AreEqual(0.1f, defaults.CarrySmoothTime);
+            Assert.AreEqual(0.03f, defaults.ChargeCrateHitPause);
+            Assert.AreEqual(0f, new EmberKitDefinition(1, 0f, ability, 1f, 0f, 0f, 0f, 0, ability, 1f, 1f, false,
+                ability, 1f, 1f, 0f, chargeCrateHitPause: 0f).ChargeCrateHitPause);
+            Assert.DoesNotThrow(() => new EmberKitDefinition(1, 0f, ability, 1f, 0f, 0f, 0f, 0, ability, 1f, 1f, false,
+                ability, 1f, 1f, 0f, carrySideFactor: 0f, carrySmoothTime: 0f));
+            foreach (var bad in new[] { -1f, float.NaN, float.PositiveInfinity })
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => new EmberKitDefinition(1, 0f, ability, 1f, 0f, 0f,
+                    0f, 0, ability, 1f, 1f, false, ability, 1f, 1f, 0f, carrySideFactor: bad), "carrySideFactor " + bad);
+                Assert.Throws<ArgumentOutOfRangeException>(() => new EmberKitDefinition(1, 0f, ability, 1f, 0f, 0f,
+                    0f, 0, ability, 1f, 1f, false, ability, 1f, 1f, 0f, carrySmoothTime: bad), "carrySmoothTime " + bad);
+                Assert.Throws<ArgumentOutOfRangeException>(() => new EmberKitDefinition(1, 0f, ability, 1f, 0f, 0f,
+                    0f, 0, ability, 1f, 1f, false, ability, 1f, 1f, 0f, chargeCrateHitPause: bad),
+                    "chargeCrateHitPause " + bad);
             }
 
             Assert.DoesNotThrow(() => Make());

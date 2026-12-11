@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using NUnit.Framework;
@@ -22,10 +23,11 @@ namespace Game.Core.Tests
         }
 
         private EmberKit Kit(float sharedGap = TestDefinitions.EmberSharedGap,
-            int chargeDamage = TestDefinitions.ChargeDamage)
+            int chargeDamage = TestDefinitions.ChargeDamage, float crateHitPause = TestDefinitions.ChargeCrateHitPause)
         {
             var kit = new EmberKit(registry, emberUnit, TestDefinitions.Rifle(),
-                TestDefinitions.EmberKit(sharedGap, chargeDamage: chargeDamage), () => heroes);
+                TestDefinitions.EmberKit(sharedGap, chargeDamage: chargeDamage, chargeCrateHitPause: crateHitPause),
+                () => heroes);
             heroes.Add(kit.Hero);
             kit.ChargePushed += (target, displacement) => pushes.Add((target, displacement));
             return kit;
@@ -41,9 +43,25 @@ namespace Game.Core.Tests
             unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.NormalAttack));
         }
 
+        // 돌진을 끝까지 보내고 끌고 가던 적을 놓는다(바깥 계층이 하듯 FinishCarry). 밀어내기는 이때 올라온다(#127).
+        private static void EndCharge(EmberKit kit)
+        {
+            kit.Tick(TestDefinitions.ChargeDuration);
+            Assert.IsFalse(kit.IsCharging);
+            kit.FinishCarry();
+        }
+
         private static float ChargeCooldownRemaining(EmberKit kit)
         {
             return kit.Hero.Abilities.Get(AbilitySlot.Skill1).CooldownRemaining;
+        }
+
+        // 밀 변위의 기대값. 앞 forward, 오른쪽 right, 치우침 t(−1~1)로 최대 각도 공식을 따로 계산한다(#127).
+        private static Vector3 ExpectedPush(Vector3 forward, Vector3 right, float t)
+        {
+            var radians = TestDefinitions.PushMaxAngle * Math.PI / 180.0;
+            var direction = forward * (float)Math.Cos(radians) + right * (t * (float)Math.Sin(radians));
+            return Vector3.Normalize(direction) * TestDefinitions.PushDistance;
         }
 
         private static void AssertVector(Vector3 expected, Vector3 actual)
@@ -223,18 +241,22 @@ namespace Game.Core.Tests
         public void ChargeStep_ZeroWhenCancelledDuringTick()
         {
             var kit = Kit();
-            Enemy(new Vector3(1, 0, 0));
-            kit.ChargePushed += (_, _) => Kill(emberUnit);
+            var enemy = Enemy(new Vector3(1, 0, 0));
+            enemy.Damaged += (_, _) => Kill(emberUnit);
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
 
             kit.Tick(0.1f);
 
-            Assert.AreEqual(1, pushes.Count);
+            // 닿은 적의 피해를 듣는 쪽이 엠버를 쓰러뜨렸다. 끌고 가지도 밀지도 않는다.
+            Assert.AreEqual(0, kit.Carried.Count);
+            Assert.IsFalse(enemy.IsHeld);
+            Assert.AreEqual(0, pushes.Count);
             Assert.IsFalse(kit.IsCharging);
             Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
         }
 
         // ---- 판정과 밀어내기 ----
+        // 닿은 적은 돌진 동안 끌려가고(Carried), 돌진이 끝나야 밀린다(ChargePushed, #127).
 
         [Test]
         public void Charge_PushesAliveEnemiesInRadiusOnly()
@@ -251,11 +273,15 @@ namespace Game.Core.Tests
 
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             kit.Tick(0.1f);
+            CollectionAssert.AreEqual(new[] { near, edge }, kit.Carried);
+            Assert.AreEqual(0, pushes.Count, "끝나기 전에는 밀지 않는다");
+            EndCharge(kit);
 
-            // 옆(+X)에서 닿은 대상도 돌진 방향(+Z)으로 밀린다.
+            // 옆(+X, 중심선에서 1m)에서 닿은 대상은 돌진 방향(+Z)에서 +X 쪽으로 기운 대각선으로, 중심선 위의 대상은 앞으로 밀린다.
             Assert.AreEqual(2, pushes.Count);
             Assert.AreEqual(near, pushes[0].target);
-            AssertVector(new Vector3(0, 0, TestDefinitions.PushDistance), pushes[0].displacement);
+            AssertVector(ExpectedPush(Vector3.UnitZ, Vector3.UnitX, 1f / TestDefinitions.ChargeHitRadius),
+                pushes[0].displacement);
             Assert.AreEqual(edge, pushes[1].target);
             AssertVector(new Vector3(0, 0, TestDefinitions.PushDistance), pushes[1].displacement);
             Assert.AreNotEqual(far, pushes[0].target);
@@ -270,28 +296,32 @@ namespace Game.Core.Tests
             var later = Enemy(new Vector3(0, 0, 10));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
 
+            var damaged = new List<Unit>();
+            registry.UnitDamaged += (unit, _) => damaged.Add(unit);
+
             kit.Tick(0.1f);
             kit.Tick(0.1f);
-            Assert.AreEqual(1, pushes.Count);
+            CollectionAssert.AreEqual(new[] { near }, damaged);
 
             // 돌진해서 다가간 것처럼 엠버를 옮긴다.
             emberUnit.Position = new Vector3(0, 0, 9);
             kit.Tick(0.1f);
-            Assert.AreEqual(2, pushes.Count);
-            Assert.AreEqual(later, pushes[1].target);
+            CollectionAssert.AreEqual(new[] { near, later }, damaged);
+            CollectionAssert.AreEqual(new[] { near, later }, kit.Carried);
 
-            // 다음 돌진에서는 다시 밀 수 있다.
+            // 끝나면 한 번씩 밀고, 다음 돌진에서는 다시 닿을 수 있다.
             kit.Tick(TestDefinitions.ChargeDuration);
             kit.Tick(TestDefinitions.ChargeCooldown);
+            CollectionAssert.AreEqual(new[] { near, later }, pushes.ConvertAll(p => p.target));
             emberUnit.Position = Vector3.Zero;
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             kit.Tick(0.1f);
-            Assert.AreEqual(3, pushes.Count);
-            Assert.AreEqual(near, pushes[2].target);
+            CollectionAssert.AreEqual(new[] { near, later, near }, damaged);
+            CollectionAssert.AreEqual(new[] { near }, kit.Carried);
         }
 
         [Test]
-        public void Charge_PushesAlongChargeDirection_FromAnySide()
+        public void Charge_PushesForwardLeaningToTheSideItWasOn_BehindStartIsNotTouched()
         {
             var kit = Kit();
             var front = Enemy(new Vector3(1, 0, 0));
@@ -301,12 +331,20 @@ namespace Game.Core.Tests
             Assert.IsTrue(kit.TryCharge(new Vector3(2, 0, 0)));
 
             kit.Tick(0.1f);
+            EndCharge(kit);
 
-            Assert.AreEqual(4, pushes.Count);
-            CollectionAssert.AreEquivalent(new[] { front, behind, left, right }, pushes.ConvertAll(p => p.target));
+            // 돌진 방향 +X의 오른쪽은 -Z. 중심선 위(앞)는 +X로, 왼쪽(+Z)·오른쪽(-Z)은 그쪽 앞 대각선으로 밀린다.
+            // 돌진 시작점보다 뒤(-X)의 적은 닿지 않는다(임시 규칙): 피해도 밀어내기도 없다.
+            Assert.AreEqual(3, pushes.Count);
+            CollectionAssert.AreEquivalent(new[] { front, left, right }, pushes.ConvertAll(p => p.target));
+            Assert.AreEqual(TestDefinitions.MaxHealth, behind.CurrentHealth);
+            var pushRight = -Vector3.UnitZ;
+            var sideT = 1f / TestDefinitions.ChargeHitRadius;
             foreach (var push in pushes)
             {
-                AssertVector(new Vector3(TestDefinitions.PushDistance, 0, 0), push.displacement);
+                var t = push.target == left ? -sideT : push.target == right ? sideT : 0f;
+                AssertVector(ExpectedPush(Vector3.UnitX, pushRight, t), push.displacement);
+                Assert.AreEqual(TestDefinitions.PushDistance, push.displacement.Length(), 1e-5f);
             }
         }
 
@@ -318,6 +356,7 @@ namespace Game.Core.Tests
             Assert.IsTrue(kit.TryCharge(new Vector3(0, 0, -2)));
 
             kit.Tick(0.1f);
+            EndCharge(kit);
 
             Assert.AreEqual(1, pushes.Count);
             AssertVector(new Vector3(0, 0, -TestDefinitions.PushDistance), pushes[0].displacement);
@@ -335,6 +374,7 @@ namespace Game.Core.Tests
             kit.Tick(0f);
 
             Assert.AreEqual(0, pushes.Count);
+            Assert.AreEqual(0, kit.Carried.Count);
         }
 
         [Test]
@@ -346,7 +386,7 @@ namespace Game.Core.Tests
 
             kit.Tick(0.1f);
 
-            Assert.AreEqual(1, pushes.Count);
+            CollectionAssert.AreEqual(new[] { enemy }, kit.Carried);
             Assert.AreEqual(TestDefinitions.MaxHealth, enemy.CurrentHealth);
         }
 
@@ -400,6 +440,8 @@ namespace Game.Core.Tests
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
 
             kit.Tick(0.1f);
+            CollectionAssert.AreEqual(new[] { enemy }, kit.Carried);
+            EndCharge(kit);
 
             Assert.AreEqual(1, pushes.Count);
             Assert.AreEqual(health, enemy.CurrentHealth);
@@ -417,8 +459,26 @@ namespace Game.Core.Tests
             Assert.AreSame(kit.Breaker, charge.Breaker);
         }
 
+        // 상자에 닿으면 부수고, 닿은 자리에서 잠깐(0.03초) 멈췄다가 이어 간다(#127). 멈춘 동안에도 돌진 시간은 흐른다.
+        private const float Pause = TestDefinitions.ChargeCrateHitPause;
+
+        // 돌진이 끝날 때까지 dt씩 흘려, 그동안의 돌진 이동 합과 흐른 시간을 돌려준다.
+        private static (float distance, float time) RunCharge(EmberKit kit, float dt)
+        {
+            var distance = 0f;
+            var time = 0f;
+            for (var i = 0; i < 10000 && kit.IsCharging; i++)
+            {
+                kit.Tick(dt);
+                distance += kit.ChargeStep.Length();
+                time += dt;
+            }
+
+            return (distance, time);
+        }
+
         [Test]
-        public void Breaker_DuringCharge_BreaksCrate_EmberStopsWhereItTouched()
+        public void Breaker_DuringCharge_BreaksCrate_PausesWhereItTouched_ThenContinues()
         {
             var kit = Kit();
             var crate = new Destructible(10000);
@@ -430,30 +490,89 @@ namespace Game.Core.Tests
 
             Assert.IsTrue(kit.Breaker.TryBreak(crate, 0.5f));
 
-            // 체력과 상관없이 부서지고, 돌진은 바로 끝나며 이번 이동은 닿은 자리(0.5m)까지만 간다.
+            // 체력과 상관없이 부서지고, 돌진은 끝나지 않는다. 이번 이동(2m)은 닿은 자리(0.5m)까지 가서 0.03초 멈춘 뒤
+            // 이 Tick에 남은 시간(1.5m ÷ 20m/s − 0.03 = 0.045초)만큼 더 간다: 0.5 + 0.9 = 1.4m.
             Assert.IsTrue(crate.IsBroken);
-            Assert.IsFalse(kit.IsCharging);
-            Assert.AreEqual(1, ended);
-            AssertVector(new Vector3(0, 0, 0.5f), kit.ChargeStep);
-            Assert.AreEqual(1f, kit.EffectiveMoveSpeedMultiplier);
-
-            // 닿은 자리까지 가는 이번 프레임의 마지막 이동 동안은 아직 뛸 수 없다.
+            Assert.IsTrue(kit.IsCharging);
+            Assert.AreEqual(0, ended);
+            AssertVector(new Vector3(0, 0, 0.5f + TestDefinitions.ChargeSpeed * (0.075f - Pause)), kit.ChargeStep);
+            Assert.AreEqual(0f, kit.EffectiveMoveSpeedMultiplier);
             Assert.IsFalse(kit.CanJump);
-            Assert.AreEqual(0, kit.Hero.Gauge.Current);
 
-            // 재사용 대기는 상자에 닿아 끝난 그 순간부터 전체를 센다.
-            Assert.AreEqual(TestDefinitions.ChargeCooldown, ChargeCooldownRemaining(kit));
+            // 남은 시간은 멈춤 없이 간다. 합은 속도 × (지속 − 멈춤), 돌진 시간은 그대로 0.4초.
+            var moved = kit.ChargeStep.Length();
+            var (rest, time) = RunCharge(kit, 0.05f);
+            Assert.AreEqual(TestDefinitions.ChargeSpeed * (TestDefinitions.ChargeDuration - Pause), moved + rest, 1e-4f);
+            Assert.AreEqual(TestDefinitions.ChargeDuration - 0.1f, time, 0.051f, "돌진 시간은 늘지 않는다(Tick 하나의 오차)");
+            Assert.AreEqual(1, ended);
 
-            // 다음 Tick부터 움직이지 않고 더 부수지도 않는다.
-            kit.Tick(0.25f);
-            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
-            Assert.IsTrue(kit.CanJump);
-            Assert.IsFalse(kit.Breaker.TryBreak(new Destructible(50), 0f));
-            Assert.AreEqual(TestDefinitions.ChargeCooldown - 0.25f, ChargeCooldownRemaining(kit));
+            // 재사용 대기는 상자에 닿은 때가 아니라 돌진이 끝난 그 순간부터 전체를 센다.
+            Assert.AreEqual(TestDefinitions.ChargeCooldown, ChargeCooldownRemaining(kit), 0.051f);
+        }
+
+        // 한 Tick이 멈춤보다 짧으면 멈춤이 여러 Tick에 걸친다. 그동안 이동은 0이고 돌진 시간은 흐른다.
+        [TestCase(0.01f)]
+        [TestCase(1f / 60f)]
+        [TestCase(0.004f)]
+        public void Breaker_PauseSpansTicks_NoMoveWhilePaused_TotalTimeKept_DistanceShortenedByPause(float dt)
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(dt);
+            var full = TestDefinitions.ChargeSpeed * dt;
+            Assert.AreEqual(full, kit.ChargeStep.Length(), 1e-5f);
+
+            // 이번 이동의 4분의 1 지점에서 닿는다. 닿은 뒤 이 Tick에 남은 시간(0.75 dt)은 멈춤(0.03)보다 짧다.
+            Assert.IsTrue(kit.Breaker.TryBreak(new Destructible(50), full * 0.25f));
+            Assert.AreEqual(full * 0.25f, kit.ChargeStep.Length(), 1e-5f);
+            var distance = kit.ChargeStep.Length();
+            var time = dt;
+
+            // 남은 멈춤이 한 Tick보다 긴 동안은 전혀 움직이지 않는다.
+            var pauseLeft = Pause - dt * 0.75f;
+            var zeroTicks = 0;
+            while (pauseLeft >= dt)
+            {
+                kit.Tick(dt);
+                Assert.AreEqual(Vector3.Zero, kit.ChargeStep, "멈춤 중");
+                Assert.IsTrue(kit.IsCharging);
+                Assert.IsFalse(kit.CanJump);
+                Assert.AreEqual(0f, kit.EffectiveMoveSpeedMultiplier);
+                pauseLeft -= dt;
+                time += dt;
+                zeroTicks++;
+            }
+
+            Assert.Greater(zeroTicks, 0);
+            var (rest, restTime) = RunCharge(kit, dt);
+            distance += rest;
+            time += restTime;
+
+            Assert.AreEqual(TestDefinitions.ChargeSpeed * (TestDefinitions.ChargeDuration - Pause), distance, 1e-3f);
+            Assert.AreEqual(TestDefinitions.ChargeDuration, time, dt + 1e-4f, "돌진 시간은 늘지 않는다");
         }
 
         [Test]
-        public void Breaker_ManyCratesInSameSweep_BreaksAll_StopsAtNearest()
+        public void Breaker_ZeroPause_PassesThrough_FullDistance()
+        {
+            var kit = Kit(crateHitPause: 0f);
+            var crate = new Destructible(50);
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.1f);
+
+            Assert.IsTrue(kit.Breaker.TryBreak(crate, 0.5f));
+
+            // 멈춤이 0이면 이번 이동도 줄지 않는다(상자가 어디에 있든 끝까지 8m).
+            Assert.IsTrue(crate.IsBroken);
+            Assert.IsTrue(kit.IsCharging);
+            AssertVector(new Vector3(0, 0, TestDefinitions.ChargeSpeed * 0.1f), kit.ChargeStep);
+            var (rest, _) = RunCharge(kit, 0.05f);
+            Assert.AreEqual(TestDefinitions.ChargeSpeed * TestDefinitions.ChargeDuration, TestDefinitions.ChargeSpeed * 0.1f + rest,
+                1e-4f);
+        }
+
+        [Test]
+        public void Breaker_ManyCratesInSameSweep_BreaksAll_PausesOnceAtNearest()
         {
             var kit = Kit();
             var far = new Destructible(50);
@@ -462,7 +581,7 @@ namespace Game.Core.Tests
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             kit.Tick(0.1f);
 
-            // 첫 상자에서 돌진이 끝나도 같은 살핌의 다른 상자는 부술 수 있다. 처음부터 겹친 상자(거리 0)도 같다.
+            // 같은 살핌의 상자는 모두 부순다. 처음부터 겹친 상자(거리 0)도 같다. 멈춤은 가장 가까운 자리에서 한 번이다.
             Assert.IsTrue(kit.Breaker.TryBreak(far, 1.2f));
             Assert.IsTrue(kit.Breaker.TryBreak(touching, 0f));
             Assert.IsTrue(kit.Breaker.TryBreak(middle, 0.8f));
@@ -470,12 +589,34 @@ namespace Game.Core.Tests
             Assert.IsTrue(far.IsBroken);
             Assert.IsTrue(touching.IsBroken);
             Assert.IsTrue(middle.IsBroken);
-            Assert.IsFalse(kit.IsCharging);
-            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
+            Assert.IsTrue(kit.IsCharging);
+            AssertVector(new Vector3(0, 0, TestDefinitions.ChargeSpeed * (0.1f - Pause)), kit.ChargeStep);
+            var (rest, _) = RunCharge(kit, 0.05f);
+            Assert.AreEqual(TestDefinitions.ChargeSpeed * (TestDefinitions.ChargeDuration - Pause),
+                TestDefinitions.ChargeSpeed * (0.1f - Pause) + rest, 1e-4f);
         }
 
         [Test]
-        public void Breaker_CrateBeyondThisStep_ChargeEndsAfterFullStep()
+        public void Breaker_HitAgainWhilePaused_PauseRestarts_NotExtended()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.01f);
+            Assert.IsTrue(kit.Breaker.TryBreak(new Destructible(50), 0f));
+            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
+
+            // 멈춤 0.03 중 0.01은 닿은 Tick에, 0.01은 이 Tick에 흘렀다(남은 0.01). 여기서 또 닿으면 0.03을 새로 센다(0.01 + 0.03이 아니다).
+            kit.Tick(0.01f);
+            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
+            Assert.IsTrue(kit.Breaker.TryBreak(new Destructible(50), 0f));
+
+            var (rest, time) = RunCharge(kit, 0.01f);
+            Assert.AreEqual(TestDefinitions.ChargeSpeed * (TestDefinitions.ChargeDuration - 0.02f - Pause), rest, 1e-3f);
+            Assert.AreEqual(TestDefinitions.ChargeDuration - 0.02f, time, 0.011f);
+        }
+
+        [Test]
+        public void Breaker_CrateBeyondThisStep_FullStepKept_PauseStartsNextTick()
         {
             var kit = Kit();
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
@@ -483,8 +624,44 @@ namespace Game.Core.Tests
 
             Assert.IsTrue(kit.Breaker.TryBreak(new Destructible(50), 5f));
 
-            Assert.IsFalse(kit.IsCharging);
+            Assert.IsTrue(kit.IsCharging);
             AssertVector(new Vector3(0, 0, TestDefinitions.ChargeSpeed * 0.1f), kit.ChargeStep);
+            kit.Tick(0.1f);
+            AssertVector(new Vector3(0, 0, TestDefinitions.ChargeSpeed * (0.1f - Pause)), kit.ChargeStep);
+        }
+
+        [Test]
+        public void Breaker_AfterCrate_WallStillEndsCharge()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.1f);
+            Assert.IsTrue(kit.Breaker.TryBreak(new Destructible(50), 0.5f));
+            Assert.IsTrue(kit.IsCharging);
+
+            // 벽은 그대로다. 멈춘 중이든 이어 가는 중이든 정면 벽이면 돌진이 끝나고 재사용 대기를 그 순간부터 센다.
+            Assert.IsTrue(kit.TryStopAtWall(-Vector3.UnitZ));
+
+            Assert.IsFalse(kit.IsCharging);
+            Assert.AreEqual(TestDefinitions.ChargeCooldown, ChargeCooldownRemaining(kit));
+            kit.Tick(0.05f);
+            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
+        }
+
+        [Test]
+        public void Breaker_PauseDoesNotCarryOverToNextCharge()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+
+            // 지속이 끝나는 Tick의 살핌에서 닿으면 남은 멈춤이 생기지만, 다음 돌진은 멈춤 없이 시작한다.
+            kit.Tick(TestDefinitions.ChargeDuration);
+            Assert.IsTrue(kit.Breaker.TryBreak(new Destructible(50), 100f));
+            kit.Tick(TestDefinitions.ChargeCooldown);
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.02f);
+
+            AssertVector(new Vector3(0, 0, TestDefinitions.ChargeSpeed * 0.02f), kit.ChargeStep);
         }
 
         [Test]
@@ -519,6 +696,7 @@ namespace Game.Core.Tests
                 emberUnit.Position += kit.ChargeStep;
             }
 
+            kit.FinishCarry();
             Assert.AreEqual(2, pushes.Count);
             Assert.AreEqual(TestDefinitions.ChargeSpeed * TestDefinitions.ChargeDuration, total.Length(), 1e-4f);
         }
@@ -551,7 +729,11 @@ namespace Game.Core.Tests
             Assert.AreNotEqual(Vector3.Zero, kit.ChargeStep);
 
             Assert.IsTrue(kit.Breaker.TryBreak(crate, 0.1f));
-            AssertVector(new Vector3(0, 0, 0.1f), kit.ChargeStep);
+
+            // 마지막 이동(8m)도 닿은 자리에서 0.03초 멈춘 만큼 줄어든다: 8 − 20 × 0.03 = 7.4m.
+            Assert.IsTrue(crate.IsBroken);
+            AssertVector(new Vector3(0, 0, TestDefinitions.ChargeSpeed * (TestDefinitions.ChargeDuration - Pause)),
+                kit.ChargeStep);
         }
 
         [Test]

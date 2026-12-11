@@ -102,7 +102,7 @@ namespace Game.Core
         }
 
         /// <summary>
-        /// 시간을 흘려 부활 직후 무적과 자동 부활 타이머를 처리한다. 0 이하나 NaN은 무시한다.
+        /// 시간을 흘려 부활 직후 무적, 기절, 자동 부활 타이머를 처리한다. 0 이하나 NaN은 무시한다.
         /// 무적을 먼저 줄인 뒤 되살리므로, 이 Tick에서 부활한 유닛의 무적은 줄지 않고 온전히 시작한다.
         /// </summary>
         public void Tick(float deltaTime)
@@ -113,11 +113,12 @@ namespace Game.Core
             }
 
             // 부활 이벤트를 듣는 쪽이 목록을 바꿀 수 있으므로, 대상을 먼저 모은 뒤 되살린다.
-            // 무적을 줄이는 일은 이벤트를 올리지 않으므로 이 순회 안에서 해도 된다.
+            // 무적과 기절을 줄이는 일은 이벤트를 올리지 않으므로 이 순회 안에서 해도 된다.
             dueForRevive.Clear();
             foreach (var unit in units)
             {
                 unit.TickInvincibility(deltaTime);
+                unit.TickStun(deltaTime);
 
                 if (!autoReviveRemaining.TryGetValue(unit, out var remaining))
                 {
