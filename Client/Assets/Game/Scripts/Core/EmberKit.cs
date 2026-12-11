@@ -23,6 +23,7 @@ namespace Game.Core
     /// 남은 돌진 시간 동안 같은 방향으로 이어 간다(#127). 멈춘 동안에도 돌진 시간은 흐르므로 그만큼 돌진 거리가 줄어든다.
     /// 벽에 정면으로 막히면 돌진이 끝난다(TryStopAtWall, 임시 규칙). 물체나 벽이 닿았는지는 바깥 계층이 알려 준다(ICharge).
     /// 돌진 중에는 점프할 수 없다(CanJump).
+    /// 돌진은 서서 한다(#98): 돌진 중에는 앉을 수 없고(CanCrouch), 일어설 수 없는 자리에서는 돌진을 쓸 수 없다(CanStand, TryCharge).
     /// 스킬 2 방울 호령: 지속 시간 동안 반경 안 아군(엠버 포함)의 이동 속도와 재장전 속도를 올린다.
     /// 궁극기 붉은 코 폭주: 지속 시간 동안 엠버 무기의 피해와 연사를 올리고, 쏴도 탄창의 탄을 쓰지 않는다.
     /// 배율은 효과가 켜질 때 곱하고 꺼질 때 같은 값으로 나눈다. 탄을 쓰지 않는 효과(Attack.AmmoFreeCount)도 켜질 때 1 올리고 꺼질 때 1 내린다.
@@ -68,6 +69,18 @@ namespace Game.Core
         /// 벽에 닿아 멈췄어도 그 프레임의 마지막 돌진 이동이 남아 있다) false. 바깥 계층이 이동에 반영한다.
         /// </summary>
         public bool CanJump => !IsCharging && !chargeMoved;
+
+        /// <summary>
+        /// 앉을 수 있는지(#98: 돌진은 서서 한다). CanJump와 같은 동안 false라, 앉기 키를 누르고 있어도 돌진 중에는 서 있고
+        /// 돌진이 끝나면 다시 앉는다. 바깥 계층이 이동에 반영한다.
+        /// </summary>
+        public bool CanCrouch => !IsCharging && !chargeMoved;
+
+        /// <summary>
+        /// 엠버가 지금 자리에서 일어설 수 있는지(#98). 앉아 있고 머리 위가 막혀 false를 돌려주면 TryCharge가 돌진을 쓰지 않는다.
+        /// 몸과 지형은 바깥 계층이 알므로 바깥 계층이 넣는다. 없으면 일어설 수 있다고 본다.
+        /// </summary>
+        public Func<bool> CanStand { get; set; }
 
         /// <summary>
         /// 마지막 Tick 동안의 돌진 변위, m. Tick을 시작할 때 돌진 중이었으면 min(dt, 남은 지속) × ChargeSpeed × ChargeDirection이라
@@ -213,6 +226,7 @@ namespace Game.Core
         /// <summary>
         /// 뿔 들이받기를 쓴다. 방향의 Y는 버리고 길이 1로 맞춰 돌진 동안 고정한다.
         /// 수평 길이가 0이거나 숫자가 아닌 방향이면 쓰지 않고 false(재사용 대기도 쓰지 않는다).
+        /// 일어설 수 없는 자리(CanStand가 false, #98)에서도 쓰지 않고 false다(재사용 대기·공용 간격·방향 모두 그대로).
         /// 나머지 조건(생존, 재사용 대기, 공용 간격)은 Hero.Abilities.TryUse(Skill1)이 정한다.
         /// TryUse(Skill1)을 직접 부르면 마지막으로 넘긴 방향(처음이면 +Z)으로 돌진한다.
         /// </summary>
@@ -221,6 +235,11 @@ namespace Game.Core
             var flat = new Vector3(direction.X, 0f, direction.Z);
             var length = flat.Length();
             if (!(length > 0f) || float.IsInfinity(length))
+            {
+                return false;
+            }
+
+            if (CanStand != null && !CanStand())
             {
                 return false;
             }

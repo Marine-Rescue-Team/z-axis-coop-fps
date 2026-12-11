@@ -33,6 +33,47 @@ namespace Game.Core.Tests
             return kit;
         }
 
+        [Test]
+        public void TryCharge_WhereCannotStand_IsNotUsed_KeepsCooldownAndDirection()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitX));
+            EndCharge(kit);
+            kit.Tick(TestDefinitions.ChargeCooldown + TestDefinitions.EmberSharedGap);
+            Assert.AreEqual(0f, ChargeCooldownRemaining(kit));
+
+            kit.CanStand = () => false;
+            Assert.IsFalse(kit.TryCharge(Vector3.UnitZ));
+
+            Assert.IsFalse(kit.IsCharging);
+            Assert.AreEqual(0f, ChargeCooldownRemaining(kit));
+            Assert.IsTrue(kit.Hero.Abilities.CanUse(AbilitySlot.Skill2));
+            Assert.IsTrue(kit.CanCrouch);
+
+            // 일어설 수 있게 되면 쓰인다. 막혔던 시도의 방향은 남지 않는다.
+            kit.CanStand = () => true;
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill1));
+            AssertVector(Vector3.UnitX, kit.ChargeDirection);
+        }
+
+        [Test]
+        public void CanCrouch_FalseWhileCharging_TrueAgainAfter()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.CanCrouch);
+
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            Assert.IsFalse(kit.CanCrouch);
+            kit.Tick(0.1f);
+            Assert.IsFalse(kit.CanCrouch);
+
+            // 지속이 끝난 Tick에는 마지막 돌진 이동이 남아 있어 아직 서 있고(CanJump와 같다), 다음 Tick부터 앉을 수 있다.
+            EndCharge(kit);
+            Assert.IsFalse(kit.CanCrouch);
+            kit.Tick(0.01f);
+            Assert.IsTrue(kit.CanCrouch);
+        }
+
         private Unit Enemy(Vector3 position)
         {
             return registry.Create(TestDefinitions.Boss(), Team.Enemy, position);

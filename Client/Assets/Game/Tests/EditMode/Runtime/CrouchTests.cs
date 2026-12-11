@@ -145,6 +145,43 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void CrouchBlocked_StandsWhileHeld_CrouchesAgainWhenReleased()
+        {
+            var motor = CreatePlayer(out var controller);
+            motor.SetIntent(CrouchIntent(true));
+            motor.Step(Dt);
+            Assert.IsTrue(motor.IsCrouched);
+
+            motor.CrouchBlocked = true;
+            motor.Step(Dt);
+            Assert.IsFalse(motor.IsCrouched);
+            Assert.AreEqual(1.8f, controller.height, Tolerance);
+
+            motor.CrouchBlocked = false;
+            motor.Step(Dt);
+            Assert.IsTrue(motor.IsCrouched);
+            Assert.AreEqual(1.2f, controller.height, Tolerance);
+        }
+
+        [Test]
+        public void CanStand_FalseOnlyWhileCrouchedUnderLowCeiling()
+        {
+            var motor = CreatePlayer(out _);
+            Assert.IsTrue(motor.CanStand);
+
+            motor.SetIntent(CrouchIntent(true));
+            motor.Step(Dt);
+            Assert.IsTrue(motor.CanStand);
+
+            var ceiling = objects.NewGameObject("Ceiling");
+            ceiling.AddComponent<BoxCollider>().size = new Vector3(4f, 0.4f, 4f);
+            ceiling.transform.position = motor.transform.position + new Vector3(0f, 1.6f, 0f);
+            Physics.SyncTransforms();
+
+            Assert.IsFalse(motor.CanStand);
+        }
+
+        [Test]
         public void ResetMotion_KeepsCrouch()
         {
             var motor = CreatePlayer(out var controller);

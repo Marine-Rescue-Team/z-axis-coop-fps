@@ -96,12 +96,38 @@ namespace Game.Runtime
         /// <summary>true인 동안 이동 의도의 점프를 무시한다(엠버의 돌진 중 등). 기본 false.</summary>
         public bool JumpBlocked { get; set; }
 
+        /// <summary>
+        /// true인 동안 이동 의도의 앉기를 무시한다(엠버의 돌진 중 등, #98). 앉아 있었으면 머리 위가 비는 대로 일어서고,
+        /// false로 돌아왔을 때 앉기 의도가 남아 있으면 다시 앉는다. 기본 false.
+        /// </summary>
+        public bool CrouchBlocked { get; set; }
+
         public Vector3 Velocity => state.Velocity.ToUnity();
 
         public bool IsGrounded => state.IsGrounded;
 
         /// <summary>앉아 있는지. 몸 판정은 이미 낮아져 있다. 눈높이(PlayerLook)가 이걸 본다.</summary>
         public bool IsCrouched => state.IsCrouched;
+
+        /// <summary>지금 자리에서 서 있을 수 있는지(#98). 서 있으면 true, 앉아 있으면 머리 위에 일어설 공간이 있을 때만 true.</summary>
+        public bool CanStand
+        {
+            get
+            {
+                if (!state.IsCrouched)
+                {
+                    return true;
+                }
+
+                if (controller == null)
+                {
+                    controller = GetComponent<CharacterController>();
+                }
+
+                CaptureStandingShape();
+                return HasHeadroom();
+            }
+        }
 
         /// <summary>띄워져 아직 착지하지 않았는지(#159). Launch로 시작하고 착지하거나 움직임을 버리면(ResetMotion 등) 끝난다.</summary>
         public bool IsLaunched => launched;
@@ -316,7 +342,9 @@ namespace Game.Runtime
 
             // 앉아 있을 때만 머리 위를 살핀다. 서 있으면 볼 필요가 없다.
             var canStand = !state.IsCrouched || HasHeadroom();
-            var stepIntent = JumpBlocked ? new MoveIntent(intent.Direction, false, intent.Crouch) : intent;
+            var stepIntent = JumpBlocked || CrouchBlocked
+                ? new MoveIntent(intent.Direction, intent.Jump && !JumpBlocked, intent.Crouch && !CrouchBlocked)
+                : intent;
             state = UnitMotor.Step(state, stepIntent, settings, new GroundInfo(controller.isGrounded, canStand), dt,
                 SpeedMultiplier, gravityOverride);
             ApplyCrouchShape(state.IsCrouched);

@@ -87,6 +87,74 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void Charge_WhileCrouched_StandsForTheCharge_CrouchesAgainAfter()
+        {
+            var driver = CreateGroundedEmber(out var motor, out var kit);
+            var controller = motor.GetComponent<CharacterController>();
+            // 앉기 키를 계속 누르고 있다.
+            motor.SetIntent(new MoveIntent(System.Numerics.Vector3.Zero, false, true));
+            motor.Step(Frame);
+            Assert.That(motor.IsCrouched, Is.True);
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                driver.Step(Frame);
+                motor.Step(Frame);
+                Assert.That(motor.IsCrouched, Is.False, "돌진 중에는 서 있다");
+                Assert.That(controller.height, Is.EqualTo(1.8f).Within(1e-4f));
+            }
+
+            // 끝까지(5m) 가고, 끝난 뒤에는 누르고 있던 앉기로 돌아간다.
+            Assert.That(frames, Is.GreaterThanOrEqualTo(24));
+            Assert.That(motor.transform.position.z, Is.EqualTo(5f).Within(0.05f));
+            driver.Step(Frame);
+            motor.Step(Frame);
+            Assert.That(motor.IsCrouched, Is.True);
+            Assert.That(controller.height, Is.EqualTo(1.2f).Within(1e-4f));
+        }
+
+        [Test]
+        public void Charge_CrouchedWhereCannotStand_IsNotUsed_NoCooldown()
+        {
+            var driver = CreateGroundedEmber(out var motor, out var kit);
+            motor.SetIntent(new MoveIntent(System.Numerics.Vector3.Zero, false, true));
+            motor.Step(Frame);
+            // 앉은 머리(1.2)보다 높고 선 머리(1.8)보다 낮은 천장(아랫면 1.5).
+            CreateBox("Ceiling", new Vector3(0f, 1.7f, 0f), new Vector3(4f, 0.4f, 4f));
+            Physics.SyncTransforms();
+            var start = motor.transform.position;
+            var gauge = kit.Hero.Gauge.Current;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.False);
+            Assert.That(kit.Hero.Gauge.Current, Is.EqualTo(gauge));
+            for (var i = 0; i < 5; i++)
+            {
+                driver.Step(Frame);
+                motor.Step(Frame);
+            }
+
+            var charge = kit.Hero.Abilities.Get(AbilitySlot.Skill1);
+            Assert.That(kit.IsCharging, Is.False);
+            Assert.That(charge.CooldownRemaining, Is.EqualTo(0f));
+            Assert.That(charge.IsReady, Is.True);
+            Assert.That(kit.Hero.Abilities.CanUse(AbilitySlot.Skill2), Is.True, "공용 간격도 돌지 않는다");
+            Assert.That(motor.IsCrouched, Is.True);
+            Assert.That(Vector3.Distance(start, motor.transform.position), Is.LessThan(0.01f));
+
+            // 서 있으면(같은 천장 밖) 쓸 수 있다.
+            motor.SetIntent(MoveIntent.None);
+            motor.GetComponent<CharacterController>().enabled = false;
+            motor.transform.position = new Vector3(6f, 0.05f, 0f);
+            motor.GetComponent<CharacterController>().enabled = true;
+            Physics.SyncTransforms();
+            motor.Step(Frame);
+            Assert.That(motor.IsCrouched, Is.False);
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+        }
+
+        [Test]
         public void Charge_GlancingAlongWall_Slides_GoesFullDuration()
         {
             var driver = CreateGroundedEmber(out var motor, out var kit);
