@@ -6,6 +6,7 @@ namespace Game.Data
     /// <summary>
     /// 인스펙터에서 편집하는 엠버의 궁극기 게이지와 스킬 수치. 규칙 계층은 ToDefinition()이 만든 EmberKitDefinition을 쓴다.
     /// 기본값은 기획서 v0.9.1의 엠버 수치다(수치는 임시). 기획서에 없는 값(판정 반경, 밀어내는 시간 등)은 임의로 정했다.
+    /// 끝날 때 밀어내는 거리(2.5m)와 시간(0.15초)은 기획서 값(1m)이 아니라 #127에서 정한 임시 값이다.
     /// </summary>
     [CreateAssetMenu(fileName = "EmberKit", menuName = "Game/Ember Kit")]
     public class EmberKitAsset : ScriptableObject
@@ -29,16 +30,6 @@ namespace Game.Data
         [Tooltip("돌진 판정 반경, m. 돌진 중 엠버에서 이 거리 안의 적이 닿는다(피해를 받고 끌려간다).")]
         [SerializeField, Min(0f)] private float chargeHitRadius = 1.5f;
 
-        [Tooltip("밀어내는 거리, m. 돌진이 끝날 때 끌고 가던 적을 이만큼 민다.")]
-        [SerializeField, Min(0f)] private float pushDistance = 1f;
-
-        [Tooltip("밀어내는 방향의 최대 각도, 도(0~90). 돌진 방향을 주로 하고, 돌진 경로의 중심선에서 판정 반경만큼 치우친 적은 " +
-            "그쪽 앞으로 이 각도만큼 기운 대각선으로 민다. 중심선 위의 적은 돌진 방향 그대로. 90에 가까우면 옆으로 민다. 클라 제안의 임시 값(#127).")]
-        [SerializeField, Range(0f, 90f)] private float pushMaxAngle = 30f;
-
-        [Tooltip("밀어내는 시간, 초. 이 시간 동안 나눠 민다. 0이면 한 번에 민다.")]
-        [SerializeField, Min(0f)] private float pushDuration = 0.25f;
-
         [Tooltip("돌진에 맞은 적에게 주는 스킬 피해. 0이면 주지 않는다.")]
         [SerializeField, Min(0)] private int chargeDamage = 30;
 
@@ -46,13 +37,26 @@ namespace Game.Data
             "이보다 비스듬히 스치면 계속 간다. 바닥·걸어 오를 수 있는 경사·올라설 수 있는 턱은 벽이 아니다. 기획서에 없는 임시 값.")]
         [SerializeField, Range(0f, 90f)] private float chargeWallStopAngle = 45f;
 
+        [Header("뿔 들이받기: 끝날 때 밀어내기")]
+        [Tooltip("밀어내는 거리, m. 돌진이 끝날 때 끌고 가던 적을 엠버가 멈춘 자리에서 이만큼 더 민다. 임시 값(#127).")]
+        [SerializeField, Min(0f)] private float pushDistance = 2.5f;
+
+        [Tooltip("밀어내는 시간, 초. 이 시간 동안 나눠 민다(속도 = 거리 ÷ 시간, 2.5m ÷ 0.15초 ≈ 16.7m/s). 줄이면 더 빨리 날아간다. " +
+            "0이면 한 프레임에 민다. 임시 값(#127).")]
+        [SerializeField, Min(0f)] private float pushDuration = 0.15f;
+
+        [Tooltip("밀어내는 방향의 최대 각도, 도(0~90). 돌진 방향을 주로 하고, 돌진 경로의 중심선에서 판정 반경만큼 치우친 적은 " +
+            "그쪽 앞으로 이 각도만큼 기운 대각선으로 민다. 중심선 위의 적은 돌진 방향 그대로. 90에 가까우면 옆으로 민다. 클라 제안의 임시 값(#127).")]
+        [SerializeField, Range(0f, 90f)] private float pushMaxAngle = 30f;
+
         [Tooltip("밀리던 적이 벽이나 상자에 막혔을 때 주는 추가 스킬 피해. 0이면 주지 않는다. 기획서에 수치가 없는 임시 값(#127).")]
         [SerializeField, Min(0)] private int pushBlockedDamage = 10;
 
         [Tooltip("밀리던 적이 벽이나 상자에 막혔을 때 기절시키는 시간, 초. 기절한 적은 움직이지도 공격하지도 않는다. 0이면 기절시키지 않는다.")]
         [SerializeField, Min(0f)] private float pushBlockedStunDuration = 2f;
 
-        [Tooltip("끌고 가는 적의 옆 간격 배율. 닿은 순간 엠버와의 옆 간격에 이 값을 곱한 자리로 끌고 간다. 임시 값(#127).")]
+        [Header("뿔 들이받기: 돌진 중 끌고 가기")]
+        [Tooltip("끌고 가는 적의 옆 간격 배율(단위 없음). 닿은 순간 엠버와의 옆 간격(m)에 이 값을 곱한 자리로 끌고 간다. 임시 값(#127).")]
         [SerializeField, Min(0f)] private float carrySideFactor = 0.8f;
 
         [Tooltip("끌고 가는 적을 정한 자리로 옮기는 부드러움, 초(지수 보정의 시간 상수). 0이면 바로 그 자리. 임시 값(#127).")]

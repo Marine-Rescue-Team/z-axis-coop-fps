@@ -141,11 +141,14 @@ namespace Game.Runtime.Tests
             Assert.That(motor.transform.position.z, Is.LessThan(1.5f - 0.8f + 0.05f));
         }
 
-        // ---- 끌고 가기 (#127, 실제 엠버 수치: 0.4초, 20m/s, 판정 반경 1.5m, 끝날 때 1m) ----
+        // ---- 끌고 가기 (#127, 실제 엠버 수치: 0.4초, 20m/s, 판정 반경 1.5m, 끝날 때 0.15초 동안 2.5m) ----
         // 엠버와 적 모두 반지름 0.4, 접촉 여유 0.08(기본). 정면 적의 자리는 엠버 중심에서 (0.4 + 0.04) × 2 + 0.05 = 0.93m 앞.
         // 프레임마다 Unity 순서대로 돌린다(EmberKitDriver → Knockback → 이동 → 위치를 Unit에 옮김).
 
         private const float FrontOffset = 0.93f;
+        // EmberKit.asset과 같은 값(Game.Core.Tests의 TestDefinitions는 이 어셈블리에서 볼 수 없어 따로 적는다).
+        private const float PushDistance = 2.5f;
+        private const float PushDuration = 0.15f;
 
         private sealed class TestEnemy
         {
@@ -161,9 +164,9 @@ namespace Game.Runtime.Tests
         private readonly List<(Unit Target, Vector3 Start, Vector3 Displacement)> finalPushes =
             new List<(Unit, Vector3, Vector3)>();
 
-        [TestCase(60, TestName = "Carry_FrontEnemy_FullDistance_ThenPushedOneMeter_60fps")]
-        [TestCase(20, TestName = "Carry_FrontEnemy_FullDistance_ThenPushedOneMeter_20fps")]
-        public void Carry_FrontEnemy_FullDistance_ThenPushedOneMeter(int fps)
+        [TestCase(60, TestName = "Carry_FrontEnemy_FullDistance_ThenPushedTwoAndHalfMeters_60fps")]
+        [TestCase(20, TestName = "Carry_FrontEnemy_FullDistance_ThenPushedTwoAndHalfMeters_20fps")]
+        public void Carry_FrontEnemy_FullDistance_ThenPushedTwoAndHalfMeters(int fps)
         {
             var driver = CreateRealEmber(out var motor, out var kit);
             var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
@@ -184,9 +187,15 @@ namespace Game.Runtime.Tests
             }
 
             var emberEnd = motor.transform.position;
-            RunFrames(driver, motor, kit, dt, 30, enemy);
+            var minGapAfter = float.PositiveInfinity;
+            for (var i = 0; i < 30; i++)
+            {
+                RunFrame(driver, motor, kit, dt, enemy);
+                minGapAfter = Mathf.Min(minGapAfter, Flat(enemy.Position - motor.transform.position).magnitude);
+            }
 
-            var info = fps + "fps frames=" + frames + " ember=" + emberEnd + " enemy=" + enemy.Position + " minGap=" + minGap;
+            var info = fps + "fps frames=" + frames + " ember=" + emberEnd + " enemy=" + enemy.Position + " minGap=" + minGap
+                + " minGapAfter=" + minGapAfter + " emberAfter=" + motor.transform.position;
             TestContext.WriteLine(info);
             Assert.That(frames, Is.GreaterThanOrEqualTo(Mathf.RoundToInt(0.4f / dt)), info);
             Assert.That(emberEnd.z, Is.GreaterThan(7.9f), info);
@@ -195,10 +204,14 @@ namespace Game.Runtime.Tests
             Assert.That(enemy.Unit.IsHeld, Is.False);
             Assert.That(enemy.Unit.IsStunned, Is.False);
 
-            // 끝까지 끌려가(엠버 앞 면) 엠버가 멈춘 자리에서 앞으로 1m.
+            // 끝까지 끌려가(엠버 앞 면) 엠버가 멈춘 자리에서 앞으로 2.5m.
             AssertFinalPush(enemy, Vector3.forward);
-            Assert.That(enemy.Position.z, Is.EqualTo(emberEnd.z + FrontOffset + 1f).Within(0.1f), info);
+            Assert.That(enemy.Position.z, Is.EqualTo(emberEnd.z + FrontOffset + PushDistance).Within(0.1f), info);
             Assert.That(enemy.Position.x, Is.EqualTo(0f).Within(0.05f), info);
+
+            // 엠버는 멈춘 자리에 남는다. 밀려난 적을 따라가 다시 겹치지 않는다.
+            Assert.That(Flat(motor.transform.position - emberEnd).magnitude, Is.LessThan(0.05f), info);
+            Assert.That(minGapAfter, Is.GreaterThan(0.78f), info);
         }
 
         [TestCase(60, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_60fps")]
@@ -229,17 +242,22 @@ namespace Game.Runtime.Tests
             Assert.That(emberEnd.z, Is.GreaterThan(7.9f), info);
 
             // 셋이 같은 순간 같은 쪽으로 밀리는데 적끼리의 이동 순서는 정해지지 않는다(같은 실행 순서). 그래서 낮은 프레임에서는
-            // 뒤 적이 한 조각(20fps에서 0.2m) 먼저 움직여 앞 적에 부딪히면 그만큼 덜 밀린다. 맨 앞 적은 늘 1m를 다 간다.
-            var shortfall = fps < 30 ? 0.35f : 0.06f;
-            foreach (var enemy in new[] { first, second, third })
+            // 뒤 적이 한 조각(2.5m ÷ 0.15초 × dt. 60fps에서 약 0.28m, 20fps에서 약 0.83m) 먼저 움직여 아직 움직이지 않은 앞 적에
+            // 부딪히면 그만큼 덜 밀린다. 이 테스트의 이동 순서(엠버 쪽부터)가 가장 나쁜 경우라, 앞에 선 적 하나마다 한 조각까지 잃는다.
+            // 맨 앞 적은 늘 2.5m를 다 간다.
+            var slice = PushDistance / PushDuration * dt;
+            var enemies = new[] { first, second, third };
+            for (var i = 0; i < enemies.Length; i++)
             {
+                var enemy = enemies[i];
                 Assert.That(enemy.Unit.CurrentHealth, Is.EqualTo(70), info);
                 Assert.That(enemy.Unit.IsStunned, Is.False, info);
                 Assert.That(enemy.Unit.IsHeld, Is.False, info);
-                AssertFinalPush(enemy, null, enemy == third ? 0.06f : shortfall);
+                AssertFinalPush(enemy, null, 0.06f + slice * (enemies.Length - 1 - i));
             }
 
-            Assert.That(first.Position.z, Is.EqualTo(emberEnd.z + FrontOffset + 1f).Within(shortfall + 0.1f), info);
+            Assert.That(first.Position.z, Is.EqualTo(emberEnd.z + FrontOffset + PushDistance).Within(slice * 2f + 0.1f), info);
+            Assert.That(first.Position.z, Is.GreaterThan(emberEnd.z + FrontOffset + 0.5f), "덜 밀려도 엠버에게서 떨어진다. " + info);
             Assert.That(second.Position.z - first.Position.z, Is.GreaterThan(0.75f), info);
             Assert.That(third.Position.z - second.Position.z, Is.GreaterThan(0.75f), info);
         }
@@ -525,27 +543,47 @@ namespace Game.Runtime.Tests
             Assert.That(finalPushes.ConvertAll(p => p.Target), Is.EqualTo(new[] { front.Unit }));
         }
 
-        // ---- 끝날 때 1m 밀어내기가 막힐 때 ----
+        // ---- 끝날 때 2.5m 밀어내기가 막힐 때 ----
 
-        [Test]
-        public void FinalPush_IntoWall_ExtraDamageAndStunOnce()
+        // 끝까지 끌려간 적(약 z 8.93, 앞 면 9.33)이 2.5m(16.7m/s) 밀리다 벽에 막힌다. 가까운 벽(면 z=10)과 거의 끝에서 닿는
+        // 얇은 벽(면 z=11.2, 두께 0.1m). 한 프레임 이동이 0.28m(60fps), 0.83m(20fps), 남은 거리 전부(끊긴 프레임)여도
+        // 벽을 뚫지 않고 막힘을 놓치지 않는다. pushDt가 0이면 미는 동안에도 돌진과 같은 프레임 길이다.
+        [TestCase(60, 0f, 10f, 0.5f, TestName = "FinalPush_IntoWall_ExtraDamageAndStunOnce_60fps")]
+        [TestCase(20, 0f, 10f, 0.5f, TestName = "FinalPush_IntoWall_ExtraDamageAndStunOnce_20fps")]
+        [TestCase(60, 0f, 11.2f, 0.1f, TestName = "FinalPush_IntoFarThinWall_ExtraDamageAndStunOnce_60fps")]
+        [TestCase(20, 0f, 11.2f, 0.1f, TestName = "FinalPush_IntoFarThinWall_ExtraDamageAndStunOnce_20fps")]
+        [TestCase(60, 0.2f, 11.2f, 0.1f, TestName = "FinalPush_IntoFarThinWall_ExtraDamageAndStunOnce_FrameHitch")]
+        public void FinalPush_IntoWall_ExtraDamageAndStunOnce(int fps, float pushDt, float wallFace, float wallThickness)
         {
             var driver = CreateRealEmber(out var motor, out var kit);
-
-            // 끝까지 끌려간 적(약 z 8.93, 앞 면 9.33)이 1m 밀리다 면 z=10의 벽에 막힌다.
             var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
-            CreateBox("Wall", new Vector3(0f, 1f, 10.25f), new Vector3(6f, 2f, 0.5f));
+            CreateBox("Wall", new Vector3(0f, 1f, wallFace + wallThickness * 0.5f), new Vector3(6f, 2f, wallThickness));
             Physics.SyncTransforms();
             var damaged = new List<int>();
             enemy.Unit.Damaged += (_, damage) => damaged.Add(damage.Amount);
+            var dt = 1f / fps;
 
             Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
-            RunFrames(driver, motor, kit, 1f / 60f, 60, enemy);
+            for (var i = 0; i < 200 && kit.IsCharging; i++)
+            {
+                RunFrame(driver, motor, kit, dt, enemy);
+            }
 
-            Assert.That(finalPushes.Count, Is.EqualTo(1));
-            Assert.That(damaged, Is.EqualTo(new[] { 30, 10 }));
-            Assert.That(enemy.Unit.IsStunned, Is.True);
-            Assert.That(enemy.Position.z, Is.LessThan(10f - 0.4f + 0.01f));
+            var maxZ = enemy.Position.z;
+            var frameDt = pushDt > 0f ? pushDt : dt;
+            for (var i = 0; i < Mathf.CeilToInt(0.6f / frameDt); i++)
+            {
+                RunFrame(driver, motor, kit, frameDt, enemy);
+                maxZ = Mathf.Max(maxZ, enemy.Position.z);
+            }
+
+            var info = "enemy=" + enemy.Position + " maxZ=" + maxZ + " damaged=" + string.Join(",", damaged);
+            TestContext.WriteLine(info);
+            Assert.That(finalPushes.Count, Is.EqualTo(1), info);
+            Assert.That(damaged, Is.EqualTo(new[] { 30, 10 }), info);
+            Assert.That(enemy.Unit.IsStunned, Is.True, info);
+            Assert.That(maxZ, Is.LessThan(wallFace - 0.4f + 0.01f), "벽 면을 넘지 않는다. " + info);
+            Assert.That(enemy.Position.z, Is.GreaterThan(wallFace - 0.4f - 0.15f), "벽 앞까지 가서 멈춘다. " + info);
         }
 
         [Test]
@@ -582,16 +620,16 @@ namespace Game.Runtime.Tests
             Assert.That(other.Unit.CurrentHealth, Is.EqualTo(100));
         }
 
-        // 끝날 때 민 변위가 기대 방향(null이면 ChargePushRule 공식)이고 1m이며, 그만큼 옮겨졌는지.
+        // 끝날 때 민 변위가 기대 방향(null이면 ChargePushRule 공식)이고 2.5m이며, 그만큼 옮겨졌는지.
         private void AssertFinalPush(TestEnemy enemy, Vector3? expectedDirection, float tolerance = 0.06f)
         {
             var found = finalPushes.FindAll(p => p.Target == enemy.Unit);
             Assert.That(found.Count, Is.EqualTo(1), "끝날 때 한 번 민다");
             var push = found[0];
-            Assert.That(push.Displacement.magnitude, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(push.Displacement.magnitude, Is.EqualTo(PushDistance).Within(1e-4f));
             if (expectedDirection.HasValue)
             {
-                Assert.That(Vector3.Distance(push.Displacement, expectedDirection.Value), Is.LessThan(1e-3f));
+                Assert.That(Vector3.Distance(push.Displacement, expectedDirection.Value * PushDistance), Is.LessThan(1e-3f));
             }
 
             var moved = Flat(enemy.Position - push.Start);
@@ -609,7 +647,7 @@ namespace Game.Runtime.Tests
 
         private EmberKitDriver CreateRealEmber(out UnitMotorDriver motor, out EmberKit kit)
         {
-            var driver = CreateGroundedEmber(out motor, out kit, 20f, 0.4f, 10, 1.5f, 1f, 0.25f, 30);
+            var driver = CreateGroundedEmber(out motor, out kit, 20f, 0.4f, 10, 1.5f, PushDistance, PushDuration, 30);
             kit.ChargePushed += (target, displacement) =>
             {
                 UnitLink.TryFind(target, out var link);

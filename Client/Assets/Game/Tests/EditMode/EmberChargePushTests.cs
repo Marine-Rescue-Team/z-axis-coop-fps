@@ -128,7 +128,7 @@ namespace Game.Core.Tests
         // ---- 돌진에서 ----
 
         [Test]
-        public void Charge_PushDistanceIsOneMeter_AtAnySideOffset()
+        public void Charge_PushDistanceIsTwoAndHalfMeters_AtAnySideOffset()
         {
             var kit = Kit();
             Enemy(new Vector3(0, 0, 1));
@@ -141,7 +141,7 @@ namespace Game.Core.Tests
             Assert.AreEqual(3, pushes.Count);
             foreach (var push in pushes)
             {
-                Assert.AreEqual(1f, push.displacement.Length(), 1e-5f);
+                Assert.AreEqual(2.5f, push.displacement.Length(), 1e-5f);
                 Assert.AreEqual(TestDefinitions.PushDistance, push.displacement.Length(), 1e-5f);
             }
         }

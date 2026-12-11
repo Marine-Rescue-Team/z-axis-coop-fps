@@ -89,8 +89,8 @@ namespace Game.Core.Tests
         public const float ChargeDuration = 0.4f;
         public const float ChargeSpeed = 20f;
         public const float ChargeHitRadius = 1.5f;
-        public const float PushDistance = 1f;
-        public const float PushDuration = 0.25f;
+        public const float PushDistance = 2.5f;
+        public const float PushDuration = 0.15f;
 
         /// <summary>임시 값(#127): 미는 방향의 최대 각도, 막혔을 때의 추가 피해. 기절 2초는 기획서 값.</summary>
         public const float PushMaxAngle = 30f;

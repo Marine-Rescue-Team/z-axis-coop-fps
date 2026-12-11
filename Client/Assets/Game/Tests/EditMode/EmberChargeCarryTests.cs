@@ -375,7 +375,7 @@ namespace Game.Core.Tests
             Assert.Less(layout[0].Y, layout[1].Y);
             Assert.Less(layout[1].Y, layout[2].Y);
 
-            // 셋 다 끝까지 끌려가 1m씩 밀린다.
+            // 셋 다 끝까지 끌려가 2.5m씩 밀린다.
             kit.Tick(TestDefinitions.ChargeDuration);
             kit.FinishCarry();
             CollectionAssert.AreEqual(new[] { first, second, third }, Targets(pushes));
