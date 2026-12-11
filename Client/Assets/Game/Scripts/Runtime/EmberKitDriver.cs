@@ -7,7 +7,9 @@ namespace Game.Runtime
     /// <summary>
     /// 엠버의 스킬(EmberKit)을 이동(UnitMotorDriver)에 잇는 얇은 연결부. 규칙은 EmberKit에 있다.
     /// 시간: 이 컴포넌트의 Update가 kit.Tick을 부르는 유일한 곳이다. 다른 곳에서 kit.Tick이나 Hero.Abilities.Tick을 부르지 않는다.
-    /// 매 프레임 motor.SpeedMultiplier를 kit.EffectiveMoveSpeedMultiplier로, motor.JumpBlocked를 !kit.CanJump(돌진 중 점프 불가)로 맞추고,
+    /// 매 프레임 motor.SpeedMultiplier를 kit.EffectiveMoveSpeedMultiplier로, motor.JumpBlocked를 !kit.CanJump(돌진 중 점프 불가)로,
+    /// motor.CrouchBlocked를 !kit.CanCrouch(돌진은 서서 한다, #98)로 맞추고,
+    /// 일어설 수 있는지(kit.CanStand)는 motor.CanStand로 넣는다(앉아 있고 머리 위가 막힌 자리에서는 돌진이 나가지 않는다).
     /// 돌진 이동(kit.ChargeStep)은 AddSelfPropelledDisplacement(땅을 따라간다)로 넣는다.
     /// 돌진이 끌고 가는 적(kit.Carried)은 ChargeCarry가 엠버보다 먼저 옮긴다(이어 닿기와 막힘 알림 포함). 몸 반지름(kit.BodyRadius)은
     /// 엠버는 이 컴포넌트의 CharacterController, 적은 UnitLink로 찾은 오브젝트의 CharacterController에서 넣는다(ChargeCarry.Radius).
@@ -22,7 +24,7 @@ namespace Game.Runtime
     /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴, 닿을 파괴 가능한 물체를 부수고(엠버는 닿은 자리에서 잠깐 멈췄다가 이어 간다, EmberKit.Breaker)
     /// 정면으로 막아선 벽이 있으면 돌진을 끝낸다(쓰러진 적은 UnitLink가 늘 판정에서 빼 두어 그대로 지나간다).
     /// 엠버에 CharacterController가 없으면 살피지 않는다.
-    /// motor.SpeedMultiplier와 motor.JumpBlocked를 매 프레임 덮어쓴다. 다른 효과가 같은 값을 쓰려면 이 컴포넌트를 거쳐야 한다.
+    /// motor.SpeedMultiplier, motor.JumpBlocked, motor.CrouchBlocked를 매 프레임 덮어쓴다. 다른 효과가 같은 값을 쓰려면 이 컴포넌트를 거쳐야 한다.
     /// 입력은 읽지 않는다(바깥이 UseSkill1/UseSkill2/UseUltimate를 부른다).
     /// 오브젝트 위치를 Unit.Position에 옮기는 일은 하지 않는다(판정은 Unit.Position으로 하므로 바깥이 맞춰야 한다).
     /// 이번 프레임에 넣은 이동이 같은 프레임에 반영되도록 UnitMotorDriver(기본 순서 0)보다 먼저 돈다.
@@ -44,6 +46,7 @@ namespace Game.Runtime
         private UnitMotorDriver motor;
         private CharacterController controller;
         private Func<Unit, float> bodyRadius;
+        private Func<bool> canStand;
 
         /// <param name="kit">엠버 스킬.</param>
         /// <param name="emberMotor">엠버의 이동.</param>
@@ -57,13 +60,28 @@ namespace Game.Runtime
             Kit.ChargePushed += OnChargePushed;
             bodyRadius ??= BodyRadiusOf;
             Kit.BodyRadius = bodyRadius;
+            canStand ??= CanStand;
+            Kit.CanStand = canStand;
             KitChanged?.Invoke(this);
         }
 
-        /// <summary>뿔 들이받기. 방향의 Y는 버린다. 쓰면 true.</summary>
+        /// <summary>
+        /// 뿔 들이받기. 방향의 Y는 버린다. 쓰면 true. 앉아 있었으면 일어서서 돌진하고, 일어설 수 없는 자리면 쓰지 않는다(#98).
+        /// </summary>
         public bool UseSkill1(Vector3 direction)
         {
-            return Kit != null && Kit.TryCharge(direction.ToNumerics());
+            if (Kit == null || !Kit.TryCharge(direction.ToNumerics()))
+            {
+                return false;
+            }
+
+            // 이 프레임의 이동이 아직 남았으면 바로 일어서게 한다(다음 Step부터는 매 프레임 맞춘다).
+            if (motor)
+            {
+                motor.CrouchBlocked = !Kit.CanCrouch;
+            }
+
+            return true;
         }
 
         /// <summary>방울 호령. 쓰면 true.</summary>
@@ -104,12 +122,19 @@ namespace Game.Runtime
                 sweep.BeforeMove(Kit, controller);
                 motor.SpeedMultiplier = Kit.EffectiveMoveSpeedMultiplier;
                 motor.JumpBlocked = !Kit.CanJump;
+                motor.CrouchBlocked = !Kit.CanCrouch;
                 // 돌진은 스스로 하는 이동이라 계단·내리막을 따라 땅에 붙어 내려간다(#109). 밀려나는 이동(Knockback)은 붙이지 않는다.
                 motor.AddSelfPropelledDisplacement(Kit.ChargeStep.ToUnity());
             }
 
             // 이번 프레임에 돌진이 끝났으면(끝까지 감, 길이 막힘, 벽) 마지막 끌고 가기까지 마친 뒤 적을 놓고 민다.
             Kit?.FinishCarry();
+        }
+
+        // 연결된 이동이 없으면 일어설 수 있다고 본다.
+        private bool CanStand()
+        {
+            return !motor || motor.CanStand;
         }
 
         // 몸 반지름: 엠버는 이 연결의 컨트롤러, 적은 UnitLink로 찾은 오브젝트의 컨트롤러.
@@ -175,12 +200,18 @@ namespace Game.Runtime
                     Kit.BodyRadius = null;
                 }
 
+                if (Kit.CanStand == canStand)
+                {
+                    Kit.CanStand = null;
+                }
+
                 Kit.ReleaseCarry();
             }
 
             if (motor)
             {
                 motor.JumpBlocked = false;
+                motor.CrouchBlocked = false;
             }
 
             Kit = null;
