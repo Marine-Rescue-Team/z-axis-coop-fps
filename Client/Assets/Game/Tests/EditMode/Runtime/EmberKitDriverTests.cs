@@ -217,50 +217,62 @@ namespace Game.Runtime.Tests
             Assert.That(minGapAfter, Is.GreaterThan(0.78f), info);
         }
 
-        [TestCase(60, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_60fps")]
-        [TestCase(20, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_20fps")]
-        public void Carry_ChainOfThree_AllCarriedFullDistance_AllPushed(int fps)
+        // 줄 선 셋이 끝에 밀릴 때, 돌진 방향으로 앞에 있는 적부터 옮기므로(Knockback.ApplyFrontFirst) 적 오브젝트의 생성 순서나
+        // 이동 드라이버가 도는 순서와 상관없이 셋 다 2.5m를 다 간다. reversed는 적을 앞에서부터 만들고 이동도 그 순서로 돌린다.
+        [TestCase(60, false, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_60fps")]
+        [TestCase(30, false, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_30fps")]
+        [TestCase(20, false, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_20fps")]
+        [TestCase(60, true, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_ReversedOrder_60fps")]
+        [TestCase(30, true, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_ReversedOrder_30fps")]
+        [TestCase(20, true, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_ReversedOrder_20fps")]
+        public void Carry_ChainOfThree_AllCarriedFullDistance_AllPushed(int fps, bool reversed)
         {
             var driver = CreateRealEmber(out var motor, out var kit);
 
             // 일렬로 선 셋. 엠버의 판정 반경(1.5m)에는 첫째만 들고, 뒤 둘은 끌려가던 적과 몸이 닿아 함께 끌려간다.
-            var first = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
-            var second = SpawnEnemy(new Vector3(0.1f, 0.05f, 2.15f));
-            var third = SpawnEnemy(new Vector3(-0.1f, 0.05f, 3.1f));
+            var spots = new[]
+            {
+                new Vector3(0f, 0.05f, 1.2f), new Vector3(0.1f, 0.05f, 2.15f), new Vector3(-0.1f, 0.05f, 3.1f)
+            };
+            var chain = new TestEnemy[3];
+            for (var n = 0; n < 3; n++)
+            {
+                var index = reversed ? 2 - n : n;
+                chain[index] = SpawnEnemy(spots[index]);
+            }
+
+            var first = chain[0];
+            var second = chain[1];
+            var third = chain[2];
+
+            // 이동 드라이버가 도는 순서: 만든 순서.
+            var stepOrder = reversed ? new[] { third, second, first } : new[] { first, second, third };
             var dt = 1f / fps;
 
             Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
             var frames = 0;
             for (; frames < 200 && kit.IsCharging; frames++)
             {
-                RunFrame(driver, motor, kit, dt, first, second, third);
+                RunFrame(driver, motor, kit, dt, stepOrder);
             }
 
             var emberEnd = motor.transform.position;
-            RunFrames(driver, motor, kit, dt, 30, first, second, third);
+            RunFrames(driver, motor, kit, dt, 30, stepOrder);
 
-            var info = fps + "fps frames=" + frames + " ember=" + emberEnd + " enemies=" + first.Position + " "
-                + second.Position + " " + third.Position;
+            var info = fps + "fps reversed=" + reversed + " frames=" + frames + " ember=" + emberEnd + " enemies="
+                + first.Position + " " + second.Position + " " + third.Position;
             TestContext.WriteLine(info);
             Assert.That(emberEnd.z, Is.GreaterThan(7.9f), info);
 
-            // 셋이 같은 순간 같은 쪽으로 밀리는데 적끼리의 이동 순서는 정해지지 않는다(같은 실행 순서). 그래서 낮은 프레임에서는
-            // 뒤 적이 한 조각(2.5m ÷ 0.15초 × dt. 60fps에서 약 0.28m, 20fps에서 약 0.83m) 먼저 움직여 아직 움직이지 않은 앞 적에
-            // 부딪히면 그만큼 덜 밀린다. 이 테스트의 이동 순서(엠버 쪽부터)가 가장 나쁜 경우라, 앞에 선 적 하나마다 한 조각까지 잃는다.
-            // 맨 앞 적은 늘 2.5m를 다 간다.
-            var slice = PushDistance / PushDuration * dt;
-            var enemies = new[] { first, second, third };
-            for (var i = 0; i < enemies.Length; i++)
+            foreach (var enemy in chain)
             {
-                var enemy = enemies[i];
                 Assert.That(enemy.Unit.CurrentHealth, Is.EqualTo(70), info);
                 Assert.That(enemy.Unit.IsStunned, Is.False, info);
                 Assert.That(enemy.Unit.IsHeld, Is.False, info);
-                AssertFinalPush(enemy, null, 0.06f + slice * (enemies.Length - 1 - i));
+                AssertFinalPush(enemy, null);
             }
 
-            Assert.That(first.Position.z, Is.EqualTo(emberEnd.z + FrontOffset + PushDistance).Within(slice * 2f + 0.1f), info);
-            Assert.That(first.Position.z, Is.GreaterThan(emberEnd.z + FrontOffset + 0.5f), "덜 밀려도 엠버에게서 떨어진다. " + info);
+            Assert.That(first.Position.z, Is.EqualTo(emberEnd.z + FrontOffset + PushDistance).Within(0.15f), info);
             Assert.That(second.Position.z - first.Position.z, Is.GreaterThan(0.75f), info);
             Assert.That(third.Position.z - second.Position.z, Is.GreaterThan(0.75f), info);
         }
@@ -575,6 +587,33 @@ namespace Game.Runtime.Tests
             }
         }
 
+        // 지속이 끝나는 마지막 프레임의 이동 거리 안에 상자 둘이 있어도(엠버 중심이 7.75와 7.9에서 닿는다) 둘 다 부수고 끝까지 간다.
+        // 마지막 프레임에는 IsCharging이 이미 false지만 그 프레임의 이동은 남아 있다(멈춤 0: 줄지 않은 ChargeStep까지 살핀다).
+        [TestCase(60, TestName = "Charge_TwoCratesWithinLastFrameStep_ZeroPause_BothBroken_FullDistance_60fps")]
+        [TestCase(20, TestName = "Charge_TwoCratesWithinLastFrameStep_ZeroPause_BothBroken_FullDistance_20fps")]
+        public void Charge_TwoCratesWithinLastFrameStep_ZeroPause_BothBroken_FullDistance(int fps)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit, 0f);
+            var first = CreateCrate(new Vector3(0f, 1f, 8.2f), new Vector3(1f, 2f, 0.1f));
+            var second = CreateCrate(new Vector3(0f, 1f, 8.35f), new Vector3(1f, 2f, 0.1f));
+            Physics.SyncTransforms();
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt);
+            }
+
+            RunFrames(driver, motor, kit, dt, 5);
+            var info = fps + "fps frames=" + frames + " end=" + motor.transform.position;
+            TestContext.WriteLine(info);
+            Assert.That(first.Destructible.IsBroken, Is.True, info);
+            Assert.That(second.Destructible.IsBroken, Is.True, info);
+            Assert.That(motor.transform.position.z, Is.EqualTo(8f).Within(0.05f), info);
+        }
+
         [TestCase(60, TestName = "Charge_TwoCratesInARow_PausesAtEach_60fps")]
         [TestCase(20, TestName = "Charge_TwoCratesInARow_PausesAtEach_20fps")]
         public void Charge_TwoCratesInARow_PausesAtEach(int fps)
@@ -732,6 +771,32 @@ namespace Game.Runtime.Tests
             Assert.That(enemy.Position.z, Is.GreaterThan(wallFace - 0.4f - 0.15f), "벽 앞까지 가서 멈춘다. " + info);
         }
 
+        // 끌려가다 상자(면 z=4)에 막혀 이미 기절한 적이, 끝에 밀리다 만난 다음 상자(면 z=10)도 부순다. 추가 피해와 기절은 한 번뿐이다.
+        [TestCase(60, TestName = "FinalPush_EnemyAlreadyBlockedByCrateWhileCarried_IntoAnotherCrate_BreaksIt_60fps")]
+        [TestCase(20, TestName = "FinalPush_EnemyAlreadyBlockedByCrateWhileCarried_IntoAnotherCrate_BreaksIt_20fps")]
+        public void FinalPush_EnemyAlreadyBlockedByCrateWhileCarried_IntoAnotherCrate_BreaksIt(int fps)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            var carriedInto = CreateCrate(new Vector3(0f, 1f, 4.3f), new Vector3(1f, 2f, 0.6f));
+            var pushedInto = CreateCrate(new Vector3(0f, 1f, 10.3f), new Vector3(1f, 2f, 0.6f));
+            Physics.SyncTransforms();
+            var damaged = new List<int>();
+            enemy.Unit.Damaged += (_, damage) => damaged.Add(damage.Amount);
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            RunFrames(driver, motor, kit, dt, Mathf.CeilToInt(1f / dt), enemy);
+
+            var info = fps + "fps ember=" + motor.transform.position + " enemy=" + enemy.Position;
+            TestContext.WriteLine(info);
+            Assert.That(carriedInto.Destructible.IsBroken, Is.True, info);
+            Assert.That(pushedInto.Destructible.IsBroken, Is.True, "끝 밀림이 만난 상자도 부서진다. " + info);
+            Assert.That(finalPushes.Count, Is.EqualTo(1), info);
+            Assert.That(damaged, Is.EqualTo(new[] { 30, 10 }), "추가 피해는 한 번. " + info);
+            Assert.That(enemy.Unit.IsStunned, Is.True, info);
+        }
+
         [Test]
         public void FinalPush_IntoCrate_CrateBreaksAndEnemyStunned()
         {
@@ -844,6 +909,9 @@ namespace Game.Runtime.Tests
             params TestEnemy[] enemies)
         {
             driver.Step(dt);
+
+            // 앞에서부터 밀기(돌진 끝 밀림)는 프레임마다 한 번, 처음 도는 Knockback의 Update가 모두를 순서대로 옮긴다.
+            Knockback.StepFrontFirst(dt);
             foreach (var enemy in enemies)
             {
                 if (enemy.Knockback == null)

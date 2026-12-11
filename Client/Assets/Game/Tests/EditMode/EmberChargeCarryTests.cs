@@ -487,6 +487,27 @@ namespace Game.Core.Tests
             Assert.IsTrue(kit.TryPushBlocked(other, null));
         }
 
+        // 끌려가다 상자에 막혀 이미 기절한 적이 끝에 밀리다 다른 상자에 막히면, 그 상자도 부서진다(추가 피해와 기절은 다시 없다).
+        [Test]
+        public void Blocked_ByCrateWhileCarried_ThenFinalPushIntoAnotherCrate_ThatCrateBreaksToo()
+        {
+            var kit = Kit();
+            var enemy = Enemy(new Vector3(0f, 0f, 1f));
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.05f);
+            Assert.IsTrue(kit.TryCarryBlocked(enemy, new Destructible(50)));
+            var health = enemy.CurrentHealth;
+            kit.Tick(TestDefinitions.ChargeDuration);
+            kit.FinishCarry();
+            CollectionAssert.AreEqual(new[] { enemy }, Targets(pushes));
+            var crate = new Destructible(10000);
+
+            Assert.IsFalse(kit.TryPushBlocked(enemy, crate));
+
+            Assert.IsTrue(crate.IsBroken);
+            Assert.AreEqual(health, enemy.CurrentHealth);
+        }
+
         [Test]
         public void Blocked_ByCrate_ExtraDamageDownsEnemy_LeftBehind_ChargeContinues()
         {

@@ -88,10 +88,10 @@ namespace Game.Runtime
                     {
                         broken++;
 
-                        // 부수고도 이어 가는 돌진기는 이번 프레임에 실제로 가는 거리까지 살핀다.
-                        var reach = charge.IsCharging
-                            ? Mathf.Max(hit.distance, charge.ChargeStep.ToUnity().magnitude)
-                            : hit.distance;
+                        // 부수고도 이어 가는 돌진기는 이번 프레임에 실제로 가는 거리(부순 뒤의 ChargeStep)까지 살핀다.
+                        // 지속이 끝나는 프레임에는 IsCharging이 이미 false라, 이어 가는지는 ChargeStep이 줄었는지로 본다
+                        // (그 자리에서 멈추는 돌진기는 ChargeStep이 닿은 거리 이하로 줄어 있다).
+                        var reach = Mathf.Max(hit.distance, charge.ChargeStep.ToUnity().magnitude);
                         stopDistance = Mathf.Min(stopDistance, reach);
                     }
 

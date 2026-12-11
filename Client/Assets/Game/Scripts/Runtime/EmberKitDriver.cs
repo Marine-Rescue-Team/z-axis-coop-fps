@@ -12,7 +12,8 @@ namespace Game.Runtime
     /// 돌진이 끌고 가는 적(kit.Carried)은 ChargeCarry가 엠버보다 먼저 옮긴다(이어 닿기와 막힘 알림 포함). 몸 반지름(kit.BodyRadius)은
     /// 엠버는 이 컴포넌트의 CharacterController, 적은 UnitLink로 찾은 오브젝트의 CharacterController에서 넣는다(ChargeCarry.Radius).
     /// 끌고 가기를 마친 뒤 돌진이 끝나 있으면 kit.FinishCarry로 적을 놓고 민다.
-    /// 돌진이 끝나 민 적(kit.ChargePushed)은 공용 Knockback으로 PushDuration 동안 나눠 민다(대상의 오브젝트는 UnitLink로 찾고,
+    /// 돌진이 끝나 민 적(kit.ChargePushed)은 공용 Knockback으로 PushDuration 동안 나눠 민다(앞에서부터 밀기, Knockback.ApplyFrontFirst:
+    /// 돌진 방향으로 앞에 있는 적부터 옮겨 줄 선 적들이 서로 막지 않는다. 대상의 오브젝트는 UnitLink로 찾고,
     /// 그 오브젝트에 UnitMotorDriver가 없으면 밀지 않는다). 살아 있는 대상만 밀고, 도중에 쓰러지거나 빠지면 남은 밀어내기를 Knockback이 버린다.
     /// 밀리던 적이 벽이나 상자에 막히면(Knockback의 막힘 알림) kit.TryPushBlocked에 막은 상자(DestructibleLink의 Destructible, 벽이면 null)를
     /// 넘긴다. 추가 피해, 기절, 상자 부수기는 EmberKit이 한다.
@@ -124,8 +125,9 @@ namespace Game.Runtime
         {
             // 막힘 알림은 밀기 시작한 Kit에 넘긴다. 그사이 다른 Kit에 다시 연결돼도 그 돌진이 민 대상이다.
             var kit = Kit;
-            Knockback.Apply(target, displacement.ToUnity(), kit.Definition.PushDuration,
-                blocker => OnPushBlocked(kit, target, blocker));
+            // 줄 선 적들이 이동 순서와 상관없이 같은 거리를 가도록, 돌진 방향으로 앞에 있는 적부터 옮기게 한다.
+            Knockback.ApplyFrontFirst(target, displacement.ToUnity(), kit.Definition.PushDuration,
+                kit.ChargeDirection.ToUnity(), blocker => OnPushBlocked(kit, target, blocker));
         }
 
         private static void OnPushBlocked(EmberKit kit, Unit target, Collider blocker)

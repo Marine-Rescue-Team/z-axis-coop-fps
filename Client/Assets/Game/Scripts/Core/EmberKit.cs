@@ -340,9 +340,8 @@ namespace Game.Core
 
             if (obstacle != null)
             {
-                obstacle.Break();
                 chargePauseRemaining = Definition.ChargeCrateHitPause;
-                TryPushBlocked(target, null);
+                TryPushBlocked(target, obstacle);
                 return true;
             }
 
@@ -410,9 +409,10 @@ namespace Game.Core
         /// <summary>
         /// 바깥 계층이, 돌진이 끝나 민 대상(ChargePushed)이 밀리던 중 벽이나 상자에 막혔다고 알린다.
         /// 막은 것이 상자(파괴 가능한 물체)면 obstacle로 넘기고, 벽이면 null. 유닛(적, 아군, 엠버)에 막힌 것은 넘기지 않는다.
-        /// 대상이 살아 있고 이번 돌진에서 닿은 대상이며 아직 막힌 적이 없으면: 상자를 부수고(체력과 상관없이), 추가 피해
-        /// (PushBlockedDamage, 스킬 피해, 무적이면 무시)를 준 뒤 아직 살아 있으면 PushBlockedStunDuration초 기절시키고 true.
-        /// 아니면 아무 일도 하지 않고 false. 그래서 한 대상은 한 번의 돌진에서 한 번만 기절한다(끌려가다 막힌 것 포함).
+        /// 대상이 살아 있고 이번 돌진에서 닿은 대상이면 상자를 부순다(체력과 상관없이, 이미 막힌 적이 있는 대상이어도).
+        /// 거기에 더해 아직 막힌 적이 없으면: 추가 피해(PushBlockedDamage, 스킬 피해, 무적이면 무시)를 준 뒤 아직 살아 있으면
+        /// PushBlockedStunDuration초 기절시키고 true. 아니면 false(살아 있지 않거나 닿은 대상이 아니면 아무 일도 하지 않는다).
+        /// 그래서 한 대상은 한 번의 돌진에서 한 번만 추가 피해와 기절을 받지만(끌려가다 막힌 것 포함), 막은 상자는 늘 부서진다.
         /// 엠버가 그사이 쓰러졌어도 적용한다(밀어내기는 이미 시작됐다).
         /// </summary>
         public bool TryPushBlocked(Unit target, Destructible obstacle)
@@ -422,13 +422,18 @@ namespace Game.Core
                 throw new ArgumentNullException(nameof(target));
             }
 
-            if (target.State != UnitLifeState.Alive || target.IsRemoved || !chargePushed.Contains(target)
-                || !pushBlocked.Add(target))
+            if (target.State != UnitLifeState.Alive || target.IsRemoved || !chargePushed.Contains(target))
             {
                 return false;
             }
 
+            // 상자는 늘 부순다. 추가 피해와 기절만 돌진 한 번에 한 번이다.
             obstacle?.Break();
+            if (!pushBlocked.Add(target))
+            {
+                return false;
+            }
+
             if (Definition.PushBlockedDamage > 0)
             {
                 target.TakeDamage(new DamageInfo(Definition.PushBlockedDamage, DamageKind.Skill, Hero.Unit));

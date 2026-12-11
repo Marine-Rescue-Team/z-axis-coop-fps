@@ -269,6 +269,27 @@ namespace Game.Core.Tests
             Assert.IsTrue(enemy.IsStunned);
         }
 
+        // 이미 한 번 막힌(추가 피해와 기절을 받은) 적이 또 상자에 막혀도 그 상자는 부서진다. 추가 피해와 기절만 한 번이다.
+        [Test]
+        public void PushBlocked_AlreadyBlockedTarget_CrateStillBreaks_NoSecondDamageOrStun()
+        {
+            var kit = Kit();
+            var enemy = Enemy(new Vector3(0, 0, 1));
+            var first = new Destructible(10000);
+            var second = new Destructible(10000);
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            TouchAndEnd(kit);
+            Assert.IsTrue(kit.TryPushBlocked(enemy, first));
+            var health = enemy.CurrentHealth;
+            var stun = enemy.StunRemaining;
+
+            Assert.IsFalse(kit.TryPushBlocked(enemy, second), "추가 피해와 기절은 주지 않았다");
+
+            Assert.IsTrue(second.IsBroken, "상자는 늘 부서진다");
+            Assert.AreEqual(health, enemy.CurrentHealth);
+            Assert.AreEqual(stun, enemy.StunRemaining);
+        }
+
         [Test]
         public void PushBlocked_TargetNotPushedThisCharge_DoesNothing()
         {

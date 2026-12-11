@@ -28,6 +28,13 @@ namespace Game.Runtime
     /// 알림은 모든 밀어내기를 처리한 뒤에 부른다(알림 안에서 대상이 쓰러져 정리돼도 반복이 깨지지 않게).
     /// blocked를 넘기지 않은 밀어내기(폭발 넉백 등)는 살피지 않고 이전과 똑같이 민다.
     /// </para>
+    /// <para>
+    /// 앞에서부터 밀기(선택, #127 뿔 들이받기의 끝 밀림): ApplyFrontFirst로 넣은 밀어내기만 따로 다룬다. 같은 쪽으로 함께 밀리는
+    /// 줄 선 유닛들은 이동 드라이버의 실행 순서가 정해져 있지 않아, 뒤 유닛이 먼저 움직이면 아직 안 움직인 앞 유닛에 막혀 그 프레임의
+    /// 조각을 잃는다. 그래서 이 밀어내기는 모터에 쌓아 두지 않고, 프레임마다 한 번(그 프레임에 처음 도는 Knockback의 Update에서)
+    /// 모든 대상을 넘겨받은 앞 방향(forward)으로 앞에 있는 것부터 늘어놓아 UnitMotorDriver.MoveNow로 바로 옮긴다(StepFrontFirst).
+    /// 조각 크기, 막힘 살핌과 알림, 정리는 보통 밀어내기와 같다. Apply로 넣은 밀어내기는 이 경로를 타지 않아 전과 똑같다.
+    /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(-5)]
@@ -40,7 +47,17 @@ namespace Game.Runtime
 
             // null이면 막힘을 살피지 않는다.
             public Action<Collider> Blocked;
+
+            // 앞에서부터 밀기(ApplyFrontFirst)인지와 그 앞 방향(길이 1, 수평).
+            public bool FrontFirst;
+            public Vector3 Forward;
         }
+
+        // 앞에서부터 밀기가 남아 있는 Knockback들과, 이번 프레임에 옮길 순서(앞 위치가 큰 것부터).
+        private static readonly List<Knockback> FrontFirstActive = new List<Knockback>();
+        private static readonly List<(Knockback Knockback, float Front)> FrontFirstOrder =
+            new List<(Knockback, float)>();
+        private static int frontFirstFrame = -1;
 
         // 조각 길이와 컨트롤러의 접촉 여유(skinWidth)에 더해 앞을 더 살핀다, m. 상대 콜라이더의 접촉 여유(기본 0.01)보다 조금 넉넉하게 둔다.
         // 컨트롤러는 벽에서 skinWidth만큼 떨어져 멈추므로, 벽에 붙은 다음 조각에서 반드시 닿는다. ChargeSweep과 같은 값이다.
@@ -58,6 +75,7 @@ namespace Game.Runtime
         private UnitLink link;
         private UnitMotorDriver motor;
         private CharacterController controller;
+        private bool frontFirstRegistered;
 
         /// <summary>
         /// 살아 있는 유닛을 duration초 동안 displacement(m)만큼 민다. displacement의 Y는 버린다. 밀기 시작하면 true.
@@ -77,6 +95,30 @@ namespace Game.Runtime
         /// 도중에 정리되면(쓰러짐, 부활, 제거, 연결 해제 등) 부르지 않는다. 대상에 CharacterController가 없으면 살피지 않는다.
         /// </summary>
         public static bool Apply(Unit unit, Vector3 displacement, float duration, Action<Collider> blocked)
+        {
+            return Apply(unit, displacement, duration, blocked, false, default);
+        }
+
+        /// <summary>
+        /// Apply(unit, displacement, duration, blocked)와 같되, 앞에서부터 밀기로 넣는다(클래스 설명). 같은 forward로 함께 넣은
+        /// 유닛들은 프레임마다 forward 쪽으로 앞에 있는 것부터 옮겨져, 이동 순서와 상관없이 서로 막지 않고 같은 거리를 간다.
+        /// forward의 Y는 버리고 길이 1로 맞춘다. 수평 길이가 0이거나 숫자가 아니면 displacement의 방향을 쓴다.
+        /// </summary>
+        public static bool ApplyFrontFirst(Unit unit, Vector3 displacement, float duration, Vector3 forward,
+            Action<Collider> blocked)
+        {
+            forward.y = 0f;
+            var sqr = forward.sqrMagnitude;
+            if (!(sqr > 1e-12f) || float.IsInfinity(sqr))
+            {
+                forward = new Vector3(displacement.x, 0f, displacement.z);
+            }
+
+            return Apply(unit, displacement, duration, blocked, true, forward.normalized);
+        }
+
+        private static bool Apply(Unit unit, Vector3 displacement, float duration, Action<Collider> blocked,
+            bool frontFirst, Vector3 forward)
         {
             if (unit == null || unit.IsRemoved || unit.State != UnitLifeState.Alive
                 || !(duration >= 0f) || float.IsInfinity(duration))
@@ -110,12 +152,12 @@ namespace Game.Runtime
                 knockback = link.gameObject.AddComponent<Knockback>();
             }
 
-            knockback.AddPush(unit, link, motor, displacement, duration, blocked);
+            knockback.AddPush(unit, link, motor, displacement, duration, blocked, frontFirst, forward);
             return true;
         }
 
         private void AddPush(Unit target, UnitLink targetLink, UnitMotorDriver targetMotor, Vector3 displacement,
-            float duration, Action<Collider> blocked)
+            float duration, Action<Collider> blocked, bool frontFirst, Vector3 forward)
         {
             if (unit != target || link != targetLink)
             {
@@ -132,12 +174,84 @@ namespace Game.Runtime
 
             motor = targetMotor;
             controller = targetMotor.GetComponent<CharacterController>();
-            pushes.Add(new Push { RemainingDisplacement = displacement, RemainingTime = duration, Blocked = blocked });
+            pushes.Add(new Push
+            {
+                RemainingDisplacement = displacement, RemainingTime = duration, Blocked = blocked,
+                FrontFirst = frontFirst, Forward = forward
+            });
+            if (frontFirst && !frontFirstRegistered)
+            {
+                frontFirstRegistered = true;
+                FrontFirstActive.Add(this);
+            }
         }
 
         private void Update()
         {
+            // 앞에서부터 밀기는 프레임마다 한 번, 처음 도는 Knockback이 모두를 순서대로 옮긴다.
+            if (FrontFirstActive.Count > 0 && frontFirstFrame != Time.frameCount)
+            {
+                frontFirstFrame = Time.frameCount;
+                StepFrontFirst(Time.deltaTime);
+            }
+
             Step(Time.deltaTime);
+        }
+
+        /// <summary>
+        /// 앞에서부터 밀기(ApplyFrontFirst)로 넣은 모든 밀어내기를 한 프레임 진행한다. 대상을 각자의 앞 방향으로 앞에 있는 것부터
+        /// 늘어놓아 바로 옮긴다. Update가 프레임마다 한 번 부른다(EditMode 테스트에서 직접 부를 수 있게 internal).
+        /// </summary>
+        internal static void StepFrontFirst(float deltaTime)
+        {
+            FrontFirstOrder.Clear();
+            for (var i = FrontFirstActive.Count - 1; i >= 0; i--)
+            {
+                var knockback = FrontFirstActive[i];
+                if (knockback == null || !knockback.TryGetFront(out var front))
+                {
+                    FrontFirstActive.RemoveAt(i);
+                    if (knockback != null)
+                    {
+                        knockback.frontFirstRegistered = false;
+                    }
+
+                    continue;
+                }
+
+                FrontFirstOrder.Add((knockback, front));
+            }
+
+            FrontFirstOrder.Sort((a, b) => b.Front.CompareTo(a.Front));
+
+            // 알림 안에서 목록이 바뀌어도 되도록 복사해 돈다.
+            var order = FrontFirstOrder.ToArray();
+            FrontFirstOrder.Clear();
+            foreach (var (knockback, _) in order)
+            {
+                if (knockback != null)
+                {
+                    knockback.StepPushes(deltaTime, true);
+                }
+            }
+        }
+
+        // 앞에서부터 밀기가 남아 있으면 그 앞 방향으로 잰 지금 위치(여럿이면 가장 큰 값)를 준다.
+        private bool TryGetFront(out float front)
+        {
+            front = float.NegativeInfinity;
+            var found = false;
+            var position = transform.position;
+            foreach (var push in pushes)
+            {
+                if (push.FrontFirst)
+                {
+                    front = Mathf.Max(front, Vector3.Dot(position, push.Forward));
+                    found = true;
+                }
+            }
+
+            return found;
         }
 
         private void OnDisable()
@@ -150,7 +264,14 @@ namespace Game.Runtime
             ClearPushes();
         }
 
+        /// <summary>보통 밀어내기(Apply)를 한 프레임 진행한다. 앞에서부터 밀기는 StepFrontFirst가 한다.</summary>
         internal void Step(float deltaTime)
+        {
+            StepPushes(deltaTime, false);
+        }
+
+        // frontFirst가 false면 보통 밀어내기를 모터에 쌓고, true면 앞에서부터 밀기를 바로 옮긴다. 나머지는 같다.
+        private void StepPushes(float deltaTime, bool frontFirst)
         {
             if (pushes.Count == 0)
             {
@@ -173,6 +294,11 @@ namespace Game.Runtime
             for (var i = pushes.Count - 1; i >= 0; i--)
             {
                 var push = pushes[i];
+                if (push.FrontFirst != frontFirst)
+                {
+                    continue;
+                }
+
                 var last = deltaTime >= push.RemainingTime;
                 var displacement = last
                     ? push.RemainingDisplacement
@@ -180,13 +306,13 @@ namespace Game.Runtime
                 if (push.Blocked != null && TryFindBlocker(controller, displacement, out var blocker))
                 {
                     // 막힌 조각도 넣는다. 벽 앞에서 멈추는 것은 컨트롤러의 충돌이 한다. 남은 몫은 버린다.
-                    motor.AddDisplacement(displacement);
+                    Move(displacement, frontFirst);
                     pushes.RemoveAt(i);
                     blockedHits.Add((push.Blocked, blocker));
                     continue;
                 }
 
-                motor.AddDisplacement(displacement);
+                Move(displacement, frontFirst);
                 if (last)
                 {
                     pushes.RemoveAt(i);
@@ -204,6 +330,18 @@ namespace Game.Runtime
             }
 
             NotifyBlocked();
+        }
+
+        private void Move(Vector3 displacement, bool now)
+        {
+            if (now)
+            {
+                motor.MoveNow(displacement);
+            }
+            else
+            {
+                motor.AddDisplacement(displacement);
+            }
         }
 
         // 모아 둔 막힘 알림을 부른다. 알림 안에서 새 밀어내기가 들어오거나 정리돼도 되도록 목록을 먼저 비운다.
@@ -309,6 +447,12 @@ namespace Game.Runtime
             }
 
             pushes.Clear();
+            if (frontFirstRegistered)
+            {
+                frontFirstRegistered = false;
+                FrontFirstActive.Remove(this);
+            }
+
             unit = null;
             link = null;
             motor = null;
