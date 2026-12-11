@@ -12,6 +12,7 @@ namespace Game.Runtime
     /// 앉기: 앉을지는 UnitMotor가 정하고, 여기서는 머리 위가 막혔는지 살펴 넘기고 결과에 맞춰 컨트롤러 높이를 바꾼다.
     /// 높이는 발 위치(캡슐 바닥)를 그대로 두고 바꾼다. 그래서 앉고 설 때 땅에서 뜨거나 바닥에 묻히지 않는다(공중에서도 같다).
     /// 서 있는 높이와 중심은 처음 스텝 때의 컨트롤러 값이다.
+    /// 머리보다 위에서 닿은 면은 벽으로 보지 않는다(IsAboveHead). 앉아서 낮은 통로에 들어갈 때 입구에서 속도를 잃지 않게 한다.
     /// 나눠 옮기기(#104): 한 스텝의 이동(자기 속도 × dt + 바깥 이동)이 수평으로 maxSubstepDistance보다 길면 같은 크기로 나눠 Move를 여러 번 부른다.
     /// CharacterController는 Move 한 번에 stepOffset까지만 올라서므로, 빠른 이동(돌진)이 낮은 프레임에서 턱 여러 개를 한 번에 넘다 막히지 않게 한다.
     /// 땅에 붙이는 거리도 같은 비율로 나눠(조각마다 수평 이동과 아래로 붙이는 거리의 비율이 나누기 전과 같다) 내리막에서 떨어지지 않는다.
@@ -584,6 +585,12 @@ namespace Game.Runtime
                 return;
             }
 
+            if (IsAboveHead(hit.point.y, bottom, controller.height * Mathf.Abs(transform.lossyScale.y),
+                controller.skinWidth * Mathf.Abs(transform.lossyScale.y)))
+            {
+                return;
+            }
+
             var flat = new Vector3(hit.normal.x, 0f, hit.normal.z);
             if (flat.sqrMagnitude < 1e-6f)
             {
@@ -591,6 +598,17 @@ namespace Game.Runtime
             }
 
             wallNormals.Add(flat.normalized);
+        }
+
+        /// <summary>
+        /// 닿은 점이 캡슐 꼭대기(접촉 여유 포함)보다 위인지(#98). 그런 면은 벽으로 보지 않는다.
+        /// 컨트롤러는 옆으로 가기 전에 stepOffset만큼 몸을 들어 올려 보는데, 머리 위 틈이 stepOffset보다 좁은 낮은 통로 입구에서는
+        /// 들어 올린 몸이 천장의 앞 모서리에 닿는다(제자리 높이에서는 닿지 않는 곳이다). 이걸 벽으로 보면 매 스텝 속도가 0이 되어
+        /// 입구에서 멈칫거리다 들어간다.
+        /// </summary>
+        internal static bool IsAboveHead(float hitY, float bottomY, float height, float skinWidth)
+        {
+            return hitY > bottomY + height + skinWidth;
         }
 
         private static bool IsFinite(float value)
