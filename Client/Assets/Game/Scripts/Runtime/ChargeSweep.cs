@@ -8,7 +8,8 @@ namespace Game.Runtime
     /// 이번 프레임의 돌진 이동(ICharge.ChargeStep) 앞을 CharacterController 캡슐로 살펴 가까운 것부터 본다.
     /// <list type="bullet">
     /// <item>파괴 가능한 물체(DestructibleLink): ICharge.Breaker로 부순다. 링크가 그 호출 안에서 콜라이더를 끄므로 이어지는 이동이 막히지 않는다.
-    /// 부수면 돌진이 끝나고 ChargeStep이 그 물체에 닿기까지의 거리(처음부터 겹쳐 있으면 0)로 줄어든다(엠버는 닿은 자리에서 멈춘다).</item>
+    /// 부순 뒤 돌진이 어떻게 되는지는 돌진기가 정한다. 그 자리에서 끝나는 돌진기는 ChargeStep이 그 물체에 닿기까지의 거리
+    /// (처음부터 겹쳐 있으면 0)로 줄어들고, 엠버는 닿은 자리에서 잠깐 멈췄다가 이어 간다(EmberKit.Breaker, #127).</item>
     /// <item>벽: 유닛이 아니고 부술 수 없는 콜라이더의 면을 ICharge.TryStopAtWall에 넘긴다. 정면으로 막혔으면 돌진이 끝난다.
     /// 이번 이동은 그대로 두고, 벽 앞에서 막히는 것은 CharacterController의 충돌이 한다.
     /// 바닥·걸어 오를 수 있는 경사(법선이 위를 향함), 처음부터 겹쳐 있던 콜라이더(밟고 선 바닥 등), 올라설 수 있는 턱은 벽으로 보지 않는다.
@@ -21,6 +22,7 @@ namespace Game.Runtime
     /// </list>
     /// 돌진이 멈출 자리(가장 가까운 부순 물체나 정면 벽)가 정해지면, 그 자리에서 접촉 여유 안에 있는 물체까지만 부수고 그 뒤는 보지 않는다.
     /// 그래서 한 프레임에 나란히 닿은 상자는 모두 부서지고, 벽 너머나 멈춘 자리보다 먼 상자는 부서지지 않는다.
+    /// 부순 뒤에도 돌진이 이어지는 돌진기는 이번 프레임에 실제로 가는 거리(부순 뒤의 ChargeStep)가 그 자리다. 줄지 않았으면 끝까지 살핀다.
     /// 어느 돌진기든 ICharge만 넘기면 쓸 수 있다(엠버는 EmberKitDriver).
     /// </summary>
     public sealed class ChargeSweep
@@ -40,7 +42,7 @@ namespace Game.Runtime
         private static readonly RaycastHit[] DownHits = new RaycastHit[8];
 
         /// <summary>
-        /// 이동 전에 부른다. 앞을 살펴 닿을 파괴 가능한 물체를 부수고(돌진은 멈추고 ChargeStep이 줄어든다) 정면 벽이면 돌진을 끝낸 뒤,
+        /// 이동 전에 부른다. 앞을 살펴 닿을 파괴 가능한 물체를 부수고(돌진기에 따라 돌진이 끝나거나 잠깐 멈춘다) 정면 벽이면 돌진을 끝낸 뒤,
         /// 부순 개수를 돌려준다. 돌진 이동이 없거나 컨트롤러가 없거나 꺼져 있으면 아무 일도 하지 않고 0.
         /// </summary>
         public int BeforeMove(ICharge charge, CharacterController controller)
@@ -85,7 +87,12 @@ namespace Game.Runtime
                     if (destructible.Destructible != null && charge.Breaker.TryBreak(destructible.Destructible, hit.distance))
                     {
                         broken++;
-                        stopDistance = Mathf.Min(stopDistance, hit.distance);
+
+                        // 부수고도 이어 가는 돌진기는 이번 프레임에 실제로 가는 거리까지 살핀다.
+                        var reach = charge.IsCharging
+                            ? Mathf.Max(hit.distance, charge.ChargeStep.ToUnity().magnitude)
+                            : hit.distance;
+                        stopDistance = Mathf.Min(stopDistance, reach);
                     }
 
                     continue;

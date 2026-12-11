@@ -16,7 +16,7 @@ namespace Game.Runtime
     /// 그 오브젝트에 UnitMotorDriver가 없으면 밀지 않는다). 살아 있는 대상만 밀고, 도중에 쓰러지거나 빠지면 남은 밀어내기를 Knockback이 버린다.
     /// 밀리던 적이 벽이나 상자에 막히면(Knockback의 막힘 알림) kit.TryPushBlocked에 막은 상자(DestructibleLink의 Destructible, 벽이면 null)를
     /// 넘긴다. 추가 피해, 기절, 상자 부수기는 EmberKit이 한다.
-    /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴, 닿을 파괴 가능한 물체를 부수고(돌진이 끝나고 엠버는 닿은 자리까지만 간다)
+    /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴, 닿을 파괴 가능한 물체를 부수고(엠버는 닿은 자리에서 잠깐 멈췄다가 이어 간다, EmberKit.Breaker)
     /// 정면으로 막아선 벽이 있으면 돌진을 끝낸다(쓰러진 적은 UnitLink가 늘 판정에서 빼 두어 그대로 지나간다).
     /// 엠버에 CharacterController가 없으면 살피지 않는다.
     /// motor.SpeedMultiplier와 motor.JumpBlocked를 매 프레임 덮어쓴다. 다른 효과가 같은 값을 쓰려면 이 컴포넌트를 거쳐야 한다.
@@ -93,11 +93,11 @@ namespace Game.Runtime
             if (motor)
             {
                 // 끌고 가는 적은 엠버의 앞 살핌보다 먼저 옮긴다. 엠버의 길에 선 적이 엠버보다 먼저 벽·상자에 닿으므로,
-                // 그 적이 막히면 돌진이 여기서 끝나 아래 살핌이 그 너머의 벽·상자로 돌진을 끝내지 않는다.
+                // 그 적이 벽에 막히면 돌진이 여기서 끝나 아래 살핌이 그 너머의 벽·상자를 보지 않는다(상자면 부수고 이어 간다).
                 carry.Step(Kit, controller, dt);
 
                 // 옮기기 전에 살펴야 같은 프레임의 이동(UnitMotorDriver.Update)이 부서진 물체에 막히지 않는다.
-                // 부수면 돌진이 여기서 끝나므로, 속도 배율과 점프는 살핀 뒤의 상태로 맞춘다.
+                // 벽이면 돌진이 여기서 끝나므로, 속도 배율과 점프는 살핀 뒤의 상태로 맞춘다.
                 sweep.BeforeMove(Kit, controller);
                 motor.SpeedMultiplier = Kit.EffectiveMoveSpeedMultiplier;
                 motor.JumpBlocked = !Kit.CanJump;
@@ -105,7 +105,7 @@ namespace Game.Runtime
                 motor.AddSelfPropelledDisplacement(Kit.ChargeStep.ToUnity());
             }
 
-            // 이번 프레임에 돌진이 끝났으면(끝까지 감, 길이 막힘, 벽·상자) 마지막 끌고 가기까지 마친 뒤 적을 놓고 민다.
+            // 이번 프레임에 돌진이 끝났으면(끝까지 감, 길이 막힘, 벽) 마지막 끌고 가기까지 마친 뒤 적을 놓고 민다.
             Kit?.FinishCarry();
         }
 

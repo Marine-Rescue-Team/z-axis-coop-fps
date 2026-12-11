@@ -10,14 +10,16 @@ namespace Game.Core
     /// 엠버 앞에 붙어 끌려간다(Carried, 끌려가는 동안 Unit.IsHeld). 자리는 ChargeCarryRule이 정하고, 옮기는 일은 바깥 계층이 한다.
     /// 닿음: 엠버에서 판정 반경 안의 살아 있는 적, 그리고 끌려가던 적과 몸이 닿은 살아 있는 적(TryCarry, 바깥 계층이 알려 준다).
     /// 돌진 시작점보다 뒤(돌진 방향 기준)에 있는 적은 닿지 않는다(임시 규칙).
-    /// 끌려가던 적이 벽이나 상자에 막히면 그 자리에 남고 추가 피해와 기절을 받으며, 막은 상자는 부서진다(TryCarryBlocked).
+    /// 끌려가던 적이 벽에 막히면 그 자리에 남고 추가 피해와 기절을 받는다(TryCarryBlocked).
     /// 막힌 적이 엠버의 길에 있으면 길에 있는 끌려가던 적 모두가 막힌 것이 되고 돌진이 멈춘다.
-    /// 돌진이 끝나면(끝까지 가서, 길이 막혀서, 엠버가 벽·상자에 막혀서) 막히지 않은 적을 엠버가 멈춘 자리에서 한 번 밀어낸다(ChargePushed).
+    /// 끌려가던 적이 상자에 막히면 상자가 부서지고 그 적은 추가 피해와 기절을 받되 계속 끌려가며, 돌진은 잠깐 멈췄다가 이어진다.
+    /// 돌진이 끝나면(끝까지 가서, 길이 막혀서, 엠버가 벽에 막혀서) 벽에 막히지 않은 적을 엠버가 멈춘 자리에서 한 번 밀어낸다(ChargePushed).
     /// 미는 방향은 돌진 방향을 주로 하고 돌진 경로의 중심선에서 치우친 만큼 옆으로 기운다(ChargePushRule).
     /// 엠버가 쓰러지거나 빠져 끝나면 밀지 않고 그 자리에 놓는다.
     /// 밀리던 적이 벽이나 상자에 막히면 추가 피해를 주고 기절시키며, 막은 상자는 부순다(TryPushBlocked, 바깥 계층이 알려 준다).
-    /// 추가 피해와 기절은 한 번의 돌진에 대상마다 한 번이다(끌려가다 막힌 적은 밀지 않는다).
-    /// 닿은 파괴 가능한 물체는 돌진 공통 규칙(Breaker)으로 부수고 그 자리에서 멈춘다.
+    /// 추가 피해와 기절은 한 번의 돌진에 대상마다 한 번이다(끌려가다 벽에 막힌 적은 밀지 않는다).
+    /// 닿은 파괴 가능한 물체는 돌진 공통 규칙(Breaker)으로 부수고, 닿은 자리에서 잠깐(Definition.ChargeCrateHitPause) 멈췄다가
+    /// 남은 돌진 시간 동안 같은 방향으로 이어 간다(#127). 멈춘 동안에도 돌진 시간은 흐르므로 그만큼 돌진 거리가 줄어든다.
     /// 벽에 정면으로 막히면 돌진이 끝난다(TryStopAtWall, 임시 규칙). 물체나 벽이 닿았는지는 바깥 계층이 알려 준다(ICharge).
     /// 돌진 중에는 점프할 수 없다(CanJump).
     /// 스킬 2 방울 호령: 지속 시간 동안 반경 안 아군(엠버 포함)의 이동 속도와 재장전 속도를 올린다.
@@ -61,7 +63,7 @@ namespace Game.Core
 
         /// <summary>
         /// 점프할 수 있는지(기획서: 돌진 중 점프 불가). 돌진 중이거나, 마지막 Tick에 돌진 이동이 있었으면(지속이 그 Tick에 끝났거나
-        /// 상자·벽에 닿아 멈췄어도 그 프레임의 마지막 돌진 이동이 남아 있다) false. 바깥 계층이 이동에 반영한다.
+        /// 벽에 닿아 멈췄어도 그 프레임의 마지막 돌진 이동이 남아 있다) false. 바깥 계층이 이동에 반영한다.
         /// </summary>
         public bool CanJump => !IsCharging && !chargeMoved;
 
@@ -69,15 +71,19 @@ namespace Game.Core
         /// 마지막 Tick 동안의 돌진 변위, m. Tick을 시작할 때 돌진 중이었으면 min(dt, 남은 지속) × ChargeSpeed × ChargeDirection이라
         /// 지속이 끝나는 Tick도 남은 만큼 들어가고, 프레임 길이와 상관없이 합이 ChargeSpeed × 지속 시간이 된다.
         /// 돌진 중이 아니었거나 그 Tick에 쓰러짐·제거로 취소됐으면 0. 바깥 계층은 Tick 직후 이 값만큼 옮긴다.
-        /// 그 Tick 뒤 Breaker가 상자를 부수면 닿기까지의 거리로 줄어든다(엠버는 상자에 닿은 자리에서 멈춘다).
+        /// 상자에 닿아 멈춘 시간(ChargeCrateHitPause)은 이동에서 빠진다: 그 Tick 뒤 Breaker가 상자를 부수면 닿은 자리까지의 거리에
+        /// 멈춤이 끝난 뒤 그 Tick에 남은 시간만큼의 이동을 더한 값으로 줄어들고, 남은 멈춤은 다음 Tick들의 이동에서 빠진다.
+        /// 그래서 상자 하나에 닿은 돌진의 합은 프레임 길이와 상관없이 ChargeSpeed × (지속 시간 − 멈춤)이다.
         /// </summary>
         public Vector3 ChargeStep { get; private set; }
 
         /// <summary>
         /// 뿔 들이받기가 닿은 파괴 가능한 물체를 부순다. 돌진 중이거나, 마지막 Tick에 돌진 이동이 있었으면(지속이 그 Tick에 끝나
         /// 남은 만큼 움직이는 마지막 이동 포함) 부술 수 있다. 바깥 계층은 ChargeStep만큼 옮기기 전에 앞을 살펴 TryBreak를 부른다.
-        /// 부수면 돌진이 바로 끝나고(재사용 대기는 그 순간부터 센다) ChargeStep이 닿기까지의 거리로 줄어든다.
-        /// 같은 Tick의 살핌에서 닿은 다른 물체도 부술 수 있고, ChargeStep은 그중 가장 가까운 거리로 줄어든다.
+        /// 부숴도 돌진은 끝나지 않는다. 닿은 자리에서 ChargeCrateHitPause 동안 멈췄다가 이어 간다(ChargeStep 설명).
+        /// 멈춤이 0이면 ChargeStep도 줄지 않고 그대로 지나간다.
+        /// 같은 Tick의 살핌에서 닿은 다른 물체도 부술 수 있고, 멈추는 자리는 그중 가장 가까운 거리다. 멈춤은 닿을 때마다
+        /// 새로 시작한다(남은 멈춤에 더하지 않는다).
         /// </summary>
         public ChargeBreaker Breaker { get; }
 
@@ -85,7 +91,7 @@ namespace Game.Core
         /// 돌진이 끝나 끌고 가던 적을 밀어냈다. (대상, 밀어낼 수평 변위 m). 변위는 ChargePushRule.Direction(ChargeStart, ChargeDirection,
         /// 그때 대상의 위치, ChargeHitRadius, PushMaxAngle) × PushDistance다. 중심선 위의 대상은 돌진 방향 그대로,
         /// 판정 반경만큼 옆에 있던 대상은 그쪽 앞으로 PushMaxAngle만큼 기운 대각선으로 밀린다.
-        /// 끌려가다 막힌 대상과, 엠버가 쓰러지거나 빠져 끝난 돌진의 대상에게는 올리지 않는다. 한 번의 돌진에 대상마다 많아야 한 번이다.
+        /// 끌려가다 벽에 막힌 대상과, 엠버가 쓰러지거나 빠져 끝난 돌진의 대상에게는 올리지 않는다. 한 번의 돌진에 대상마다 많아야 한 번이다.
         /// 실제로 옮기는 일(PushDuration 동안 나눠 밀기, 막힘 살피기)은 듣는 쪽이 하고, 막히면 TryPushBlocked로 알린다.
         /// </summary>
         public event Action<Unit, Vector3> ChargePushed;
@@ -129,8 +135,15 @@ namespace Game.Core
         private Vector3 nextChargeDirection = Vector3.UnitZ;
         private bool frenzyBlockedGauge;
 
-        // 마지막 Tick에 돌진 이동이 있었는지. 상자에 닿아 돌진이 끝나 ChargeStep이 0이 돼도 그 Tick의 살핌 동안은 부술 수 있게 한다.
+        // 마지막 Tick에 돌진 이동이 있었는지. 지속이 그 Tick에 끝났거나 ChargeStep이 0이 돼도 그 Tick의 살핌 동안은 부술 수 있게 한다.
         private bool chargeMoved;
+
+        // 상자에 닿아 멈추는 남은 시간, 초. Tick이 돌진 이동에서 뺀다. 돌진을 시작할 때 0.
+        private float chargePauseRemaining;
+
+        // 마지막 Tick의 돌진 이동 거리(상자에 닿아 줄이기 전), m. 그리고 그 Tick에 부순 상자 중 가장 가까운 거리.
+        private float chargeTickLength;
+        private float chargeTickHitDistance;
 
         /// <param name="heroes">방울 호령 대상 후보(판의 플레이어 캐릭터들). 쓸 때마다 부른다. 엠버는 없어도 늘 후보다.</param>
         public EmberKit(UnitRegistry registry, Unit unit, AttackDefinition weapon, EmberKitDefinition definition,
@@ -142,7 +155,7 @@ namespace Game.Core
             var gauge = new UltimateGauge(registry, unit, definition.UltimateMax);
             this.registry = registry;
             charge = new Ability(definition.Charge);
-            Breaker = new ChargeBreaker(() => IsCharging || chargeMoved, StopChargeAt);
+            Breaker = new ChargeBreaker(() => IsCharging || chargeMoved, PauseChargeAt);
             var hornCall = new Ability(definition.HornCall);
             frenzy = new Ability(definition.Frenzy);
             var abilities = new AbilitySet(unit, gauge, charge, hornCall, frenzy, definition.SharedGap);
@@ -217,10 +230,15 @@ namespace Game.Core
                     DetectChargeHits();
 
                     // 판정 중에 엠버가 쓰러져 취소됐으면 이동하지 않는다. 지속이 이 Tick에 끝나도 남은 시간만큼은 움직인다.
+                    // 상자에 닿아 멈추는 중이면 그 시간은 흐르기만 하고 움직이지 않는다.
                     if (IsCharging)
                     {
                         var moveTime = Math.Min(deltaTime, charge.ActiveRemaining);
-                        ChargeStep = ChargeDirection * (Definition.ChargeSpeed * moveTime);
+                        var paused = Math.Min(chargePauseRemaining, moveTime);
+                        chargePauseRemaining -= paused;
+                        chargeTickLength = Definition.ChargeSpeed * (moveTime - paused);
+                        chargeTickHitDistance = float.PositiveInfinity;
+                        ChargeStep = ChargeDirection * chargeTickLength;
                         chargeMoved = true;
                     }
                 }
@@ -295,11 +313,17 @@ namespace Game.Core
         /// <summary>
         /// 바깥 계층이, 끌고 가던 적이 벽이나 상자에 막혔다고 알린다. 막은 것이 상자(파괴 가능한 물체)면 obstacle로 넘기고, 벽이면 null.
         /// 유닛에 막힌 것은 넘기지 않는다(닿지 않은 적이면 TryCarry). 끌고 가는 적이 아니면 아무 일도 하지 않고 false.
-        /// 그 적이 엠버의 길에 있으면(지금 Position이 이번 이동을 마친 엠버 중심(Hero.Unit.Position + ChargeStep)보다 돌진 방향으로 앞이고
+        /// <para>
+        /// 상자(#127): 상자를 부수고(이미 부서졌으면 그대로), 그 적은 TryPushBlocked와 같이 추가 피해와 기절을 받되(돌진 한 번에 한 번)
+        /// 계속 끌려간다. 돌진은 끝나지 않고 다음 Tick부터 ChargeCrateHitPause 동안 멈췄다가 이어진다(이번 Tick의 ChargeStep은 그대로).
+        /// 길에 있든 옆에 있든 같고, 다른 끌려가던 적에게는 아무 일도 없다. 그러면 true.
+        /// 바깥 계층은 그 적을 옮기기 전에 불러도 된다(부서진 상자는 더 막지 않는다).
+        /// </para>
+        /// 벽: 그 적이 엠버의 길에 있으면(지금 Position이 이번 이동을 마친 엠버 중심(Hero.Unit.Position + ChargeStep)보다 돌진 방향으로 앞이고
         /// 옆 위치가 ChargeCarryRule.IsInPath) 길에 있는 끌려가던 적 모두가 막힌 것이 되고 돌진이 멈춘다.
         /// 바깥 계층은 막힌 적의 Position을 지금 자리로 맞춘 뒤 부른다.
         /// 길 밖이면 그 적만 막힌 것이 되고 돌진은 계속된다. 막힌 적은 놓아(그 자리에 남는다) 끝에 밀지 않고,
-        /// 각각 TryPushBlocked와 같이 추가 피해와 기절을 받는다(상자는 알린 적의 것만 부순다). 그러면 true.
+        /// 각각 TryPushBlocked와 같이 추가 피해와 기절을 받는다. 그러면 true.
         /// </summary>
         public bool TryCarryBlocked(Unit target, Destructible obstacle)
         {
@@ -312,6 +336,14 @@ namespace Game.Core
             if (index < 0)
             {
                 return false;
+            }
+
+            if (obstacle != null)
+            {
+                obstacle.Break();
+                chargePauseRemaining = Definition.ChargeCrateHitPause;
+                TryPushBlocked(target, null);
+                return true;
             }
 
             var blocked = new List<Unit>();
@@ -344,7 +376,7 @@ namespace Game.Core
 
             foreach (var unit in blocked)
             {
-                TryPushBlocked(unit, ReferenceEquals(unit, target) ? obstacle : null);
+                TryPushBlocked(unit, null);
             }
 
             return true;
@@ -406,13 +438,25 @@ namespace Game.Core
             return true;
         }
 
-        // 상자에 닿아 멈춘다. 돌진을 끝내고 이번 Tick의 돌진 이동을 distance 이하로 줄인다(여러 번 불리면 가장 짧은 거리).
-        private void StopChargeAt(float distance)
+        // 상자를 부쉈다. 돌진은 끝내지 않고, 이번 Tick에 distance만큼 가서 닿은 자리에서 ChargeCrateHitPause 동안 멈춘다.
+        // 이번 Tick의 이동(chargeTickLength)에서 닿은 뒤의 시간은 먼저 멈춤에 쓰고, 남으면 그만큼 더 간다. 남은 멈춤은 다음 Tick이 뺀다.
+        // 같은 Tick에 여러 번 불리면 가장 가까운 거리로 다시 셈한다. 멈춤은 늘 처음부터 다시 센다(겹쳐도 더하지 않는다).
+        // 멈춤이 0이면 아무것도 바꾸지 않는다(그대로 지나간다).
+        private void PauseChargeAt(float distance)
         {
-            charge.Cancel();
-            if (distance < ChargeStep.Length())
+            var pause = Definition.ChargeCrateHitPause;
+            if (!(pause > 0f))
             {
-                ChargeStep = ChargeDirection * distance;
+                return;
+            }
+
+            chargeTickHitDistance = Math.Min(chargeTickHitDistance, distance);
+            var afterHit = Math.Max(0f, chargeTickLength - chargeTickHitDistance) / Definition.ChargeSpeed;
+            var paused = Math.Min(pause, afterHit);
+            chargePauseRemaining = pause - paused;
+            if (chargeTickHitDistance < chargeTickLength)
+            {
+                ChargeStep = ChargeDirection * (chargeTickHitDistance + (afterHit - paused) * Definition.ChargeSpeed);
             }
         }
 
@@ -422,6 +466,7 @@ namespace Game.Core
             EndCarry(true);
             ChargeDirection = nextChargeDirection;
             ChargeStart = Hero.Unit.Position;
+            chargePauseRemaining = 0f;
             chargePushed.Clear();
             pushBlocked.Clear();
         }

@@ -134,9 +134,9 @@ namespace Game.Runtime.Tests
             TestContext.WriteLine("crate on stairs " + info);
             Assert.That(link.Destructible.IsBroken, Is.True, info);
 
-            // 상자 바로 앞에서 멈춘다. 엠버가 상자보다 높은 계단에 있어 캡슐 아래 반구가 상자 윗모서리에 먼저 닿으므로
-            // 반지름(0.4)보다 조금 더 가까이 갈 수 있다.
-            Assert.That(position.z, Is.InRange(crateFront - 0.4f - 0.15f, crateFront - 0.25f), info);
+            // 상자를 부수고 잠깐(0.03초) 멈췄다가 이어서 계단을 내려간다(#127). 멈춘 만큼(0.6m) 덜 간다.
+            Assert.That(position.z, Is.GreaterThan(crateFront + 1f), info);
+            Assert.That(position.z, Is.EqualTo(ChargeDistance - ChargeSpeed * 0.03f).Within(0.3f), info);
             Assert.That(motor.IsGrounded, Is.True, info);
         }
 

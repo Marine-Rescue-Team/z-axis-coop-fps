@@ -402,26 +402,28 @@ namespace Game.Core.Tests
         // ---- 막힘 (TryCarryBlocked) ----
 
         [Test]
-        public void Blocked_OutOfPath_OnlyThatEnemyStopsAndStunned_ChargeContinues_NotPushed()
+        public void Blocked_OutOfPath_ByWall_OnlyThatEnemyStopsAndStunned_ChargeContinues_NotPushed()
         {
             var kit = Kit();
             var front = Enemy(new Vector3(0f, 0f, 1f));
             var side = Enemy(new Vector3(1.2f, 0f, 0.5f));
-            var crate = new Destructible(10000);
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             kit.Tick(0.05f);
             var health = side.CurrentHealth;
 
             // 옆 간격 1.2 × 0.8 = 0.96, 엠버의 길(0.8) 밖.
-            Assert.IsTrue(kit.TryCarryBlocked(side, crate));
+            Assert.IsTrue(kit.TryCarryBlocked(side, null));
 
             Assert.IsTrue(kit.IsCharging);
-            Assert.IsTrue(crate.IsBroken);
             CollectionAssert.AreEqual(new[] { front }, kit.Carried);
             Assert.IsFalse(side.IsHeld);
             Assert.IsTrue(side.IsStunned);
             Assert.AreEqual(health - TestDefinitions.PushBlockedDamage, side.CurrentHealth);
             Assert.IsFalse(kit.TryCarryBlocked(side, null), "이미 놓았다");
+
+            // 벽에 막힌 것은 멈춤이 아니다. 돌진 이동은 그대로다.
+            kit.Tick(0.05f);
+            Assert.AreEqual(TestDefinitions.ChargeSpeed * 0.05f, kit.ChargeStep.Length(), 1e-5f);
 
             kit.Tick(TestDefinitions.ChargeDuration);
             kit.FinishCarry();
@@ -429,14 +431,85 @@ namespace Game.Core.Tests
             Assert.IsFalse(kit.TryPushBlocked(side, null), "돌진 한 번에 한 번만 기절");
         }
 
+        // 상자(#127): 상자는 부서지고 그 적은 추가 피해와 기절을 받되 계속 끌려간다. 돌진은 잠깐 멈췄다가 이어진다.
+        [TestCase(false, TestName = "Blocked_ByCrate_OutOfPath_CrateBreaks_StunnedOnce_StillCarried_ChargePausesThenContinues")]
+        [TestCase(true, TestName = "Blocked_ByCrate_InPath_CrateBreaks_StunnedOnce_StillCarried_ChargePausesThenContinues")]
+        public void Blocked_ByCrate_CrateBreaks_StunnedOnce_StillCarried_ChargePausesThenContinues(bool inPath)
+        {
+            var kit = Kit();
+            var front = Enemy(new Vector3(0f, 0f, 1f));
+            var side = Enemy(new Vector3(1.2f, 0f, 0.5f));
+            var crate = new Destructible(10000);
+            var ended = 0;
+            kit.Hero.Abilities.Get(AbilitySlot.Skill1).Ended += _ => ended++;
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.05f);
+            CarriedAhead(kit, front, 0f, 0.93f);
+            var hit = inPath ? front : side;
+            var other = inPath ? side : front;
+            var health = hit.CurrentHealth;
+            var step = kit.ChargeStep;
+
+            Assert.IsTrue(kit.TryCarryBlocked(hit, crate));
+
+            Assert.IsTrue(crate.IsBroken);
+            Assert.IsTrue(kit.IsCharging);
+            Assert.AreEqual(0, ended);
+            Assert.AreEqual(step, kit.ChargeStep, "이번 이동은 그대로");
+            CollectionAssert.AreEqual(new[] { front, side }, kit.Carried);
+            Assert.IsTrue(hit.IsHeld);
+            Assert.IsTrue(hit.IsStunned);
+            Assert.AreEqual(health - TestDefinitions.PushBlockedDamage, hit.CurrentHealth);
+            Assert.IsFalse(other.IsStunned, "닿은 적만");
+            Assert.AreEqual(TestDefinitions.MaxHealth - TestDefinitions.ChargeDamage, other.CurrentHealth);
+
+            // 다음 Tick부터 0.03초 멈춘다(돌진 시간은 흐른다).
+            kit.Tick(0.02f);
+            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
+            kit.Tick(0.02f);
+            Assert.AreEqual(TestDefinitions.ChargeSpeed * (0.04f - TestDefinitions.ChargeCrateHitPause),
+                kit.ChargeStep.Length(), 1e-4f);
+
+            // 또 상자에 닿으면 그 상자도 부서지고 다시 멈추지만, 추가 피해와 기절은 돌진 한 번에 한 번이다.
+            var second = new Destructible(50);
+            Assert.IsTrue(kit.TryCarryBlocked(hit, second));
+            Assert.IsTrue(second.IsBroken);
+            Assert.AreEqual(health - TestDefinitions.PushBlockedDamage, hit.CurrentHealth);
+            kit.Tick(0.02f);
+            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
+
+            // 끝까지 끌려가 둘 다 밀린다. 밀리다 벽에 막혀도 이미 기절한 적은 다시 기절하지 않는다.
+            kit.Tick(TestDefinitions.ChargeDuration);
+            Assert.IsFalse(kit.IsCharging);
+            kit.FinishCarry();
+            CollectionAssert.AreEqual(new[] { front, side }, Targets(pushes));
+            Assert.IsFalse(kit.TryPushBlocked(hit, null), "돌진 한 번에 한 번만 기절");
+            Assert.IsTrue(kit.TryPushBlocked(other, null));
+        }
+
         [Test]
-        public void Blocked_InPath_WholeRowStunned_ChargeStops_SideEnemyStillPushed()
+        public void Blocked_ByCrate_ExtraDamageDownsEnemy_LeftBehind_ChargeContinues()
+        {
+            var kit = Kit();
+            var enemy = Enemy(new Vector3(0f, 0f, 1f));
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.05f);
+            enemy.TakeDamage(new DamageInfo(enemy.CurrentHealth - 1, DamageKind.NormalAttack));
+
+            Assert.IsTrue(kit.TryCarryBlocked(enemy, new Destructible(50)));
+
+            Assert.AreNotEqual(UnitLifeState.Alive, enemy.State);
+            Assert.AreEqual(0, kit.Carried.Count);
+            Assert.IsTrue(kit.IsCharging);
+        }
+
+        [Test]
+        public void Blocked_InPath_ByWall_WholeRowStunned_ChargeStops_SideEnemyStillPushed()
         {
             var kit = Kit();
             var first = Enemy(new Vector3(0f, 0f, 1f));
             var side = Enemy(new Vector3(-1.2f, 0f, 0.5f));
             var second = Enemy(new Vector3(0.2f, 0f, 2.3f));
-            var crate = new Destructible(10000);
             var ended = 0;
             kit.Hero.Abilities.Get(AbilitySlot.Skill1).Ended += _ => ended++;
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
@@ -447,12 +520,11 @@ namespace Game.Core.Tests
             CarriedAhead(kit, first, 0f, 0.93f);
             CarriedAhead(kit, second, 0.2f, 1.9f);
 
-            // 줄 맨 앞(second)이 상자에 막혔다. 길에 있는 first도 막힌 것이 되고 돌진이 멈춘다.
-            Assert.IsTrue(kit.TryCarryBlocked(second, crate));
+            // 줄 맨 앞(second)이 벽에 막혔다. 길에 있는 first도 막힌 것이 되고 돌진이 멈춘다.
+            Assert.IsTrue(kit.TryCarryBlocked(second, null));
 
             Assert.IsFalse(kit.IsCharging);
             Assert.AreEqual(1, ended);
-            Assert.IsTrue(crate.IsBroken);
             Assert.IsTrue(first.IsStunned);
             Assert.IsTrue(second.IsStunned);
             Assert.IsFalse(side.IsStunned);
@@ -550,16 +622,24 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void EndByCrate_UnblockedPushed()
+        public void EmberBreaksCrate_ChargeContinues_CarriedHeldUntilEnd_ThenPushed()
         {
             var kit = Kit();
             var enemy = Enemy(new Vector3(1.2f, 0f, 0.5f));
             Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
             kit.Tick(0.05f);
 
+            // 엠버가 상자를 부숴도 돌진은 끝나지 않는다(#127). 끌고 가던 적은 그대로 붙잡혀 있고 다치지 않는다.
             Assert.IsTrue(kit.Breaker.TryBreak(new Destructible(50), 0.3f));
             kit.FinishCarry();
 
+            Assert.IsTrue(kit.IsCharging);
+            Assert.AreEqual(0, pushes.Count);
+            Assert.IsTrue(enemy.IsHeld);
+            Assert.IsFalse(enemy.IsStunned);
+
+            kit.Tick(TestDefinitions.ChargeDuration);
+            kit.FinishCarry();
             CollectionAssert.AreEqual(new[] { enemy }, Targets(pushes));
         }
 

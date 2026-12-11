@@ -37,6 +37,11 @@ namespace Game.Data
             "이보다 비스듬히 스치면 계속 간다. 바닥·걸어 오를 수 있는 경사·올라설 수 있는 턱은 벽이 아니다. 기획서에 없는 임시 값.")]
         [SerializeField, Range(0f, 90f)] private float chargeWallStopAngle = 45f;
 
+        [Tooltip("돌진 중 상자를 부술 때 잠깐 멈추는 시간, 초(권장 0.02~0.05). 멈춘 동안에도 돌진 시간은 흐르므로 상자 하나에 닿으면 " +
+            "돌진 거리가 돌진 속도 × 이 값만큼 줄어든다(20m/s × 0.03초 = 0.6m). 끌고 가던 적이 상자에 닿아도 같다. " +
+            "0이면 멈추지 않고 지나간다. 벽은 이 값과 상관없이 돌진을 끝낸다. 임시 값(#127).")]
+        [SerializeField, Min(0f)] private float chargeCrateHitPause = 0.03f;
+
         [Header("뿔 들이받기: 끝날 때 밀어내기")]
         [Tooltip("밀어내는 거리, m. 돌진이 끝날 때 끌고 가던 적을 엠버가 멈춘 자리에서 이만큼 더 민다. 임시 값(#127).")]
         [SerializeField, Min(0f)] private float pushDistance = 2.5f;
@@ -104,7 +109,7 @@ namespace Game.Data
                 frenzyFireRateMultiplier, frenzyChargesGauge,
                 new AbilityDefinition(hornCallCooldown, hornCallDuration), hornCallMoveSpeedMultiplier,
                 hornCallReloadSpeedMultiplier, hornCallRadius, chargeWallStopAngle, pushMaxAngle, pushBlockedDamage,
-                pushBlockedStunDuration, carrySideFactor, carrySmoothTime);
+                pushBlockedStunDuration, carrySideFactor, carrySmoothTime, chargeCrateHitPause);
         }
     }
 }

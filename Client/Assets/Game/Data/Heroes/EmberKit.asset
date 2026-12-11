@@ -20,6 +20,7 @@ MonoBehaviour:
   chargeHitRadius: 1.5
   chargeDamage: 30
   chargeWallStopAngle: 45
+  chargeCrateHitPause: 0.03
   pushDistance: 2.5
   pushDuration: 0.15
   pushMaxAngle: 30

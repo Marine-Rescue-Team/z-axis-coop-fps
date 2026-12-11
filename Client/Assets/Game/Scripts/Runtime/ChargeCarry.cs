@@ -17,9 +17,11 @@ namespace Game.Runtime
     /// <item>이어 닿기: 옮기기 전에 각 적의 캡슐로 이번 이동 방향을 살펴, 몸이 닿을 살아 있는 유닛을 kit.TryCarry에 넘긴다
     /// (닿을 수 있는 적이면 끌고 가는 목록에 들어간다). 들어온 적이 있으면 자리를 다시 정해 그 적도 이번 프레임에 함께 옮긴다.</item>
     /// <item>막힘: Knockback과 같은 기준(Knockback.TryFindBlocker: 유닛이 아닌 가파른 면, stepOffset 위)에 더해, 닿은 자리에서 턱인지도
-    /// 본다(stepAtContact, ChargeSweep.IsClimbableStep과 같음: 계단은 넘어간다). 막히면 이번 이동은 하고(벽·상자 앞에서 멈추는 것은
-    /// 컨트롤러의 충돌이 한다), 옮긴 자리를 Unit.Position에 맞춘 뒤 kit.TryCarryBlocked에 막은 상자(DestructibleLink, 벽이면 null)를 넘긴다.
-    /// 엠버의 길에 있는지는 kit이 그 실제 옆 위치로 본다.</item>
+    /// 본다(stepAtContact, ChargeSweep.IsClimbableStep과 같음: 계단은 넘어간다). 벽에 막히면 이번 이동은 하고(벽 앞에서 멈추는 것은
+    /// 컨트롤러의 충돌이 한다), 옮긴 자리를 Unit.Position에 맞춘 뒤 kit.TryCarryBlocked에 null을 넘긴다.
+    /// 엠버의 길에 있는지는 kit이 그 실제 옆 위치로 본다.
+    /// 상자(DestructibleLink)에 막히면 옮기기 전에 kit.TryCarryBlocked에 그 상자를 넘겨 먼저 부순 뒤 옮긴다(#127: 상자는 부서지고
+    /// 적은 계속 끌려간다. 링크가 그 호출 안에서 콜라이더를 끄므로 이번 이동이 막히지 않는다).</item>
     /// </list>
     /// 끌고 가는 적의 오브젝트(UnitLink)나 UnitMotorDriver·CharacterController가 없거나 꺼져 있으면 그 적은 옮기지 않는다.
     /// 프레임 사이에 남기는 상태는 없다.
@@ -73,12 +75,24 @@ namespace Game.Runtime
                 }
 
                 var blocked = Knockback.TryFindBlocker(move.Controller, move.Displacement, out var blocker, true);
+                var destructible = blocked ? blocker.GetComponentInParent<DestructibleLink>() : null;
+                if (destructible != null && destructible.Destructible != null)
+                {
+                    // 상자: 먼저 부수고 지나간다. 추가 피해로 쓰러졌으면 끌고 가는 목록에서 빠져 옮기지 않는다.
+                    kit.TryCarryBlocked(move.Unit, destructible.Destructible);
+                    if (Contains(kit.Carried, move.Unit))
+                    {
+                        move.Motor.MoveNow(move.Displacement);
+                    }
+
+                    continue;
+                }
+
                 move.Motor.MoveNow(move.Displacement);
                 if (blocked)
                 {
                     move.Link.SyncPosition();
-                    var destructible = blocker.GetComponentInParent<DestructibleLink>();
-                    kit.TryCarryBlocked(move.Unit, destructible != null ? destructible.Destructible : null);
+                    kit.TryCarryBlocked(move.Unit, null);
                 }
             }
 

@@ -52,6 +52,13 @@ namespace Game.Core
         /// </summary>
         public float CarrySmoothTime { get; }
 
+        /// <summary>
+        /// 돌진 중 상자(파괴 가능한 물체)를 부술 때 잠깐 멈추는 시간, 초. 멈춘 동안에도 돌진 시간은 흐르고 이동만 하지 않으므로,
+        /// 상자 하나에 닿으면 돌진 거리가 ChargeSpeed × 이 값만큼 줄어든다. 0이면 멈추지 않고 지나간다. 0 이상.
+        /// 임시 값이다(#127). 기본 0.03.
+        /// </summary>
+        public float ChargeCrateHitPause { get; }
+
         /// <summary>밀어내는 시간, 초. 이 시간 동안 나눠 민다. 0이면 한 번에 민다. 0 이상.</summary>
         public float PushDuration { get; }
 
@@ -96,7 +103,7 @@ namespace Game.Core
             AbilityDefinition hornCall, float hornCallMoveSpeedMultiplier, float hornCallReloadSpeedMultiplier,
             float hornCallRadius, float chargeWallStopAngle = 45f, float pushMaxAngle = 30f,
             int pushBlockedDamage = 10, float pushBlockedStunDuration = 2f, float carrySideFactor = 0.8f,
-            float carrySmoothTime = 0.1f)
+            float carrySmoothTime = 0.1f, float chargeCrateHitPause = 0.03f)
         {
             if (ultimateMax < 1)
             {
@@ -147,6 +154,7 @@ namespace Game.Core
             PushBlockedStunDuration = CheckNonNegative(pushBlockedStunDuration, nameof(pushBlockedStunDuration));
             CarrySideFactor = CheckNonNegative(carrySideFactor, nameof(carrySideFactor));
             CarrySmoothTime = CheckNonNegative(carrySmoothTime, nameof(carrySmoothTime));
+            ChargeCrateHitPause = CheckNonNegative(chargeCrateHitPause, nameof(chargeCrateHitPause));
         }
 
         private static float CheckPositive(float value, string name)
