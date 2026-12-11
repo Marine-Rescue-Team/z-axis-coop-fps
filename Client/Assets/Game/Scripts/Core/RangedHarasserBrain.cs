@@ -63,6 +63,9 @@ namespace Game.Core
 
         private bool IsOwnerAlive => owner.State == UnitLifeState.Alive && !owner.IsRemoved;
 
+        // 기절하거나 붙잡힌 동안에는 살아 있지 않을 때처럼 움직이지도 던지지도 않고 시간도 흐르지 않는다.
+        private bool CanAct => IsOwnerAlive && !owner.IsStunned && !owner.IsHeld;
+
         /// <summary>대상이 보인다고 보고 Tick(dt, targetPosition, true)를 부른다.</summary>
         public (Vector3 Direction, RangedHarasserState State) Tick(float dt, Vector3? targetPosition)
         {
@@ -71,7 +74,8 @@ namespace Game.Core
 
         /// <summary>
         /// 대상의 월드 좌표를 받아 수평 단위 방향(또는 0)과 이동 상태를 돌려준다.
-        /// 주인이 살아 있는 동안 공격 시간이 흐르고, 좌우 전환 시간은 Strafe일 때만 흐른다.
+        /// 주인이 살아 있고 기절하지 않은 동안 공격 시간이 흐르고, 좌우 전환 시간은 Strafe일 때만 흐른다.
+        /// 기절하거나 붙잡힌 동안(Unit.IsStunned, Unit.IsHeld)은 살아 있지 않을 때처럼 Idle과 0 방향을 돌려준다.
         /// 0 이하, NaN, 무한대는 이동 방향만 정하고 시간을 흘리거나 던지지 않는다.
         /// targetVisible은 던지는 위치에서 대상이 벽에 가리지 않고 보이는지다(바깥에서 판정한다).
         /// 던질지는 던지는 그 스텝에 보이는지로만 정한다. 그래서 대기시간이 끝났어도 가려져 있으면 그 투척은 하지 않고,
@@ -84,7 +88,7 @@ namespace Game.Core
         /// </summary>
         public (Vector3 Direction, RangedHarasserState State) Tick(float dt, Vector3? targetPosition, bool targetVisible)
         {
-            if (!IsOwnerAlive)
+            if (!CanAct)
             {
                 return (Vector3.Zero, RangedHarasserState.Idle);
             }

@@ -62,6 +62,10 @@ namespace Game.Dev.CharacterTest
         private readonly List<TargetColorHandlers> colorHandlers = new List<TargetColorHandlers>();
         private readonly List<Vector3> targetStartPositions = new List<Vector3>();
 
+        // 표적 몸의 렌더러(색을 바꾸는 대상). 씬에 놓인 것만 Awake에서 담는다.
+        // 플레이 중에 붙는 표시(체력바 등, UnitOverheadFeedback)는 칠하지 않는다.
+        private readonly List<Renderer[]> targetRenderers = new List<Renderer[]>();
+
         // 목록 표시용. 씬의 파괴 가능한 물체를 이름 순으로 들고 있는다.
         private readonly List<DestructibleLink> crates = new List<DestructibleLink>();
 
@@ -95,6 +99,7 @@ namespace Game.Dev.CharacterTest
             foreach (var target in targets)
             {
                 targetStartPositions.Add(target.transform.position);
+                targetRenderers.Add(target.GetComponentsInChildren<Renderer>());
             }
 
             crates.AddRange(FindObjectsByType<DestructibleLink>(FindObjectsSortMode.None));
@@ -203,7 +208,7 @@ namespace Game.Dev.CharacterTest
                     new System.Numerics.Vector3(position.x, position.y, position.z));
                 target.Bind(unit);
 
-                var renderers = target.GetComponentsInChildren<Renderer>();
+                var renderers = targetRenderers[i];
                 var handlers = new TargetColorHandlers(unit,
                     _ => SetColor(renderers, DownedColor),
                     _ => SetColor(renderers, AliveColor),

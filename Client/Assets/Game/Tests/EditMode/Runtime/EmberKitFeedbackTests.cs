@@ -83,8 +83,12 @@ namespace Game.Runtime.Tests
             var enemyLink = enemyObject.AddComponent<UnitLink>();
             enemyLink.Bind(registry.Create(FeedbackTestObjects.UnitDefinition(), Team.Enemy, default));
 
+            // 닿은 적은 돌진 동안 끌려가고, 끝난 뒤 밀릴 때(ChargePushed, #127) 띄운다.
             kit.TryCharge(System.Numerics.Vector3.UnitZ);
             kit.Tick(0.01f);
+            Assert.That(FeedbackTestObjects.SingleInstanceOf(prefab), Is.Null);
+            kit.Tick(10f);
+            kit.FinishCarry();
 
             var instance = FeedbackTestObjects.SingleInstanceOf(prefab);
             Assert.That(instance, Is.Not.Null);
@@ -220,7 +224,7 @@ namespace Game.Runtime.Tests
             var heroes = new List<Hero>();
             var kit = new EmberKit(registry, unit, new AttackDefinition(10, 0.1f, 60f, 30, 2f), KitDefinition(),
                 () => heroes);
-            driver.Bind(kit, motor, _ => null);
+            driver.Bind(kit, motor);
             return kit;
         }
 

@@ -15,6 +15,7 @@ namespace Game.Runtime.Tests
         {
             objects = new FeedbackTestObjects();
             registry = new UnitRegistry();
+            finalPushes.Clear();
         }
 
         [TearDown]
@@ -32,8 +33,8 @@ namespace Game.Runtime.Tests
             var first = CreateKit();
             var second = CreateKit();
 
-            driver.Bind(first, motor, _ => null);
-            driver.Bind(second, motor, _ => null);
+            driver.Bind(first, motor);
+            driver.Bind(second, motor);
 
             Assert.That(raised, Is.EqualTo(new[] { first, second }));
         }
@@ -48,7 +49,7 @@ namespace Game.Runtime.Tests
             driver.Unbind();
             Assert.That(raised, Is.Empty);
 
-            driver.Bind(CreateKit(), motor, _ => null);
+            driver.Bind(CreateKit(), motor);
             raised.Clear();
             driver.Unbind();
             driver.Unbind();
@@ -140,55 +141,815 @@ namespace Game.Runtime.Tests
             Assert.That(motor.transform.position.z, Is.LessThan(1.5f - 0.8f + 0.05f));
         }
 
-        [Test]
-        public void Charge_Crate_BreaksAndStopsThere_PushedEnemyKeepsSliding()
-        {
-            var driver = CreateGroundedEmber(out var motor, out var kit);
-            var crate = objects.NewGameObject("Crate");
-            crate.AddComponent<BoxCollider>();
-            crate.transform.position = new Vector3(0f, 1f, 2f);
-            var link = crate.AddComponent<DestructibleLink>();
-            link.ResetNew();
+        // ---- 끌고 가기 (#127, 실제 엠버 수치: 0.4초, 20m/s, 판정 반경 1.5m, 끝날 때 0.15초 동안 2.5m) ----
+        // 엠버와 적 모두 반지름 0.4, 접촉 여유 0.08(기본). 정면 적의 자리는 엠버 중심에서 (0.4 + 0.04) × 2 + 0.05 = 0.93m 앞.
+        // 프레임마다 Unity 순서대로 돌린다(EmberKitDriver → Knockback → 이동 → 위치를 Unit에 옮김).
 
-            // 옆에 선 적(판정 반경 1m 안)은 첫 Tick에 밀린다(밀어내기 2m, 0.2초).
-            var enemy = objects.NewGameObject("Enemy");
-            enemy.transform.position = new Vector3(0.95f, 0.05f, 0f);
-            var enemyMotor = enemy.AddComponent<UnitMotorDriver>();
-            var enemyController = enemy.GetComponent<CharacterController>();
-            enemyController.radius = 0.4f;
-            enemyController.height = 1.8f;
-            enemyController.center = new Vector3(0f, 0.9f, 0f);
-            var enemyUnit = registry.Create(FeedbackTestObjects.UnitDefinition(), Team.Enemy,
-                new System.Numerics.Vector3(0.95f, 0.05f, 0f));
-            enemy.AddComponent<UnitLink>().Bind(enemyUnit);
-            driver.Bind(kit, motor, unit => unit == enemyUnit ? enemyMotor : null);
-            Physics.SyncTransforms();
+        private const float FrontOffset = 0.93f;
+        // EmberKit.asset과 같은 값(Game.Core.Tests의 TestDefinitions는 이 어셈블리에서 볼 수 없어 따로 적는다).
+        private const float PushDistance = 2.5f;
+        private const float PushDuration = 0.15f;
+
+        // 돌진 중 상자를 부술 때 멈추는 시간(EmberKit.asset과 같은 값). 상자 하나에 20m/s × 0.03초 = 0.6m 덜 간다.
+        private const float CrateHitPause = 0.03f;
+
+        private sealed class TestEnemy
+        {
+            public Unit Unit;
+            public GameObject Body;
+            public UnitMotorDriver Motor;
+            public UnitLink Link;
+            public Knockback Knockback;
+            public Vector3 Position => Body.transform.position;
+        }
+
+        // 끝날 때 민 대상, 그때의 위치, 변위.
+        private readonly List<(Unit Target, Vector3 Start, Vector3 Displacement)> finalPushes =
+            new List<(Unit, Vector3, Vector3)>();
+
+        [TestCase(60, TestName = "Carry_FrontEnemy_FullDistance_ThenPushedTwoAndHalfMeters_60fps")]
+        [TestCase(20, TestName = "Carry_FrontEnemy_FullDistance_ThenPushedTwoAndHalfMeters_20fps")]
+        public void Carry_FrontEnemy_FullDistance_ThenPushedTwoAndHalfMeters(int fps)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var minGap = float.PositiveInfinity;
+            var frames = 0;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt, enemy);
+                if (kit.IsCharging)
+                {
+                    Assert.That(enemy.Unit.IsHeld, Is.True, "frame " + frames);
+                }
+
+                minGap = Mathf.Min(minGap, Flat(enemy.Position - motor.transform.position).magnitude);
+            }
+
+            var emberEnd = motor.transform.position;
+            var minGapAfter = float.PositiveInfinity;
+            for (var i = 0; i < 30; i++)
+            {
+                RunFrame(driver, motor, kit, dt, enemy);
+                minGapAfter = Mathf.Min(minGapAfter, Flat(enemy.Position - motor.transform.position).magnitude);
+            }
+
+            var info = fps + "fps frames=" + frames + " ember=" + emberEnd + " enemy=" + enemy.Position + " minGap=" + minGap
+                + " minGapAfter=" + minGapAfter + " emberAfter=" + motor.transform.position;
+            TestContext.WriteLine(info);
+            Assert.That(frames, Is.GreaterThanOrEqualTo(Mathf.RoundToInt(0.4f / dt)), info);
+            Assert.That(emberEnd.z, Is.GreaterThan(7.9f), info);
+            Assert.That(minGap, Is.GreaterThan(0.78f), "엠버와 겹치지 않는다. " + info);
+            Assert.That(enemy.Unit.CurrentHealth, Is.EqualTo(70), "닿음 피해 30 한 번");
+            Assert.That(enemy.Unit.IsHeld, Is.False);
+            Assert.That(enemy.Unit.IsStunned, Is.False);
+
+            // 끝까지 끌려가(엠버 앞 면) 엠버가 멈춘 자리에서 앞으로 2.5m.
+            AssertFinalPush(enemy, Vector3.forward);
+            Assert.That(enemy.Position.z, Is.EqualTo(emberEnd.z + FrontOffset + PushDistance).Within(0.1f), info);
+            Assert.That(enemy.Position.x, Is.EqualTo(0f).Within(0.05f), info);
+
+            // 엠버는 멈춘 자리에 남는다. 밀려난 적을 따라가 다시 겹치지 않는다.
+            Assert.That(Flat(motor.transform.position - emberEnd).magnitude, Is.LessThan(0.05f), info);
+            Assert.That(minGapAfter, Is.GreaterThan(0.78f), info);
+        }
+
+        // 줄 선 셋이 끝에 밀릴 때, 돌진 방향으로 앞에 있는 적부터 옮기므로(Knockback.ApplyFrontFirst) 적 오브젝트의 생성 순서나
+        // 이동 드라이버가 도는 순서와 상관없이 셋 다 2.5m를 다 간다. reversed는 적을 앞에서부터 만들고 이동도 그 순서로 돌린다.
+        [TestCase(60, false, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_60fps")]
+        [TestCase(30, false, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_30fps")]
+        [TestCase(20, false, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_20fps")]
+        [TestCase(60, true, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_ReversedOrder_60fps")]
+        [TestCase(30, true, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_ReversedOrder_30fps")]
+        [TestCase(20, true, TestName = "Carry_ChainOfThree_AllCarriedFullDistance_AllPushed_ReversedOrder_20fps")]
+        public void Carry_ChainOfThree_AllCarriedFullDistance_AllPushed(int fps, bool reversed)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+
+            // 일렬로 선 셋. 엠버의 판정 반경(1.5m)에는 첫째만 들고, 뒤 둘은 끌려가던 적과 몸이 닿아 함께 끌려간다.
+            var spots = new[]
+            {
+                new Vector3(0f, 0.05f, 1.2f), new Vector3(0.1f, 0.05f, 2.15f), new Vector3(-0.1f, 0.05f, 3.1f)
+            };
+            var chain = new TestEnemy[3];
+            for (var n = 0; n < 3; n++)
+            {
+                var index = reversed ? 2 - n : n;
+                chain[index] = SpawnEnemy(spots[index]);
+            }
+
+            var first = chain[0];
+            var second = chain[1];
+            var third = chain[2];
+
+            // 이동 드라이버가 도는 순서: 만든 순서.
+            var stepOrder = reversed ? new[] { third, second, first } : new[] { first, second, third };
+            var dt = 1f / fps;
 
             Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
             var frames = 0;
-            for (; frames < 40 && kit.IsCharging; frames++)
+            for (; frames < 200 && kit.IsCharging; frames++)
             {
-                driver.Step(Frame);
-                motor.Step(Frame);
-                enemyMotor.Step(Frame);
+                RunFrame(driver, motor, kit, dt, stepOrder);
             }
 
-            // 상자 면 z=1.5. 부서지고 엠버는 그 바로 앞에서 멈춘다.
+            var emberEnd = motor.transform.position;
+            RunFrames(driver, motor, kit, dt, 30, stepOrder);
+
+            var info = fps + "fps reversed=" + reversed + " frames=" + frames + " ember=" + emberEnd + " enemies="
+                + first.Position + " " + second.Position + " " + third.Position;
+            TestContext.WriteLine(info);
+            Assert.That(emberEnd.z, Is.GreaterThan(7.9f), info);
+
+            foreach (var enemy in chain)
+            {
+                Assert.That(enemy.Unit.CurrentHealth, Is.EqualTo(70), info);
+                Assert.That(enemy.Unit.IsStunned, Is.False, info);
+                Assert.That(enemy.Unit.IsHeld, Is.False, info);
+                AssertFinalPush(enemy, null);
+            }
+
+            Assert.That(first.Position.z, Is.EqualTo(emberEnd.z + FrontOffset + PushDistance).Within(0.15f), info);
+            Assert.That(second.Position.z - first.Position.z, Is.GreaterThan(0.75f), info);
+            Assert.That(third.Position.z - second.Position.z, Is.GreaterThan(0.75f), info);
+        }
+
+        [TestCase(60, TestName = "Carry_FrontRowIntoWall_AllStunned_ChargeStops_60fps")]
+        [TestCase(20, TestName = "Carry_FrontRowIntoWall_AllStunned_ChargeStops_20fps")]
+        public void Carry_FrontRowIntoWall_AllStunned_ChargeStops(int fps)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var first = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            var second = SpawnEnemy(new Vector3(0f, 0.05f, 2.15f));
+            CreateBox("Wall", new Vector3(0f, 1f, 5.25f), new Vector3(6f, 2f, 0.5f));
+            Physics.SyncTransforms();
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt, first, second);
+            }
+
+            var emberEnd = motor.transform.position;
+            var firstEnd = first.Position;
+            var secondEnd = second.Position;
+            RunFrames(driver, motor, kit, dt, 30, first, second);
+
+            var info = fps + "fps frames=" + frames + " ember=" + emberEnd + " enemies=" + firstEnd + " " + secondEnd;
+            TestContext.WriteLine(info);
+
+            // 벽 면 z=5. 줄 맨 앞(second)이 벽에 닿아 줄 전체가 막히고, 엠버는 줄 뒤에서 멈춘다.
+            Assert.That(frames, Is.LessThan(Mathf.RoundToInt(0.4f / dt)), info);
+            Assert.That(secondEnd.z, Is.InRange(4.4f, 4.65f), info);
+            Assert.That(emberEnd.z, Is.InRange(2f, 3.05f), info);
+            Assert.That(finalPushes, Is.Empty, "막힌 적은 밀지 않는다");
+            foreach (var enemy in new[] { first, second })
+            {
+                Assert.That(enemy.Unit.IsStunned, Is.True, info);
+                Assert.That(enemy.Unit.CurrentHealth, Is.EqualTo(60), "닿음 30 + 막힘 10. " + info);
+                Assert.That(enemy.Unit.IsHeld, Is.False, info);
+            }
+
+            // 막힌 자리에 남는다.
+            Assert.That(Flat(first.Position - firstEnd).magnitude, Is.LessThan(0.05f), info);
+            Assert.That(Flat(second.Position - secondEnd).magnitude, Is.LessThan(0.05f), info);
+        }
+
+        // 상자(#127): 끌려가던 정면 적이 상자에 닿으면 상자는 부서지고 그 적은 추가 피해와 기절을 받되 계속 끌려간다.
+        // 돌진은 0.03초 멈췄다가 이어져 0.4초를 채우고(8 − 0.6 = 7.4m), 끝나면 그 적도 2.5m 밀린다.
+        [TestCase(60, TestName = "Carry_FrontEnemyIntoCrate_CrateBreaks_EnemyStunnedOnce_StillCarried_ChargeContinues_60fps")]
+        [TestCase(20, TestName = "Carry_FrontEnemyIntoCrate_CrateBreaks_EnemyStunnedOnce_StillCarried_ChargeContinues_20fps")]
+        public void Carry_FrontEnemyIntoCrate_CrateBreaks_EnemyStunnedOnce_StillCarried_ChargeContinues(int fps)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            var link = CreateCrate(new Vector3(0f, 1f, 4.3f), new Vector3(1f, 2f, 0.6f));
+            Physics.SyncTransforms();
+            var damaged = new List<int>();
+            enemy.Unit.Damaged += (_, damage) => damaged.Add(damage.Amount);
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            var minGap = float.PositiveInfinity;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt, enemy);
+                minGap = Mathf.Min(minGap, Flat(enemy.Position - motor.transform.position).magnitude);
+                if (kit.IsCharging)
+                {
+                    Assert.That(enemy.Unit.IsHeld, Is.True, "frame " + frames);
+                }
+            }
+
+            var emberEnd = motor.transform.position;
+            RunFrames(driver, motor, kit, dt, 30, enemy);
+
+            var info = fps + "fps frames=" + frames + " ember=" + emberEnd + " enemy=" + enemy.Position + " minGap=" + minGap;
+            TestContext.WriteLine(info);
+            Assert.That(link.Destructible.IsBroken, Is.True, info);
+            Assert.That(frames, Is.GreaterThanOrEqualTo(Mathf.RoundToInt(0.4f / dt)), "돌진 시간은 그대로. " + info);
+            Assert.That(emberEnd.z, Is.EqualTo(8f - 20f * CrateHitPause).Within(0.15f), info);
+            Assert.That(minGap, Is.GreaterThan(0.78f), "엠버와 겹치지 않는다. " + info);
+            Assert.That(damaged, Is.EqualTo(new[] { 30, 10 }), "닿음 30 + 막힘 10 한 번. " + info);
+            Assert.That(enemy.Unit.IsStunned, Is.True, info);
+            Assert.That(enemy.Unit.IsHeld, Is.False, info);
+            AssertFinalPush(enemy, Vector3.forward);
+            Assert.That(enemy.Position.z, Is.EqualTo(emberEnd.z + FrontOffset + PushDistance).Within(0.15f), info);
+        }
+
+        [Test]
+        public void Carry_SideEnemyIntoPillar_StopsAlone_ChargeContinues()
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+
+            // 옆 간격 1.2 × 0.8 = 0.96이라 엠버의 길(0.8) 밖. 기둥은 그 적의 길에만 있다.
+            var enemy = SpawnEnemy(new Vector3(1.2f, 0.05f, 0.5f));
+            CreateBox("Pillar", new Vector3(1.2f, 1f, 3.5f), new Vector3(0.6f, 2f, 0.6f));
+            Physics.SyncTransforms();
+            var dt = 1f / 60f;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt, enemy);
+            }
+
+            var stoppedAt = enemy.Position;
+            RunFrames(driver, motor, kit, dt, 30, enemy);
+            var info = "frames=" + frames + " ember=" + motor.transform.position + " enemy=" + enemy.Position;
+            TestContext.WriteLine(info);
+            Assert.That(motor.transform.position.z, Is.GreaterThan(7.9f), info);
+            Assert.That(enemy.Unit.IsStunned, Is.True, info);
+            Assert.That(enemy.Unit.CurrentHealth, Is.EqualTo(60), info);
+            Assert.That(enemy.Position.z, Is.LessThan(3.2f - 0.4f + 0.05f), info);
+            Assert.That(Flat(enemy.Position - stoppedAt).magnitude, Is.LessThan(0.05f), info);
+            Assert.That(finalPushes, Is.Empty);
+        }
+
+        // 큰 적(반지름 0.65)이 옆 1.3m에 있으면 정한 옆 자리는 1.3 × 0.8 = 1.04로 길 폭(0.44 + 0.69 = 1.13) 안이지만,
+        // 기둥에 막힌 순간 실제 옆 위치는 아직 길 밖이다. 길인지는 실제 옆 위치로 보므로 그 적만 멈추고 돌진은 계속된다.
+        [TestCase(60, TestName = "Carry_BigSideEnemyIntoPillar_JudgedByActualSide_StopsAlone_60fps")]
+        [TestCase(20, TestName = "Carry_BigSideEnemyIntoPillar_JudgedByActualSide_StopsAlone_20fps")]
+        public void Carry_BigSideEnemyIntoPillar_JudgedByActualSide_StopsAlone(int fps)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(1.3f, 0.05f, 0.3f), 0.65f);
+            CreateBox("Pillar", new Vector3(1.3f, 1f, 3.5f), new Vector3(0.6f, 2f, 0.6f));
+            Physics.SyncTransforms();
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            var side = 0f;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt, enemy);
+                if (enemy.Unit.IsStunned && side == 0f)
+                {
+                    side = enemy.Position.x - motor.transform.position.x;
+                }
+            }
+
+            RunFrames(driver, motor, kit, dt, 30, enemy);
+            var info = fps + "fps frames=" + frames + " ember=" + motor.transform.position + " enemy=" + enemy.Position +
+                       " sideWhenBlocked=" + side;
+            TestContext.WriteLine(info);
+            Assert.That(enemy.Unit.IsStunned, Is.True, info);
+            Assert.That(enemy.Unit.CurrentHealth, Is.EqualTo(60), info);
+            Assert.That(side, Is.GreaterThanOrEqualTo(1.13f), info);
+            Assert.That(motor.transform.position.z, Is.GreaterThan(7.9f), info);
+            Assert.That(finalPushes, Is.Empty);
+        }
+
+        // 보통 계단(디딤 높이 0.2 < stepOffset 0.3, 깊이 0.4)은 끌려가는 적도 오른다. 한 프레임 이동이 길어 몇 칸 앞의 디딤판에
+        // 닿아도 닿은 자리에서 턱인지 본다(ChargeSweep.IsClimbableStep).
+        [TestCase(60, TestName = "Carry_FrontEnemyUpStairs_CarriedFullDistance_60fps")]
+        [TestCase(20, TestName = "Carry_FrontEnemyUpStairs_CarriedFullDistance_20fps")]
+        public void Carry_FrontEnemyUpStairs_CarriedFullDistance(int fps)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+
+            // 첫 디딤판 앞면 z=2.5. 4칸(0.8m) 올라간 뒤 평평한 윗면이 길게 이어진다.
+            const float firstZ = 2.5f;
+            const float rise = 0.2f;
+            const float tread = 0.4f;
+            for (var i = 0; i < 4; i++)
+            {
+                var height = (i + 1) * rise;
+                CreateBox("Stair" + i, new Vector3(0f, height * 0.5f, firstZ + (i + 0.5f) * tread),
+                    new Vector3(6f, height, tread));
+            }
+
+            CreateBox("Top", new Vector3(0f, 0.4f, firstZ + 4f * tread + 5f), new Vector3(6f, 0.8f, 10f));
+            Physics.SyncTransforms();
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt, enemy);
+            }
+
+            var emberEnd = motor.transform.position;
+            RunFrames(driver, motor, kit, dt, 30, enemy);
+            var info = fps + "fps frames=" + frames + " ember=" + emberEnd + " enemy=" + enemy.Position;
+            TestContext.WriteLine(info);
+            Assert.That(emberEnd.z, Is.GreaterThan(7.9f), info);
+            Assert.That(emberEnd.y, Is.GreaterThan(0.75f), info);
+            Assert.That(enemy.Unit.IsStunned, Is.False, info);
+            Assert.That(enemy.Unit.CurrentHealth, Is.EqualTo(70), info);
+            Assert.That(enemy.Position.y, Is.GreaterThan(0.75f), info);
+            AssertFinalPush(enemy, Vector3.forward);
+        }
+
+        [Test]
+        public void Carry_EmberHitsWall_EarlyEnd_SideEnemyPushedFromThere()
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+
+            // 엠버의 길에만 있는 벽(x -0.6~0.45, 면 z=3). 옆 적(옆 0.96, 몸 x 0.56부터)은 닿지 않는다.
+            var enemy = SpawnEnemy(new Vector3(1.2f, 0.05f, 0.5f));
+            CreateBox("Wall", new Vector3(-0.075f, 1f, 3.25f), new Vector3(1.05f, 2f, 0.5f));
+            Physics.SyncTransforms();
+            var dt = 1f / 60f;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt, enemy);
+            }
+
+            var emberEnd = motor.transform.position;
+            RunFrames(driver, motor, kit, dt, 30, enemy);
+            var info = "frames=" + frames + " ember=" + emberEnd + " enemy=" + enemy.Position;
+            TestContext.WriteLine(info);
+            Assert.That(frames, Is.LessThan(24), info);
+            Assert.That(emberEnd.z, Is.LessThan(3f), info);
+            Assert.That(enemy.Unit.IsStunned, Is.False, info);
+            Assert.That(enemy.Unit.IsHeld, Is.False, info);
+            AssertFinalPush(enemy, null);
+        }
+
+        // 엠버의 길에만 있는 상자(x -0.6~0.45, 면 z=3). 엠버는 부수고 0.03초 멈췄다가 이어 가고, 옆 적은 끝까지 끌려가 밀린다.
+        [Test]
+        public void Carry_EmberHitsCrate_PausesThenContinues_SideEnemyCarriedToEnd()
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(1.2f, 0.05f, 0.5f));
+            var link = CreateCrate(new Vector3(-0.075f, 1f, 3.25f), new Vector3(1.05f, 2f, 0.5f));
+            Physics.SyncTransforms();
+            var dt = 1f / 60f;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt, enemy);
+            }
+
+            var emberEnd = motor.transform.position;
+            RunFrames(driver, motor, kit, dt, 30, enemy);
+            var info = "frames=" + frames + " ember=" + emberEnd + " enemy=" + enemy.Position;
+            TestContext.WriteLine(info);
+            Assert.That(link.Destructible.IsBroken, Is.True, info);
+            Assert.That(frames, Is.GreaterThanOrEqualTo(24), info);
+            Assert.That(emberEnd.z, Is.EqualTo(8f - 20f * CrateHitPause).Within(0.1f), info);
+            Assert.That(enemy.Unit.IsStunned, Is.False, info);
+            Assert.That(enemy.Unit.CurrentHealth, Is.EqualTo(70), info);
+            Assert.That(enemy.Unit.IsHeld, Is.False, info);
+            AssertFinalPush(enemy, null);
+            Assert.That(enemy.Position.z, Is.GreaterThan(emberEnd.z), info);
+        }
+
+        // ---- 엠버가 상자에 닿을 때 (#127): 부수고 잠깐 멈췄다가 이어 간다 ----
+
+        // 상자 면 z=3, 두께 0.5. 돌진 시간(0.4초)은 그대로이고 멈춘 만큼(20m/s × 멈춤) 덜 간다. 멈춘 동안은 움직이지 않는다.
+        [TestCase(60, 0.03f, TestName = "Charge_IntoCrate_Breaks_PausesThenContinues_60fps")]
+        [TestCase(20, 0.03f, TestName = "Charge_IntoCrate_Breaks_PausesThenContinues_20fps")]
+        [TestCase(144, 0.05f, TestName = "Charge_IntoCrate_Breaks_PausesThenContinues_144fps_Pause50ms")]
+        [TestCase(60, 0f, TestName = "Charge_IntoCrate_ZeroPause_PassesThrough_FullDistance_60fps")]
+        [TestCase(20, 0f, TestName = "Charge_IntoCrate_ZeroPause_PassesThrough_FullDistance_20fps")]
+        public void Charge_IntoCrate_Breaks_PausesThenContinues(int fps, float pause)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit, pause);
+            var link = CreateCrate(new Vector3(0f, 1f, 3.25f), new Vector3(1f, 2f, 0.5f));
+            Physics.SyncTransforms();
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            var stillFrames = 0;
+            var brokenAtZ = float.NaN;
+            for (; frames < 400 && kit.IsCharging; frames++)
+            {
+                var before = motor.transform.position.z;
+                RunFrame(driver, motor, kit, dt);
+                if (link.Destructible.IsBroken && float.IsNaN(brokenAtZ))
+                {
+                    brokenAtZ = motor.transform.position.z;
+                }
+
+                if (motor.transform.position.z - before < 1e-4f)
+                {
+                    stillFrames++;
+                }
+            }
+
+            var end = motor.transform.position;
+            RunFrames(driver, motor, kit, dt, 10);
+            var info = fps + "fps pause=" + pause + " frames=" + frames + " end=" + end + " brokenAtZ=" + brokenAtZ
+                + " stillFrames=" + stillFrames;
+            TestContext.WriteLine(info);
+            Assert.That(link.Destructible.IsBroken, Is.True, info);
+            Assert.That(frames, Is.InRange(Mathf.RoundToInt(0.4f / dt), Mathf.RoundToInt(0.4f / dt) + 1),
+                "돌진 시간은 늘지도 줄지도 않는다. " + info);
+            Assert.That(end.z, Is.EqualTo(8f - 20f * pause).Within(0.1f), info);
+            Assert.That(motor.transform.position.z, Is.EqualTo(end.z).Within(0.01f), "끝난 뒤에는 움직이지 않는다. " + info);
+            if (pause > 0f)
+            {
+                // 닿은 자리(상자 면 앞)에서 멈춘다. 멈춤이 한 프레임보다 길면 그동안 전혀 움직이지 않는 프레임이 있다.
+                Assert.That(brokenAtZ, Is.InRange(3f - 0.4f - 0.15f, 3f - 0.4f + 0.01f + 20f * Mathf.Max(0f, dt - pause)), info);
+                Assert.That(stillFrames, Is.GreaterThanOrEqualTo(Mathf.FloorToInt(pause / dt) - 1), info);
+            }
+            else
+            {
+                Assert.That(stillFrames, Is.EqualTo(0), info);
+            }
+        }
+
+        // 지속이 끝나는 마지막 프레임의 이동 거리 안에 상자 둘이 있어도(엠버 중심이 7.75와 7.9에서 닿는다) 둘 다 부수고 끝까지 간다.
+        // 마지막 프레임에는 IsCharging이 이미 false지만 그 프레임의 이동은 남아 있다(멈춤 0: 줄지 않은 ChargeStep까지 살핀다).
+        [TestCase(60, TestName = "Charge_TwoCratesWithinLastFrameStep_ZeroPause_BothBroken_FullDistance_60fps")]
+        [TestCase(20, TestName = "Charge_TwoCratesWithinLastFrameStep_ZeroPause_BothBroken_FullDistance_20fps")]
+        public void Charge_TwoCratesWithinLastFrameStep_ZeroPause_BothBroken_FullDistance(int fps)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit, 0f);
+            var first = CreateCrate(new Vector3(0f, 1f, 8.2f), new Vector3(1f, 2f, 0.1f));
+            var second = CreateCrate(new Vector3(0f, 1f, 8.35f), new Vector3(1f, 2f, 0.1f));
+            Physics.SyncTransforms();
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt);
+            }
+
+            RunFrames(driver, motor, kit, dt, 5);
+            var info = fps + "fps frames=" + frames + " end=" + motor.transform.position;
+            TestContext.WriteLine(info);
+            Assert.That(first.Destructible.IsBroken, Is.True, info);
+            Assert.That(second.Destructible.IsBroken, Is.True, info);
+            Assert.That(motor.transform.position.z, Is.EqualTo(8f).Within(0.05f), info);
+        }
+
+        [TestCase(60, TestName = "Charge_TwoCratesInARow_PausesAtEach_60fps")]
+        [TestCase(20, TestName = "Charge_TwoCratesInARow_PausesAtEach_20fps")]
+        public void Charge_TwoCratesInARow_PausesAtEach(int fps)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var first = CreateCrate(new Vector3(0f, 1f, 2.25f), new Vector3(1f, 2f, 0.5f));
+            var second = CreateCrate(new Vector3(0f, 1f, 5.25f), new Vector3(1f, 2f, 0.5f));
+            Physics.SyncTransforms();
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt);
+            }
+
+            var info = fps + "fps frames=" + frames + " end=" + motor.transform.position;
+            TestContext.WriteLine(info);
+            Assert.That(first.Destructible.IsBroken, Is.True, info);
+            Assert.That(second.Destructible.IsBroken, Is.True, info);
+            Assert.That(frames, Is.InRange(Mathf.RoundToInt(0.4f / dt), Mathf.RoundToInt(0.4f / dt) + 1), info);
+            Assert.That(motor.transform.position.z, Is.EqualTo(8f - 2f * 20f * CrateHitPause).Within(0.15f), info);
+        }
+
+        [TestCase(60, TestName = "Charge_CrateThenWall_BreaksCrate_StillStopsAtWall_60fps")]
+        [TestCase(20, TestName = "Charge_CrateThenWall_BreaksCrate_StillStopsAtWall_20fps")]
+        public void Charge_CrateThenWall_BreaksCrate_StillStopsAtWall(int fps)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var link = CreateCrate(new Vector3(0f, 1f, 2.25f), new Vector3(1f, 2f, 0.5f));
+            CreateBox("Wall", new Vector3(0f, 1f, 5.25f), new Vector3(6f, 2f, 0.5f));
+            Physics.SyncTransforms();
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            var frames = 0;
+            for (; frames < 200 && kit.IsCharging; frames++)
+            {
+                RunFrame(driver, motor, kit, dt);
+            }
+
+            var end = motor.transform.position;
+            RunFrames(driver, motor, kit, dt, 10);
+            var info = fps + "fps frames=" + frames + " end=" + end;
+            TestContext.WriteLine(info);
+            Assert.That(link.Destructible.IsBroken, Is.True, info);
+
+            // 벽 면 z=5. 벽은 그대로 돌진을 끝낸다(0.4초를 채우지 않는다).
+            Assert.That(frames, Is.LessThan(Mathf.RoundToInt(0.4f / dt)), info);
+            Assert.That(motor.transform.position.z, Is.InRange(4.2f, 5f - 0.4f + 0.01f), info);
+        }
+
+        [Test]
+        public void Carry_EmberDowned_EnemyReleasedInPlace_NoPush()
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            var dt = 1f / 60f;
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            RunFrames(driver, motor, kit, dt, 6, enemy);
+            Assert.That(enemy.Unit.IsHeld, Is.True);
+
+            kit.Hero.Unit.TakeDamage(new DamageInfo(kit.Hero.Unit.CurrentHealth, DamageKind.NormalAttack));
+            var releasedAt = enemy.Position;
+            RunFrames(driver, motor, kit, dt, 30, enemy);
+
+            Assert.That(enemy.Unit.IsHeld, Is.False);
+            Assert.That(finalPushes, Is.Empty);
+            Assert.That(Flat(enemy.Position - releasedAt).magnitude, Is.LessThan(0.05f));
+        }
+
+        [Test]
+        public void Carry_Unbind_EnemyReleased_NoPush()
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            var dt = 1f / 60f;
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            RunFrames(driver, motor, kit, dt, 6, enemy);
+            Assert.That(enemy.Unit.IsHeld, Is.True);
+
+            driver.Unbind();
+
+            Assert.That(enemy.Unit.IsHeld, Is.False);
+            Assert.That(kit.Carried, Is.Empty);
+            Assert.That(kit.BodyRadius, Is.Null);
+            Assert.That(finalPushes, Is.Empty);
+        }
+
+        [Test]
+        public void Carry_CarriedEnemyDowned_LeftBehind_OthersContinue()
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var front = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            var side = SpawnEnemy(new Vector3(1.2f, 0.05f, 0.5f));
+            var dt = 1f / 60f;
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            RunFrames(driver, motor, kit, dt, 6, front, side);
+            Assert.That(kit.Carried.Count, Is.EqualTo(2));
+
+            side.Unit.TakeDamage(new DamageInfo(side.Unit.CurrentHealth, DamageKind.NormalAttack));
+            for (var i = 0; i < 200 && kit.IsCharging; i++)
+            {
+                RunFrame(driver, motor, kit, dt, front, side);
+            }
+
+            RunFrames(driver, motor, kit, dt, 30, front, side);
+            Assert.That(motor.transform.position.z, Is.GreaterThan(7.9f));
+            Assert.That(side.Unit.IsHeld, Is.False);
+            Assert.That(side.Position.z, Is.LessThan(3f), "쓰러진 자리에 남는다");
+            Assert.That(finalPushes.ConvertAll(p => p.Target), Is.EqualTo(new[] { front.Unit }));
+        }
+
+        // ---- 끝날 때 2.5m 밀어내기가 막힐 때 ----
+
+        // 끝까지 끌려간 적(약 z 8.93, 앞 면 9.33)이 2.5m(16.7m/s) 밀리다 벽에 막힌다. 가까운 벽(면 z=10)과 거의 끝에서 닿는
+        // 얇은 벽(면 z=11.2, 두께 0.1m). 한 프레임 이동이 0.28m(60fps), 0.83m(20fps), 남은 거리 전부(끊긴 프레임)여도
+        // 벽을 뚫지 않고 막힘을 놓치지 않는다. pushDt가 0이면 미는 동안에도 돌진과 같은 프레임 길이다.
+        [TestCase(60, 0f, 10f, 0.5f, TestName = "FinalPush_IntoWall_ExtraDamageAndStunOnce_60fps")]
+        [TestCase(20, 0f, 10f, 0.5f, TestName = "FinalPush_IntoWall_ExtraDamageAndStunOnce_20fps")]
+        [TestCase(60, 0f, 11.2f, 0.1f, TestName = "FinalPush_IntoFarThinWall_ExtraDamageAndStunOnce_60fps")]
+        [TestCase(20, 0f, 11.2f, 0.1f, TestName = "FinalPush_IntoFarThinWall_ExtraDamageAndStunOnce_20fps")]
+        [TestCase(60, 0.2f, 11.2f, 0.1f, TestName = "FinalPush_IntoFarThinWall_ExtraDamageAndStunOnce_FrameHitch")]
+        public void FinalPush_IntoWall_ExtraDamageAndStunOnce(int fps, float pushDt, float wallFace, float wallThickness)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            CreateBox("Wall", new Vector3(0f, 1f, wallFace + wallThickness * 0.5f), new Vector3(6f, 2f, wallThickness));
+            Physics.SyncTransforms();
+            var damaged = new List<int>();
+            enemy.Unit.Damaged += (_, damage) => damaged.Add(damage.Amount);
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            for (var i = 0; i < 200 && kit.IsCharging; i++)
+            {
+                RunFrame(driver, motor, kit, dt, enemy);
+            }
+
+            var maxZ = enemy.Position.z;
+            var frameDt = pushDt > 0f ? pushDt : dt;
+            for (var i = 0; i < Mathf.CeilToInt(0.6f / frameDt); i++)
+            {
+                RunFrame(driver, motor, kit, frameDt, enemy);
+                maxZ = Mathf.Max(maxZ, enemy.Position.z);
+            }
+
+            var info = "enemy=" + enemy.Position + " maxZ=" + maxZ + " damaged=" + string.Join(",", damaged);
+            TestContext.WriteLine(info);
+            Assert.That(finalPushes.Count, Is.EqualTo(1), info);
+            Assert.That(damaged, Is.EqualTo(new[] { 30, 10 }), info);
+            Assert.That(enemy.Unit.IsStunned, Is.True, info);
+            Assert.That(maxZ, Is.LessThan(wallFace - 0.4f + 0.01f), "벽 면을 넘지 않는다. " + info);
+            Assert.That(enemy.Position.z, Is.GreaterThan(wallFace - 0.4f - 0.15f), "벽 앞까지 가서 멈춘다. " + info);
+        }
+
+        // 끌려가다 상자(면 z=4)에 막혀 이미 기절한 적이, 끝에 밀리다 만난 다음 상자(면 z=10)도 부순다. 추가 피해와 기절은 한 번뿐이다.
+        [TestCase(60, TestName = "FinalPush_EnemyAlreadyBlockedByCrateWhileCarried_IntoAnotherCrate_BreaksIt_60fps")]
+        [TestCase(20, TestName = "FinalPush_EnemyAlreadyBlockedByCrateWhileCarried_IntoAnotherCrate_BreaksIt_20fps")]
+        public void FinalPush_EnemyAlreadyBlockedByCrateWhileCarried_IntoAnotherCrate_BreaksIt(int fps)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            var carriedInto = CreateCrate(new Vector3(0f, 1f, 4.3f), new Vector3(1f, 2f, 0.6f));
+            var pushedInto = CreateCrate(new Vector3(0f, 1f, 10.3f), new Vector3(1f, 2f, 0.6f));
+            Physics.SyncTransforms();
+            var damaged = new List<int>();
+            enemy.Unit.Damaged += (_, damage) => damaged.Add(damage.Amount);
+            var dt = 1f / fps;
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            RunFrames(driver, motor, kit, dt, Mathf.CeilToInt(1f / dt), enemy);
+
+            var info = fps + "fps ember=" + motor.transform.position + " enemy=" + enemy.Position;
+            TestContext.WriteLine(info);
+            Assert.That(carriedInto.Destructible.IsBroken, Is.True, info);
+            Assert.That(pushedInto.Destructible.IsBroken, Is.True, "끝 밀림이 만난 상자도 부서진다. " + info);
+            Assert.That(finalPushes.Count, Is.EqualTo(1), info);
+            Assert.That(damaged, Is.EqualTo(new[] { 30, 10 }), "추가 피해는 한 번. " + info);
+            Assert.That(enemy.Unit.IsStunned, Is.True, info);
+        }
+
+        [Test]
+        public void FinalPush_IntoCrate_CrateBreaksAndEnemyStunned()
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            var link = CreateCrate(new Vector3(0f, 1f, 10.3f), new Vector3(1f, 2f, 0.6f));
+            Physics.SyncTransforms();
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            RunFrames(driver, motor, kit, 1f / 60f, 60, enemy);
+
+            Assert.That(finalPushes.Count, Is.EqualTo(1));
             Assert.That(link.Destructible.IsBroken, Is.True);
-            Assert.That(frames, Is.LessThan(10));
-            Assert.That(motor.transform.position.z, Is.InRange(0.9f, 1.15f));
+            Assert.That(enemy.Unit.IsStunned, Is.True);
+        }
 
-            // 멈춘 뒤에도 움직이지 않고, 먼저 밀린 적은 남은 밀어내기를 마저 간다.
-            var stoppedAt = motor.transform.position.z;
-            for (var i = 0; i < 20; i++)
+        [Test]
+        public void FinalPush_IntoAnotherEnemy_NotStunned()
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+
+            // 끝까지 끌려간 적 앞에 판정에도 이어 닿기에도 걸리지 않는 다른 적이 서 있다. 유닛에 막힌 것은 막힘이 아니다.
+            var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            var other = SpawnEnemy(new Vector3(0f, 0.05f, 10.3f));
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            RunFrames(driver, motor, kit, 1f / 60f, 60, enemy, other);
+
+            Assert.That(finalPushes.ConvertAll(p => p.Target), Is.EqualTo(new[] { enemy.Unit }));
+            Assert.That(enemy.Unit.IsStunned, Is.False);
+            Assert.That(other.Unit.IsStunned, Is.False);
+            Assert.That(other.Unit.CurrentHealth, Is.EqualTo(100));
+        }
+
+        // 끝날 때 민 변위가 기대 방향(null이면 ChargePushRule 공식)이고 2.5m이며, 그만큼 옮겨졌는지.
+        private void AssertFinalPush(TestEnemy enemy, Vector3? expectedDirection, float tolerance = 0.06f)
+        {
+            var found = finalPushes.FindAll(p => p.Target == enemy.Unit);
+            Assert.That(found.Count, Is.EqualTo(1), "끝날 때 한 번 민다");
+            var push = found[0];
+            Assert.That(push.Displacement.magnitude, Is.EqualTo(PushDistance).Within(1e-4f));
+            if (expectedDirection.HasValue)
             {
-                driver.Step(Frame);
-                motor.Step(Frame);
+                Assert.That(Vector3.Distance(push.Displacement, expectedDirection.Value * PushDistance), Is.LessThan(1e-3f));
+            }
+
+            var moved = Flat(enemy.Position - push.Start);
+            TestContext.WriteLine("push moved " + moved.magnitude.ToString("0.000") + " of " +
+                push.Displacement.magnitude.ToString("0.000"));
+            Assert.That(Vector3.Distance(moved, push.Displacement), Is.LessThan(tolerance),
+                "start=" + push.Start + " now=" + enemy.Position + " push=" + push.Displacement);
+        }
+
+        private static Vector3 Flat(Vector3 value)
+        {
+            value.y = 0f;
+            return value;
+        }
+
+        private EmberKitDriver CreateRealEmber(out UnitMotorDriver motor, out EmberKit kit,
+            float crateHitPause = CrateHitPause)
+        {
+            var driver = CreateGroundedEmber(out motor, out kit, 20f, 0.4f, 10, 1.5f, PushDistance, PushDuration, 30,
+                crateHitPause);
+            kit.ChargePushed += (target, displacement) =>
+            {
+                UnitLink.TryFind(target, out var link);
+                finalPushes.Add((target, link.transform.position, displacement.ToUnity()));
+            };
+            return driver;
+        }
+
+        // 바닥에 선 적. 몇 프레임 돌려 땅에 붙인다.
+        private TestEnemy SpawnEnemy(Vector3 position, float radius = 0.4f)
+        {
+            var unit = CreateEnemy(position, out var body, out var enemyMotor, radius);
+            Physics.SyncTransforms();
+            for (var i = 0; i < 3; i++)
+            {
                 enemyMotor.Step(Frame);
             }
 
-            Assert.That(motor.transform.position.z, Is.EqualTo(stoppedAt).Within(0.01f));
-            Assert.That(enemy.transform.position.z, Is.EqualTo(2f).Within(0.05f));
+            var link = body.GetComponent<UnitLink>();
+            link.SyncPosition();
+            return new TestEnemy { Unit = unit, Body = body, Motor = enemyMotor, Link = link };
+        }
+
+        private DestructibleLink CreateCrate(Vector3 position, Vector3 size)
+        {
+            var crate = objects.NewGameObject("Crate");
+            crate.AddComponent<BoxCollider>();
+            crate.transform.position = position;
+            crate.transform.localScale = size;
+            var link = crate.AddComponent<DestructibleLink>();
+            link.ResetNew();
+            return link;
+        }
+
+        private static void RunFrames(EmberKitDriver driver, UnitMotorDriver motor, EmberKit kit, float dt, int count,
+            params TestEnemy[] enemies)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                RunFrame(driver, motor, kit, dt, enemies);
+            }
+        }
+
+        // Unity의 한 프레임: EmberKitDriver(-10) → Knockback(-5) → 이동(0) → LateUpdate(위치를 Unit에 옮김).
+        private static void RunFrame(EmberKitDriver driver, UnitMotorDriver motor, EmberKit kit, float dt,
+            params TestEnemy[] enemies)
+        {
+            driver.Step(dt);
+
+            // 앞에서부터 밀기(돌진 끝 밀림)는 프레임마다 한 번, 처음 도는 Knockback의 Update가 모두를 순서대로 옮긴다.
+            Knockback.StepFrontFirst(dt);
+            foreach (var enemy in enemies)
+            {
+                if (enemy.Knockback == null)
+                {
+                    enemy.Knockback = enemy.Body.GetComponent<Knockback>();
+                }
+
+                if (enemy.Knockback != null)
+                {
+                    enemy.Knockback.Step(dt);
+                }
+            }
+
+            motor.Step(dt);
+            foreach (var enemy in enemies)
+            {
+                enemy.Motor.Step(dt);
+            }
+
+            kit.Hero.Unit.Position = motor.transform.position.ToNumerics();
+            foreach (var enemy in enemies)
+            {
+                enemy.Link.SyncPosition();
+            }
+        }
+
+        private Unit CreateEnemy(Vector3 position, out GameObject enemy, out UnitMotorDriver enemyMotor, float radius = 0.4f)
+        {
+            enemy = objects.NewGameObject("Enemy");
+            enemy.transform.position = position;
+            enemyMotor = enemy.AddComponent<UnitMotorDriver>();
+            var enemyController = enemy.GetComponent<CharacterController>();
+            enemyController.radius = radius;
+            enemyController.height = 1.8f;
+            enemyController.center = new Vector3(0f, 0.9f, 0f);
+            var unit = registry.Create(FeedbackTestObjects.UnitDefinition(), Team.Enemy, position.ToNumerics());
+            enemy.AddComponent<UnitLink>().Bind(unit);
+            return unit;
         }
 
         [Test]
@@ -367,7 +1128,9 @@ namespace Game.Runtime.Tests
 
         // 바닥 위에 선 엠버. 연결까지 마치고, 몇 프레임 돌려 땅에 붙인다.
         private EmberKitDriver CreateGroundedEmber(out UnitMotorDriver motor, out EmberKit kit,
-            float chargeSpeed = 10f, float chargeDuration = 0.5f)
+            float chargeSpeed = 10f, float chargeDuration = 0.5f, int blockedDamage = 0, float hitRadius = 1f,
+            float pushDistance = 2f, float pushDuration = 0.2f, int chargeDamage = 0,
+            float crateHitPause = CrateHitPause)
         {
             CreateBox("Floor", new Vector3(0f, -0.5f, 0f), new Vector3(40f, 1f, 40f));
             var driver = CreateDriver(out motor);
@@ -377,8 +1140,9 @@ namespace Game.Runtime.Tests
             controller.center = new Vector3(0f, 0.9f, 0f);
             motor.transform.position = new Vector3(0f, 0.05f, 0f);
             motor.Initialize(MotorSettings.Default);
-            kit = CreateKit(chargeSpeed, chargeDuration);
-            driver.Bind(kit, motor, _ => null);
+            kit = CreateKit(chargeSpeed, chargeDuration, blockedDamage, hitRadius, pushDistance, pushDuration, chargeDamage,
+                crateHitPause);
+            driver.Bind(kit, motor);
             Physics.SyncTransforms();
             for (var i = 0; i < 3; i++)
             {
@@ -404,13 +1168,17 @@ namespace Game.Runtime.Tests
             return gameObject.AddComponent<EmberKitDriver>();
         }
 
-        private EmberKit CreateKit(float chargeSpeed = 10f, float chargeDuration = 0.5f)
+        private EmberKit CreateKit(float chargeSpeed = 10f, float chargeDuration = 0.5f, int blockedDamage = 0,
+            float hitRadius = 1f, float pushDistance = 2f, float pushDuration = 0.2f, int chargeDamage = 0,
+            float crateHitPause = CrateHitPause)
         {
             var unit = registry.Create(FeedbackTestObjects.UnitDefinition(), Team.Player, System.Numerics.Vector3.Zero);
             var definition = new EmberKitDefinition(100, 0f,
-                new AbilityDefinition(5f, chargeDuration), chargeSpeed, 1f, 2f, 0.2f, 0,
+                new AbilityDefinition(5f, chargeDuration), chargeSpeed, hitRadius, pushDistance, pushDuration,
+                chargeDamage,
                 new AbilityDefinition(30f, 5f), 1.5f, 1.5f, false,
-                new AbilityDefinition(10f, 4f), 1.3f, 1.3f, 6f);
+                new AbilityDefinition(10f, 4f), 1.3f, 1.3f, 6f, 45f, 30f, blockedDamage, 2f,
+                chargeCrateHitPause: crateHitPause);
             return new EmberKit(registry, unit, new AttackDefinition(10, 0.1f, 60f, 30, 2f), definition,
                 () => new List<Hero>());
         }

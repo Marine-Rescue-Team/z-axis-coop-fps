@@ -89,8 +89,13 @@ namespace Game.Core.Tests
         public const float ChargeDuration = 0.4f;
         public const float ChargeSpeed = 20f;
         public const float ChargeHitRadius = 1.5f;
-        public const float PushDistance = 3f;
-        public const float PushDuration = 0.25f;
+        public const float PushDistance = 2.5f;
+        public const float PushDuration = 0.15f;
+
+        /// <summary>임시 값(#127): 미는 방향의 최대 각도, 막혔을 때의 추가 피해. 기절 2초는 기획서 값.</summary>
+        public const float PushMaxAngle = 30f;
+        public const int PushBlockedDamage = 10;
+        public const float PushBlockedStunDuration = 2f;
         public const int ChargeDamage = 30;
         public const float FrenzyCooldown = 0f;
         public const float FrenzyDuration = 8f;
@@ -105,9 +110,13 @@ namespace Game.Core.Tests
         /// <summary>기획서에 없는 임시 값(벽에 막혀 돌진이 끝나는 각도).</summary>
         public const float ChargeWallStopAngle = 45f;
 
+        /// <summary>임시 값(#127): 돌진 중 상자를 부술 때 잠깐 멈추는 시간.</summary>
+        public const float ChargeCrateHitPause = 0.03f;
+
         /// <summary>엠버 스킬: 기획서 v0.9.1 수치. 공용 간격, 폭주 중 게이지 충전, 돌진 피해, 폭주 재사용 대기만 바꿀 수 있다.</summary>
         public static EmberKitDefinition EmberKit(float sharedGap = EmberSharedGap, bool frenzyChargesGauge = false,
-            int chargeDamage = ChargeDamage, float frenzyCooldown = FrenzyCooldown)
+            int chargeDamage = ChargeDamage, float frenzyCooldown = FrenzyCooldown,
+            float chargeCrateHitPause = ChargeCrateHitPause)
         {
             return new EmberKitDefinition(EmberUltimateMax, sharedGap,
                 new AbilityDefinition(ChargeCooldown, ChargeDuration), ChargeSpeed, ChargeHitRadius, PushDistance,
@@ -115,7 +124,8 @@ namespace Game.Core.Tests
                 new AbilityDefinition(frenzyCooldown, FrenzyDuration), FrenzyDamageMultiplier,
                 FrenzyFireRateMultiplier, frenzyChargesGauge,
                 new AbilityDefinition(HornCallCooldown, HornCallDuration), HornCallMoveSpeedMultiplier,
-                HornCallReloadSpeedMultiplier, HornCallRadius, ChargeWallStopAngle);
+                HornCallReloadSpeedMultiplier, HornCallRadius, ChargeWallStopAngle, PushMaxAngle, PushBlockedDamage,
+                PushBlockedStunDuration, chargeCrateHitPause: chargeCrateHitPause);
         }
     }
 }

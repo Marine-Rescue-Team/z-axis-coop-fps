@@ -171,7 +171,7 @@ namespace Game.MatchFlow
             if (newKit != null)
             {
                 weapon.SetAttack(newKit.Hero.Attack);
-                kitDriver.Bind(newKit, motor, FindMotor);
+                kitDriver.Bind(newKit, motor);
             }
             else
             {
@@ -267,11 +267,6 @@ namespace Game.MatchFlow
             }
 
             motor.ResetMotion();
-        }
-
-        private static UnitMotorDriver FindMotor(Unit unit)
-        {
-            return UnitLink.TryFind(unit, out var found) ? found.GetComponent<UnitMotorDriver>() : null;
         }
 
         // Awake가 불리지 않는 경우(에디트 모드 테스트)에도 쓸 수 있게 판에 붙을 때 찾는다.

@@ -14,6 +14,7 @@ namespace Game.Core
     ///   피해가 실제로 들어갔을(Applied) 때만 공격한 것으로 치고 Attacked를 올린다.
     /// - 주인이 살아 있지 않으면(쓰러짐, 제거) 도착 상태를 버리고 제자리에 멈춘다. 공격의 시간도 흐르지 않는다.
     ///   그래서 부활한 뒤에는 도착 지연을 처음부터 다시 센다.
+    /// - 주인이 기절해 있거나(Unit.IsStunned) 붙잡혀 있으면(Unit.IsHeld) 살아 있지 않을 때와 똑같이 한다. 풀리면 도착 지연을 처음부터 다시 센다.
     /// - 거점이 없거나 파괴됐거나(피해를 받을 수 없으면) 주인과 같은 편이면 제자리에 멈추고 공격하지 않는다.
     /// - 유닛(Unit)은 대상으로 받지 않는다. 거점 자리에 유닛이 들어와도 거점이 없는 것으로 본다.
     ///   그래서 이 두뇌는 어떤 경로로도 플레이어에게 피해를 주지 않는다.
@@ -78,7 +79,7 @@ namespace Game.Core
 
         private GateAttackerDecision TickOnce(float deltaTime, float distanceToGate, IDamageable gate)
         {
-            if (Owner.State != UnitLifeState.Alive || Owner.IsRemoved)
+            if (Owner.State != UnitLifeState.Alive || Owner.IsRemoved || Owner.IsStunned || Owner.IsHeld)
             {
                 LeaveRange();
                 return Stay;

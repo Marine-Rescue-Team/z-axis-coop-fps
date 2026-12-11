@@ -360,7 +360,7 @@ namespace Game.Runtime.Tests
             var unit = registry.Create(FeedbackTestObjects.UnitDefinition(), Team.Player, System.Numerics.Vector3.Zero);
             var kit = new EmberKit(registry, unit, new AttackDefinition(10, 0.1f, 60f, 30, 2f), kitAsset.ToDefinition(),
                 () => new List<Hero>());
-            driver.Bind(kit, motor, _ => null);
+            driver.Bind(kit, motor);
             return kit;
         }
     }

@@ -33,7 +33,6 @@ namespace Game.Dev.EmberSkills
         private readonly UnitRegistry registry = new UnitRegistry();
         private readonly List<Hero> heroes = new List<Hero>();
         private readonly List<EmberSkillsTarget> targets = new List<EmberSkillsTarget>();
-        private readonly Dictionary<Unit, UnitMotorDriver> motors = new Dictionary<Unit, UnitMotorDriver>();
         private Camera viewCamera;
         private EmberKit kit;
         private Hero ember;
@@ -83,7 +82,7 @@ namespace Game.Dev.EmberSkills
             emberObject.layer = IgnoreRaycastLayer; // 카메라에서 쏜 레이가 자기 몸에 막히지 않게 한다.
             emberMotor = AddMotor(emberObject, emberUnit);
             kitDriver = emberObject.AddComponent<EmberKitDriver>();
-            kitDriver.Bind(kit, emberMotor, FindMotor);
+            kitDriver.Bind(kit, emberMotor);
 
             var allyUnit = registry.Create(playerDefinition, Team.Player, ToNumerics(AllyNearPosition));
             var allyGauge = new UltimateGauge(registry, allyUnit, 1);
@@ -192,11 +191,6 @@ namespace Game.Dev.EmberSkills
             {
                 ToggleDowned(ember.Unit);
             }
-        }
-
-        private UnitMotorDriver FindMotor(Unit unit)
-        {
-            return motors.TryGetValue(unit, out var motor) ? motor : null;
         }
 
         private static void ToggleDowned(Unit unit)
@@ -324,6 +318,9 @@ namespace Game.Dev.EmberSkills
             var unit = registry.Create(definition, Team.Enemy, ToNumerics(position));
             var target = CreateBody("Target" + (targets.Count + 1), position, unit, new Color(0.85f, 0.25f, 0.2f));
             AddMotor(target.gameObject, unit);
+
+            // 돌진의 밀어내기(공용 Knockback)가 유닛의 오브젝트를 UnitLink로 찾는다.
+            target.gameObject.AddComponent<UnitLink>().Bind(unit);
             targets.Add(target);
         }
 
@@ -338,7 +335,6 @@ namespace Game.Dev.EmberSkills
 
             var motor = body.AddComponent<UnitMotorDriver>();
             motor.Initialize(unit.Definition.Movement);
-            motors.Add(unit, motor);
             return motor;
         }
 

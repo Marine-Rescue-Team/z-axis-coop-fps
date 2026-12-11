@@ -18,10 +18,16 @@ MonoBehaviour:
   chargeDuration: 0.4
   chargeSpeed: 20
   chargeHitRadius: 1.5
-  pushDistance: 3
-  pushDuration: 0.25
   chargeDamage: 30
   chargeWallStopAngle: 45
+  chargeCrateHitPause: 0.03
+  pushDistance: 2.5
+  pushDuration: 0.15
+  pushMaxAngle: 30
+  pushBlockedDamage: 10
+  pushBlockedStunDuration: 2
+  carrySideFactor: 0.8
+  carrySmoothTime: 0.1
   frenzyCooldown: 0
   frenzyDuration: 8
   frenzyDamageMultiplier: 1.3
