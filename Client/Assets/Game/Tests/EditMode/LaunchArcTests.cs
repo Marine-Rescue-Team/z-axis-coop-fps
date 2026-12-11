@@ -71,6 +71,57 @@ namespace Game.Core.Tests
             Assert.That(arc.Duration, Is.EqualTo(0.5f));
         }
 
+        // 세기로 약하게: 거리·높이 × 세기, 시간 × √세기. 그래서 띄워진 동안의 중력이 세기와 상관없이 같다.
+        [TestCase(1f)]
+        [TestCase(0.65f)]
+        [TestCase(0.3f)]
+        public void Weakened_ScalesDistanceAndHeight_DurationBySquareRoot_KeepsGravity(float strength)
+        {
+            var full = new LaunchArc(2.5f, 0.5f, 0.25f);
+
+            var arc = full.Weakened(strength);
+
+            Assert.That(arc.Distance, Is.EqualTo(2.5f * strength).Within(Tolerance));
+            Assert.That(arc.Height, Is.EqualTo(0.5f * strength).Within(Tolerance));
+            Assert.That(arc.Duration, Is.EqualTo(0.25f * Math.Sqrt(strength)).Within(Tolerance));
+            Assert.That(arc.Gravity, Is.EqualTo(full.Gravity).Within(full.Gravity * 1e-4f));
+            Assert.That(arc.HorizontalSpeed, Is.EqualTo(full.HorizontalSpeed * Math.Sqrt(strength)).Within(1e-3f));
+        }
+
+        [Test]
+        public void Weakened_FullStrength_IsSameArc()
+        {
+            var arc = new LaunchArc(2.5f, 0.5f, 0.25f).Weakened(1f);
+
+            Assert.That(arc.Distance, Is.EqualTo(2.5f));
+            Assert.That(arc.Height, Is.EqualTo(0.5f));
+            Assert.That(arc.Duration, Is.EqualTo(0.25f));
+        }
+
+        [TestCase(2f, 1f)]
+        [TestCase(-1f, 0f)]
+        [TestCase(float.NaN, 0f)]
+        public void Weakened_ClampsStrength(float strength, float expected)
+        {
+            var arc = new LaunchArc(4f, 1f, 0.5f).Weakened(strength);
+
+            Assert.That(arc.Distance, Is.EqualTo(4f * expected).Within(Tolerance));
+            Assert.That(arc.Height, Is.EqualTo(1f * expected).Within(Tolerance));
+            Assert.That(arc.Duration, Is.EqualTo(0.5f * expected).Within(Tolerance));
+        }
+
+        // 뜨지 않는 수평 밀림(높이 0)에도 같은 식.
+        [Test]
+        public void Weakened_FlatArc_ScalesDistanceAndDuration()
+        {
+            var arc = new LaunchArc(2f, 0f, 0.2f).Weakened(0.25f);
+
+            Assert.That(arc.Distance, Is.EqualTo(0.5f).Within(Tolerance));
+            Assert.That(arc.Height, Is.EqualTo(0f));
+            Assert.That(arc.Duration, Is.EqualTo(0.1f).Within(Tolerance));
+            Assert.That(arc.HasLift, Is.False);
+        }
+
         [TestCase(2f, 1f)]
         [TestCase(-1f, 0f)]
         [TestCase(float.NaN, 0f)]

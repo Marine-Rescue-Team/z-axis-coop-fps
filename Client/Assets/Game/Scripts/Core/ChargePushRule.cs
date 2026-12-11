@@ -42,5 +42,25 @@ namespace Game.Core
             // 최대 각도가 90도이고 중심선 위면 길이가 0이 된다. 그때는 돌진 방향으로 민다.
             return length > 1e-6f ? direction / length : forward;
         }
+
+        /// <summary>
+        /// 끝 밀림의 세기(#159). 돌진에 오래 끌려온 적일수록 약하게 밀린다: 비율 r = 끌려간 시간 ÷ 돌진 지속 시간(0~1로 자름),
+        /// 세기 = 1 + (minScale − 1) × r. 막바지에 닿은 적(r = 0)은 1, 처음부터 끝까지 끌려온 적(r = 1)은 minScale이다.
+        /// 엄밀한 반비례(1/x)는 0 근처에서 발산하므로 선형으로 줄인다. minScale은 0과 1 사이로 자른다(1이면 늘 1).
+        /// 지속 시간이 0 이하이거나 값이 숫자가 아니면 1(줄이지 않는다).
+        /// </summary>
+        /// <param name="carriedTime">그 적이 붙잡힌 순간부터 돌진이 끝날 때까지의 시간, 초.</param>
+        /// <param name="chargeDuration">돌진의 지속 시간(설정 값), 초. 돌진이 일찍 끝나도 이 값으로 나눈다.</param>
+        /// <param name="minScale">처음부터 끝까지 끌려온 적의 세기(EmberKitDefinition.PushMinScale).</param>
+        public static float Scale(float carriedTime, float chargeDuration, float minScale)
+        {
+            if (!(chargeDuration > 0f) || float.IsNaN(carriedTime) || float.IsNaN(minScale))
+            {
+                return 1f;
+            }
+
+            var r = Math.Clamp(carriedTime / chargeDuration, 0f, 1f);
+            return 1f + (Math.Clamp(minScale, 0f, 1f) - 1f) * r;
+        }
     }
 }

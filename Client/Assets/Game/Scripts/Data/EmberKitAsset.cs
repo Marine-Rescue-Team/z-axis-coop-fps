@@ -6,8 +6,8 @@ namespace Game.Data
     /// <summary>
     /// 인스펙터에서 편집하는 엠버의 궁극기 게이지와 스킬 수치. 규칙 계층은 ToDefinition()이 만든 EmberKitDefinition을 쓴다.
     /// 기본값은 기획서 v0.9.1의 엠버 수치다(수치는 임시). 기획서에 없는 값(판정 반경, 밀어내는 시간 등)은 임의로 정했다.
-    /// 끝날 때 밀어내는 거리(2.5m)는 기획서 값(1m)이 아니라 #127에서 정한 임시 값이다. 밀어내는 시간(0.25초)과 뜨는 높이(0.5m)는
-    /// 띄워서 밀어내기(#159)에 맞춘 임시 값이다.
+    /// 끝날 때 밀어내는 거리(2.5m)는 기획서 값(1m)이 아니라 #127에서 정한 임시 값이다. 밀어내는 시간(0.25초)과 뜨는 높이(0.5m),
+    /// 오래 끌려온 적의 세기 비율(0.3)은 띄워서 밀어내기(#159)에 맞춘 임시 값이다.
     /// </summary>
     [CreateAssetMenu(fileName = "EmberKit", menuName = "Game/Ember Kit")]
     public class EmberKitAsset : ScriptableObject
@@ -65,6 +65,11 @@ namespace Game.Data
             "뜬 동안 적은 움직이지도 공격하지도 못한다. 0이면(또는 밀어내는 시간이 0이면) 뜨지 않고 수평으로만 밀린다. 임시 값(#159).")]
         [SerializeField, Min(0f)] private float pushHeight = 0.5f;
 
+        [Tooltip("돌진 처음부터 끝까지 끌려온 적이 밀려나는 세기의 비율. 1이면 끌려간 시간과 무관하게 모두 같은 세기. " +
+            "막바지에 닿은 적은 밀어내는 거리·높이 그대로, 오래 끌려온 적일수록 이 값까지 선형으로 줄어든다" +
+            "(거리·높이 × 세기, 시간 × √세기). 임시 값(#159).")]
+        [SerializeField, Range(0f, 1f)] private float pushMinScale = 0.3f;
+
         [Header("뿔 들이받기: 돌진 중 끌고 가기")]
         [Tooltip("끌고 가는 적의 옆 간격 배율(단위 없음). 닿은 순간 엠버와의 옆 간격(m)에 이 값을 곱한 자리로 끌고 간다. 임시 값(#127).")]
         [SerializeField, Min(0f)] private float carrySideFactor = 0.8f;
@@ -114,7 +119,8 @@ namespace Game.Data
                 frenzyFireRateMultiplier, frenzyChargesGauge,
                 new AbilityDefinition(hornCallCooldown, hornCallDuration), hornCallMoveSpeedMultiplier,
                 hornCallReloadSpeedMultiplier, hornCallRadius, chargeWallStopAngle, pushMaxAngle, pushBlockedDamage,
-                pushBlockedStunDuration, carrySideFactor, carrySmoothTime, chargeCrateHitPause, pushHeight);
+                pushBlockedStunDuration, carrySideFactor, carrySmoothTime, chargeCrateHitPause, pushHeight,
+                pushMinScale);
         }
     }
 }

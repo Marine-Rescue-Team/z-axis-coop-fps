@@ -63,6 +63,18 @@ namespace Game.Core
         }
 
         /// <summary>
+        /// 세기 strength로 약하게 한 포물선: 거리와 높이에 strength를, 시간에 √strength를 곱한다. Scaled와 달리 시간도 줄여
+        /// 띄워진 동안의 중력(8 × 높이 ÷ 시간²)이 세기와 상관없이 같다(약하게 띄워도 둥둥 뜨지 않고 낮고 짧게 간다).
+        /// 수평 속도는 √strength배가 된다. strength는 0과 1 사이로 자른다. 숫자가 아니면 0으로 본다.
+        /// 뜨지 않는 포물선(높이 0)에도 같은 식을 쓴다. 돌진 끝 밀림이 끌려간 시간에 따라 약해질 때 쓴다(EmberKit.PushScaleOf).
+        /// </summary>
+        public LaunchArc Weakened(float strength)
+        {
+            strength = strength >= 0f ? Math.Min(strength, 1f) : 0f;
+            return new LaunchArc(Distance * strength, Height * strength, Duration * (float)Math.Sqrt(strength));
+        }
+
+        /// <summary>
         /// 한 지점 기준 방사형으로 띄울 때 중심에서 distance(m) 떨어진 유닛에 곱할 세기. 중심에서 1, 반경 끝에서 edgeScale로
         /// 거리에 따라 선형으로 줄어든다. 반경 밖이거나 값이 숫자가 아니면 0(띄우지 않는다). 반경이 0이면 중심(거리 0)만 1.
         /// edgeScale은 0과 1 사이로 자른다(0이면 반경 끝에서 사라지고, 1이면 줄어들지 않는다).

@@ -27,6 +27,7 @@ MonoBehaviour:
   pushBlockedDamage: 10
   pushBlockedStunDuration: 2
   pushHeight: 0.5
+  pushMinScale: 0.3
   carrySideFactor: 0.8
   carrySmoothTime: 0.1
   frenzyCooldown: 0

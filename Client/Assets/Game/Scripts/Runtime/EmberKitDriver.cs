@@ -13,6 +13,7 @@ namespace Game.Runtime
     /// 엠버는 이 컴포넌트의 CharacterController, 적은 UnitLink로 찾은 오브젝트의 CharacterController에서 넣는다(ChargeCarry.Radius).
     /// 끌고 가기를 마친 뒤 돌진이 끝나 있으면 kit.FinishCarry로 적을 놓고 민다.
     /// 돌진이 끝나 민 적(kit.ChargePushed)은 공용 띄우기(Launch.ApplyFrontFirst, #159)로 PushDuration 동안 PushHeight만큼 띄워 민다.
+    /// 오래 끌려온 적일수록 약하게 민다: 세기(kit.PushScaleOf)만큼 거리와 높이를, 세기의 제곱근만큼 시간을 줄인다(LaunchArc.Weakened).
     /// 수평 이동은 공용 Knockback이 나눠 민다(앞에서부터 밀기, Knockback.ApplyFrontFirst:
     /// 돌진 방향으로 앞에 있는 적부터 옮겨 줄 선 적들이 서로 막지 않는다. 대상의 오브젝트는 UnitLink로 찾고,
     /// 그 오브젝트에 UnitMotorDriver가 없으면 밀지 않는다). 살아 있는 대상만 밀고, 도중에 쓰러지거나 빠지면 남은 밀어내기를 Knockback이 버린다.
@@ -136,8 +137,10 @@ namespace Game.Runtime
                 return;
             }
 
-            Launch.ApplyFrontFirst(target, push,
-                new LaunchArc(distance, kit.Definition.PushHeight, kit.Definition.PushDuration),
+            // 변위에는 세기(끌려간 시간이 길수록 약하다)가 이미 곱해져 있다. 높이와 시간도 같은 세기로 줄인다(높이 × 세기, 시간 × √세기).
+            var arc = new LaunchArc(kit.Definition.PushDistance, kit.Definition.PushHeight, kit.Definition.PushDuration)
+                .Weakened(kit.PushScaleOf(target));
+            Launch.ApplyFrontFirst(target, push, new LaunchArc(distance, arc.Height, arc.Duration),
                 kit.ChargeDirection.ToUnity(), blocker => OnPushBlocked(kit, target, blocker));
         }
 
