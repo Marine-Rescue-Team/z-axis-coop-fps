@@ -19,6 +19,8 @@ namespace Game.Runtime
     /// 바깥 이동은 두 가지다. 밀려남(AddDisplacement)은 땅에 붙이는 거리에 넣지 않아 밀려서 턱을 넘으면 그대로 떨어진다(#24).
     /// 스스로 하는 이동(AddSelfPropelledDisplacement, 돌진)은 조각마다 발밑 땅을 살펴 stepOffset 이하 낙차의 계단·걸을 수 있는 내리막을 따라 내려간다(#109).
     /// 끌려가는 이동(MoveNow, #127)은 스텝을 기다리지 않고 그 자리에서 바로 옮긴다.
+    /// 턱 오르기 한도(#165): 땅에서 걷는 Move가 발 받침을 stepOffset보다 높이 올려놓으면 되돌리고 올라서지 않는 이동으로 다시 옮긴다
+    /// (MoveLimitingStepUp). 그래서 한도보다 높은 턱은 미는 방향과 상관없이 걸어서는 오르지 못한다.
     /// 띄우기(Launch, #159): 위쪽 속도를 한 번 주고, 정한 시간 동안은 유닛의 중력 대신 넘겨받은 중력으로 떨어뜨린다. 착지하면 끝난다(IsLaunched).
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
@@ -76,6 +78,34 @@ namespace Game.Runtime
         private const float FollowGroundTolerance = 0.005f;
 
         private static readonly RaycastHit[] GroundHits = new RaycastHit[8];
+
+        // 턱 오르기 한도(#165): Move 한 번에 이보다 덜 올랐으면 발 받침을 살피지 않는다, m. 계산 오차만 거른다
+        // (조금 오른 것을 넘기면 그때 얹힌 모서리가 다음 Move의 받침이 되어 조금씩 올라간다).
+        private const float StepLimitMinRise = 1e-4f;
+
+        // 턱 오르기 한도: 발 받침이 올라간 높이의 한도(stepOffset)에 더하는 여유, m. 임시 값. 턱이 stepOffset과 같아도 오르도록 조금 둔다.
+        private const float StepLimitMargin = 0.05f;
+
+        // 턱 오르기 한도: 한도를 넘은 Move를 되돌린 뒤 반으로 나눠 다시 해 보는 횟수. 넘으면 올라서지 않는 이동으로 옮긴다.
+        // 한 번에 낮은 턱 둘을 건너 얹힌 것(가파른 계단)을 높은 턱에 얹힌 것과 가려낸다.
+        private const int StepLimitSplits = 1;
+
+        // 발 받침 찾기: 캡슐 아래 반구보다 이만큼 가는 공을 쓴다, m. 계산 오차로 처음부터 겹쳐 있지 않게 하는 만큼만 줄인다
+        // (많이 줄이면 반구 옆구리에 걸친 모서리를 놓친다).
+        private const float SupportProbeShrink = 0.002f;
+
+        // 발 받침 찾기: 공을 이만큼 위에서 내리고(Lift), 접촉 여유보다 이만큼 더 아래까지 살핀다(Reach), m. 임시 값.
+        // Reach가 크면 얹혀 있지 않은 가까운 면까지 받침으로 잡는다.
+        private const float SupportProbeLift = 0.05f;
+        private const float SupportProbeReach = 0.03f;
+
+        // 발 받침 찾기: 닿은 면의 법선 Y가 이보다 작으면(옆에 스친 벽) 받침으로 보지 않는다.
+        private const float SupportMinNormalY = 0.02f;
+
+        private static readonly RaycastHit[] SupportHits = new RaycastHit[8];
+
+        // 올라서지 않는 이동을 하는 동안 잠깐 0으로 둔 stepOffset의 원래 값. 그때가 아니면 음수.
+        private float suppressedStepOffset = -1f;
 
         // 띄우기(#159). launchStarting: 아직 첫 스텝을 돌지 않았다. launchGravityTime: 넘겨받은 중력을 쓰는 남은 시간.
         private bool launched;
@@ -217,6 +247,7 @@ namespace Game.Runtime
         /// <summary>
         /// 다음 스텝을 기다리지 않고 지금 바로 옮긴다(#127, 뿔 들이받기가 적을 끌고 갈 때). Y는 버리고 수평으로만 옮긴다.
         /// 길면 스텝과 같은 기준(maxSubstepDistance, #104)으로 나눠 Move를 부르므로 조각마다 stepOffset 이하의 턱은 올라선다.
+        /// 땅에 있는 동안은 스텝과 같이 턱 오르기 한도를 지킨다(#165).
         /// 거의 움직이지 못한 조각(벽·높은 턱)에서 그만둔다. 땅에 붙이지 않고 속도·접지 상태도 바꾸지 않는다
         /// (밀려남처럼, 턱 밖으로 나가면 다음 스텝부터 중력으로 떨어진다). 컨트롤러가 꺼져 있거나 숫자가 아닌 값이면 아무 일도 하지 않는다.
         /// 같은 프레임에 이 유닛과 부딪힐 다른 이동(엠버)보다 먼저 옮겨야 할 때 쓴다.
@@ -239,7 +270,15 @@ namespace Game.Runtime
             for (var i = 0; i < count; i++)
             {
                 var before = transform.position;
-                controller.Move(substep);
+                if (controller.isGrounded)
+                {
+                    MoveLimitingStepUp(substep, StepLimitSplits);
+                }
+                else
+                {
+                    controller.Move(substep);
+                }
+
                 if (!controller.enabled || (transform.position - before).sqrMagnitude < StuckDistance * StuckDistance)
                 {
                     break;
@@ -352,13 +391,16 @@ namespace Game.Runtime
             var count = SubstepCount(new Vector2(displacement.x, displacement.z).magnitude);
             var substep = displacement / count;
 
+            // 땅에서 걷는 이동(점프·낙하·위로 밀림이 아닌 것)은 턱 오르기 한도를 지킨다(#165).
+            var limitStepUp = state.IsGrounded && external.y <= 0f;
+
             wallNormals.Clear();
             collectingHits = true;
             var flags = CollisionFlags.None;
             for (var i = 0; i < count; i++)
             {
                 var before = transform.position;
-                flags |= controller.Move(substep);
+                flags |= limitStepUp ? MoveLimitingStepUp(substep, StepLimitSplits) : controller.Move(substep);
 
                 // 거의 움직이지 못했으면(벽·높은 턱에 정면으로 막힘) 남은 조각도 똑같이 막히므로 그만둔다.
                 // 막혔어도 움직였으면(벽을 따라 미끄러짐, 턱을 올라섬) 남은 조각을 계속 옮긴다.
@@ -460,6 +502,129 @@ namespace Game.Runtime
             return true;
         }
 
+        /// <summary>
+        /// 땅에서 걷는 Move 한 번. 컨트롤러(PhysX)는 Move마다 캡슐을 stepOffset만큼 들어 올린 채 옆으로 옮기는데, 그때 캡슐 아래 반구가
+        /// stepOffset보다 높은 턱의 윗모서리에 얹힐 수 있다. 턱 면을 정면으로 밀 때는 컨트롤러가 스스로 취소하지만, 면을 따라 미끄러지다
+        /// 상자의 세로 모서리 근처에 오면 취소하지 않아 프레임마다 조금씩 올라간다(#165: 대각선으로만 오르던 0.6m 턱).
+        /// 그래서 옮긴 뒤 올라갔으면 발 받침(캡슐 아래 반구가 얹힌 곳)의 높이를 옮기기 전과 견준다(ExceedsStepLimit).
+        /// 받침이 여럿이면 옮기기 전은 가장 낮은 것, 옮긴 뒤는 가장 높은 것으로 견준다(땅에 선 채 반구 밑으로 들어온 턱 꼭짓점을 받침으로 치지 않는다).
+        /// 한도를 넘었으면 되돌리고 차례로 다시 해 본다: 반으로 나눠서(splits번까지) → stepOffset을 0으로 두고(올라서지 않는 이동).
+        /// 그러면 높은 턱은 벽처럼 막고 그 면을 따라 미끄러진다.
+        /// 계단은 받침이 한 단씩(stepOffset 이하) 올라가므로 그대로 오른다. 공중에서 턱 모서리에 내려앉은 뒤에는 그 모서리가 받침이라 계속 밀고 올라간다.
+        /// 수평으로 움직이지 않거나, 옮기기 전의 받침을 찾지 못하면(견줄 것이 없다) 보통 Move와 같다.
+        /// </summary>
+        private CollisionFlags MoveLimitingStepUp(Vector3 move, int splits)
+        {
+            if (new Vector2(move.x, move.z).sqrMagnitude < FollowGroundMinStep * FollowGroundMinStep
+                || !TryGetSupportHeight(out var supportBefore, out _))
+            {
+                return controller.Move(move);
+            }
+
+            var before = transform.position;
+            var flags = controller.Move(move);
+            if (!ExceedsStepLimit(before, supportBefore))
+            {
+                return flags;
+            }
+
+            Rewind(before);
+            if (splits > 0)
+            {
+                var half = move * 0.5f;
+                flags = MoveLimitingStepUp(half, splits - 1);
+                if (controller.enabled)
+                {
+                    flags |= MoveLimitingStepUp(half, splits - 1);
+                }
+
+                return flags;
+            }
+
+            flags = MoveWithoutStepUp(move);
+            if (!ExceedsStepLimit(before, supportBefore))
+            {
+                return flags;
+            }
+
+            // 올라서지 않는 이동으로도 넘으면(시험에서는 나오지 않았다) 수평으로는 움직이지 않는다. 세로 성분(땅에 붙이기)만 옮겨 접지를 잇는다.
+            Rewind(before);
+            return controller.Move(new Vector3(0f, move.y, 0f));
+        }
+
+        // 방금 Move가 턱 오르기 한도를 넘었는지: 올라갔고, 발 받침이 옮기기 전보다 stepOffset + StepLimitMargin 넘게 높아졌다.
+        // 올라갔는데 받침을 찾지 못하면 반구 옆구리로 모서리에 걸친 것이라 넘은 것으로 본다. 컨트롤러가 꺼졌으면 넘지 않은 것으로 본다(더 옮기지 않는다).
+        private bool ExceedsStepLimit(Vector3 before, float supportBefore)
+        {
+            if (!controller.enabled || transform.position.y - before.y < StepLimitMinRise)
+            {
+                return false;
+            }
+
+            var limit = (controller.stepOffset + StepLimitMargin) * Mathf.Abs(transform.lossyScale.y);
+            return !TryGetSupportHeight(out _, out var supportAfter) || supportAfter - supportBefore > limit;
+        }
+
+        // Move를 되돌린다. 컨트롤러는 물리 쪽 위치를 따로 들고 있어 transform을 옮긴 뒤 맞춰 줘야 한다.
+        private void Rewind(Vector3 position)
+        {
+            transform.position = position;
+            Physics.SyncTransforms();
+        }
+
+        // stepOffset을 잠깐 0으로 두고 옮긴다(턱에 올라서지 않는다).
+        private CollisionFlags MoveWithoutStepUp(Vector3 move)
+        {
+            suppressedStepOffset = controller.stepOffset;
+            controller.stepOffset = 0f;
+            try
+            {
+                return controller.Move(move);
+            }
+            finally
+            {
+                controller.stepOffset = suppressedStepOffset;
+                suppressedStepOffset = -1f;
+            }
+        }
+
+        /// <summary>
+        /// 발 받침의 높이: 캡슐 아래 반구가 얹혀 있는 점의 Y. 평지에서는 땅 높이, 턱 모서리에 걸쳐 섰으면 그 모서리 높이다.
+        /// 컨트롤러는 아래로 접촉 여유(skinWidth)만큼 떠서 멈추므로, 아래 반구와 같은 공을 조금 위에서 내려 접촉 여유 + SupportProbeReach 안에서
+        /// 닿는 점들을 찾는다(콜라이더마다 하나). 그중 가장 낮은 것과 가장 높은 것을 돌려준다. 받침이 하나면 둘이 같다.
+        /// 자기 몸(자식 포함)과 트리거, 옆에 스친 벽은 보지 않는다. 발밑 가까이에 받침이 없으면(공중) false.
+        /// 유닛은 크기를 바꾸지 않는다고 보고(lossyScale.y로 높이만 맞춘다) 단순하게 계산한다.
+        /// </summary>
+        private bool TryGetSupportHeight(out float lowest, out float highest)
+        {
+            var scale = Mathf.Abs(transform.lossyScale.y);
+            var radius = Mathf.Max(0.01f, controller.radius - SupportProbeShrink) * scale;
+            var sphereCenter = transform.TransformPoint(controller.center)
+                - Vector3.up * (Mathf.Max(0f, controller.height * 0.5f - controller.radius) * scale);
+            var count = Physics.SphereCastNonAlloc(sphereCenter + Vector3.up * SupportProbeLift, radius, Vector3.down,
+                SupportHits, SupportProbeLift + controller.skinWidth * scale + SupportProbeReach,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            lowest = float.PositiveInfinity;
+            highest = float.NegativeInfinity;
+            for (var i = 0; i < count; i++)
+            {
+                var hit = SupportHits[i];
+                SupportHits[i] = default;
+
+                // 처음부터 겹쳐 있던 것은 거리 0, 점 (0,0,0)으로 온다. 받침이 아니다.
+                if (hit.collider == null || hit.distance <= 0f || hit.normal.y < SupportMinNormalY
+                    || hit.transform.IsChildOf(transform))
+                {
+                    continue;
+                }
+
+                lowest = Mathf.Min(lowest, hit.point.y);
+                highest = Mathf.Max(highest, hit.point.y);
+            }
+
+            return lowest <= highest;
+        }
+
         // 수평 이동 길이를 maxSubstepDistance 이하 조각으로 나눌 횟수. 1 이상 maxSubstepsPerStep 이하.
         private int SubstepCount(float horizontalLength)
         {
@@ -551,7 +716,8 @@ namespace Game.Runtime
             // 유닛은 크기를 바꾸지 않는다고 보고(lossyScale.y로 높이만 맞춘다) 단순하게 계산한다.
             var bottom = transform.TransformPoint(controller.center).y
                 - controller.height * 0.5f * transform.lossyScale.y;
-            if (hit.point.y <= bottom + controller.stepOffset)
+            var stepOffset = suppressedStepOffset >= 0f ? suppressedStepOffset : controller.stepOffset;
+            if (hit.point.y <= bottom + stepOffset)
             {
                 return;
             }
