@@ -236,6 +236,61 @@ namespace Game.Core.Tests
             Assert.AreEqual(SkillCooldown, skill.CooldownRemaining);
         }
 
+        // ---- 재사용 대기 초기화(시험용) ----
+
+        [Test]
+        public void ResetCooldown_AfterEffectEnds_CanUseAgainImmediately()
+        {
+            var set = Set();
+            Assert.IsTrue(set.TryUse(AbilitySlot.Skill2));
+            set.Tick(SkillDuration);
+            Assert.AreEqual(SkillCooldown, skill.CooldownRemaining);
+            Assert.IsFalse(set.CanUse(AbilitySlot.Skill2));
+
+            skill.ResetCooldown();
+
+            Assert.AreEqual(0f, skill.CooldownRemaining);
+            Assert.IsTrue(skill.IsReady);
+            Assert.IsTrue(set.TryUse(AbilitySlot.Skill2));
+            Assert.AreEqual(SkillDuration, skill.ActiveRemaining);
+        }
+
+        [Test]
+        public void ResetCooldown_WhileActive_DoesNothing()
+        {
+            var set = Set();
+            Assert.IsTrue(set.TryUse(AbilitySlot.Skill2));
+            set.Tick(1f);
+            var ended = false;
+            skill.Ended += _ => ended = true;
+
+            skill.ResetCooldown();
+
+            Assert.IsFalse(ended);
+            Assert.IsTrue(skill.IsActive);
+            Assert.AreEqual(SkillDuration - 1f, skill.ActiveRemaining);
+            Assert.AreEqual(SkillCooldown, skill.CooldownRemaining);
+            Assert.IsFalse(set.CanUse(AbilitySlot.Skill2));
+
+            // 효과가 끝나면 평소처럼 재사용 대기 전체를 센다.
+            set.Tick(SkillDuration - 1f);
+            Assert.AreEqual(SkillCooldown, skill.CooldownRemaining);
+        }
+
+        [Test]
+        public void ResetCooldown_DoesNotTouchSharedGapOrGauge()
+        {
+            var set = Set(Gap);
+            FillGauge();
+            Assert.IsTrue(set.TryUse(AbilitySlot.Skill2));
+
+            ultimate.ResetCooldown();
+
+            Assert.AreEqual(Gap, set.SharedGapRemaining);
+            Assert.AreEqual(GaugeMax, gauge.Current);
+            Assert.IsFalse(set.CanUse(AbilitySlot.Ultimate));
+        }
+
         // ---- 궁극기 ----
 
         [Test]
