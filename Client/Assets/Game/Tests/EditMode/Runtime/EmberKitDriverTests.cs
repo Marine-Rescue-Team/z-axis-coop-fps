@@ -16,6 +16,9 @@ namespace Game.Runtime.Tests
             objects = new FeedbackTestObjects();
             registry = new UnitRegistry();
             finalPushes.Clear();
+            realPushHeight = 0f;
+            realPushDuration = PushDuration;
+            maxEnemyY = float.NegativeInfinity;
         }
 
         [TearDown]
@@ -141,12 +144,13 @@ namespace Game.Runtime.Tests
             Assert.That(motor.transform.position.z, Is.LessThan(1.5f - 0.8f + 0.05f));
         }
 
-        // ---- 끌고 가기 (#127, 실제 엠버 수치: 0.4초, 20m/s, 판정 반경 1.5m, 끝날 때 0.15초 동안 2.5m) ----
+        // ---- 끌고 가기 (#127, 실제 엠버 수치: 0.4초, 20m/s, 판정 반경 1.5m, 끝날 때 2.5m) ----
+        // 끝 밀림은 여기서는 뜨지 않는 수평 밀림(높이 0, 0.15초, #127의 값)으로 돌린다. 띄우는 값(#159)은 아래 Launched_ 테스트가 쓴다.
         // 엠버와 적 모두 반지름 0.4, 접촉 여유 0.08(기본). 정면 적의 자리는 엠버 중심에서 (0.4 + 0.04) × 2 + 0.05 = 0.93m 앞.
         // 프레임마다 Unity 순서대로 돌린다(EmberKitDriver → Knockback → 이동 → 위치를 Unit에 옮김).
 
         private const float FrontOffset = 0.93f;
-        // EmberKit.asset과 같은 값(Game.Core.Tests의 TestDefinitions는 이 어셈블리에서 볼 수 없어 따로 적는다).
+        // 거리는 EmberKit.asset과 같은 값(Game.Core.Tests의 TestDefinitions는 이 어셈블리에서 볼 수 없어 따로 적는다).
         private const float PushDistance = 2.5f;
         private const float PushDuration = 0.15f;
 
@@ -162,6 +166,13 @@ namespace Game.Runtime.Tests
             public Knockback Knockback;
             public Vector3 Position => Body.transform.position;
         }
+
+        // CreateRealEmber가 쓰는 끝 밀림의 뜨는 높이와 시간. 기본은 수평 밀림(높이 0, 0.15초)이고, 띄우는 테스트(#159)가 바꾼다.
+        private float realPushHeight;
+        private float realPushDuration = PushDuration;
+
+        // RunFrame이 본 적들의 가장 높은 Y(띄워졌는지 확인).
+        private static float maxEnemyY;
 
         // 끝날 때 민 대상, 그때의 위치, 변위.
         private readonly List<(Unit Target, Vector3 Start, Vector3 Displacement)> finalPushes =
@@ -859,8 +870,8 @@ namespace Game.Runtime.Tests
         private EmberKitDriver CreateRealEmber(out UnitMotorDriver motor, out EmberKit kit,
             float crateHitPause = CrateHitPause)
         {
-            var driver = CreateGroundedEmber(out motor, out kit, 20f, 0.4f, 10, 1.5f, PushDistance, PushDuration, 30,
-                crateHitPause);
+            var driver = CreateGroundedEmber(out motor, out kit, 20f, 0.4f, 10, 1.5f, PushDistance, realPushDuration, 30,
+                crateHitPause, realPushHeight);
             kit.ChargePushed += (target, displacement) =>
             {
                 UnitLink.TryFind(target, out var link);
@@ -935,7 +946,152 @@ namespace Game.Runtime.Tests
             foreach (var enemy in enemies)
             {
                 enemy.Link.SyncPosition();
+                maxEnemyY = Mathf.Max(maxEnemyY, enemy.Position.y);
             }
+        }
+
+        // ---- 끝 밀림을 띄워서(#159, EmberKit.asset과 같은 값): 0.25초 동안 2.5m를 가며 0.5m까지 뜬다. ----
+        // #127에서 확인한 것들이 그대로여야 한다.
+
+        private const float LaunchHeight = 0.5f;
+        private const float LaunchDuration = 0.25f;
+
+        // 적이 서 있을 때의 Y(접촉 여유만큼 떠 있다).
+        private const float StandingY = 0.08f;
+
+        private void UseLaunchedPush()
+        {
+            realPushHeight = LaunchHeight;
+            realPushDuration = LaunchDuration;
+        }
+
+        // 정면 적: 설정 거리만큼 가고, 설정 높이까지 떴다가 내려오며, 엠버가 따라가 겹치지 않는다. 착지 뒤 붙잡힘이 남지 않는다.
+        [TestCase(60, TestName = "Launched_FrontEnemy_PushedTwoAndHalfMeters_RisesHalfMeter_60fps")]
+        [TestCase(20, TestName = "Launched_FrontEnemy_PushedTwoAndHalfMeters_RisesHalfMeter_20fps")]
+        public void Launched_FrontEnemy_PushedTwoAndHalfMeters_RisesHalfMeter(int fps)
+        {
+            UseLaunchedPush();
+            Carry_FrontEnemy_FullDistance_ThenPushedTwoAndHalfMeters(fps);
+            Assert.That(maxEnemyY, Is.EqualTo(StandingY + LaunchHeight).Within(0.04f));
+        }
+
+        // 줄 선 셋: 순서·프레임 길이와 상관없이 모두 설정 거리만큼 가고 서로 겹치지 않는다. 셋 다 뜬다.
+        [TestCase(60, false, TestName = "Launched_ChainOfThree_AllPushed_60fps")]
+        [TestCase(30, false, TestName = "Launched_ChainOfThree_AllPushed_30fps")]
+        [TestCase(20, false, TestName = "Launched_ChainOfThree_AllPushed_20fps")]
+        [TestCase(60, true, TestName = "Launched_ChainOfThree_AllPushed_ReversedOrder_60fps")]
+        [TestCase(30, true, TestName = "Launched_ChainOfThree_AllPushed_ReversedOrder_30fps")]
+        [TestCase(20, true, TestName = "Launched_ChainOfThree_AllPushed_ReversedOrder_20fps")]
+        public void Launched_ChainOfThree_AllPushed(int fps, bool reversed)
+        {
+            UseLaunchedPush();
+            Carry_ChainOfThree_AllCarriedFullDistance_AllPushed(fps, reversed);
+            Assert.That(maxEnemyY, Is.EqualTo(StandingY + LaunchHeight).Within(0.04f));
+        }
+
+        // 날아가다 벽에 막힘: 추가 피해와 기절 한 번, 벽을 넘지 않는다(얇은 벽, 낮은 프레임, 끊긴 프레임). 그 자리에 떨어진다.
+        [TestCase(60, 0f, 10f, 0.5f, TestName = "Launched_IntoWall_ExtraDamageAndStunOnce_60fps")]
+        [TestCase(20, 0f, 10f, 0.5f, TestName = "Launched_IntoWall_ExtraDamageAndStunOnce_20fps")]
+        [TestCase(60, 0f, 11.2f, 0.1f, TestName = "Launched_IntoFarThinWall_ExtraDamageAndStunOnce_60fps")]
+        [TestCase(20, 0f, 11.2f, 0.1f, TestName = "Launched_IntoFarThinWall_ExtraDamageAndStunOnce_20fps")]
+        [TestCase(60, 0.2f, 11.2f, 0.1f, TestName = "Launched_IntoFarThinWall_ExtraDamageAndStunOnce_FrameHitch")]
+        [TestCase(20, 0f, 10.6f, 0.05f, TestName = "Launched_IntoVeryThinWall_ExtraDamageAndStunOnce_20fps")]
+        public void Launched_IntoWall_ExtraDamageAndStunOnce(int fps, float pushDt, float wallFace, float wallThickness)
+        {
+            UseLaunchedPush();
+            FinalPush_IntoWall_ExtraDamageAndStunOnce(fps, pushDt, wallFace, wallThickness);
+
+            var enemy = finalPushes[0].Target;
+            UnitLink.TryFind(enemy, out var link);
+            Assert.That(maxEnemyY, Is.GreaterThan(StandingY + 0.05f), "막히기 전에 떠 있었다");
+            Assert.That(link.transform.position.y, Is.LessThan(StandingY + 0.05f), "그 자리에 떨어졌다");
+            Assert.That(enemy.IsHeld, Is.False);
+            Assert.That(link.GetComponent<UnitMotorDriver>().IsLaunched, Is.False);
+        }
+
+        // 날아가다 상자에 닿으면 상자가 부서지고 기절한다. 끌려가다 이미 한 번 막힌 적이어도 상자는 부서진다.
+        [TestCase(60, TestName = "Launched_EnemyAlreadyBlockedByCrateWhileCarried_IntoAnotherCrate_BreaksIt_60fps")]
+        [TestCase(20, TestName = "Launched_EnemyAlreadyBlockedByCrateWhileCarried_IntoAnotherCrate_BreaksIt_20fps")]
+        public void Launched_EnemyAlreadyBlockedByCrateWhileCarried_IntoAnotherCrate_BreaksIt(int fps)
+        {
+            UseLaunchedPush();
+            FinalPush_EnemyAlreadyBlockedByCrateWhileCarried_IntoAnotherCrate_BreaksIt(fps);
+        }
+
+        [Test]
+        public void Launched_IntoCrate_CrateBreaksAndEnemyStunned()
+        {
+            UseLaunchedPush();
+            FinalPush_IntoCrate_CrateBreaksAndEnemyStunned();
+            Assert.That(finalPushes[0].Target.IsHeld, Is.False);
+        }
+
+        // 다른 유닛에 막힌 것은 막힘이 아니다(띄워도 같다).
+        [Test]
+        public void Launched_IntoAnotherEnemy_NotStunned()
+        {
+            UseLaunchedPush();
+            FinalPush_IntoAnotherEnemy_NotStunned();
+        }
+
+        // 옆 적은 띄워도 최대 30도 대각선(수평 방향 기준)으로 밀린다.
+        [Test]
+        public void Launched_SideEnemy_PushedDiagonally_Rises()
+        {
+            UseLaunchedPush();
+            var driver = CreateRealEmber(out var motor, out var kit);
+            var enemy = SpawnEnemy(new Vector3(1.2f, 0.05f, 1.5f));
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            RunFrames(driver, motor, kit, 1f / 60f, 90, enemy);
+
+            Assert.That(finalPushes.Count, Is.EqualTo(1));
+            var push = finalPushes[0].Displacement;
+            var angle = Vector3.Angle(Vector3.forward, push);
+            TestContext.WriteLine("angle=" + angle + " push=" + push + " enemy=" + enemy.Position);
+            Assert.That(push.y, Is.EqualTo(0f));
+            Assert.That(push.x, Is.GreaterThan(0.1f));
+            Assert.That(angle, Is.LessThanOrEqualTo(30f + 1e-3f));
+            AssertFinalPush(enemy, null);
+            Assert.That(maxEnemyY, Is.EqualTo(StandingY + LaunchHeight).Within(0.04f));
+            Assert.That(enemy.Unit.IsHeld, Is.False);
+        }
+
+        // 높은 곳 끝에서 밀리면 띄워져 밖으로 나가 아래로 떨어진다.
+        [Test]
+        public void Launched_OffLedge_FallsDown()
+        {
+            UseLaunchedPush();
+
+            // 엠버는 z 8에서 멈추고 적은 z 8.93 → 11.43까지 밀린다. 높은 바닥은 z 10에서 끝난다.
+            CreateBox("High", new Vector3(0f, 1f, -5f), new Vector3(6f, 2f, 30f));
+            var driver = CreateDriver(out var motor);
+            var controller = motor.GetComponent<CharacterController>();
+            controller.radius = 0.4f;
+            controller.height = 1.8f;
+            controller.center = new Vector3(0f, 0.9f, 0f);
+            CreateBox("Floor", new Vector3(0f, -0.5f, 0f), new Vector3(40f, 1f, 40f));
+            motor.transform.position = new Vector3(0f, 2.05f, 0f);
+            motor.Initialize(MotorSettings.Default);
+            var kit = CreateKit(20f, 0.4f, 10, 1.5f, PushDistance, LaunchDuration, 30, CrateHitPause, LaunchHeight);
+            driver.Bind(kit, motor);
+            Physics.SyncTransforms();
+            for (var i = 0; i < 3; i++)
+            {
+                motor.Step(Frame);
+            }
+
+            var enemy = SpawnEnemy(new Vector3(0f, 2.05f, 1.2f));
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            RunFrames(driver, motor, kit, 1f / 60f, 150, enemy);
+
+            TestContext.WriteLine("ember=" + motor.transform.position + " enemy=" + enemy.Position);
+            Assert.That(motor.transform.position.y, Is.GreaterThan(1.9f), "엠버는 위에 남는다");
+            Assert.That(enemy.Position.y, Is.LessThan(0.2f), "적은 아래로 떨어진다");
+            Assert.That(enemy.Position.z, Is.GreaterThan(10.4f));
+            Assert.That(enemy.Unit.IsHeld, Is.False);
+            Assert.That(enemy.Motor.IsLaunched, Is.False);
         }
 
         private Unit CreateEnemy(Vector3 position, out GameObject enemy, out UnitMotorDriver enemyMotor, float radius = 0.4f)
@@ -1130,7 +1286,7 @@ namespace Game.Runtime.Tests
         private EmberKitDriver CreateGroundedEmber(out UnitMotorDriver motor, out EmberKit kit,
             float chargeSpeed = 10f, float chargeDuration = 0.5f, int blockedDamage = 0, float hitRadius = 1f,
             float pushDistance = 2f, float pushDuration = 0.2f, int chargeDamage = 0,
-            float crateHitPause = CrateHitPause)
+            float crateHitPause = CrateHitPause, float pushHeight = 0f)
         {
             CreateBox("Floor", new Vector3(0f, -0.5f, 0f), new Vector3(40f, 1f, 40f));
             var driver = CreateDriver(out motor);
@@ -1141,7 +1297,7 @@ namespace Game.Runtime.Tests
             motor.transform.position = new Vector3(0f, 0.05f, 0f);
             motor.Initialize(MotorSettings.Default);
             kit = CreateKit(chargeSpeed, chargeDuration, blockedDamage, hitRadius, pushDistance, pushDuration, chargeDamage,
-                crateHitPause);
+                crateHitPause, pushHeight);
             driver.Bind(kit, motor);
             Physics.SyncTransforms();
             for (var i = 0; i < 3; i++)
@@ -1170,7 +1326,7 @@ namespace Game.Runtime.Tests
 
         private EmberKit CreateKit(float chargeSpeed = 10f, float chargeDuration = 0.5f, int blockedDamage = 0,
             float hitRadius = 1f, float pushDistance = 2f, float pushDuration = 0.2f, int chargeDamage = 0,
-            float crateHitPause = CrateHitPause)
+            float crateHitPause = CrateHitPause, float pushHeight = 0f)
         {
             var unit = registry.Create(FeedbackTestObjects.UnitDefinition(), Team.Player, System.Numerics.Vector3.Zero);
             var definition = new EmberKitDefinition(100, 0f,
@@ -1178,7 +1334,7 @@ namespace Game.Runtime.Tests
                 chargeDamage,
                 new AbilityDefinition(30f, 5f), 1.5f, 1.5f, false,
                 new AbilityDefinition(10f, 4f), 1.3f, 1.3f, 6f, 45f, 30f, blockedDamage, 2f,
-                chargeCrateHitPause: crateHitPause);
+                chargeCrateHitPause: crateHitPause, pushHeight: pushHeight);
             return new EmberKit(registry, unit, new AttackDefinition(10, 0.1f, 60f, 30, 2f), definition,
                 () => new List<Hero>());
         }

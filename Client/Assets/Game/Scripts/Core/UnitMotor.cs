@@ -17,9 +17,11 @@ namespace Game.Core
         /// 앉은 채로 있는다. 땅과 공중 모두 같고, 점프도 앉은 채로 할 수 있다.
         /// 앉아 있는 동안은 최고 속도에 settings.CrouchSpeedMultiplier를 speedMultiplier와 함께 곱한다.
         /// dt가 0 이하이거나 NaN이면 상태를 그대로 돌려준다.
+        /// gravityOverride(#159, 띄워진 동안): 유한한 0 이상의 값이면 공중에서 떨어질 때 settings.Gravity 대신 이 중력을 쓴다.
+        /// 점프 순간의 반 스텝 중력과 낙하 속도 상한은 그대로다. null·음수·NaN·무한대면 settings.Gravity.
         /// </summary>
         public static MotorState Step(MotorState state, MoveIntent intent, MotorSettings settings,
-            GroundInfo ground, float dt, float speedMultiplier = 1f)
+            GroundInfo ground, float dt, float speedMultiplier = 1f, float? gravityOverride = null)
         {
             if (settings == null)
             {
@@ -72,7 +74,11 @@ namespace Game.Core
             }
             else
             {
-                vy = MathF.Max(state.Velocity.Y - settings.Gravity * dt, -settings.MaxFallSpeed);
+                var gravity = gravityOverride.HasValue && gravityOverride.Value >= 0f
+                    && !float.IsInfinity(gravityOverride.Value)
+                    ? gravityOverride.Value
+                    : settings.Gravity;
+                vy = MathF.Max(state.Velocity.Y - gravity * dt, -settings.MaxFallSpeed);
                 resultGrounded = false;
             }
 

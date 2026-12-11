@@ -59,8 +59,15 @@ namespace Game.Core
         /// </summary>
         public float ChargeCrateHitPause { get; }
 
-        /// <summary>밀어내는 시간, 초. 이 시간 동안 나눠 민다. 0이면 한 번에 민다. 0 이상.</summary>
+        /// <summary>밀어내는 시간, 초. 이 시간 동안 나눠 민다. 0이면 한 번에 민다(뜨지 않는다). 0 이상.</summary>
         public float PushDuration { get; }
+
+        /// <summary>
+        /// 밀어낼 때 뜨는 높이(포물선의 정점), m. 0 이상. 0이면(또는 PushDuration이 0이면) 뜨지 않고 수평으로만 밀린다.
+        /// 평지에서 PushDuration 동안 PushDistance를 가며 이 높이까지 떴다가 내려온다(LaunchArc). 임시 값이다(#159).
+        /// 규칙 계층의 기본은 0이고, 엠버의 값(0.5)은 EmberKitAsset에 있다.
+        /// </summary>
+        public float PushHeight { get; }
 
         /// <summary>돌진에 맞은 적에게 주는 피해(스킬 피해). 0이면 주지 않는다. 0 이상.</summary>
         public int ChargeDamage { get; }
@@ -103,7 +110,7 @@ namespace Game.Core
             AbilityDefinition hornCall, float hornCallMoveSpeedMultiplier, float hornCallReloadSpeedMultiplier,
             float hornCallRadius, float chargeWallStopAngle = 45f, float pushMaxAngle = 30f,
             int pushBlockedDamage = 10, float pushBlockedStunDuration = 2f, float carrySideFactor = 0.8f,
-            float carrySmoothTime = 0.1f, float chargeCrateHitPause = 0.03f)
+            float carrySmoothTime = 0.1f, float chargeCrateHitPause = 0.03f, float pushHeight = 0f)
         {
             if (ultimateMax < 1)
             {
@@ -155,6 +162,7 @@ namespace Game.Core
             CarrySideFactor = CheckNonNegative(carrySideFactor, nameof(carrySideFactor));
             CarrySmoothTime = CheckNonNegative(carrySmoothTime, nameof(carrySmoothTime));
             ChargeCrateHitPause = CheckNonNegative(chargeCrateHitPause, nameof(chargeCrateHitPause));
+            PushHeight = CheckNonNegative(pushHeight, nameof(pushHeight));
         }
 
         private static float CheckPositive(float value, string name)

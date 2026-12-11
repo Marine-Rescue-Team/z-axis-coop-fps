@@ -90,7 +90,10 @@ namespace Game.Core.Tests
         public const float ChargeSpeed = 20f;
         public const float ChargeHitRadius = 1.5f;
         public const float PushDistance = 2.5f;
-        public const float PushDuration = 0.15f;
+        public const float PushDuration = 0.25f;
+
+        /// <summary>임시 값(#159): 끝날 때 밀어내며 뜨는 높이. EmberKit.asset의 값이고, TestDefinitions.EmberKit에는 넣지 않는다(규칙 계층은 쓰지 않는다).</summary>
+        public const float PushHeight = 0.5f;
 
         /// <summary>임시 값(#127): 미는 방향의 최대 각도, 막혔을 때의 추가 피해. 기절 2초는 기획서 값.</summary>
         public const float PushMaxAngle = 30f;
