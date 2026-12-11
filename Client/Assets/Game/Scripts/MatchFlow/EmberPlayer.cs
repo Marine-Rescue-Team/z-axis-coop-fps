@@ -23,6 +23,10 @@ namespace Game.MatchFlow
     /// 판이 끝나면(Match.IsEnded) 이동 입력, 무기, 스킬 입력, EmberKitDriver를 끈다(스킬 시간도 멈춘다). 시점(PlayerLook)은 그대로 둔다.
     /// 새 판이 만들어지면 다시 켠다.
     /// </para>
+    /// <para>
+    /// 에디터에서는 플레이 중 kit·rifle 에셋의 값을 바꾸면 진행 중인 판에 바로 반영한다(#158, ApplyAssetChanges).
+    /// 에셋의 Changed(에디터 전용)를 들을 때만 하고, 매 프레임 살피지 않는다. 빌드에는 이 연결이 없다.
+    /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(UnitLink), typeof(UnitMotorDriver), typeof(PlayerWeapon))]
@@ -48,6 +52,10 @@ namespace Game.MatchFlow
         private EmberKitDriver kitDriver;
         private PlayerMoveInput moveInput;
         private PlayerSkillInput skillInput;
+
+        // 에셋 값이 범위를 벗어났다고 이미 경고했는지. 값이 다시 범위 안이 되면 지운다(ApplyAssetChanges).
+        private bool kitAssetOutOfRange;
+        private bool rifleAssetOutOfRange;
 
         /// <summary>지금 판의 엠버 스킬. 판에 붙기 전에는 null. HUD가 게이지와 스킬 상태를 읽는다.</summary>
         public EmberKit Kit { get; private set; }
@@ -115,6 +123,9 @@ namespace Game.MatchFlow
                 attachedRunner.MatchCreated -= OnMatchCreated;
             }
 
+#if UNITY_EDITOR
+            StopListeningToAssets();
+#endif
             DetachMatch();
         }
 
@@ -168,6 +179,9 @@ namespace Game.MatchFlow
             match.StateChanged += OnMatchStateChanged;
 
             var newKit = CreateKit(match, player);
+#if UNITY_EDITOR
+            ListenToAssets();
+#endif
             if (newKit != null)
             {
                 weapon.SetAttack(newKit.Hero.Attack);
@@ -212,6 +226,107 @@ namespace Game.MatchFlow
             heroes.Add(newKit.Hero);
             return newKit;
         }
+
+        /// <summary>
+        /// kit·rifle 에셋의 지금 값을 진행 중인 판의 Kit에 바꿔 끼운다(EmberKit.SetDefinition, Attack.SetDefinition). Kit을 새로 만들지 않으므로
+        /// 체력, 게이지, 재사용 대기, 켜져 있는 효과, 끌고 가는 적은 그대로다. 언제부터 새 값인지는 두 SetDefinition의 설명.
+        /// 값이 범위를 벗어난 에셋은(인스펙터에 치는 도중의 값 등) 건너뛰어 직전에 반영한 값이 남는다. 경고는 벗어난 동안 한 번만 남긴다.
+        /// Kit이 없으면(판에 붙기 전, 에셋 없이 시작한 판) 아무 일도 하지 않는다. 에디터에서는 에셋의 Changed가 부른다.
+        /// </summary>
+        internal void ApplyAssetChanges()
+        {
+            if (Kit == null)
+            {
+                return;
+            }
+
+            if (kit != null)
+            {
+                try
+                {
+                    Kit.SetDefinition(kit.ToDefinition());
+                    kitAssetOutOfRange = false;
+                }
+                catch (ArgumentException exception)
+                {
+                    WarnOutOfRange(ref kitAssetOutOfRange, kit, exception);
+                }
+            }
+
+            if (rifle != null)
+            {
+                try
+                {
+                    Kit.Hero.Attack.SetDefinition(rifle.ToDefinition());
+                    rifleAssetOutOfRange = false;
+                }
+                catch (ArgumentException exception)
+                {
+                    WarnOutOfRange(ref rifleAssetOutOfRange, rifle, exception);
+                }
+            }
+        }
+
+        private void WarnOutOfRange(ref bool warned, UnityEngine.Object asset, ArgumentException exception)
+        {
+            if (warned)
+            {
+                return;
+            }
+
+            warned = true;
+            Debug.LogWarning("EmberPlayer: " + asset.name + " 값이 범위를 벗어나 직전 값을 유지한다. " + exception.Message, this);
+        }
+
+#if UNITY_EDITOR
+        // 지금 듣고 있는 에셋. 판을 새로 만들 때마다 인스펙터에 지정된 에셋으로 다시 맞춘다.
+        private EmberKitAsset listenedKit;
+        private AttackDefinitionAsset listenedRifle;
+
+        private void ListenToAssets()
+        {
+            StopListeningToAssets();
+            listenedKit = kit;
+            listenedRifle = rifle;
+            if (listenedKit != null)
+            {
+                listenedKit.Changed += OnAssetChanged;
+            }
+
+            if (listenedRifle != null)
+            {
+                listenedRifle.Changed += OnAssetChanged;
+            }
+        }
+
+        private void StopListeningToAssets()
+        {
+            if (listenedKit != null)
+            {
+                listenedKit.Changed -= OnAssetChanged;
+            }
+
+            if (listenedRifle != null)
+            {
+                listenedRifle.Changed -= OnAssetChanged;
+            }
+
+            listenedKit = null;
+            listenedRifle = null;
+        }
+
+        private void OnAssetChanged()
+        {
+            // OnDestroy가 불리지 않고 없어진 경우(에디트 모드)에도 에셋에 연결이 남지 않게 한다.
+            if (this == null)
+            {
+                StopListeningToAssets();
+                return;
+            }
+
+            ApplyAssetChanges();
+        }
+#endif
 
         private void OnMatchStateChanged(Match changed, MatchState state)
         {

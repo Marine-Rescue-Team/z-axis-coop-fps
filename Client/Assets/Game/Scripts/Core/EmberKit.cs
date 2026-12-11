@@ -35,7 +35,8 @@ namespace Game.Core
     public sealed class EmberKit : ICharge
     {
         public Hero Hero { get; }
-        public EmberKitDefinition Definition { get; }
+        /// <summary>지금 수치. SetDefinition으로 바꿔 끼울 수 있다(#158).</summary>
+        public EmberKitDefinition Definition { get; private set; }
 
         /// <summary>
         /// 지금 방울 호령 효과를 받고 있는 대상. 켜질 때 정하고, 꺼질 때 남은 대상을 되돌린 뒤 비운다.
@@ -117,8 +118,15 @@ namespace Game.Core
         // hornCallTargets와 같은 순서로, 각 대상에게 건 효과.
         private readonly List<UnitEffect> hornCallEffects = new List<UnitEffect>();
         private readonly Ability charge;
+        private readonly Ability hornCall;
         private readonly Ability frenzy;
         private UnitEffect frenzyEffect;
+
+        // 켤 때 곱한 배율. 끌 때 같은 값으로 나눈다. 켜져 있는 동안 Definition이 바뀌어도(SetDefinition) 정확히 되돌리기 위해서다.
+        private float frenzyDamageApplied = 1f;
+        private float frenzyFireRateApplied = 1f;
+        private float hornCallMoveSpeedApplied = 1f;
+        private float hornCallReloadSpeedApplied = 1f;
         // 이번 돌진에서 닿은 대상(끌려가는 중이든, 막혔든, 쓰러졌든). 한 번의 돌진에 대상마다 한 번만 닿는다.
         private readonly HashSet<Unit> chargePushed = new HashSet<Unit>();
 
@@ -142,7 +150,9 @@ namespace Game.Core
         private float chargePauseRemaining;
 
         // 마지막 Tick의 돌진 이동 거리(상자에 닿아 줄이기 전), m. 그리고 그 Tick에 부순 상자 중 가장 가까운 거리.
+        // chargeTickSpeed는 그 거리를 셈한 속도다(Tick과 살핌 사이에 Definition이 바뀌어도 같은 속도로 셈한다).
         private float chargeTickLength;
+        private float chargeTickSpeed = 1f;
         private float chargeTickHitDistance;
 
         /// <param name="heroes">방울 호령 대상 후보(판의 플레이어 캐릭터들). 쓸 때마다 부른다. 엠버는 없어도 늘 후보다.</param>
@@ -156,7 +166,7 @@ namespace Game.Core
             this.registry = registry;
             charge = new Ability(definition.Charge);
             Breaker = new ChargeBreaker(() => IsCharging || chargeMoved, PauseChargeAt);
-            var hornCall = new Ability(definition.HornCall);
+            hornCall = new Ability(definition.HornCall);
             frenzy = new Ability(definition.Frenzy);
             var abilities = new AbilitySet(unit, gauge, charge, hornCall, frenzy, definition.SharedGap);
             Hero = new Hero(unit, new Attack(unit, weapon), gauge, abilities);
@@ -173,6 +183,24 @@ namespace Game.Core
             hornCall.Ended += _ => EndHornCall();
             frenzy.Started += _ => StartFrenzy();
             frenzy.Ended += _ => frenzyEffect?.End();
+        }
+
+        /// <summary>
+        /// 수치를 바꿔 끼운다(플레이 중 수치 조정, #158). 진행 상태(유닛, 게이지 값, 재사용 대기, 켜져 있는 효과, 끌고 가는 적)는
+        /// 그대로 둔다. 언제부터 새 값인가:
+        /// 재사용 대기·지속 시간·공용 간격·게이지 최대치는 Ability.SetDefinition, AbilitySet.SetSharedGap, UltimateGauge.SetMax의 규칙.
+        /// 켜져 있는 폭주·호령의 배율과 폭주의 게이지 막음은 켤 때의 값으로 끝까지 가고 다음에 쓸 때부터 새 값.
+        /// 그 밖의 값(돌진 속도, 판정 반경, 피해, 상자 멈춤, 밀어내기, 끌고 가기 등)은 읽을 때마다 Definition에서 읽으므로
+        /// 다음 Tick부터 새 값이다(진행 중인 돌진에도 남은 부분에 반영된다).
+        /// </summary>
+        public void SetDefinition(EmberKitDefinition definition)
+        {
+            Definition = definition ?? throw new ArgumentNullException(nameof(definition));
+            charge.SetDefinition(definition.Charge);
+            hornCall.SetDefinition(definition.HornCall);
+            frenzy.SetDefinition(definition.Frenzy);
+            Hero.Abilities.SetSharedGap(definition.SharedGap);
+            Hero.Gauge.SetMax(definition.UltimateMax);
         }
 
         /// <summary>
@@ -236,7 +264,8 @@ namespace Game.Core
                         var moveTime = Math.Min(deltaTime, charge.ActiveRemaining);
                         var paused = Math.Min(chargePauseRemaining, moveTime);
                         chargePauseRemaining -= paused;
-                        chargeTickLength = Definition.ChargeSpeed * (moveTime - paused);
+                        chargeTickSpeed = Definition.ChargeSpeed;
+                        chargeTickLength = chargeTickSpeed * (moveTime - paused);
                         chargeTickHitDistance = float.PositiveInfinity;
                         ChargeStep = ChargeDirection * chargeTickLength;
                         chargeMoved = true;
@@ -456,12 +485,12 @@ namespace Game.Core
             }
 
             chargeTickHitDistance = Math.Min(chargeTickHitDistance, distance);
-            var afterHit = Math.Max(0f, chargeTickLength - chargeTickHitDistance) / Definition.ChargeSpeed;
+            var afterHit = Math.Max(0f, chargeTickLength - chargeTickHitDistance) / chargeTickSpeed;
             var paused = Math.Min(pause, afterHit);
             chargePauseRemaining = pause - paused;
             if (chargeTickHitDistance < chargeTickLength)
             {
-                ChargeStep = ChargeDirection * (chargeTickHitDistance + (afterHit - paused) * Definition.ChargeSpeed);
+                ChargeStep = ChargeDirection * (chargeTickHitDistance + (afterHit - paused) * chargeTickSpeed);
             }
         }
 
@@ -619,8 +648,10 @@ namespace Game.Core
         private void StartFrenzy()
         {
             var attack = Hero.Attack;
-            attack.DamageMultiplier *= Definition.FrenzyDamageMultiplier;
-            attack.FireRateMultiplier *= Definition.FrenzyFireRateMultiplier;
+            frenzyDamageApplied = Definition.FrenzyDamageMultiplier;
+            frenzyFireRateApplied = Definition.FrenzyFireRateMultiplier;
+            attack.DamageMultiplier *= frenzyDamageApplied;
+            attack.FireRateMultiplier *= frenzyFireRateApplied;
 
             // 탄이 0이거나 재장전 중에 켜져도 재장전을 끊거나 채우지 않는다. 탄이 0이면 바로 쏠 수 있고,
             // 재장전 중이면 재장전이 끝난 뒤부터 쏜다.
@@ -640,8 +671,8 @@ namespace Game.Core
         {
             frenzyEffect = null;
             var attack = Hero.Attack;
-            attack.DamageMultiplier /= Definition.FrenzyDamageMultiplier;
-            attack.FireRateMultiplier /= Definition.FrenzyFireRateMultiplier;
+            attack.DamageMultiplier /= frenzyDamageApplied;
+            attack.FireRateMultiplier /= frenzyFireRateApplied;
             attack.AmmoFreeCount--;
             if (frenzyBlockedGauge)
             {
@@ -662,10 +693,12 @@ namespace Game.Core
                 AddHornCallTarget(hero);
             }
 
+            hornCallMoveSpeedApplied = Definition.HornCallMoveSpeedMultiplier;
+            hornCallReloadSpeedApplied = Definition.HornCallReloadSpeedMultiplier;
             foreach (var target in hornCallTargets)
             {
-                target.MoveSpeedMultiplier *= Definition.HornCallMoveSpeedMultiplier;
-                target.Attack.ReloadSpeedMultiplier *= Definition.HornCallReloadSpeedMultiplier;
+                target.MoveSpeedMultiplier *= hornCallMoveSpeedApplied;
+                target.Attack.ReloadSpeedMultiplier *= hornCallReloadSpeedApplied;
                 hornCallEffects.Add(target.Unit.AddEffect(() => EndHornCallOn(target)));
             }
         }
@@ -686,8 +719,8 @@ namespace Game.Core
             var index = hornCallTargets.IndexOf(target);
             hornCallTargets.RemoveAt(index);
             hornCallEffects.RemoveAt(index);
-            target.MoveSpeedMultiplier /= Definition.HornCallMoveSpeedMultiplier;
-            target.Attack.ReloadSpeedMultiplier /= Definition.HornCallReloadSpeedMultiplier;
+            target.MoveSpeedMultiplier /= hornCallMoveSpeedApplied;
+            target.Attack.ReloadSpeedMultiplier /= hornCallReloadSpeedApplied;
         }
 
         private void AddHornCallTarget(Hero hero)

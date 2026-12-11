@@ -10,7 +10,7 @@ namespace Game.Core
     /// </summary>
     public sealed class Ability
     {
-        public AbilityDefinition Definition { get; }
+        public AbilityDefinition Definition { get; private set; }
 
         /// <summary>효과가 켜져 있는지. Started와 Ended 사이.</summary>
         public bool IsActive { get; private set; }
@@ -40,6 +40,17 @@ namespace Game.Core
         public Ability(AbilityDefinition definition)
         {
             Definition = definition ?? throw new ArgumentNullException(nameof(definition));
+        }
+
+        /// <summary>
+        /// 수치를 바꿔 끼운다(플레이 중 수치 조정, #158). 진행 상태는 그대로 둔다: 켜져 있는 효과의 남은 지속은 바뀌지 않고
+        /// 새 지속 시간은 다음에 쓸 때부터다. 재사용 대기는 켜져 있으면 새 값 전체가 되고(끝나는 순간부터 셀 값),
+        /// 세는 중이면 남은 시간을 새 값보다 길지 않게만 줄인다(늘리지 않는다).
+        /// </summary>
+        public void SetDefinition(AbilityDefinition definition)
+        {
+            Definition = definition ?? throw new ArgumentNullException(nameof(definition));
+            CooldownRemaining = IsActive ? definition.Cooldown : Math.Min(CooldownRemaining, definition.Cooldown);
         }
 
         /// <summary>효과를 켠다. 조건 검사는 AbilitySet이 이미 했다. 지속 시간이 0이면 바로 끈다(그 순간부터 재사용 대기를 센다).</summary>

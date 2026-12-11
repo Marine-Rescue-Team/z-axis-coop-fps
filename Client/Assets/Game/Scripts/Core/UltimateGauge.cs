@@ -20,7 +20,7 @@ namespace Game.Core
         public Unit Owner { get; }
 
         /// <summary>최대치. 1 이상.</summary>
-        public int Max { get; }
+        public int Max { get; private set; }
 
         /// <summary>지금 값. 0과 Max 사이.</summary>
         public int Current { get; private set; }
@@ -61,6 +61,32 @@ namespace Game.Core
             Max = max;
             AutoChargePerSecond = autoChargePerSecond;
             registry.UnitDamaged += (_, damage) => Charge(damage);
+        }
+
+        /// <summary>
+        /// 최대치를 바꾼다(플레이 중 수치 조정, #158). 1 이상. 지금 값은 그대로 두되 새 최대치를 넘으면 최대치로 맞춘다.
+        /// 값이 달라졌으면 Changed를 올린다.
+        /// </summary>
+        public void SetMax(int max)
+        {
+            if (max < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(max));
+            }
+
+            if (max == Max)
+            {
+                return;
+            }
+
+            Max = max;
+            if (Current >= max)
+            {
+                Current = max;
+                autoChargeRemainder = 0d;
+            }
+
+            Changed?.Invoke(this);
         }
 
         /// <summary>

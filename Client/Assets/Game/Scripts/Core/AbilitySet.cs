@@ -17,7 +17,7 @@ namespace Game.Core
         public UltimateGauge Gauge { get; }
 
         /// <summary>공용 간격, 초. 0이면 없다.</summary>
-        public float SharedGap { get; }
+        public float SharedGap { get; private set; }
 
         /// <summary>공용 간격 남은 시간, 초.</summary>
         public float SharedGapRemaining { get; private set; }
@@ -46,6 +46,20 @@ namespace Game.Core
             this.skill2 = skill2;
             this.ultimate = ultimate;
             SharedGap = sharedGap;
+        }
+
+        /// <summary>
+        /// 공용 간격을 바꾼다(플레이 중 수치 조정, #158). 유한한 0 이상. 세고 있던 남은 시간은 새 값보다 길지 않게만 줄인다.
+        /// </summary>
+        public void SetSharedGap(float sharedGap)
+        {
+            if (!(sharedGap >= 0f) || float.IsInfinity(sharedGap))
+            {
+                throw new ArgumentOutOfRangeException(nameof(sharedGap));
+            }
+
+            SharedGap = sharedGap;
+            SharedGapRemaining = Math.Min(SharedGapRemaining, sharedGap);
         }
 
         /// <summary>그 자리의 스킬. 비어 있으면 null.</summary>

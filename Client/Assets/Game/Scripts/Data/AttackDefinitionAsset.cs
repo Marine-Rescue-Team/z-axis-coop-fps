@@ -71,5 +71,18 @@ namespace Game.Data
             return new AttackDefinition(damage, fireInterval, range, magazineSize, reloadTime, spread,
                 headshotMultiplier, falloff);
         }
+
+#if UNITY_EDITOR
+        /// <summary>
+        /// 에디터에서 이 에셋의 값이 바뀌었다(인스펙터 편집, 되돌리기 등 OnValidate가 불릴 때). 에디터 전용이다(#158).
+        /// 플레이 중 수치 조정을 진행 중인 판에 바로 반영하려는 쪽이 듣는다. 값이 범위 안인지는 듣는 쪽이 ToDefinition으로 확인한다.
+        /// </summary>
+        public event System.Action Changed;
+
+        private void OnValidate()
+        {
+            Changed?.Invoke();
+        }
+#endif
     }
 }
