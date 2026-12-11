@@ -30,7 +30,7 @@
   - `Visual`은 감출 때 끄는 오브젝트. 콜라이더는 넣지 않는다(사격을 막는다).
 - 값(인스펙터): `UnitHealthBar`의 `Health Per Tick`(눈금 간격), `Lag Hold Time`·`Lag Shrink Speed`(지연 막대), `Show When Full`(끄면 깎인 뒤부터 보임). `FeedbackBillboard`의 `Scale With Distance`·`Full Size Distance`·`Max Scale`(멀리서 키우기). 세 프리팹(체력바, 기절, 붙잡힘)의 `FeedbackBillboard` 값은 같게 둔다(다르면 멀리서 서로 어긋난다).
 
-- 가까이에서(인스펙터, 프리팹 맨 위의 `FeedbackKeepInView`): `Keep In View`를 켜면 표시가 화면 위로 나갈 때 화면 높이의 `Max Viewport Y`(기본 0.92)까지 내린다(`Max Drop` 1m까지만, 유닛 머리 근처가 화면에 없으면 따라오지 않는다). `Limit Near Size`를 켜면 `Near Full Size Distance`(기본 4m)보다 가까울 때 화면에서 더 커지지 않는다. 새 표시 프리팹에도 같은 값으로 붙인다.
+- 가까이에서(인스펙터, 프리팹 맨 위의 `FeedbackKeepInView`): 표시는 머리 위 고정 자리에 둔다. 그래서 세 프리팹(체력바, 기절, 붙잡힘) 모두 `Keep In View`를 꺼 두었다. `Keep In View`를 켜면 표시가 화면 위로 나갈 때 화면 높이의 `Max Viewport Y`(기본 0.92)까지 내린다(`Max Drop` 1m까지만, 유닛 머리 근처가 화면에 없으면 따라오지 않는다). `Limit Near Size`를 켜면 `Near Full Size Distance`(기본 4m)보다 가까울 때 화면에서 더 커지지 않는다. 새 표시 프리팹에도 같은 값으로 붙인다.
 
 ## 상태 표시 늘리기
 

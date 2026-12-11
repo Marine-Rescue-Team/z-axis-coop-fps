@@ -158,7 +158,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.FeedbackKeepInView
   limitNearSize: 1
   nearFullSizeDistance: 4
-  keepInView: 1
+  keepInView: 0
   maxViewportY: 0.92
   contentHeight: 0.6
   maxDrop: 1
