@@ -32,7 +32,8 @@ namespace Game.Dev.CharacterTest
     /// 상자는 Prefabs/Crates/의 나무상자(WoodenCrate)와 선물 상자(GiftCrate) 프리팹이다(#97). 부서지면 5초 뒤 제자리에 다시 생기고(DestructibleLink),
     /// 새 판마다 MatchRunner가 되살린다. 여기서는 목록에 체력과 재생성까지 남은 시간을 보이기만 한다.
     /// </para>
-    /// 시험용 키: K 플레이어 쓰러뜨림, B 거점 체력 0, Enter 재시작, G 궁극기 게이지 가득(일반 공격 피해를 넣은 것으로 친다). 시험용 표시를 OnGUI로 그린다. 조준점은 플레이어 프리팹의 PlayerCrosshair가 그린다(#134).
+    /// 시험용 키: K 플레이어 쓰러뜨림, B 거점 체력 0, Enter 재시작, G 궁극기 게이지 가득(일반 공격 피해를 넣은 것으로 친다),
+    /// T 스킬 쿨타임 초기화 모드 켜고 끄기(#154. 켜진 동안 스킬 1·2의 재사용 대기를 매 프레임 0으로 만든다. 궁극기와 게이지는 그대로). 시험용 표시를 OnGUI로 그린다. 조준점은 플레이어 프리팹의 PlayerCrosshair가 그린다(#134).
     /// </summary>
     public sealed class CharacterTestBootstrap : MonoBehaviour
     {
@@ -81,6 +82,9 @@ namespace Game.Dev.CharacterTest
         // 자동 부활까지 남은 시간을 보이려고 플레이어가 마지막으로 쓰러진 시각을 기록한다(판이 끝나면 판의 타이머는 멈춘다).
         private float playerDownedTime;
         private Unit subscribedPlayer;
+
+        // 스킬 쿨타임 초기화 모드(T 키). 기본은 꺼짐. 판을 다시 시작해도 그대로 둔다.
+        private bool skillCooldownReset;
 
         private void Awake()
         {
@@ -160,6 +164,19 @@ namespace Game.Dev.CharacterTest
                 // 일반 공격 피해를 입힌 것으로 치고 게이지에 넣는다. 폭주 중에는 막혀서 차지 않는다.
                 var gauge = kit.Hero.Gauge;
                 gauge.Charge(new DamageInfo(gauge.Max, DamageKind.NormalAttack, kit.Hero.Unit));
+            }
+
+            if (keyboard.tKey.wasPressedThisFrame)
+            {
+                skillCooldownReset = !skillCooldownReset;
+            }
+
+            if (skillCooldownReset && kit != null)
+            {
+                // 매 프레임 그 판의 Kit에서 읽으므로 재시작한 새 판에도 적용된다. 켜져 있는 효과는 끊지 않는다(Ability.ResetCooldown).
+                var abilities = kit.Hero.Abilities;
+                abilities.Get(AbilitySlot.Skill1).ResetCooldown();
+                abilities.Get(AbilitySlot.Skill2).ResetCooldown();
             }
 
             if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
@@ -333,7 +350,8 @@ namespace Game.Dev.CharacterTest
             GUILayout.BeginArea(new Rect(10f, 10f, 680f, 1000f), GUI.skin.box);
             GUILayout.Label("Character test scene   WASD: move   Space: jump   LCtrl: crouch   Mouse: look   LMB: fire   R: reload");
             GUILayout.Label("LShift: horn charge   E: horn call   Q: frenzy (full gauge)");
-            GUILayout.Label("Dev: K down player   B base HP to 0   G fill gauge   Enter restart   Esc unlock cursor"
+            GUILayout.Label("Dev: K down player   B base HP to 0   G fill gauge   T skill cooldown reset ["
+                            + (skillCooldownReset ? "ON" : "off") + "]   Enter restart   Esc unlock cursor"
                             + (look != null && !look.IsCursorLocked ? "   [CURSOR UNLOCKED]" : string.Empty));
             GUILayout.Space(4f);
 

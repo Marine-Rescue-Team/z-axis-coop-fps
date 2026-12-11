@@ -99,6 +99,19 @@ namespace Game.Core
             }
         }
 
+        /// <summary>
+        /// 재사용 대기를 바로 끝낸다(남은 시간 0). 시험용이다(캐릭터 시험 씬의 쿨타임 초기화 모드, #154).
+        /// 효과가 켜져 있는 동안에는 아무 일도 하지 않는다(효과를 끊지 않고, 끝나는 순간 다시 전체를 센다).
+        /// 공용 간격과 궁극기 게이지는 건드리지 않는다.
+        /// </summary>
+        public void ResetCooldown()
+        {
+            if (!IsActive)
+            {
+                CooldownRemaining = 0f;
+            }
+        }
+
         // 상태를 모두 바꾼 뒤 Ended를 올린다. 듣는 쪽은 끝난 상태(재사용 대기 전체)를 본다.
         private void End()
         {
