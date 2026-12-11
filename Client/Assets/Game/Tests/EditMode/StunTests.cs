@@ -183,5 +183,46 @@ namespace Game.Core.Tests
             brain.Tick(0.5f, new Vector3(0f, 0f, 12f));
             Assert.AreEqual(1, thrown);
         }
+
+        // #132의 "가려져 다가가기" 유예도 기절·붙잡힘 동안에는 흐르지 않는다.
+        [Test]
+        public void RangedHarasser_StunnedOrHeld_HiddenTargetTimeDoesNotFlow()
+        {
+            var owner = Enemy();
+            var attack = new Attack(owner, new AttackDefinition(10, 2.5f, 16f, magazineSize: 0, reloadTime: 0f));
+            var brain = new RangedHarasserBrain(owner, attack,
+                new RangedHarasserSettings(12f, 2f, 1f, 0.5f, 2f, 1.5f, 0.2f));
+            var thrown = 0;
+            brain.Thrown += (_, _, _) => thrown++;
+            var near = new Vector3(0f, 0f, 12f);
+
+            // 기절한 2초 동안 가려져 있었어도 가려진 시간(HiddenApproachDelay 0.3초)은 쌓이지 않는다.
+            owner.Stun(StunDuration);
+            for (var i = 0; i < 4; i++)
+            {
+                var (direction, state) = brain.Tick(0.5f, near, false);
+                Assert.AreEqual(Vector3.Zero, direction);
+                Assert.AreEqual(RangedHarasserState.Idle, state);
+                registry.Tick(0.5f);
+            }
+
+            Assert.IsFalse(owner.IsStunned);
+            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.1f, near, false).State);
+
+            // 붙잡힌 동안도 같다.
+            var hold = owner.Hold();
+            for (var i = 0; i < 4; i++)
+            {
+                var (direction, state) = brain.Tick(0.5f, near, false);
+                Assert.AreEqual(Vector3.Zero, direction);
+                Assert.AreEqual(RangedHarasserState.Idle, state);
+            }
+
+            hold.End();
+            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.1f, near, false).State);
+            // 풀린 뒤 실제로 흐른 가려진 시간이 0.3초를 넘으면 다가간다.
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.2f, near, false).State);
+            Assert.AreEqual(0, thrown);
+        }
     }
 }
