@@ -10,6 +10,7 @@
         "Game.Enemies",
         "Game.Waves",
         "Game.MatchScene",
+        "Game.Hud",
         "Unity.AI.Navigation",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
