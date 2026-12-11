@@ -138,6 +138,20 @@ namespace Game.Runtime.Feedback
             }
         }
 
+        /// <summary>인스턴스(자식 포함, 꺼진 것 포함)의 모든 IFeedbackUnit에 유닛을 넘긴다.</summary>
+        public static void SetUnit(GameObject instance, Game.Core.Unit unit)
+        {
+            if (instance == null)
+            {
+                return;
+            }
+
+            foreach (var target in instance.GetComponentsInChildren<IFeedbackUnit>(true))
+            {
+                target.SetUnit(unit);
+            }
+        }
+
         private static void DestroyObject(GameObject instance)
         {
             if (instance == null)

@@ -190,6 +190,20 @@ namespace Game.EnemyWave.Editor
             feedback.ApplyModifiedPropertiesWithoutUndo();
         }
 
+        /// <summary>
+        /// 적 프리팹에 머리 위 표시(UnitOverheadFeedback: 체력바, 기절, 붙잡힘)를 붙인다(#156). UnitLink가 있는 맨 위 오브젝트에 붙여야 한다.
+        /// 표시 프리팹은 Prefabs/Feedback의 임시 프리팹이다(Scripts/Runtime/Feedback/README_UnitOverheadFeedback.md).
+        /// </summary>
+        private static void AddOverheadFeedback(GameObject root, float bodyHeight)
+        {
+            var feedback = new SerializedObject(root.AddComponent<UnitOverheadFeedback>());
+            feedback.FindProperty("offset").vector3Value = new Vector3(0f, bodyHeight + FeedbackHeadClearance, 0f);
+            feedback.FindProperty("alivePrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Unit_HealthBar_Enemy");
+            feedback.FindProperty("stunnedPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Unit_Stunned");
+            feedback.FindProperty("heldPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Unit_Held");
+            feedback.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         private static GameObject LoadFeedbackPrefab(string name)
         {
             var path = $"{FeedbackPrefabFolder}/{name}.prefab";
@@ -256,6 +270,7 @@ namespace Game.EnemyWave.Editor
                 motor.ApplyModifiedPropertiesWithoutUndo();
                 root.AddComponent<UnitLink>();
                 AddUnitFeedback(root, height);
+                AddOverheadFeedback(root, height);
                 root.AddComponent<EnemyNavigator>();
                 root.AddComponent<EnemyBody>();
                 root.AddComponent<BlockAvoidance>();
