@@ -8,7 +8,7 @@ namespace Game.Lobby
     /// <summary>
     /// 방 만들기, 방 코드 입장, 빠른 참가를 화면에서 쓰기 쉽게 묶는다. 한 번에 요청 하나만 보낸다.
     /// 방 서버 주소를 받으면 <see cref="RoomFound"/>를 알린다. 그 주소로 방 서버에 Mirror 접속하는 일은 구독하는 쪽이 한다.
-    /// <para>로비 서버 주소: 실행 인자 <c>-lobbyUrl</c>이 있으면 그 값, 없으면 인스펙터의 값.</para>
+    /// <para>로비 서버 주소: 화면에서 정한 값(<see cref="UseServerUrl"/>), 없으면 실행 인자 <c>-lobbyUrl</c>, 없으면 인스펙터의 값.</para>
     /// </summary>
     public sealed class RoomFinder : MonoBehaviour
     {
@@ -25,6 +25,9 @@ namespace Game.Lobby
 
         private LobbyClient client;
         private CancellationTokenSource pending;
+
+        // UseServerUrl로 화면에서 주소를 정했다. 그 뒤로는 실행 인자보다 이 주소를 쓴다.
+        private bool urlChosenOnScreen;
 
         /// <summary>방 서버 주소를 받았다. 인자는 방 코드, 방 서버 Host·Port가 든 방 정보.</summary>
         public event Action<RoomInfo> RoomFound;
@@ -57,6 +60,24 @@ namespace Game.Lobby
         }
 
         /// <summary>
+        /// 화면에서 입력한 로비 서버 주소로 바꾼다. 실행 인자 <c>-lobbyUrl</c>보다 우선한다.
+        /// 보내는 중인 요청은 그만둔다. http(s) 절대 주소가 아니면 바꾸지 않고 false.
+        /// </summary>
+        public bool UseServerUrl(string url)
+        {
+            if (!LobbyServerAddress.TryNormalize(url, out var normalized))
+            {
+                return false;
+            }
+
+            Cancel();
+            lobbyServerUrl = normalized;
+            urlChosenOnScreen = true;
+            client = null;
+            return true;
+        }
+
+        /// <summary>
         /// 로비 서버 클라이언트를 만든다. 주소가 http(s) 절대 주소가 아니면 만들지 않고 이유를 돌려준다.
         /// Awake에서 실패해도 요청마다 다시 시도하므로, 요청은 실패로 끝나고 요청 중 상태에 남지 않는다.
         /// </summary>
@@ -68,7 +89,9 @@ namespace Game.Lobby
                 return true;
             }
 
-            var url = LobbyServerAddress.Resolve(Environment.GetCommandLineArgs(), lobbyServerUrl);
+            var url = urlChosenOnScreen
+                ? lobbyServerUrl
+                : LobbyServerAddress.Resolve(Environment.GetCommandLineArgs(), lobbyServerUrl);
             try
             {
                 client = new LobbyClient(url, timeoutSeconds);
