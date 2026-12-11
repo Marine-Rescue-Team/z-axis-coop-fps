@@ -103,6 +103,7 @@ GameObject:
   - component: {fileID: 1793336739515794355}
   - component: {fileID: 8881767401869785559}
   - component: {fileID: 6668166349077345447}
+  - component: {fileID: 4520475245061252209}
   - component: {fileID: 8631105224377118632}
   - component: {fileID: 4480294709448670047}
   - component: {fileID: 4588767889563908003}
@@ -203,6 +204,24 @@ MonoBehaviour:
   downedPrefab: {fileID: 9221034503109033170, guid: 68514c07adfd59b40a65dbc2fa81038a, type: 3}
   revivedPrefab: {fileID: 16179331256760087, guid: 3b6b9b6688d62ad40b30582adfd85b8c, type: 3}
   invinciblePrefab: {fileID: 9128606555129962922, guid: 8293028109ca4e449b72c1ec961a7dc6, type: 3}
+--- !u!114 &4520475245061252209
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8160684096104716791}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e6d7e5a74c8f46b4e9200c85eb10a907, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.UnitOverheadFeedback
+  anchor: {fileID: 0}
+  offset: {x: 0, y: 3.1, z: 0}
+  localPlayer: 0
+  alivePrefab: {fileID: 723768998756011015, guid: 421406fcff5d545408a4a13ab02a8cfc, type: 3}
+  stunnedPrefab: {fileID: 4231828065281995401, guid: 5466ab1d59af6c6449224fc8d7bff5d6, type: 3}
+  heldPrefab: {fileID: 4972441224462123164, guid: a29a3489ee5947747a3e17ee34d61f5c, type: 3}
 --- !u!114 &8631105224377118632
 MonoBehaviour:
   m_ObjectHideFlags: 0
