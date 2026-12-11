@@ -5,7 +5,7 @@
 
 ## 구조
 
-- 로직(코드): `UnitOverheadFeedback`(언제 띄우고 지울지), `UnitHealthBar`(체력 비율, 눈금), `DamageTrail`(지연 막대 값), `UnitStunTimer`(기절 남은 비율), `FeedbackBillboard`(화면을 향함, 거리 보정), `FeedbackSpin`.
+- 로직(코드): `UnitOverheadFeedback`(언제 띄우고 지울지), `UnitHealthBar`(체력 비율, 눈금), `DamageTrail`(지연 막대 값), `UnitStunTimer`(기절 남은 비율), `FeedbackBillboard`(화면을 향함, 거리 보정), `FeedbackKeepInView`(가까이에서 화면 안에 두기), `FeedbackSpin`.
 - 외관(에셋): `Prefabs/Feedback/FB_Unit_*.prefab`과 `Prefabs/Feedback/Materials/FB_Bar_*.mat`. 아트가 나오면 이것만 바꾼다.
 
 ## 붙이는 법
@@ -28,6 +28,8 @@
   - `Tick Template`은 눈금 하나(부모의 로컬 x 0~1에 복제된다). 비우면 눈금이 없다.
   - `Visual`은 감출 때 끄는 오브젝트. 콜라이더는 넣지 않는다(사격을 막는다).
 - 값(인스펙터): `UnitHealthBar`의 `Health Per Tick`(눈금 간격), `Lag Hold Time`·`Lag Shrink Speed`(지연 막대), `Show When Full`(끄면 깎인 뒤부터 보임). `FeedbackBillboard`의 `Scale With Distance`·`Full Size Distance`·`Max Scale`(멀리서 키우기). 세 프리팹(체력바, 기절, 붙잡힘)의 `FeedbackBillboard` 값은 같게 둔다(다르면 멀리서 서로 어긋난다).
+
+- 가까이에서(인스펙터, 프리팹 맨 위의 `FeedbackKeepInView`): `Keep In View`를 켜면 표시가 화면 위로 나갈 때 화면 높이의 `Max Viewport Y`(기본 0.92)까지 내린다(`Max Drop` 1m까지만, 유닛 머리 근처가 화면에 없으면 따라오지 않는다). `Limit Near Size`를 켜면 `Near Full Size Distance`(기본 4m)보다 가까울 때 화면에서 더 커지지 않는다. 새 표시 프리팹에도 같은 값으로 붙인다.
 
 ## 상태 표시 늘리기
 

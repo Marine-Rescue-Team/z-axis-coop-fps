@@ -300,6 +300,7 @@ namespace Game.Runtime.Tests
             }
 
             Assert.That(prefab.GetComponentInChildren<FeedbackBillboard>(true), Is.Not.Null);
+            Assert.That(prefab.GetComponent<FeedbackKeepInView>(), Is.Not.Null);
             Assert.That(prefab.GetComponentInChildren<Collider>(true), Is.Null, "사격 레이캐스트를 막으면 안 된다");
         }
 
@@ -311,6 +312,86 @@ namespace Game.Runtime.Tests
                 "Assets/Game/Prefabs/Feedback/" + name + ".prefab");
             Assert.That(prefab, Is.Not.Null, name);
             Assert.That(prefab.GetComponentInChildren<Collider>(true), Is.Null);
+            Assert.That(prefab.GetComponent<FeedbackKeepInView>(), Is.Not.Null, "체력바와 함께 움직여야 한다");
+        }
+
+        [Test]
+        public void KeepInView_NearScale_ShrinksOnlyWhenCloserThanFullSizeDistance()
+        {
+            Assert.That(FeedbackKeepInView.NearScale(10f, 4f), Is.EqualTo(1f));
+            Assert.That(FeedbackKeepInView.NearScale(4f, 4f), Is.EqualTo(1f));
+            Assert.That(FeedbackKeepInView.NearScale(1f, 4f), Is.EqualTo(0.25f));
+        }
+
+        [Test]
+        public void KeepInView_DropFor_BringsTopDownToLimit_WithinMaxDrop()
+        {
+            // 수평 시선(월드 위 = 카메라 위). 앞 2m에서 상한 기울기 0.5면 높이 1까지 보인다.
+            Assert.That(FeedbackKeepInView.DropFor(0.8f, 2f, 1f, 0f, 0.5f, 1f), Is.EqualTo(0f), "상한 아래면 그대로");
+            Assert.That(FeedbackKeepInView.DropFor(1.3f, 2f, 1f, 0f, 0.5f, 1f), Is.EqualTo(0.3f).Within(1e-5f));
+            Assert.That(FeedbackKeepInView.DropFor(5f, 2f, 1f, 0f, 0.5f, 1f), Is.EqualTo(1f), "Max Drop에서 멈춘다");
+            Assert.That(FeedbackKeepInView.DropFor(1.3f, -2f, 1f, 0f, 0.5f, 1f), Is.EqualTo(0f), "카메라 뒤는 건드리지 않는다");
+            Assert.That(FeedbackKeepInView.DropFor(1.3f, 2f, 0.2f, 0.98f, 0.5f, 1f), Is.EqualTo(0f), "가파르게 올려다보면 내리지 않는다");
+        }
+
+        [TestCase(0f)]
+        [TestCase(-20f)]
+        [TestCase(40f)]
+        public void KeepInView_Apply_CloseUnitAboveView_PutsTopAtLimit_AndShrinks(float pitch)
+        {
+            var cameraObject = objects.NewGameObject("Camera");
+            var camera = cameraObject.AddComponent<Camera>();
+            camera.fieldOfView = 60f;
+            camera.aspect = 16f / 9f;
+            cameraObject.transform.SetPositionAndRotation(new Vector3(0f, 1.6f, 0f), Quaternion.Euler(pitch, 0f, 0f));
+            var unit = objects.NewGameObject("Unit").transform;
+            unit.position = new Vector3(0f, 0f, 1.2f);
+            var display = objects.NewGameObject("Display").transform;
+            display.SetParent(unit, false);
+            display.localPosition = new Vector3(0f, 2.3f, 0f);
+            var keep = display.gameObject.AddComponent<FeedbackKeepInView>();
+
+            keep.Apply(camera);
+            keep.Apply(camera);
+
+            var size = display.lossyScale.y;
+            Assert.That(size, Is.LessThan(0.5f), "가까우면 줄어든다");
+            var top = camera.WorldToViewportPoint(display.position + Vector3.up * (0.6f * size));
+            Assert.That(top.z, Is.GreaterThan(0.3f));
+            if (pitch < 0f)
+            {
+                Assert.That(top.y, Is.LessThan(0.92f), "올려다봐서 이미 화면 안이면 내리지 않는다");
+                Assert.That(Vector3.Distance(display.position, new Vector3(0f, 2.3f, 1.2f)), Is.LessThan(1e-4f));
+            }
+            else if (pitch > 0f)
+            {
+                Assert.That(top.y, Is.GreaterThan(1f), "내려다봐서 Max Drop으로도 모자라면 화면 밖에 남는다");
+            }
+            else
+            {
+                Assert.That(top.y, Is.EqualTo(0.92f).Within(1e-3f), "꼭대기가 화면 상한에 온다");
+            }
+        }
+
+        [Test]
+        public void KeepInView_Apply_FarOrBehind_LeavesDisplayAtRest()
+        {
+            var cameraObject = objects.NewGameObject("Camera");
+            var camera = cameraObject.AddComponent<Camera>();
+            cameraObject.transform.position = new Vector3(0f, 1.6f, 0f);
+            foreach (var z in new[] { 10f, -1.2f })
+            {
+                var unit = objects.NewGameObject("Unit").transform;
+                unit.position = new Vector3(0f, 0f, z);
+                var display = objects.NewGameObject("Display").transform;
+                display.SetParent(unit, false);
+                display.localPosition = new Vector3(0f, 2.3f, 0f);
+                var keep = display.gameObject.AddComponent<FeedbackKeepInView>();
+
+                keep.Apply(camera);
+
+                Assert.That(Vector3.Distance(display.position, new Vector3(0f, 2.3f, z)), Is.LessThan(1e-4f), "z=" + z);
+            }
         }
 
         // 체력바 프리팹 대신 쓸 원본: 맨 위에 UnitHealthBar, 자식 Visual 아래에 Fill, Lag, Ticks/Tick.

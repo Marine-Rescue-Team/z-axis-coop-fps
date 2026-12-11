@@ -239,6 +239,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 3564456333048057675}
+  - component: {fileID: 7061875951707211565}
   m_Layer: 0
   m_Name: FB_Unit_Held
   m_TagString: Untagged
@@ -262,6 +263,25 @@ Transform:
   - {fileID: 5361691866102399625}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &7061875951707211565
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4972441224462123164}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5299764b48281764eb40de6f410f5a8c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.FeedbackKeepInView
+  limitNearSize: 1
+  nearFullSizeDistance: 4
+  keepInView: 1
+  maxViewportY: 0.92
+  contentHeight: 0.6
+  maxDrop: 1
+  pullTowardCamera: 0.8
 --- !u!1 &8491231007504684275
 GameObject:
   m_ObjectHideFlags: 0
