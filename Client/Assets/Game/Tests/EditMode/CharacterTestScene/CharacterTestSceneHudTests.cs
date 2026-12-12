@@ -102,6 +102,40 @@ namespace Game.CharacterTestScene.Tests
             Assert.That(panel.height, Is.GreaterThan(0f));
         }
 
+        // 작은 화면에서는 시험용 표시의 내용(지금 씬에서 약 737픽셀)이 두 줄 사이에 다 들어가지 않는다.
+        // 그때는 표시 전체를 줄여 그려 마지막 줄까지 보이게 하고, 화면 가운데의 조준점을 덮지 않는다.
+        [TestCase(1920f, 1080f)]
+        [TestCase(1366f, 768f)]
+        [TestCase(1280f, 720f)]
+        [TestCase(960f, 540f)]
+        [TestCase(1024f, 1024f)]
+        public void DevPanel_ShrinksToShowAllContent(float width, float height)
+        {
+            const float contentHeight = 737f;
+            var bootstrap = new SerializedObject(Single<CharacterTestBootstrap>());
+            var panel = CharacterTestBootstrap.PanelRect(width, height,
+                bootstrap.FindProperty("hudTopReserve").floatValue,
+                bootstrap.FindProperty("hudBottomReserve").floatValue);
+
+            var scale = CharacterTestBootstrap.PanelScale(width, panel, contentHeight);
+
+            Assert.That(scale, Is.GreaterThan(0f).And.LessThanOrEqualTo(1f));
+            Assert.That(contentHeight * scale, Is.LessThanOrEqualTo(panel.height + 0.01f), "내용이 잘리지 않는다");
+            Assert.That(panel.x + panel.width * scale, Is.LessThan(width * 0.5f), "조준점을 덮지 않는다");
+        }
+
+        [Test]
+        public void DevPanel_IsNotShrunkAtFullHd()
+        {
+            var bootstrap = new SerializedObject(Single<CharacterTestBootstrap>());
+            var panel = CharacterTestBootstrap.PanelRect(1920f, 1080f,
+                bootstrap.FindProperty("hudTopReserve").floatValue,
+                bootstrap.FindProperty("hudBottomReserve").floatValue);
+
+            Assert.That(CharacterTestBootstrap.PanelScale(1920f, panel, 737f), Is.EqualTo(1f));
+            Assert.That(CharacterTestBootstrap.PanelScale(1920f, panel, 0f), Is.EqualTo(1f));
+        }
+
         private T Single<T>() where T : Component
         {
             var found = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<T>(true)).ToArray();
