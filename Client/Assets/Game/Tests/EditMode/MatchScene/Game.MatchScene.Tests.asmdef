@@ -11,6 +11,7 @@
         "Game.Waves",
         "Game.MatchScene",
         "Game.Hud",
+        "Game.Maps.Editor",
         "Unity.AI.Navigation",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
