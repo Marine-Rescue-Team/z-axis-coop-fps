@@ -8,7 +8,7 @@ using UnityEngine.Rendering.Universal;
 namespace Game.Runtime.Tests
 {
     // 벽에 부딪힌 자리 알림(#170, EmberKitDriver.ChargeWallHit): 돌진으로 실제로 벽에 닿은 몸마다 한 번, 지점과 면 법선과 함께.
-    // 값은 CreateRealEmber: 속도 20m/s, 0.4초(8m), 몸 반지름 0.4m, 몸 가운데 높이 약 0.95m.
+    // 값은 CreateRealEmber: 속도 20m/s, 0.4초(8m), 몸 반지름 0.4m, 캡슐 높이 1.8m(발 약 0.08m). 지점 높이는 발 + 1.8 × 0.89 = 약 1.68m(머리 높이).
     public partial class EmberKitDriverTests
     {
         private static List<(Unit Unit, Vector3 Point, Vector3 Normal)> ListenWallHits(EmberKitDriver driver)
@@ -23,7 +23,7 @@ namespace Game.Runtime.Tests
         {
             Assert.That(hit.Point.z, Is.EqualTo(wallFaceZ).Within(0.01f), "지점은 벽 면 위. " + info);
             Assert.That(hit.Point.x, Is.EqualTo(x).Within(0.1f), "지점은 그 몸 앞. " + info);
-            Assert.That(hit.Point.y, Is.InRange(0.7f, 1.3f), "지점은 몸 가운데 높이. " + info);
+            Assert.That(hit.Point.y, Is.EqualTo(0.08f + 1.8f * 0.89f).Within(0.05f), "지점은 머리 높이. " + info);
             Assert.That(Vector3.Dot(hit.Normal, Vector3.back), Is.GreaterThan(0.99f), "법선은 벽에서 바깥쪽. " + info);
         }
 
@@ -104,7 +104,7 @@ namespace Game.Runtime.Tests
                 SpawnEnemy(new Vector3(0f, 0.05f, 1.2f)),
                 SpawnEnemy(new Vector3(1.1f, 0.05f, 1f))
             };
-            CreateBox("Wall", new Vector3(0f, 1f, 5.25f), new Vector3(10f, 2f, 0.5f));
+            CreateBox("Wall", new Vector3(0f, 2f, 5.25f), new Vector3(10f, 4f, 0.5f));
             Physics.SyncTransforms();
 
             Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
@@ -118,7 +118,10 @@ namespace Game.Runtime.Tests
             {
                 var own = enemyHits.FindAll(h => ReferenceEquals(h.Unit, enemy.Unit));
                 Assert.That(own.Count, Is.EqualTo(1), "적마다 한 번. " + info);
-                AssertOnWall(own[0], 5f, own[0].Point.x, info);
+                // 끝에 밀려 날아가다 닿은 적은 떠 있는 만큼 높다.
+                Assert.That(own[0].Point.z, Is.EqualTo(5f).Within(0.01f), info);
+                Assert.That(own[0].Point.y, Is.InRange(1.6f, 2.4f), info);
+                Assert.That(Vector3.Dot(own[0].Normal, Vector3.back), Is.GreaterThan(0.99f), info);
                 Assert.That(Mathf.Abs(own[0].Point.x - enemy.Position.x), Is.LessThan(0.5f), "그 적의 자리. " + info);
             }
 
@@ -183,7 +186,7 @@ namespace Game.Runtime.Tests
             Assert.That(hits, Is.Empty, Describe(hits));
         }
 
-        // 낮은 담(몸 가운데 높이에 면이 없다): 캐스트가 닿은 점을 그대로 쓴다(담의 면 위).
+        // 낮은 담(머리 높이에 면이 없다): 캐스트가 닿은 점을 그대로 쓴다(담의 면 위).
         [Test]
         public void WallHit_LowWall_PointStaysOnTheWall()
         {
@@ -199,6 +202,31 @@ namespace Game.Runtime.Tests
             Assert.That(hits.Count, Is.EqualTo(1), info);
             Assert.That(hits[0].Point.z, Is.EqualTo(5f).Within(0.01f), info);
             Assert.That(hits[0].Point.y, Is.InRange(0f, 0.7f), info);
+        }
+
+        // 높이 비율(인스펙터 값): 부딪힌 몸의 발에서 캡슐 높이 × 비율. 키가 다른 적은 그 적의 캡슐 기준이다.
+        [TestCase(0.5f, TestName = "WallHit_HeightRatio_Half_BodyCenter")]
+        [TestCase(0.89f, TestName = "WallHit_HeightRatio_Default_Head")]
+        public void WallHit_HeightRatio_OfEachBodysCapsule(float ratio)
+        {
+            var driver = CreateRealEmber(out var motor, out var kit);
+            FeedbackTestObjects.Set(driver, "wallHitHeight", ratio);
+            var hits = ListenWallHits(driver);
+            var enemy = SpawnEnemy(new Vector3(0f, 0.05f, 1.2f));
+            var enemyController = enemy.Body.GetComponent<CharacterController>();
+            enemyController.height = 2.8f;
+            enemyController.center = new Vector3(0f, 1.4f, 0f);
+            CreateBox("Wall", new Vector3(0f, 2f, 5.25f), new Vector3(6f, 4f, 0.5f));
+            Physics.SyncTransforms();
+
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            RunFrames(driver, motor, kit, 1f / 60f, 60, enemy);
+
+            var info = Describe(hits);
+            Assert.That(hits.Count, Is.EqualTo(1), info);
+            Assert.That(hits[0].Unit, Is.SameAs(enemy.Unit), info);
+            Assert.That(hits[0].Point.y, Is.EqualTo(enemy.Position.y + 2.8f * ratio).Within(0.02f), info);
+            Assert.That(hits[0].Point.z, Is.EqualTo(5f).Within(0.01f), info);
         }
 
         // 표시까지: 알림마다 그 지점에 벽 균열이 뜨고, 투영 방향(+Z)이 벽 안쪽을 본다.

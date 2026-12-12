@@ -52,9 +52,13 @@ namespace Game.Runtime
         /// </list>
         /// 상자(파괴 가능한 물체)나 다른 유닛에 막힌 것은 올리지 않는다. 한 번의 돌진에 유닛마다 많아야 한 번이다
         /// (벽에 막힌 적은 놓여 더 끌려가지도 밀리지도 않고, 밀어내기는 막히면 끝난다. 추가 피해·기절과 같은 단위).
-        /// 지점은 막힘 판정의 캐스트가 닿은 자리를 몸 가운데 높이로 맞춘 것이다(ChargeWallContact). 규칙은 바꾸지 않는다.
+        /// 지점은 막힘 판정의 캐스트가 닿은 자리를 그 몸의 머리 높이(wallHitHeight)로 맞춘 것이다(ChargeWallContact). 규칙은 바꾸지 않는다.
         /// </summary>
         public event Action<Unit, Vector3, Vector3> ChargeWallHit;
+
+        [Tooltip("벽에 부딪힌 자리(ChargeWallHit)의 높이: 부딪힌 몸(엠버든 적이든)의 발에서 그 캡슐 높이의 몇 배인지. 0은 발, 1은 머리 꼭대기. " +
+                 "기본 0.89는 머리·뿔 높이(엠버 1.8m면 1.6m = 눈높이). 그 높이에 벽면이 없으면(낮은 담) 실제로 닿은 자리를 쓴다.")]
+        [SerializeField, Range(0f, 1f)] private float wallHitHeight = 0.89f;
 
         private readonly ChargeSweep sweep = new ChargeSweep();
         private readonly ChargeCarry carry = new ChargeCarry();
@@ -210,7 +214,7 @@ namespace Game.Runtime
                 return;
             }
 
-            ChargeWallContact.Resolve(hit, body, out var point, out var normal);
+            ChargeWallContact.Resolve(hit, body, wallHitHeight, out var point, out var normal);
             ChargeWallHit.Invoke(unit, point, normal);
         }
 
