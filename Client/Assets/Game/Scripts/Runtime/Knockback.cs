@@ -50,8 +50,8 @@ namespace Game.Runtime
             public Vector3 RemainingDisplacement;
             public float RemainingTime;
 
-            // null이면 막힘을 살피지 않는다.
-            public Action<Collider> Blocked;
+            // null이면 막힘을 살피지 않는다. 막은 콜라이더와 닿은 지점·면 법선(캐스트의 hit)을 받는다.
+            public Action<RaycastHit> Blocked;
 
             // 앞에서부터 밀기(ApplyFrontFirst)인지와 그 앞 방향(길이 1, 수평).
             public bool FrontFirst;
@@ -78,8 +78,8 @@ namespace Game.Runtime
         private static readonly RaycastHit[] BlockHits = new RaycastHit[16];
 
         private readonly List<Push> pushes = new List<Push>();
-        private readonly List<(Action<Collider> Callback, Collider Blocker)> blockedHits =
-            new List<(Action<Collider>, Collider)>();
+        private readonly List<(Action<RaycastHit> Callback, RaycastHit Blocker)> blockedHits =
+            new List<(Action<RaycastHit>, RaycastHit)>();
         private Unit unit;
         private UnitLink link;
         private UnitMotorDriver motor;
@@ -105,11 +105,20 @@ namespace Game.Runtime
         /// </summary>
         public static bool Apply(Unit unit, Vector3 displacement, float duration, Action<Collider> blocked)
         {
-            return Apply(unit, displacement, duration, blocked, false, default, null);
+            return Apply(unit, displacement, duration, WithCollider(blocked), false, default, null);
         }
 
         /// <summary>Apply(unit, displacement, duration, blocked)와 같고 시작 알림(클래스 설명)을 받는다. 띄우기(Launch)가 쓴다.</summary>
         internal static bool Apply(Unit unit, Vector3 displacement, float duration, Action<Collider> blocked,
+            Action<bool> begin)
+        {
+            return Apply(unit, displacement, duration, WithCollider(blocked), false, default, begin);
+        }
+
+        /// <summary>
+        /// 위와 같되 막힘 알림이 캐스트의 hit(막은 콜라이더, 닿은 지점, 면 법선)을 받는다(#170: 벽에 부딪힌 자리 표시).
+        /// </summary>
+        internal static bool ApplyWithHit(Unit unit, Vector3 displacement, float duration, Action<RaycastHit> blocked,
             Action<bool> begin)
         {
             return Apply(unit, displacement, duration, blocked, false, default, begin);
@@ -130,6 +139,15 @@ namespace Game.Runtime
         internal static bool ApplyFrontFirst(Unit unit, Vector3 displacement, float duration, Vector3 forward,
             Action<Collider> blocked, Action<bool> begin)
         {
+            return ApplyFrontFirstWithHit(unit, displacement, duration, forward, WithCollider(blocked), begin);
+        }
+
+        /// <summary>
+        /// ApplyFrontFirst와 같되 막힘 알림이 캐스트의 hit(막은 콜라이더, 닿은 지점, 면 법선)을 받는다(#170).
+        /// </summary>
+        internal static bool ApplyFrontFirstWithHit(Unit unit, Vector3 displacement, float duration, Vector3 forward,
+            Action<RaycastHit> blocked, Action<bool> begin)
+        {
             forward.y = 0f;
             var sqr = forward.sqrMagnitude;
             if (!(sqr > 1e-12f) || float.IsInfinity(sqr))
@@ -140,7 +158,13 @@ namespace Game.Runtime
             return Apply(unit, displacement, duration, blocked, true, forward.normalized, begin);
         }
 
-        private static bool Apply(Unit unit, Vector3 displacement, float duration, Action<Collider> blocked,
+        // 콜라이더만 받는 알림을 hit을 받는 알림으로 감싼다.
+        private static Action<RaycastHit> WithCollider(Action<Collider> blocked)
+        {
+            return blocked != null ? hit => blocked(hit.collider) : (Action<RaycastHit>)null;
+        }
+
+        private static bool Apply(Unit unit, Vector3 displacement, float duration, Action<RaycastHit> blocked,
             bool frontFirst, Vector3 forward, Action<bool> begin)
         {
             if (unit == null || unit.IsRemoved || unit.State != UnitLifeState.Alive
@@ -180,7 +204,7 @@ namespace Game.Runtime
         }
 
         private void AddPush(Unit target, UnitLink targetLink, UnitMotorDriver targetMotor, Vector3 displacement,
-            float duration, Action<Collider> blocked, bool frontFirst, Vector3 forward, Action<bool> begin)
+            float duration, Action<RaycastHit> blocked, bool frontFirst, Vector3 forward, Action<bool> begin)
         {
             if (unit != target || link != targetLink)
             {
@@ -392,14 +416,16 @@ namespace Game.Runtime
 
         /// <summary>
         /// 컨트롤러 캡슐로 수평 이동 step 방향을 살펴(길이 + 접촉 여유), 막는 가장 가까운 콜라이더를 찾는다. 기준은 클래스 설명의 막힘 알림.
+        /// blocker는 그 캐스트의 hit이다(collider가 막은 콜라이더, point·normal이 닿은 지점과 면 법선). 못 찾으면 default.
         /// 컨트롤러가 없거나 꺼져 있거나 수평 길이가 0이면 false. 뿔 들이받기의 끌고 가기(ChargeCarry)도 같은 기준으로 쓴다.
         /// stepAtContact가 true면(끌고 가기) 닿은 자리에서 턱인지도 본다(ChargeSweep.IsClimbableStep). 한 프레임 이동이 길어 몇 칸 앞의
         /// 계단 디딤판에 닿아도 그 앞 디딤판보다 stepOffset 이하로 높으면 막힌 것이 아니다. 밀어내기는 지금처럼 false로 쓴다.
         /// </summary>
-        internal static bool TryFindBlocker(CharacterController controller, Vector3 step, out Collider blocker,
+        internal static bool TryFindBlocker(CharacterController controller, Vector3 step, out RaycastHit blocker,
             bool stepAtContact = false)
         {
-            blocker = null;
+            blocker = default;
+            var found = false;
             step.y = 0f;
             var length = step.magnitude;
             if (controller == null || !controller.enabled || !(length > 1e-6f))
@@ -439,10 +465,11 @@ namespace Game.Runtime
                 }
 
                 nearest = hit.distance;
-                blocker = hitCollider;
+                blocker = hit;
+                found = true;
             }
 
-            return blocker != null;
+            return found;
         }
 
         private void OnUnitChanged(Unit changed)

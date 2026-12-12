@@ -566,6 +566,8 @@ MonoBehaviour:
   hornCallAreaPrefab: {fileID: 7256386015493966121, guid: 5fa55e3ab8175cb44a086453f8ca40cf, type: 3}
   hornCallBuffPrefab: {fileID: 4075380955167369779, guid: ca6752a74458c1a45a0012494aa391d2, type: 3}
   frenzyPrefab: {fileID: 4042610034820443089, guid: 4b2f21b184c44d847b5268f79befb3a9, type: 3}
+  wallCrackPrefab: {fileID: 1960992920101744918, guid: 645c2a422aadcc14099fc7527136a72b, type: 3}
+  wallCrackMaxCount: 12
 --- !u!114 &7303044696617083760
 MonoBehaviour:
   m_ObjectHideFlags: 0

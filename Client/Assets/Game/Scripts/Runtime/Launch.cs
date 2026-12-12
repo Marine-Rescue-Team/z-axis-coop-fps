@@ -41,7 +41,7 @@ namespace Game.Runtime
         /// </summary>
         public static bool Apply(Unit unit, Vector3 direction, LaunchArc arc, Action<Collider> blocked = null)
         {
-            return Apply(unit, direction, arc, blocked, false, default);
+            return Apply(unit, direction, arc, WithCollider(blocked), false, default);
         }
 
         /// <summary>
@@ -51,7 +51,21 @@ namespace Game.Runtime
         public static bool ApplyFrontFirst(Unit unit, Vector3 direction, LaunchArc arc, Vector3 forward,
             Action<Collider> blocked)
         {
+            return Apply(unit, direction, arc, WithCollider(blocked), true, forward);
+        }
+
+        /// <summary>
+        /// ApplyFrontFirst와 같되 막힘 알림이 캐스트의 hit(막은 콜라이더, 닿은 지점, 면 법선)을 받는다(#170: 벽에 부딪힌 자리 표시).
+        /// </summary>
+        public static bool ApplyFrontFirstWithHit(Unit unit, Vector3 direction, LaunchArc arc, Vector3 forward,
+            Action<RaycastHit> blocked)
+        {
             return Apply(unit, direction, arc, blocked, true, forward);
+        }
+
+        private static Action<RaycastHit> WithCollider(Action<Collider> blocked)
+        {
+            return blocked != null ? hit => blocked(hit.collider) : (Action<RaycastHit>)null;
         }
 
         /// <summary>
@@ -94,7 +108,7 @@ namespace Game.Runtime
             return count;
         }
 
-        private static bool Apply(Unit unit, Vector3 direction, LaunchArc arc, Action<Collider> blocked, bool frontFirst,
+        private static bool Apply(Unit unit, Vector3 direction, LaunchArc arc, Action<RaycastHit> blocked, bool frontFirst,
             Vector3 forward)
         {
             if (unit == null || unit.IsRemoved || unit.State != UnitLifeState.Alive
@@ -144,11 +158,11 @@ namespace Game.Runtime
         }
 
         private static bool Push(Unit unit, Vector3 displacement, float duration, Vector3 forward,
-            Action<Collider> blocked, bool frontFirst, Action<bool> begin)
+            Action<RaycastHit> blocked, bool frontFirst, Action<bool> begin)
         {
             return frontFirst
-                ? Knockback.ApplyFrontFirst(unit, displacement, duration, forward, blocked, begin)
-                : Knockback.Apply(unit, displacement, duration, blocked, begin);
+                ? Knockback.ApplyFrontFirstWithHit(unit, displacement, duration, forward, blocked, begin)
+                : Knockback.ApplyWithHit(unit, displacement, duration, blocked, begin);
         }
 
         // 모터를 띄운다. 띄우지 못하면(그사이 모터나 컨트롤러가 꺼짐) 붙잡힘을 푼다.

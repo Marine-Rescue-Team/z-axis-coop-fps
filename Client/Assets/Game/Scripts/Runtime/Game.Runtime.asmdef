@@ -4,7 +4,8 @@
     "references": [
         "Game.Core",
         "Game.Data",
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "Unity.RenderPipelines.Universal.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

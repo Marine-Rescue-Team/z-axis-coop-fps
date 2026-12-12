@@ -8,6 +8,8 @@ namespace Game.Runtime.Feedback
     /// EmberKitDriver.KitChanged(새 판)마다 띄운 것을 모두 지우고 새 Kit에 붙는다. 컴포넌트가 꺼지거나 파괴될 때도 모두 지운다.
     /// 판이 끝나도 따로 하지 않는다(EmberPlayer가 스킬 시간을 멈추므로 돌진·호령·폭주 표시는 멈춘 채 남는다).
     /// 지속 표시는 매 프레임(LateUpdate) Kit 상태를 보고 켜고 끈다.
+    /// 벽 균열(#170): EmberKitDriver.ChargeWallHit(돌진으로 몸이 벽에 부딪힘)마다 그 지점에 wallCrackPrefab을 띄운다.
+    /// 프리팹에 FeedbackDecalFade가 있으면 다 사라져 꺼진 것을 다시 쓰고, 동시에 wallCrackMaxCount개까지만 둔다(넘으면 가장 오래된 것을 옮겨 쓴다).
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(EmberKitDriver))]
@@ -41,6 +43,14 @@ namespace Game.Runtime.Feedback
         [Tooltip("지속(FeedbackLifetime 0). 붉은 코 폭주가 켜진 동안 weaponAnchor 위치·회전에 붙어 있다(무기를 덮어 색이 바뀌어 보이게).")]
         [SerializeField] private GameObject frenzyPrefab;
 
+        [Tooltip("1회. EmberKitDriver.ChargeWallHit(돌진으로 엠버나 적의 몸이 벽에 부딪힘)마다 부딪힌 지점에 월드로 띄운다(붙이지 않음). " +
+                 "+Z가 벽 안쪽(면 법선의 반대)을 본다: URP Decal Projector의 투영 방향. 맨 위에 FeedbackDecalFade가 있으면 다시 쓰고, " +
+                 "없으면(다른 종류의 표시) 띄우기만 하므로 FeedbackLifetime으로 스스로 사라지게 한다.")]
+        [SerializeField] private GameObject wallCrackPrefab;
+
+        [Tooltip("동시에 둘 벽 균열의 최대 개수(FeedbackDecalFade가 있는 프리팹만). 넘으면 가장 오래된 것을 새 자리로 옮긴다.")]
+        [SerializeField, Min(1)] private int wallCrackMaxCount = 12;
+
         private readonly FeedbackInstances instances = new FeedbackInstances();
 
         private EmberKitDriver driver;
@@ -51,6 +61,10 @@ namespace Game.Runtime.Feedback
         private FeedbackSlot hornCallBuff;
         private FeedbackSlot frenzy;
 
+        // 띄운 벽 균열(FeedbackDecalFade가 있는 것), 띄운 순서(앞이 가장 오래됨).
+        private readonly System.Collections.Generic.List<FeedbackDecalFade> wallCracks =
+            new System.Collections.Generic.List<FeedbackDecalFade>();
+
         /// <summary>남은 표시 인스턴스 수. 테스트용.</summary>
         internal int InstanceCount => instances.Count;
 
@@ -59,6 +73,24 @@ namespace Game.Runtime.Feedback
         internal GameObject HornCallAreaInstance => hornCallArea.Instance;
         internal GameObject HornCallBuffInstance => hornCallBuff.Instance;
         internal GameObject FrenzyInstance => frenzy.Instance;
+
+        /// <summary>지금 보이는(유지 중이거나 사라지는 중인) 벽 균열 수. 테스트용.</summary>
+        internal int WallCrackPlayingCount
+        {
+            get
+            {
+                var count = 0;
+                foreach (var crack in wallCracks)
+                {
+                    if (crack != null && crack.IsPlaying)
+                    {
+                        count++;
+                    }
+                }
+
+                return count;
+            }
+        }
 
         private Transform BodyAnchor => bodyAnchor != null ? bodyAnchor : transform;
 
@@ -80,6 +112,7 @@ namespace Game.Runtime.Feedback
 
             driver = GetComponent<EmberKitDriver>();
             driver.KitChanged += OnKitChanged;
+            driver.ChargeWallHit += OnChargeWallHit;
             OnKitChanged(driver);
         }
 
@@ -88,6 +121,7 @@ namespace Game.Runtime.Feedback
             if (driver != null)
             {
                 driver.KitChanged -= OnKitChanged;
+                driver.ChargeWallHit -= OnChargeWallHit;
             }
 
             Detach();
@@ -167,6 +201,7 @@ namespace Game.Runtime.Feedback
         private void ClearAll()
         {
             instances.Clear();
+            wallCracks.Clear();
             chargeScreen = default;
             chargeBody = default;
             hornCallArea = default;
@@ -183,6 +218,62 @@ namespace Game.Runtime.Feedback
 
             var targetTransform = targetLink.transform;
             instances.Spawn(pushedPrefab, targetTransform.position, Quaternion.identity, targetTransform, this);
+        }
+
+        private void OnChargeWallHit(Unit unit, Vector3 point, Vector3 normal)
+        {
+            ShowWallCrack(point, normal);
+        }
+
+        /// <summary>
+        /// 벽 균열을 point에, 면 법선 normal(벽에서 바깥쪽)의 반대쪽으로 투영하게 띄운다. ChargeWallHit마다 부른다(테스트용으로 연다).
+        /// </summary>
+        internal void ShowWallCrack(Vector3 point, Vector3 normal)
+        {
+            if (this == null || !enabled || !gameObject.activeInHierarchy || wallCrackPrefab == null
+                || !(normal.sqrMagnitude > 1e-6f))
+            {
+                return;
+            }
+
+            // +Z(투영 방향)가 면 안쪽을 보게 한다. 면이 수평이면 위 기준을 바꾼다.
+            var up = Mathf.Abs(normal.normalized.y) < 0.99f ? Vector3.up : Vector3.forward;
+            var rotation = Quaternion.LookRotation(-normal, up);
+
+            var crack = TakeWallCrack();
+            if (crack != null)
+            {
+                crack.Play(point, rotation);
+                return;
+            }
+
+            var instance = instances.Spawn(wallCrackPrefab, point, rotation, null, this);
+            if (instance.TryGetComponent<FeedbackDecalFade>(out crack))
+            {
+                wallCracks.Add(crack);
+                crack.Play(point, rotation);
+            }
+        }
+
+        // 다시 쓸 벽 균열: 다 사라져 꺼진 것, 없고 개수가 찼으면 가장 오래된 것. 새로 띄워야 하면 null.
+        private FeedbackDecalFade TakeWallCrack()
+        {
+            wallCracks.RemoveAll(crack => crack == null);
+            var index = wallCracks.FindIndex(crack => !crack.IsPlaying);
+            if (index < 0 && wallCracks.Count >= Mathf.Max(1, wallCrackMaxCount))
+            {
+                index = 0;
+            }
+
+            if (index < 0)
+            {
+                return null;
+            }
+
+            var taken = wallCracks[index];
+            wallCracks.RemoveAt(index);
+            wallCracks.Add(taken);
+            return taken;
         }
 
         private GameObject SpawnAttached(GameObject prefab, Transform anchor)

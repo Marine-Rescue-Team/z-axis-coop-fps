@@ -47,6 +47,16 @@ namespace Game.Runtime
         /// </summary>
         public int BeforeMove(ICharge charge, CharacterController controller)
         {
+            return BeforeMove(charge, controller, out _);
+        }
+
+        /// <summary>
+        /// BeforeMove와 같고, 이번 살핌에서 정면 벽에 막혀 돌진이 끝났으면(ICharge.TryStopAtWall이 true) 그 벽에 닿은 캐스트의 hit을
+        /// wallStop에 준다(point·normal이 닿은 지점과 면 법선, #170: 벽에 부딪힌 자리 표시). 아니면 null.
+        /// </summary>
+        public int BeforeMove(ICharge charge, CharacterController controller, out RaycastHit? wallStop)
+        {
+            wallStop = null;
             if (charge == null || controller == null || !controller.enabled)
             {
                 return 0;
@@ -54,10 +64,11 @@ namespace Game.Runtime
 
             var step = charge.ChargeStep.ToUnity();
             var length = step.magnitude;
-            return length > 1e-6f ? SweepAhead(charge, controller, step, length) : 0;
+            return length > 1e-6f ? SweepAhead(charge, controller, step, length, ref wallStop) : 0;
         }
 
-        private static int SweepAhead(ICharge charge, CharacterController controller, Vector3 step, float length)
+        private static int SweepAhead(ICharge charge, CharacterController controller, Vector3 step, float length,
+            ref RaycastHit? wallStop)
         {
             GetCapsule(controller, out var top, out var bottom, out var radius);
             var contact = controller.skinWidth + ExtraDistance;
@@ -110,6 +121,7 @@ namespace Game.Runtime
                 if (charge.TryStopAtWall(hit.normal.ToNumerics()))
                 {
                     stopDistance = Mathf.Min(stopDistance, hit.distance);
+                    wallStop ??= hit;
                 }
             }
 
