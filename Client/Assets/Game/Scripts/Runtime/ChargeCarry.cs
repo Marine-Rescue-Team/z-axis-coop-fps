@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Game.Core;
 using UnityEngine;
@@ -23,6 +24,9 @@ namespace Game.Runtime
     /// 상자(DestructibleLink)에 막히면 옮기기 전에 kit.TryCarryBlocked에 그 상자를 넘겨 먼저 부순 뒤 옮긴다(#127: 상자는 부서지고
     /// 적은 계속 끌려간다. 링크가 그 호출 안에서 콜라이더를 끄므로 이번 이동이 막히지 않는다).</item>
     /// </list>
+    /// 벽에 부딪힌 자리 알림(#170): Step에 wallHit을 넘기면, 벽에 막힌 적마다 그 적의 캐스트 hit(닿은 지점, 면 법선)으로 한 번 부른다.
+    /// 상자에 막힌 것은 알리지 않는다. 엠버의 길이 막혀 함께 놓인 적(옮기지 않는다)은 이번 이동으로 그 적도 벽에 닿았을 때만 알린다
+    /// (줄 뒤에 서서 벽에 닿지 않은 적은 알리지 않는다). 벽에 막힌 적은 놓여 더 끌려가지 않으므로 한 번의 돌진에 적마다 많아야 한 번이다.
     /// 끌고 가는 적의 오브젝트(UnitLink)나 UnitMotorDriver·CharacterController가 없거나 꺼져 있으면 그 적은 옮기지 않는다.
     /// 프레임 사이에 남기는 상태는 없다.
     /// </summary>
@@ -52,7 +56,8 @@ namespace Game.Runtime
         private readonly List<Move> moves = new List<Move>();
 
         /// <summary>이번 프레임의 끌고 가기. 끌고 가는 적이 없거나 엠버의 컨트롤러가 없거나 꺼져 있으면 아무 일도 하지 않는다.</summary>
-        public void Step(EmberKit kit, CharacterController ember, float deltaTime)
+        public void Step(EmberKit kit, CharacterController ember, float deltaTime,
+            Action<Unit, CharacterController, RaycastHit> wallHit = null)
         {
             if (kit == null || ember == null || !ember.enabled || kit.Carried.Count == 0)
             {
@@ -66,16 +71,25 @@ namespace Game.Runtime
             }
 
             moves.Sort((a, b) => b.Forward.CompareTo(a.Forward));
+            var wallBlocked = false;
             foreach (var move in moves)
             {
                 // 앞서 엠버의 길이 막혀 함께 놓인 적은 옮기지 않는다(그 자리에 남는다).
                 if (!Contains(kit.Carried, move.Unit))
                 {
+                    // 그 적도 이번 이동으로 벽에 닿았을 자리면 부딪힌 자리를 알린다(#170).
+                    if (wallBlocked && wallHit != null && move.Unit.State == UnitLifeState.Alive && !move.Unit.IsRemoved
+                        && Knockback.TryFindBlocker(move.Controller, move.Displacement, out var besideHit, true)
+                        && besideHit.collider.GetComponentInParent<DestructibleLink>() == null)
+                    {
+                        wallHit(move.Unit, move.Controller, besideHit);
+                    }
+
                     continue;
                 }
 
                 var blocked = Knockback.TryFindBlocker(move.Controller, move.Displacement, out var blocker, true);
-                var destructible = blocked ? blocker.GetComponentInParent<DestructibleLink>() : null;
+                var destructible = blocked ? blocker.collider.GetComponentInParent<DestructibleLink>() : null;
                 if (destructible != null && destructible.Destructible != null)
                 {
                     // 상자: 먼저 부수고 지나간다. 추가 피해로 쓰러졌으면 끌고 가는 목록에서 빠져 옮기지 않는다.
@@ -92,7 +106,11 @@ namespace Game.Runtime
                 if (blocked)
                 {
                     move.Link.SyncPosition();
-                    kit.TryCarryBlocked(move.Unit, null);
+                    if (kit.TryCarryBlocked(move.Unit, null))
+                    {
+                        wallBlocked = true;
+                        wallHit?.Invoke(move.Unit, move.Controller, blocker);
+                    }
                 }
             }
 

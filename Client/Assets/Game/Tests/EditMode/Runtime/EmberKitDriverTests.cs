@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Game.Runtime.Tests
 {
-    public class EmberKitDriverTests
+    public partial class EmberKitDriverTests
     {
         private FeedbackTestObjects objects;
         private UnitRegistry registry;

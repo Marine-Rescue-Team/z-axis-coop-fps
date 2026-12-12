@@ -24,6 +24,7 @@ namespace Game.Runtime
     /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴, 닿을 파괴 가능한 물체를 부수고(엠버는 닿은 자리에서 잠깐 멈췄다가 이어 간다, EmberKit.Breaker)
     /// 정면으로 막아선 벽이 있으면 돌진을 끝낸다(쓰러진 적은 UnitLink가 늘 판정에서 빼 두어 그대로 지나간다).
     /// 엠버에 CharacterController가 없으면 살피지 않는다.
+    /// 벽에 부딪힌 자리(#170, ChargeWallHit): 돌진으로 몸이 벽에 부딪힐 때마다 그 유닛, 지점, 면 법선을 알린다. 표시(EmberKitFeedback)가 듣는다.
     /// motor.SpeedMultiplier, motor.JumpBlocked, motor.CrouchBlocked를 매 프레임 덮어쓴다. 다른 효과가 같은 값을 쓰려면 이 컴포넌트를 거쳐야 한다.
     /// 입력은 읽지 않는다(바깥이 UseSkill1/UseSkill2/UseUltimate를 부른다).
     /// 오브젝트 위치를 Unit.Position에 옮기는 일은 하지 않는다(판정은 Unit.Position으로 하므로 바깥이 맞춰야 한다).
@@ -41,12 +42,31 @@ namespace Game.Runtime
         /// </summary>
         public event Action<EmberKitDriver> KitChanged;
 
+        /// <summary>
+        /// 돌진으로 몸이 벽에 부딪혔다(#170). (부딪힌 유닛, 지점(월드), 면 법선(벽에서 바깥쪽, 길이 1)). 실제로 벽에 닿은 몸마다 한 번이다.
+        /// <list type="bullet">
+        /// <item>엠버: 정면 벽에 막혀 돌진이 끝날 때(ChargeSweep, kit.TryStopAtWall이 true). 끌고 가던 정면의 적이 먼저 벽에 막혀
+        /// 돌진이 끝난 경우에는 엠버가 벽에 닿지 않았으므로 올리지 않는다.</item>
+        /// <item>끌려가던 적: 벽에 막힐 때(ChargeCarry, kit.TryCarryBlocked). 길이 막혀 함께 놓인 적은 그 적도 벽에 닿았을 때만.</item>
+        /// <item>돌진 끝에 밀려 날아가던 적: 벽에 막힐 때(Knockback의 막힘 알림).</item>
+        /// </list>
+        /// 상자(파괴 가능한 물체)나 다른 유닛에 막힌 것은 올리지 않는다. 한 번의 돌진에 유닛마다 많아야 한 번이다
+        /// (벽에 막힌 적은 놓여 더 끌려가지도 밀리지도 않고, 밀어내기는 막히면 끝난다. 추가 피해·기절과 같은 단위).
+        /// 지점은 막힘 판정의 캐스트가 닿은 자리를 그 몸의 머리 높이(wallHitHeight)로 맞춘 것이다(ChargeWallContact). 규칙은 바꾸지 않는다.
+        /// </summary>
+        public event Action<Unit, Vector3, Vector3> ChargeWallHit;
+
+        [Tooltip("벽에 부딪힌 자리(ChargeWallHit)의 높이: 부딪힌 몸(엠버든 적이든)의 발에서 그 캡슐 높이의 몇 배인지. 0은 발, 1은 머리 꼭대기. " +
+                 "기본 0.89는 머리·뿔 높이(엠버 1.8m면 1.6m = 눈높이). 그 높이에 벽면이 없으면(낮은 담) 실제로 닿은 자리를 쓴다.")]
+        [SerializeField, Range(0f, 1f)] private float wallHitHeight = 0.89f;
+
         private readonly ChargeSweep sweep = new ChargeSweep();
         private readonly ChargeCarry carry = new ChargeCarry();
         private UnitMotorDriver motor;
         private CharacterController controller;
         private Func<Unit, float> bodyRadius;
         private Func<bool> canStand;
+        private Action<Unit, CharacterController, RaycastHit> wallHit;
 
         /// <param name="kit">엠버 스킬.</param>
         /// <param name="emberMotor">엠버의 이동.</param>
@@ -115,11 +135,17 @@ namespace Game.Runtime
             {
                 // 끌고 가는 적은 엠버의 앞 살핌보다 먼저 옮긴다. 엠버의 길에 선 적이 엠버보다 먼저 벽·상자에 닿으므로,
                 // 그 적이 벽에 막히면 돌진이 여기서 끝나 아래 살핌이 그 너머의 벽·상자를 보지 않는다(상자면 부수고 이어 간다).
-                carry.Step(Kit, controller, dt);
+                wallHit ??= RaiseWallHit;
+                carry.Step(Kit, controller, dt, wallHit);
 
                 // 옮기기 전에 살펴야 같은 프레임의 이동(UnitMotorDriver.Update)이 부서진 물체에 막히지 않는다.
                 // 벽이면 돌진이 여기서 끝나므로, 속도 배율과 점프는 살핀 뒤의 상태로 맞춘다.
-                sweep.BeforeMove(Kit, controller);
+                sweep.BeforeMove(Kit, controller, out var wallStop);
+                if (wallStop.HasValue)
+                {
+                    RaiseWallHit(Kit.Hero.Unit, controller, wallStop.Value);
+                }
+
                 motor.SpeedMultiplier = Kit.EffectiveMoveSpeedMultiplier;
                 motor.JumpBlocked = !Kit.CanJump;
                 motor.CrouchBlocked = !Kit.CanCrouch;
@@ -165,14 +191,31 @@ namespace Game.Runtime
             // 변위에는 세기(끌려간 시간이 길수록 약하다)가 이미 곱해져 있다. 높이와 시간도 같은 세기로 줄인다(높이 × 세기, 시간 × √세기).
             var arc = new LaunchArc(kit.Definition.PushDistance, kit.Definition.PushHeight, kit.Definition.PushDuration)
                 .Weakened(kit.PushScaleOf(target));
-            Launch.ApplyFrontFirst(target, push, new LaunchArc(distance, arc.Height, arc.Duration),
+            Launch.ApplyFrontFirstWithHit(target, push, new LaunchArc(distance, arc.Height, arc.Duration),
                 kit.ChargeDirection.ToUnity(), blocker => OnPushBlocked(kit, target, blocker));
         }
 
-        private static void OnPushBlocked(EmberKit kit, Unit target, Collider blocker)
+        private void OnPushBlocked(EmberKit kit, Unit target, RaycastHit blocker)
         {
-            var destructible = blocker != null ? blocker.GetComponentInParent<DestructibleLink>() : null;
+            var destructible = blocker.collider != null ? blocker.collider.GetComponentInParent<DestructibleLink>() : null;
             kit.TryPushBlocked(target, destructible != null ? destructible.Destructible : null);
+
+            // 벽에 막혔으면 부딪힌 자리를 알린다(상자는 부서져 사라지므로 알리지 않는다). 이 컴포넌트가 그사이 파괴됐으면 알리지 않는다.
+            if (destructible == null && this != null && UnitLink.TryFind(target, out var link))
+            {
+                RaiseWallHit(target, link.GetComponent<CharacterController>(), blocker);
+            }
+        }
+
+        private void RaiseWallHit(Unit unit, CharacterController body, RaycastHit hit)
+        {
+            if (ChargeWallHit == null || hit.collider == null)
+            {
+                return;
+            }
+
+            ChargeWallContact.Resolve(hit, body, wallHitHeight, out var point, out var normal);
+            ChargeWallHit.Invoke(unit, point, normal);
         }
 
         /// <summary>
