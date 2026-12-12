@@ -1,6 +1,7 @@
 using System.Linq;
 using Game.Data;
 using Game.Enemies;
+using Game.Hud;
 using Game.MatchFlow;
 using Game.Pooling;
 using Game.Waves;
@@ -13,11 +14,12 @@ using UnityEngine.SceneManagement;
 
 namespace Game.MatchScene.Tests
 {
-    /// <summary>한 판 씬(#114): 적·웨이브·풀·NavMesh·재시작 키가 이어져 있고, 개발 씬의 웨이브 데이터를 쓰지 않는다.</summary>
+    /// <summary>한 판 씬(#114): 적·웨이브·풀·NavMesh·재시작 키·최소 HUD(#166)가 이어져 있고, 개발 씬의 웨이브 데이터를 쓰지 않는다.</summary>
     public class MatchSceneWiringTests
     {
         private const string MatchScenePath = "Assets/Game/Scenes/Match/Match.unity";
         private const string MatchRoundPath = "Assets/Game/Data/Waves/MatchRound1.asset";
+        private const string HudPrefabPath = "Assets/Game/Prefabs/UI/MatchHud.prefab";
 
         private Scene scene;
 
@@ -101,6 +103,33 @@ namespace Game.MatchScene.Tests
             var input = Single<MatchRestartInput>();
 
             Assert.That(new SerializedObject(input).FindProperty("runner").objectReferenceValue, Is.SameAs(runner));
+        }
+
+        // 최소 HUD(#36)를 붙인다(#166). HUD는 그릴 때마다 MatchRunner와 WaveSpawner의 지금 값을 읽으므로
+        // 이 둘에 이어져 있으면 재시작한 판의 값도 따라간다(Game.Hud.Tests의 Read_AfterRestart_*).
+        [Test]
+        public void Hud_IsPrefabInstanceWiredToRunnerAndSpawner()
+        {
+            var hud = Single<MatchHud>();
+            var data = new SerializedObject(hud);
+
+            Assert.That(hud.isActiveAndEnabled, Is.True);
+            Assert.That(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(hud.gameObject), Is.EqualTo(HudPrefabPath));
+            Assert.That(data.FindProperty("matchRunner").objectReferenceValue, Is.SameAs(Single<MatchRunner>()));
+            Assert.That(data.FindProperty("waveSpawner").objectReferenceValue, Is.SameAs(Single<WaveSpawner>()));
+        }
+
+        // HUD의 모양과 배치는 프리팹(클라 2)의 것을 그대로 쓴다. 씬에서 덮어쓰는 것은 두 참조뿐이다.
+        [Test]
+        public void Hud_OverridesOnlyReferences()
+        {
+            var hud = Single<MatchHud>();
+            var overridden = PrefabUtility.GetPropertyModifications(hud.gameObject)
+                .Where(modification => modification.target is MatchHud)
+                .Select(modification => modification.propertyPath)
+                .ToArray();
+
+            Assert.That(overridden, Is.EquivalentTo(new[] { "matchRunner", "waveSpawner" }));
         }
 
         [Test]
