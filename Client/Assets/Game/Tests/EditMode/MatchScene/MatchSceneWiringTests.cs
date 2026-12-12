@@ -2,6 +2,7 @@ using System.Linq;
 using Game.Data;
 using Game.Enemies;
 using Game.Hud;
+using Game.Maps.Editor;
 using Game.MatchFlow;
 using Game.Pooling;
 using Game.Waves;
@@ -14,12 +15,16 @@ using UnityEngine.SceneManagement;
 
 namespace Game.MatchScene.Tests
 {
-    /// <summary>한 판 씬(#114): 적·웨이브·풀·NavMesh·재시작 키·최소 HUD(#166)가 이어져 있고, 개발 씬의 웨이브 데이터를 쓰지 않는다.</summary>
+    /// <summary>
+    /// 한 판 씬(#114): 적·웨이브·풀·NavMesh·재시작 키·최소 HUD(#166)가 이어져 있고, 개발 씬의 웨이브 데이터를 쓰지 않는다.
+    /// 경기장은 하역장 맵 프리팹(#54)의 인스턴스이고(#84), 시작·부활 자리와 입구·거점은 그 맵의 것을 쓴다.
+    /// </summary>
     public class MatchSceneWiringTests
     {
         private const string MatchScenePath = "Assets/Game/Scenes/Match/Match.unity";
         private const string MatchRoundPath = "Assets/Game/Data/Waves/MatchRound1.asset";
         private const string HudPrefabPath = "Assets/Game/Prefabs/UI/MatchHud.prefab";
+        private const float PositionTolerance = 1e-3f;
 
         private Scene scene;
 
@@ -132,24 +137,96 @@ namespace Game.MatchScene.Tests
             Assert.That(overridden, Is.EquivalentTo(new[] { "matchRunner", "waveSpawner" }));
         }
 
+        // 임시 평지 경기장의 z축 배치 검사를 하역장 맵의 x축 배치로 바꿨다(#84): 거점(서쪽) - 시작 자리 - 입구(동쪽 벽).
         [Test]
         public void Layout_EntrancesFaceBaseFromOppositeWall()
         {
             var runner = Single<MatchRunner>();
             var entrances = new SerializedObject(Single<WaveSpawner>()).FindProperty("entrances");
-            var baseZ = runner.BaseLink.transform.position.z;
-            var playerZ = new SerializedObject(runner).FindProperty("playerSpawnPosition").vector3Value.z;
+            var baseX = runner.BaseLink.transform.position.x;
+            var playerX = new SerializedObject(runner).FindProperty("playerSpawnPosition").vector3Value.x;
 
-            Assert.That(playerZ, Is.GreaterThan(baseZ));
-            var xs = new float[entrances.arraySize];
+            Assert.That(playerX, Is.GreaterThan(baseX));
+            var zs = new float[entrances.arraySize];
             for (var i = 0; i < entrances.arraySize; i++)
             {
                 var entrance = (Transform)entrances.GetArrayElementAtIndex(i).objectReferenceValue;
-                Assert.That(entrance.position.z, Is.GreaterThan(playerZ), $"입구 {i}");
-                xs[i] = entrance.position.x;
+                Assert.That(entrance.position.x, Is.GreaterThan(playerX), $"입구 {i}");
+                zs[i] = entrance.position.z;
             }
 
-            Assert.That(xs.Distinct().Count(), Is.EqualTo(xs.Length));
+            Assert.That(zs.Distinct().Count(), Is.EqualTo(zs.Length));
+        }
+
+        // 맵은 프리팹 인스턴스 그대로다. 씬에서 고친 것이 없어야 빌더가 맵을 다시 만들 때 한 판 씬이 따라간다.
+        [Test]
+        public void Map_IsUnmodifiedInstanceOfLoadingDockPrefab()
+        {
+            var map = Map();
+
+            Assert.That(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(map), Is.EqualTo(LoadingDockBuilder.MapPrefabPath));
+            Assert.That(PrefabUtility.GetOutermostPrefabInstanceRoot(map), Is.SameAs(map));
+            Assert.That(map.transform.parent, Is.Null);
+            Assert.That(map.transform.position, Is.EqualTo(Vector3.zero));
+            Assert.That(map.transform.rotation, Is.EqualTo(Quaternion.identity));
+            Assert.That(map.transform.localScale, Is.EqualTo(Vector3.one));
+            Assert.That(PrefabUtility.GetObjectOverrides(map), Is.Empty);
+            Assert.That(PrefabUtility.GetAddedComponents(map), Is.Empty);
+            Assert.That(PrefabUtility.GetRemovedComponents(map), Is.Empty);
+            Assert.That(PrefabUtility.GetAddedGameObjects(map), Is.Empty);
+            Assert.That(PrefabUtility.GetRemovedGameObjects(map), Is.Empty);
+        }
+
+        // 임시 경기장(바닥·벽·임시 거점·임시 입구)이 남아 있지 않다: 씬의 지형은 맵뿐이다.
+        [Test]
+        public void Level_IsOnlyTheMap()
+        {
+            var map = Map().transform;
+            var player = Single<EmberPlayer>().transform;
+            var strays = scene.GetRootGameObjects()
+                .SelectMany(root => root.GetComponentsInChildren<Collider>(true))
+                .Where(collider => !collider.transform.IsChildOf(map) && !collider.transform.IsChildOf(player))
+                .Select(collider => collider.name)
+                .ToArray();
+
+            Assert.That(strays, Is.Empty);
+            Assert.That(Single<MatchRunner>().BaseLink.transform, Is.SameAs(map.Find("Gate/Base")));
+        }
+
+        // 입구 번호 0~2 = 맵의 입구 1~3(기획서 번호). 흩기 반경은 입구 밖 공간에 맞춘 배치 데이터 값이다.
+        [Test]
+        public void WaveSpawner_UsesMapEntrancesInOrderWithLayoutSpread()
+        {
+            var map = Map().transform;
+            var data = new SerializedObject(Single<WaveSpawner>());
+            var entrances = data.FindProperty("entrances");
+
+            Assert.That(data.FindProperty("spawnSpread").floatValue, Is.EqualTo(LoadingDockLayout.EntranceSpawnSpread));
+            Assert.That(entrances.arraySize, Is.EqualTo(LoadingDockLayout.Entrances.Length));
+            for (var i = 0; i < entrances.arraySize; i++)
+            {
+                var number = LoadingDockLayout.Entrances[i].Number;
+                Assert.That(entrances.GetArrayElementAtIndex(i).objectReferenceValue,
+                    Is.SameAs(map.Find($"Entrances/Entrance {number}")), $"입구 {number}");
+            }
+        }
+
+        // 시작과 부활 자리는 씬에 값으로 저장된다. 맵의 부활 지점이 옮겨지면 이 시험이 알려 준다.
+        [Test]
+        public void Player_StartsAndRevivesAtMapRevivePoint()
+        {
+            var revivePoint = Map().transform.Find("RevivePoint").position;
+            var runner = new SerializedObject(Single<MatchRunner>());
+            var player = Single<EmberPlayer>();
+
+            Assert.That(Vector3.Distance(runner.FindProperty("playerSpawnPosition").vector3Value, revivePoint),
+                Is.LessThan(PositionTolerance));
+            Assert.That(Vector3.Distance(runner.FindProperty("playerRevivePoint").vector3Value, revivePoint),
+                Is.LessThan(PositionTolerance));
+            Assert.That(Vector3.Distance(player.transform.position, revivePoint), Is.LessThan(PositionTolerance));
+            Assert.That(runner.FindProperty("playerDefinition").objectReferenceValue, Is.Not.Null);
+            Assert.That(new SerializedObject(player).FindProperty("runner").objectReferenceValue,
+                Is.SameAs(Single<MatchRunner>()));
         }
 
         [Test]
@@ -168,6 +245,11 @@ namespace Game.MatchScene.Tests
             Assert.That(potbelly, Is.GreaterThan(lanky));
             // 기획서의 배불뚝이 동시 상한 30. 스포너가 상한을 세지 않으므로 한 라운드 전체 수를 30 이하로 둔다.
             Assert.That(potbelly, Is.LessThanOrEqualTo(30));
+        }
+
+        private GameObject Map()
+        {
+            return Single<LevelNavMeshBaker>().gameObject;
         }
 
         private T Single<T>() where T : Component
