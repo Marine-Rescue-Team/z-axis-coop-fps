@@ -44,6 +44,9 @@ namespace Game.Runtime
         /// <summary>연결된 물체. 연결 전·해제 후 null.</summary>
         public Destructible Destructible { get; private set; }
 
+        /// <summary>표시 코드(피드백)가 보는 연결된 물체의 사건. 연결 전·해제 후 null. Bind마다 새로 만들어진다(Bound 전에).</summary>
+        public IDestructibleView View { get; private set; }
+
         /// <summary>피해 대상. 연결된 물체와 같다.</summary>
         public IDamageable Damageable => Destructible;
 
@@ -77,6 +80,7 @@ namespace Game.Runtime
 
             Release();
             Destructible = destructible;
+            View = new CoreDestructibleView(destructible);
             destructible.Broken += OnBroken;
             SetPartsEnabled(!destructible.IsBroken);
             Bound?.Invoke(this);
@@ -233,6 +237,7 @@ namespace Game.Runtime
 
             Destructible.Broken -= OnBroken;
             Destructible = null;
+            View = null;
             return true;
         }
 

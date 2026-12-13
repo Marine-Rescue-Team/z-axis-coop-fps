@@ -1,10 +1,11 @@
 using System;
 using Game.Core;
+using Game.Runtime;
 
 namespace Game.Hud
 {
     /// <summary>
-    /// HUD에 그릴 값. 판·플레이어·웨이브 진행에서 그 순간의 값만 읽어 만든다. 규칙은 바꾸지 않는다.
+    /// HUD에 그릴 값. 거점·플레이어·웨이브 진행의 읽기 전용 뷰에서 그 순간의 값만 읽어 만든다. 규칙은 바꾸지 않는다.
     /// 화면과 상관없는 계산이라 UnityEngine을 쓰지 않는다.
     /// </summary>
     public readonly struct HudReadout
@@ -15,10 +16,10 @@ namespace Game.Hud
         /// <summary>내가 쓰러져 있는지. Player가 보일 때만 의미 있다.</summary>
         public bool PlayerDowned { get; }
 
-        /// <summary>거점 체력. 판이 없으면 보이지 않는다.</summary>
+        /// <summary>거점 체력. 거점(판)이 없으면 보이지 않는다.</summary>
         public HudBar Base { get; }
 
-        /// <summary>웨이브 진행. 웨이브 진행(WaveRunner)이 없거나 웨이브가 0개인 라운드면 보이지 않는다.</summary>
+        /// <summary>웨이브 진행. 웨이브 진행이 없거나 웨이브가 0개인 라운드면 보이지 않는다.</summary>
         public HudWave Wave { get; }
 
         private HudReadout(HudBar player, bool playerDowned, HudBar baseBar, HudWave wave)
@@ -29,16 +30,15 @@ namespace Game.Hud
             Wave = wave;
         }
 
-        /// <param name="match">지금 판. null이면 거점을 보이지 않는다.</param>
-        /// <param name="player">내 플레이어 유닛. null이거나 제거됐으면 내 체력을 보이지 않는다.</param>
+        /// <param name="gate">지금 판의 거점. null이면 거점을 보이지 않는다.</param>
+        /// <param name="player">내 플레이어. null이거나 제거됐으면 내 체력을 보이지 않는다.</param>
         /// <param name="waves">지금 판의 웨이브 진행. null이면 웨이브를 보이지 않는다.</param>
-        public static HudReadout From(Match match, Unit player, WaveRunner waves)
+        public static HudReadout From(IGateView gate, IUnitView player, IWaveView waves)
         {
             var showPlayer = player != null && !player.IsRemoved;
             var playerBar = showPlayer ? new HudBar(player.CurrentHealth, player.MaxHealth) : default;
             var downed = showPlayer && player.State == UnitLifeState.Downed;
 
-            var gate = match?.Base;
             var baseBar = gate != null ? new HudBar(gate.CurrentDurability, gate.MaxDurability) : default;
 
             // 웨이브가 없는 라운드는 보여줄 진행이 없다.
@@ -87,7 +87,7 @@ namespace Game.Hud
 
         public int Count { get; }
 
-        /// <summary>반복 회차(WaveRunner.Cycle). 처음 회차는 0이다.</summary>
+        /// <summary>반복 회차(IWaveView.Cycle). 처음 회차는 0이다.</summary>
         public int Cycle { get; }
 
         /// <summary>지금 회차의 첫 웨이브가 아직 시작되지 않았다.</summary>

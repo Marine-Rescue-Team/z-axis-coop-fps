@@ -136,15 +136,15 @@ namespace Game.Maps.Tests
         }
 
         [Test]
-        public void RestartInputAndHud_PointAtRunnerAndSpawner()
+        public void RestartInputAndHud_ArePlaced()
         {
             var runner = Single<MatchRunner>();
 
             Assert.That(new SerializedObject(Single<MatchRestartInput>()).FindProperty("runner").objectReferenceValue,
                 Is.SameAs(runner));
-            var hud = new SerializedObject(Single<MatchHud>());
-            Assert.That(hud.FindProperty("matchRunner").objectReferenceValue, Is.SameAs(runner));
-            Assert.That(hud.FindProperty("waveSpawner").objectReferenceValue, Is.SameAs(Single<WaveSpawner>()));
+
+            // HUD는 MatchViews에서 읽으므로 이을 참조가 없다(#192). 씬에 하나 놓여 있기만 하면 된다.
+            Assert.That(Single<MatchHud>(), Is.Not.Null);
         }
 
         [Test]

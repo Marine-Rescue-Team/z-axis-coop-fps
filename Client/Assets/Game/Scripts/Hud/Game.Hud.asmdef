@@ -3,8 +3,7 @@
     "rootNamespace": "Game.Hud",
     "references": [
         "Game.Core",
-        "Game.MatchFlow",
-        "Game.Waves"
+        "Game.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

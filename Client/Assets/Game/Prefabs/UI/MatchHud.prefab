@@ -44,8 +44,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a913881f6fd643a18cdcd7dbc867e1a4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Hud::Game.Hud.MatchHud
-  matchRunner: {fileID: 0}
-  waveSpawner: {fileID: 0}
   fontSize: 26
   margin: {x: 40, y: 32}
   playerBarSize: {x: 380, y: 40}

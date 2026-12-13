@@ -5,8 +5,9 @@ namespace Game.Runtime.Feedback
 {
     /// <summary>
     /// 화면 중앙의 임시 조준점(#134). 가운데 점과 상하좌우 네 선을 OnGUI로 그린다. 규칙은 바꾸지 않는다.
-    /// 네 선은 다음 발의 탄 퍼짐(Attack.CurrentSpread)만큼 벌어진다. 퍼짐 원뿔이 화면에 닿는 반지름에 맞춘다(SpreadGap).
-    /// 숨기는 때: 무기(PlayerWeapon)가 꺼졌을 때(판이 끝나면 EmberPlayer가 끈다), Attack이 없을 때, 주인 유닛이 살아 있지 않을 때(쓰러짐).
+    /// 네 선은 다음 발의 탄 퍼짐(PlayerWeapon.View의 CurrentSpread)만큼 벌어진다. 퍼짐 원뿔이 화면에 닿는 반지름에 맞춘다(SpreadGap).
+    /// 숨기는 때: 무기(PlayerWeapon)가 꺼졌을 때(판이 끝나면 EmberPlayer가 끈다), 무기 상태(View)가 없을 때,
+    /// 주인 유닛(같은 오브젝트의 UnitLink.View, 무기의 주인과 같다)이 살아 있지 않을 때(쓰러짐).
     /// 모양과 크기는 임시 값이다. HUD(#36)와는 따로다.
     /// </summary>
     [DisallowMultipleComponent]
@@ -35,11 +36,14 @@ namespace Game.Runtime.Feedback
         private const float MaxSpreadDegrees = 89f;
 
         private PlayerWeapon weapon;
+        private UnitLink link;
 
         // Awake가 불리지 않는 경우(에디트 모드 테스트)에도 쓸 수 있게 처음 쓸 때 찾는다.
         private PlayerWeapon Weapon => weapon != null ? weapon : weapon = GetComponent<PlayerWeapon>();
 
-        /// <summary>조준점을 그리는지. 무기가 켜져 있고, Attack이 있고, 주인이 살아 있을 때만.</summary>
+        private UnitLink Link => link != null ? link : link = GetComponent<UnitLink>();
+
+        /// <summary>조준점을 그리는지. 무기가 켜져 있고, 무기 상태가 있고, 주인이 살아 있을 때만.</summary>
         internal bool IsVisible
         {
             get
@@ -50,23 +54,23 @@ namespace Game.Runtime.Feedback
                     return false;
                 }
 
-                var attack = currentWeapon.Attack;
-                return attack != null && attack.Owner.State == UnitLifeState.Alive && !attack.Owner.IsRemoved;
+                var owner = Link != null ? Link.View : null;
+                return currentWeapon.View != null && owner != null && owner.State == UnitLifeState.Alive && !owner.IsRemoved;
             }
         }
 
-        /// <summary>지금 중앙에서 선 안쪽 끝까지의 거리, 픽셀. 화면 높이 screenHeight 기준. Attack이 없으면 baseGap.</summary>
+        /// <summary>지금 중앙에서 선 안쪽 끝까지의 거리, 픽셀. 화면 높이 screenHeight 기준. 무기 상태가 없으면 baseGap.</summary>
         internal float CurrentGap(float screenHeight)
         {
-            var attack = Weapon != null ? Weapon.Attack : null;
-            if (attack == null)
+            var view = Weapon != null ? Weapon.View : null;
+            if (view == null)
             {
                 return baseGap;
             }
 
             var cam = viewCamera != null ? viewCamera : Camera.main;
             var fov = cam != null ? cam.fieldOfView : 0f;
-            return SpreadGap(attack.CurrentSpread, fov, screenHeight, baseGap);
+            return SpreadGap(view.CurrentSpread, fov, screenHeight, baseGap);
         }
 
         /// <summary>
@@ -88,6 +92,7 @@ namespace Game.Runtime.Feedback
         private void Awake()
         {
             weapon = GetComponent<PlayerWeapon>();
+            link = GetComponent<UnitLink>();
         }
 
         private void OnGUI()

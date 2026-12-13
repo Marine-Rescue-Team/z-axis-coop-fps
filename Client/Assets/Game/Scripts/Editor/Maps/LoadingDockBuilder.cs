@@ -4,7 +4,6 @@ using System.IO;
 using Game.Core;
 using Game.Data;
 using Game.Enemies;
-using Game.Hud;
 using Game.MatchFlow;
 using Game.MatchScene;
 using Game.Pooling;
@@ -102,8 +101,9 @@ namespace Game.Maps.Editor
             light.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
 
             var map = (GameObject)PrefabUtility.InstantiatePrefab(mapPrefab, scene);
-            var hud = (GameObject)PrefabUtility.InstantiatePrefab(hudPrefab, scene);
-            ConnectScene(scene, map, hud, emberPrefab, emberUnit, round);
+            // HUD는 MatchViews에서 읽으므로 이을 참조가 없다(#192).
+            PrefabUtility.InstantiatePrefab(hudPrefab, scene);
+            ConnectScene(scene, map, emberPrefab, emberUnit, round);
 
             // 이 빌더가 만든 에셋만 저장한다(프리팹은 SaveAsPrefabAsset이 이미 저장했다).
             foreach (var material in materials.All)
@@ -518,10 +518,10 @@ namespace Game.Maps.Editor
         }
 
         /// <summary>
-        /// Match 씬과 같은 구성으로 판·웨이브·적·풀·재시작 키를 잇는다. HUD는 EnemyWave 개발 씬처럼 직접 잇는다.
+        /// Match 씬과 같은 구성으로 판·웨이브·적·풀·재시작 키를 잇는다.
         /// 플레이어는 부활 구역 가운데(2F)에서 시작한다.
         /// </summary>
-        private static void ConnectScene(Scene scene, GameObject map, GameObject hud, GameObject emberPrefab,
+        private static void ConnectScene(Scene scene, GameObject map, GameObject emberPrefab,
             UnitDefinitionAsset emberUnit, RoundWavesAsset round)
         {
             var gate = map.GetComponentInChildren<GateLink>();
@@ -590,11 +590,6 @@ namespace Game.Maps.Editor
             initializerData.FindProperty("context").objectReferenceValue = context;
             initializerData.FindProperty("pool").objectReferenceValue = pool;
             initializerData.ApplyModifiedPropertiesWithoutUndo();
-
-            var hudData = new SerializedObject(hud.GetComponent<MatchHud>());
-            hudData.FindProperty("matchRunner").objectReferenceValue = runner;
-            hudData.FindProperty("waveSpawner").objectReferenceValue = spawner;
-            hudData.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static Transform FindRequired(Transform root, string path)

@@ -4,8 +4,8 @@ using UnityEngine;
 namespace Game.Runtime.Feedback
 {
     /// <summary>
-    /// 플레이어 무기 사건(PlayerWeapon.Shot, Attack.IsReloading)을 임시 표시 프리팹으로 보인다. 규칙은 바꾸지 않는다.
-    /// PlayerWeapon.AttackChanged(새 판, SetAttack)마다 띄운 것을 모두 지우고 새 Attack을 따라간다.
+    /// 플레이어 무기 사건(PlayerWeapon.Shot, PlayerWeapon.View의 IsReloading)을 임시 표시 프리팹으로 보인다. 규칙은 바꾸지 않는다.
+    /// PlayerWeapon.AttackChanged(새 판, SetAttack)마다 띄운 것을 모두 지우고 새 무기 상태를 따라간다.
     /// 컴포넌트가 꺼지거나 파괴될 때도 모두 지운다. 판이 끝나도 따로 하지 않는다.
     /// </summary>
     [DisallowMultipleComponent]
@@ -43,7 +43,7 @@ namespace Game.Runtime.Feedback
         [Tooltip("1회. Applied일 때 screenAnchor 위치·회전에 띄워 붙인다(프리팹 안에서 카메라 앞 화면 중앙에 둔다).")]
         [SerializeField] private GameObject hitMarkerPrefab;
 
-        [Tooltip("지속(FeedbackLifetime 0). Attack.IsReloading인 동안 weaponAnchor 위치·회전에 붙어 있다.")]
+        [Tooltip("지속(FeedbackLifetime 0). 재장전 중(IsReloading)인 동안 weaponAnchor 위치·회전에 붙어 있다.")]
         [SerializeField] private GameObject reloadingPrefab;
 
         private readonly FeedbackInstances instances = new FeedbackInstances();
@@ -106,8 +106,8 @@ namespace Game.Runtime.Feedback
         /// <summary>지속 표시(재장전)를 지금 상태에 맞춘다. 씬에서는 LateUpdate가 매 프레임 부른다.</summary>
         internal void UpdatePersistent()
         {
-            var attack = weapon != null ? weapon.Attack : null;
-            var show = CanSpawn && attack != null && attack.IsReloading;
+            var view = weapon != null ? weapon.View : null;
+            var show = CanSpawn && view != null && view.IsReloading;
             if (instances.Toggle(ref reloading, show))
             {
                 var anchor = WeaponAnchor;

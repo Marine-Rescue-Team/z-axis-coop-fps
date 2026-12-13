@@ -1,5 +1,4 @@
-using Game.MatchFlow;
-using Game.Waves;
+using Game.Runtime;
 using UnityEngine;
 
 namespace Game.Hud
@@ -8,19 +7,14 @@ namespace Game.Hud
     /// 최소 HUD(#36). 내 체력(왼쪽 아래), 거점 체력(위 가운데), 현재 웨이브(오른쪽 위)를 OnGUI로 그린다. 규칙은 바꾸지 않는다.
     /// 모양과 배치는 임시다. 정식 화면 배치는 기획에서 아직 정하지 않았다(기획서 02-game-design.md 244줄).
     /// Match 씬에 붙이는 일은 #84에서 한다.
-    /// 이벤트를 구독하지 않고 그릴 때마다 MatchRunner와 WaveSpawner의 지금 값을 읽는다.
+    /// 이벤트를 구독하지 않고 그릴 때마다 MatchViews(내 플레이어, 거점, 웨이브 진행의 읽기 전용 뷰)의 지금 값을 읽는다(#192).
+    /// 특정 MatchRunner나 WaveSpawner를 보지 않으므로 어느 씬에 놓아도 참조를 이을 필요가 없다(#169).
     /// 재시작으로 판과 웨이브 진행이 바뀌어도 따로 다시 붙을 필요가 없고, 구독을 끊지 못해 남는 일도 없다.
     /// 크기는 1920×1080 화면 기준 픽셀 값이고, 폭과 높이 중 좁은 쪽 비율에 맞춰 함께 늘리고 줄인다.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class MatchHud : MonoBehaviour
     {
-        [Tooltip("판과 내 플레이어를 읽을 MatchRunner. 비어 있거나 파괴되면 씬에서 찾는다. 없으면 내 체력과 거점을 그리지 않는다.")]
-        [SerializeField] private MatchRunner matchRunner;
-
-        [Tooltip("웨이브 진행을 읽을 WaveSpawner. 비어 있거나 파괴되면 씬에서 찾는다. 없으면 웨이브를 그리지 않는다.")]
-        [SerializeField] private WaveSpawner waveSpawner;
-
         [Header("배치 (1920×1080 기준 픽셀, 임시 값)")]
         [Tooltip("글자 크기.")]
         [SerializeField, Min(1)] private int fontSize = 26;
@@ -47,9 +41,6 @@ namespace Game.Hud
         internal const float ReferenceWidth = 1920f;
         internal const float ReferenceHeight = 1080f;
 
-        /// <summary>참조가 비어 있을 때 씬에서 다시 찾는 간격, 초. 매 프레임 찾지 않게 한다.</summary>
-        internal const float FindInterval = 0.5f;
-
         // 웨이브 칸에서 글자 양옆에 두는 여백, 그리고 웨이브 칸을 아랫줄로 내릴 때 위 칸과의 간격. 기준 픽셀.
         internal const float WaveTextPadding = 16f;
         internal const float RowGap = 8f;
@@ -63,7 +54,6 @@ namespace Game.Hud
 
         private GUIStyle textStyle;
         private GUIStyle shadowStyle;
-        private float nextFindTime = float.NegativeInfinity;
 
         // 문자열은 값이 바뀔 때만 다시 만든다. GUI.Label에 문자열을 넘기면 호출마다 임시 문자열이 생기므로
         // 항목마다 GUIContent를 갖고 있다가 문자열이 바뀔 때만 text를 바꾼다.
@@ -86,59 +76,16 @@ namespace Game.Hud
         private string measuredWaveText;
         private float measuredWaveWidth;
 
-        internal MatchRunner MatchRunner => matchRunner;
-        internal WaveSpawner WaveSpawner => waveSpawner;
-
         private void Awake()
         {
             // GUILayout을 쓰지 않으므로 Layout 이벤트 처리를 건너뛴다.
             useGUILayout = false;
         }
 
-        private void OnEnable()
-        {
-            nextFindTime = float.NegativeInfinity;
-            FindMissingReferences(Time.unscaledTime);
-        }
-
-        private void Update()
-        {
-            FindMissingReferences(Time.unscaledTime);
-        }
-
-        /// <summary>
-        /// 비어 있거나 파괴된 참조를 씬에서 찾는다. 지정돼 있는 참조는 그대로 둔다.
-        /// 지난번 찾은 뒤 FindInterval이 지나지 않았으면 찾지 않는다. 찾았으면 true.
-        /// HUD가 켜진 뒤에 MatchRunner나 WaveSpawner가 생겨도(다시 켜짐, 씬 추가) 따라가게 한다.
-        /// </summary>
-        internal bool FindMissingReferences(float now)
-        {
-            if ((matchRunner != null && waveSpawner != null) || now < nextFindTime)
-            {
-                return false;
-            }
-
-            nextFindTime = now + FindInterval;
-            if (matchRunner == null)
-            {
-                matchRunner = FindFirstObjectByType<MatchRunner>();
-            }
-
-            if (waveSpawner == null)
-            {
-                waveSpawner = FindFirstObjectByType<WaveSpawner>();
-            }
-
-            return true;
-        }
-
-        /// <summary>지금 그릴 값. 참조가 비었거나 파괴됐으면 그 항목은 보이지 않는다.</summary>
+        /// <summary>지금 그릴 값. MatchViews에서 비어 있는 항목은 보이지 않는다.</summary>
         internal HudReadout Read()
         {
-            // Unity의 == null은 파괴된 오브젝트도 걸러 낸다.
-            var runner = matchRunner != null ? matchRunner : null;
-            var spawner = waveSpawner != null ? waveSpawner : null;
-            return HudReadout.From(runner?.Current, runner?.Player, spawner?.Runner);
+            return HudReadout.From(MatchViews.Base, MatchViews.LocalPlayer, MatchViews.Waves);
         }
 
         internal string PlayerText(HudBar bar, bool downed)
