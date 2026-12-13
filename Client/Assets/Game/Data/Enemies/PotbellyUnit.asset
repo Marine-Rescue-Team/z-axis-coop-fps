@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: bb00e00b94058364292e42492c3d6985, type: 3}
   m_Name: PotbellyUnit
   m_EditorClassIdentifier: Game.Data::Game.Data.UnitDefinitionAsset
-  maxHealth: 100
+  maxHealth: 150
   removeOnDowned: 0
   autoRevive: 0
   autoReviveDelay: 10
