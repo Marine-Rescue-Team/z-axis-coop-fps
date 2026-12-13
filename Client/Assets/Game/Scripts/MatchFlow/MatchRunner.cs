@@ -13,6 +13,8 @@ namespace Game.MatchFlow
     /// 시간: LateUpdate에서 Match.Tick을 부르고, Match.Tick이 UnitRegistry.Tick(자동 부활, 부활 직후 무적)을 부른다.
     /// 판이 끝나면 Match.Tick은 아무 일도 하지 않는다.
     /// 새 판마다 씬의 파괴 가능한 물체(켜져 있는 DestructibleLink 모두)를 새 Destructible로 되살린다(ResetNew).
+    /// 판 계획(plan)이 있으면 새 판마다 1라운드부터 시작하는 RoundFlow를 만들어 그 판의 승리 조건으로 넘긴다(Rounds).
+    /// RoundFlow의 시간은 적을 내보내는 쪽(WaveSpawner)이 흘린다. 계획이 없으면 승리하지 않는 판이다.
     /// </summary>
     public sealed class MatchRunner : MonoBehaviour
     {
@@ -21,6 +23,10 @@ namespace Game.MatchFlow
 
         [Tooltip("거점 오브젝트. 지정하면 새 판마다 그 판의 거점(Match.Base)에 잇는다. 비우면 잇지 않는다.")]
         [SerializeField] private GateLink baseLink;
+
+        [Tooltip("한 판의 라운드 계획(라운드별 웨이브 구성과 보스). 지정하면 마지막 라운드의 보스를 모두 처치할 때 승리한다. " +
+            "비우면 라운드 진행과 승리가 없다(개발 씬).")]
+        [SerializeField] private MatchPlanAsset plan;
 
         [Header("플레이어")]
         [Tooltip("플레이어 유닛 데이터(엠버는 Data/Heroes/Ember). 지정하면 아래의 체력·부활 값 대신 이 에셋을 쓴다. 비우면 아래 값으로 만든다.")]
@@ -44,6 +50,15 @@ namespace Game.MatchFlow
 
         /// <summary>지금 판. Start 전에는 null.</summary>
         public Match Current { get; private set; }
+
+        /// <summary>
+        /// 지금 판의 라운드 진행(라운드 번호, 구간, 보스). 판 계획이 없거나 읽을 수 없으면 null.
+        /// 새 판마다 새것이며 MatchCreated 전에 바뀐다. 화면은 여기서 지금 라운드와 구간을 읽는다.
+        /// </summary>
+        public RoundFlow Rounds { get; private set; }
+
+        /// <summary>인스펙터에서 지정한 판 계획. 없으면 null.</summary>
+        public MatchPlanAsset Plan => plan;
 
         /// <summary>지금 판의 플레이어. M1은 혼자 하는 판이라 한 명이다.</summary>
         public Unit Player { get; private set; }
@@ -84,8 +99,9 @@ namespace Game.MatchFlow
                     reviveHealthRatio: playerReviveHealthRatio,
                     reviveInvincibleDuration: playerReviveInvincibleDuration);
 
-            // M1에는 승리 조건이 없다. 승리 조건이 생기면 여기서 넘긴다.
-            var match = new Match(baseDurability);
+            // 승리 조건은 라운드 진행이다. 최종전의 보스를 모두 처치한 뒤의 Match.Tick에서 승리한다.
+            var rounds = CreateRounds();
+            var match = new Match(baseDurability, rounds);
             if (baseLink != null)
             {
                 baseLink.Bind(match.Base);
@@ -99,9 +115,28 @@ namespace Game.MatchFlow
 
             match.Registry.SetRevivePoint(Team.Player, ToNumerics(playerRevivePoint));
             Player = match.AddPlayer(definition, ToNumerics(playerSpawnPosition));
+            Rounds = rounds;
             Current = match;
             match.Start();
             MatchCreated?.Invoke(this);
+        }
+
+        private RoundFlow CreateRounds()
+        {
+            if (plan == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return new RoundFlow(plan.ToRounds());
+            }
+            catch (ArgumentException exception)
+            {
+                Debug.LogWarning($"MatchRunner: 판 계획 '{plan.name}'을 읽을 수 없어 라운드 진행 없이 시작한다. {exception.Message}", this);
+                return null;
+            }
         }
 
         private static NumericsVector3 ToNumerics(Vector3 value)

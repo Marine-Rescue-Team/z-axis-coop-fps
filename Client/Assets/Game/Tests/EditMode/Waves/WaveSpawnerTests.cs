@@ -1269,6 +1269,88 @@ namespace Game.Waves.Tests
             Assert.That(spawned, Has.Count.EqualTo(2));
         }
 
+        // 판 계획(#196): 일반 적이 다 나온 뒤 보스가 나와 추적되고, 처치 → 2초 전환 → 다음 라운드의 새 WaveRunner로 바뀐다.
+        // repeatRound는 판 계획이 있으면 쓰지 않는다.
+        [Test]
+        public void Plan_SpawnsTrackedBossAfterNormalEnemiesAndSwitchesRunnerEachRound()
+        {
+            var serialized = new SerializedObject(spawner);
+            serialized.FindProperty("repeatRound").boolValue = true;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            SetWave((enemy, 0, 1, 0f));
+            var boss = CreateEnemy("boss", enemy.Prefab);
+            SetPlan(round, boss, roundCount: 2);
+            var runnerChanges = 0;
+            spawner.RunnerChanged += _ => runnerChanges++;
+            var types = new List<EnemyTypeAsset>();
+            spawner.EnemySpawned += (_, _, type) => types.Add(type);
+
+            StartMatch();
+            var rounds = matchRunner.Rounds;
+
+            Assert.That(rounds, Is.Not.Null);
+            Assert.That(spawner.Runner, Is.SameAs(rounds.Waves));
+            Assert.That(spawner.Runner.Repeat, Is.False);
+
+            spawner.Tick(0.1f);
+
+            Assert.That(types, Is.EqualTo(new[] { enemy, boss }));
+            Assert.That(rounds.Section, Is.EqualTo(RoundSection.Boss));
+            Assert.That(rounds.BossCount, Is.EqualTo(1));
+            Assert.That(spawned[1].transform.position, Is.EqualTo(entrances[1].position));
+
+            Down(spawned[1].Unit);
+            spawner.Tick(0.1f);
+
+            Assert.That(rounds.Section, Is.EqualTo(RoundSection.Transition));
+            Assert.That(spawned[0].Unit.State, Is.EqualTo(UnitLifeState.Alive));
+            var roundOne = spawner.Runner;
+            var changesBefore = runnerChanges;
+
+            spawner.Tick(2f);
+
+            Assert.That(rounds.Round, Is.EqualTo(2));
+            Assert.That(rounds.Section, Is.EqualTo(RoundSection.Normal));
+            Assert.That(spawner.Runner, Is.SameAs(rounds.Waves));
+            Assert.That(spawner.Runner, Is.Not.SameAs(roundOne));
+            Assert.That(runnerChanges, Is.EqualTo(changesBefore + 1));
+
+            spawner.Tick(0.1f);
+
+            Assert.That(types, Is.EqualTo(new[] { enemy, boss, enemy, boss }));
+            Assert.That(spawner.AliveEnemyCount, Is.EqualTo(3));
+
+            // 최종전 보스를 처치하면 승리한다(Match.Tick에서).
+            Down(spawned[3].Unit);
+            spawner.Tick(0.1f);
+            matchRunner.Current.Tick(0.1f);
+
+            Assert.That(rounds.IsCleared, Is.True);
+            Assert.That(matchRunner.Current.State, Is.EqualTo(MatchState.Won));
+        }
+
+        private void SetPlan(RoundWavesAsset waves, EnemyTypeAsset boss, int roundCount)
+        {
+            var plan = NewAsset<MatchPlanAsset>();
+            var serialized = new SerializedObject(plan);
+            var rounds = serialized.FindProperty("rounds");
+            rounds.arraySize = roundCount;
+            for (var index = 0; index < roundCount; index++)
+            {
+                var roundProperty = rounds.GetArrayElementAtIndex(index);
+                roundProperty.FindPropertyRelative("waves").objectReferenceValue = waves;
+                var bosses = roundProperty.FindPropertyRelative("bosses");
+                bosses.arraySize = 1;
+                bosses.GetArrayElementAtIndex(0).FindPropertyRelative("enemy").objectReferenceValue = boss;
+                bosses.GetArrayElementAtIndex(0).FindPropertyRelative("entrance").intValue = 1;
+            }
+
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            var runnerData = new SerializedObject(matchRunner);
+            runnerData.FindProperty("plan").objectReferenceValue = plan;
+            runnerData.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         private void StartMatch()
         {
             spawner.Attach(matchRunner);
