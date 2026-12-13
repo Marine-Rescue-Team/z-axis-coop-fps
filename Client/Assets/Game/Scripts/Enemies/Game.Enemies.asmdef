@@ -1,0 +1,19 @@
+{
+    "name": "Game.Enemies",
+    "rootNamespace": "Game.Enemies",
+    "references": [
+        "Game.Core",
+        "Game.Data",
+        "Game.Runtime",
+        "Game.Pooling"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

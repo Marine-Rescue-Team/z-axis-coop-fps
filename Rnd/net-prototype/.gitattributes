@@ -1,0 +1,4 @@
+# 빌드 결과물은 바이트 그대로 저장
+/dist/** -text
+# 배치 파일은 cmd가 읽도록 CRLF
+*.bat text eol=crlf

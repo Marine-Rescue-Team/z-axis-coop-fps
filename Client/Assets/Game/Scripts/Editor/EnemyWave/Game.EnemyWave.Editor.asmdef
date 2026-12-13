@@ -1,0 +1,27 @@
+{
+    "name": "Game.EnemyWave.Editor",
+    "rootNamespace": "Game.EnemyWave.Editor",
+    "references": [
+        "Game.Core",
+        "Game.Data",
+        "Game.Runtime",
+        "Game.MatchFlow",
+        "Game.Pooling",
+        "Game.Waves",
+        "Game.Enemies",
+        "Game.Hud",
+        "Game.Dev.EnemyWave",
+        "Unity.AI.Navigation"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

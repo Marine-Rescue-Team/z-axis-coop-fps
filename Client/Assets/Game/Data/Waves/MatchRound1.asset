@@ -1,0 +1,77 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 70674fb3a3bf0cb4080c91242904ce33, type: 3}
+  m_Name: MatchRound1
+  m_EditorClassIdentifier: Game.Data::Game.Data.RoundWavesAsset
+  duration: 240
+  entranceCount: 3
+  waves:
+  - name: "1. \uC2DC\uC791"
+    startTime: 5
+    entries:
+    - enemy: {fileID: 11400000, guid: 46f6537ec7ec1204c9256c8bc9ed247b, type: 2}
+      entrance: -1
+      count: 3
+      interval: 1.5
+      startDelay: 0
+    - enemy: {fileID: 11400000, guid: 311fe45a3a789624382a0b309c1e7f16, type: 2}
+      entrance: 1
+      count: 1
+      interval: 0
+      startDelay: 4
+  - name: "2. \uADFC\uC811 \uC99D\uAC00"
+    startTime: 45
+    entries:
+    - enemy: {fileID: 11400000, guid: 46f6537ec7ec1204c9256c8bc9ed247b, type: 2}
+      entrance: -1
+      count: 6
+      interval: 1.5
+      startDelay: 0
+  - name: "3. \uC6D0\uAC70\uB9AC \uD569\uB958"
+    startTime: 90
+    entries:
+    - enemy: {fileID: 11400000, guid: 46f6537ec7ec1204c9256c8bc9ed247b, type: 2}
+      entrance: -1
+      count: 6
+      interval: 1.2
+      startDelay: 0
+    - enemy: {fileID: 11400000, guid: 311fe45a3a789624382a0b309c1e7f16, type: 2}
+      entrance: -1
+      count: 2
+      interval: 4
+      startDelay: 2
+  - name: "4. \uADFC\uC811 \uC5F0\uC18D"
+    startTime: 140
+    entries:
+    - enemy: {fileID: 11400000, guid: 46f6537ec7ec1204c9256c8bc9ed247b, type: 2}
+      entrance: -1
+      count: 6
+      interval: 1
+      startDelay: 0
+    - enemy: {fileID: 11400000, guid: 311fe45a3a789624382a0b309c1e7f16, type: 2}
+      entrance: 2
+      count: 1
+      interval: 0
+      startDelay: 3
+  - name: "5. \uB9C8\uC9C0\uB9C9 \uBAB0\uC774"
+    startTime: 190
+    entries:
+    - enemy: {fileID: 11400000, guid: 46f6537ec7ec1204c9256c8bc9ed247b, type: 2}
+      entrance: -1
+      count: 9
+      interval: 0.8
+      startDelay: 0
+    - enemy: {fileID: 11400000, guid: 311fe45a3a789624382a0b309c1e7f16, type: 2}
+      entrance: -1
+      count: 2
+      interval: 4
+      startDelay: 2

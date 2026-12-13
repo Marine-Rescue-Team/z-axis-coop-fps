@@ -1,0 +1,390 @@
+using System.Collections.Generic;
+using System.Linq;
+using Game.MatchScene;
+using Game.Maps.Editor;
+using Game.Runtime;
+using NUnit.Framework;
+using Unity.AI.Navigation;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace Game.Maps.Tests
+{
+    /// <summary>
+    /// 하역장 맵 프리팹(#54, 빌더 산출물): 거점·입구·부활 지점·NavMesh 설정이 있고,
+    /// NavMesh를 구우면 세 입구에서 거점까지, 부활 지점에서 각 입구까지, 1.5F를 지나는 길이 이어진다.
+    /// 배불뚝이 폭으로 지나갈 수 있는지는 LoadingDockLayoutTests.Blockers_LeaveNoGapOnlyNavMeshCanPass가 본다.
+    /// </summary>
+    public class LoadingDockPrefabTests
+    {
+        // 열려 있는 씬의 NavMesh와 섞이지 않을 만큼 먼 곳에 놓고 굽는다.
+        private static readonly Vector3 TestOffset = new Vector3(5000f, 0f, 5000f);
+
+        // 기획서 경로 길이는 프로토타입에서 잰 임시 값이라 크게 벗어나지 않는지만 본다.
+        private const float RouteLengthTolerance = 0.35f;
+
+        // 적의 목적지는 거점 콜라이더의 ClosestPoint이고, EnemyNavigator가 이 반경 안의 NavMesh로 붙인다(기본값).
+        private const float NavigatorSampleDistance = 2f;
+
+        // 거점 양 끝을 볼 때 끝에서 이만큼 안쪽.
+        private const float GateEndInset = 0.3f;
+
+        // 거점 앞에서 ClosestPoint를 구할 기준점: 문 앞면에서 이만큼 앞.
+        private const float GateFrontDistance = 2f;
+
+        // 구간 길이가 직선 거리의 이 배수를 넘으면 다른 길(가운데 계단)로 돌아간 것으로 본다.
+        private const float DetourRatio = 1.5f;
+
+        // 1.5F 구간을 잴 때 계단 끝에서 이만큼 바깥의 층 위 점.
+        private const float StairEdgeOffset = 0.7f;
+
+        // 배불뚝이 몸(Potbelly.prefab의 CharacterController)과 스폰 검사.
+        private const float PotbellyRadius = 0.65f;
+        private const float PotbellyHeight = 1.9f;
+        private const float FloorClearance = 0.05f;
+        private const float SpawnNavMeshDistance = 0.3f;
+        private const int SpawnSamples = 16;
+
+        private const float SampleRadius = 1.5f;
+        private const float PositionTolerance = 1e-3f;
+        private const float HeightTolerance = 0.01f;
+
+        private GameObject prefab;
+        private GameObject instance;
+        private NavMeshSurface surface;
+
+        [OneTimeSetUp]
+        public void BakeNavMesh()
+        {
+            prefab = AssetDatabase.LoadAssetAtPath<GameObject>(LoadingDockBuilder.MapPrefabPath);
+            Assert.That(prefab, Is.Not.Null, $"{LoadingDockBuilder.MapPrefabPath}가 없다. Game/Dev/Build Loading Dock Scene을 먼저 돌린다.");
+
+            instance = Object.Instantiate(prefab, TestOffset, Quaternion.identity);
+
+            // 숨김 표시(HideAndDontSave)는 붙이지 않는다. 붙이면 오브젝트가 씬에 속하지 않게 되어
+            // NavMeshSurface가 굽지 못한다("Stage cannot be deduced from invalid scene").
+            // 인스턴스는 OneTimeTearDown에서 지운다.
+
+            Physics.SyncTransforms();
+            surface = instance.GetComponent<NavMeshSurface>();
+            surface.BuildNavMesh();
+
+            // EditMode에서 OnEnable 순서에 따라 BuildNavMesh가 데이터를 올리지 않았을 수 있다. 이미 올렸으면 아무 일도 하지 않는다.
+            surface.AddData();
+        }
+
+        [OneTimeTearDown]
+        public void RemoveNavMesh()
+        {
+            if (surface != null)
+            {
+                var data = surface.navMeshData;
+                surface.RemoveData();
+                surface.navMeshData = null;
+                if (data != null)
+                {
+                    Object.DestroyImmediate(data);
+                }
+            }
+
+            if (instance != null)
+            {
+                Object.DestroyImmediate(instance);
+            }
+        }
+
+        [Test]
+        public void Prefab_HasGateEntrancesRevivePointAndNavMeshSetup()
+        {
+            var gate = prefab.GetComponentsInChildren<GateLink>(true);
+            Assert.That(gate, Has.Length.EqualTo(1));
+            var gateCollider = gate[0].GetComponent<BoxCollider>();
+            Assert.That(gateCollider, Is.Not.Null);
+
+            // 문은 로컬 x축이 길이 방향이다(앞면이 +X를 보게 돌렸다).
+            Assert.That(gateCollider.size.x * gateCollider.transform.lossyScale.x,
+                Is.EqualTo(LoadingDockLayout.Gate.SizeY).Within(0.01f), "거점 콜라이더 길이 10.5m");
+
+            var prefabSurface = prefab.GetComponent<NavMeshSurface>();
+            Assert.That(prefabSurface, Is.Not.Null);
+            Assert.That(prefabSurface.collectObjects, Is.EqualTo(CollectObjects.Children));
+            Assert.That(prefabSurface.useGeometry, Is.EqualTo(NavMeshCollectGeometry.PhysicsColliders));
+            Assert.That(prefab.GetComponent<LevelNavMeshBaker>().Surface, Is.SameAs(prefabSurface));
+
+            Assert.That(prefab.transform.Find("RevivePoint"), Is.Not.Null);
+            foreach (var entrance in LoadingDockLayout.Entrances)
+            {
+                Assert.That(prefab.transform.Find($"Entrances/Entrance {entrance.Number}"), Is.Not.Null,
+                    $"입구 {entrance.Number}");
+            }
+        }
+
+        /// <summary>
+        /// 다시 빌드할 때 프리팹 안의 오브젝트는 이름으로 짝지어진다. 경로가 겹치거나 같은 이름이 여럿이면 짝이 뒤바뀔 수 있다.
+        /// 상자 프리팹 인스턴스 안쪽은 그 프리팹이 짝을 정하므로 이름 검사에서 뺀다.
+        /// </summary>
+        [Test]
+        public void Prefab_ObjectPathsAndNamesAreUnique()
+        {
+            var transforms = prefab.GetComponentsInChildren<Transform>(true);
+            var paths = transforms.Select(t => AnimationUtility.CalculateTransformPath(t, prefab.transform)).ToArray();
+            Assert.That(paths.GroupBy(path => path).Where(group => group.Count() > 1).Select(group => group.Key), Is.Empty);
+
+            var crateRoots = prefab.GetComponentsInChildren<DestructibleLink>(true).Select(link => link.transform).ToArray();
+            var ownNames = transforms
+                .Where(t => !crateRoots.Any(crate => t != crate && t.IsChildOf(crate)))
+                .Select(t => t.name);
+            Assert.That(ownNames.GroupBy(name => name).Where(group => group.Count() > 1).Select(group => group.Key), Is.Empty);
+        }
+
+        [Test]
+        public void EntrancesAndRevivePoint_MatchLayout()
+        {
+            foreach (var entrance in LoadingDockLayout.Entrances)
+            {
+                var point = prefab.transform.Find($"Entrances/Entrance {entrance.Number}");
+                var expected = LoadingDockLayout.ToUnity(LoadingDockLayout.EntranceSpawnX, entrance.CenterY, entrance.Floor);
+                Assert.That(Vector3.Distance(point.position, expected), Is.LessThan(PositionTolerance), $"입구 {entrance.Number}");
+            }
+
+            var revive = prefab.transform.Find("RevivePoint").position;
+            var expectedRevive = LoadingDockLayout.ToUnity(LoadingDockLayout.RespawnX, LoadingDockLayout.RespawnY,
+                LoadingDockLayout.Floor2);
+            Assert.That(Vector3.Distance(revive, expectedRevive), Is.LessThan(PositionTolerance));
+        }
+
+        [Test]
+        public void Prefab_UsesDestructibleCrates_ForAllFourteenBoxes()
+        {
+            var crates = prefab.GetComponentsInChildren<DestructibleLink>(true);
+            var expected = LoadingDockLayout.Props.Count(prop =>
+                prop.Kind == PropKind.WoodenCrate || prop.Kind == PropKind.GiftCrate);
+
+            Assert.That(crates, Has.Length.EqualTo(expected));
+        }
+
+        [Test]
+        public void IcicleMarksAndTreeFoliage_HaveNoColliders()
+        {
+            var icicles = prefab.transform.Find("Icicles");
+            Assert.That(icicles.childCount, Is.EqualTo(LoadingDockLayout.IcicleMarks.Length));
+            Assert.That(icicles.GetComponentsInChildren<Collider>(true), Is.Empty);
+
+            var tree = prefab.transform.Find("Tree");
+            var colliders = tree.GetComponentsInChildren<Collider>(true);
+            Assert.That(colliders, Has.Length.EqualTo(1));
+            Assert.That(colliders[0].name, Is.EqualTo("Tree Trunk"));
+        }
+
+        [Test]
+        public void IcePillarColliders_AreConvex()
+        {
+            var colliders = prefab.transform.Find("IcePillars").GetComponentsInChildren<Collider>(true);
+
+            Assert.That(colliders, Has.Length.EqualTo(LoadingDockLayout.Props.Count(prop => prop.Kind == PropKind.IcePillar)));
+            foreach (var collider in colliders)
+            {
+                Assert.That(collider, Is.InstanceOf<MeshCollider>(), collider.name);
+                Assert.That(((MeshCollider)collider).convex, Is.True, collider.name);
+            }
+        }
+
+        [Test]
+        public void RampColliders_AreWithinSlopeLimit_AndMeetFloorsAtBothEnds()
+        {
+            foreach (var ramp in LoadingDockLayout.Ramps)
+            {
+                var colliders = prefab.GetComponentsInChildren<BoxCollider>(true)
+                    .Where(collider => collider.name == $"{ramp.Name} Ramp Collider").ToArray();
+                Assert.That(colliders, Has.Length.EqualTo(1), ramp.Name);
+                var ramped = colliders[0].transform;
+                Assert.That(Vector3.Angle(ramped.up, Vector3.up),
+                    Is.LessThanOrEqualTo(LoadingDockLayout.MaxRampAngle + 0.01f), ramp.Name);
+
+                // 윗면의 높은 쪽·낮은 쪽 가장자리 가운데가 위·아래 층 가장자리와 맞는다.
+                var area = ramp.Area;
+                Vector3 high, low, expectedHigh, expectedLow;
+                if (ramp.DescendsAlongX)
+                {
+                    high = ramped.TransformPoint(new Vector3(-0.5f, 0.5f, 0f));
+                    low = ramped.TransformPoint(new Vector3(0.5f, 0.5f, 0f));
+                    expectedHigh = LoadingDockLayout.ToUnity(area.MinX, area.CenterY, ramp.High);
+                    expectedLow = LoadingDockLayout.ToUnity(area.MaxX, area.CenterY, ramp.Low);
+                }
+                else
+                {
+                    high = ramped.TransformPoint(new Vector3(0f, 0.5f, 0.5f));
+                    low = ramped.TransformPoint(new Vector3(0f, 0.5f, -0.5f));
+                    expectedHigh = LoadingDockLayout.ToUnity(area.CenterX, area.MinY, ramp.High);
+                    expectedLow = LoadingDockLayout.ToUnity(area.CenterX, area.MaxY, ramp.Low);
+                }
+
+                Assert.That(Vector3.Distance(high, expectedHigh), Is.LessThan(HeightTolerance), $"{ramp.Name} 위쪽 끝 {high}");
+                Assert.That(Vector3.Distance(low, expectedLow), Is.LessThan(HeightTolerance), $"{ramp.Name} 아래쪽 끝 {low}");
+            }
+        }
+
+        [Test]
+        public void Prefab_DoesNotDependOnSceneAssets()
+        {
+            var dependencies = AssetDatabase.GetDependencies(LoadingDockBuilder.MapPrefabPath, true);
+
+            Assert.That(dependencies.Where(path => path.StartsWith("Assets/Game/Scenes/")), Is.Empty);
+        }
+
+        /// <summary>
+        /// 스폰 흩기 원(WaveSpawner: 입구 위치 + (cos, 0, sin) × spawnSpread) 둘레에서 배불뚝이 몸이 바닥 말고 아무것과도
+        /// 겹치지 않고(컨베이어 판, 벽, 입구 옆 벽), 발밑이 NavMesh 위다.
+        /// </summary>
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void SpawnCircle_FitsPotbellyOnNavMesh(int index)
+        {
+            var entrance = LoadingDockLayout.Entrances[index];
+            var center = InstancePoint($"Entrances/Entrance {entrance.Number}");
+            for (var i = 0; i < SpawnSamples; i++)
+            {
+                var angle = i * Mathf.PI * 2f / SpawnSamples;
+                var point = center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * LoadingDockLayout.EntranceSpawnSpread;
+                var bottom = point + Vector3.up * (PotbellyRadius + FloorClearance);
+                var top = point + Vector3.up * (PotbellyHeight - PotbellyRadius + FloorClearance);
+                Assert.That(Physics.CheckCapsule(bottom, top, PotbellyRadius, Physics.AllLayers, QueryTriggerInteraction.Ignore),
+                    Is.False, $"입구 {entrance.Number} 흩기 점 {i} {point}");
+                Assert.That(NavMesh.SamplePosition(point, out _, SpawnNavMeshDistance, NavMesh.AllAreas), Is.True,
+                    $"입구 {entrance.Number} 흩기 점 {i} {point}");
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        public void Route_FromEntrance1And2ToGate_IsCompleteAndNearPlannedLength(int index)
+        {
+            var length = RouteToGateMiddle(index);
+            var planned = LoadingDockLayout.PlannedRouteLengths[index];
+            Assert.That(length, Is.InRange(planned * (1f - RouteLengthTolerance), planned * (1f + RouteLengthTolerance)));
+        }
+
+        /// <summary>
+        /// 기획서의 입구 3 경로는 1.5F를 지나 66.9m지만, 최단 경로는 가운데 계단으로 2F에 오른다(약 58m, 알려진 차이).
+        /// 1.5F 길이 이어져 있는지는 Stairs_Through1_5F_AreConnectedWithoutDetour가 따로 본다.
+        /// </summary>
+        [Test]
+        public void Route_FromEntrance3ToGate_IsComplete_ShortestUsesCenterStairsNotPlanned1_5F()
+        {
+            var length = RouteToGateMiddle(2);
+            var planned = LoadingDockLayout.PlannedRouteLengths[2];
+            Assert.That(length, Is.InRange(planned * (1f - RouteLengthTolerance), planned * (1f + RouteLengthTolerance)));
+        }
+
+        /// <summary>
+        /// 적(GateAttackerDriver)의 목적지는 거점 콜라이더에서 자기 위치에 가장 가까운 점이다. 거점 양 끝과 가운데 앞에서 구한
+        /// 그 점까지 각 입구에서 끝까지 가는 길이 있다.
+        /// </summary>
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void Route_FromEachEntranceToGateEndsAndMiddle_IsComplete(int index)
+        {
+            var start = Sample(InstancePoint($"Entrances/Entrance {LoadingDockLayout.Entrances[index].Number}"));
+            var gate = LoadingDockLayout.Gate;
+            foreach (var y in new[] { gate.MinY + GateEndInset, gate.CenterY, gate.MaxY - GateEndInset })
+            {
+                var goal = GateDestination(y);
+                Assert.That(PathLength(start, goal), Is.GreaterThan(0f), $"거점 y {y}");
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void Route_FromRevivePointToEachEntrance_IsComplete(int index)
+        {
+            var entrance = LoadingDockLayout.Entrances[index];
+            var start = Sample(InstancePoint("RevivePoint"));
+            var goal = Sample(InstancePoint($"Entrances/Entrance {entrance.Number}"));
+
+            Assert.That(PathLength(start, goal), Is.GreaterThan(0f));
+        }
+
+        /// <summary>2F(2F→1.5F 계단 위) → 1.5F 가운데 → 1F(1.5F→1F 계단 아래)가 구간마다 이어지고, 가운데 계단으로 돌아가지 않는다.</summary>
+        [Test]
+        public void Stairs_Through1_5F_AreConnectedWithoutDetour()
+        {
+            var upper = LoadingDockLayout.Ramps[1].Area;
+            var lower = LoadingDockLayout.Ramps[2].Area;
+            var level15 = LoadingDockLayout.Floors.Single(floor => floor.Top == LoadingDockLayout.Floor15).Area;
+            var points = new[]
+            {
+                MapPoint(upper.CenterX, upper.MinY - StairEdgeOffset),
+                MapPoint(level15.CenterX, level15.CenterY),
+                MapPoint(lower.MaxX + StairEdgeOffset, lower.CenterY),
+            };
+
+            for (var i = 1; i < points.Length; i++)
+            {
+                var from = Sample(points[i - 1]);
+                var to = Sample(points[i]);
+                var length = PathLength(from, to);
+                Assert.That(length, Is.LessThanOrEqualTo(Vector3.Distance(from, to) * DetourRatio), $"구간 {i}: {from} → {to}");
+            }
+        }
+
+        private float RouteToGateMiddle(int index)
+        {
+            var entrance = LoadingDockLayout.Entrances[index];
+            var start = Sample(InstancePoint($"Entrances/Entrance {entrance.Number}"));
+            var length = PathLength(start, GateDestination(LoadingDockLayout.Gate.CenterY));
+            Debug.Log($"하역장 입구 {entrance.Number} → 거점 NavMesh 경로 {length:0.0}m "
+                + $"(기획서 약 {LoadingDockLayout.PlannedRouteLengths[index]}m)");
+            return length;
+        }
+
+        /// <summary>거점 앞 평면도 y 자리에서 구한 거점 콜라이더의 가장 가까운 점을, 적처럼 NavMesh에 붙인다.</summary>
+        private Vector3 GateDestination(float y)
+        {
+            var gate = instance.GetComponentInChildren<GateLink>().GetComponent<Collider>();
+            var front = MapPoint(LoadingDockLayout.Gate.MaxX + GateFrontDistance, y);
+            var closest = gate.ClosestPoint(front);
+            Assert.That(NavMesh.SamplePosition(closest, out var hit, NavigatorSampleDistance, NavMesh.AllAreas), Is.True,
+                $"거점 {closest} 근처에 NavMesh가 없다.");
+            return hit.position;
+        }
+
+        private static Vector3 MapPoint(float x, float y)
+        {
+            return TestOffset + LoadingDockLayout.ToUnity(x, y, LoadingDockLayout.FloorAt(x, y));
+        }
+
+        private Vector3 InstancePoint(string path)
+        {
+            var found = instance.transform.Find(path);
+            Assert.That(found, Is.Not.Null, path);
+            return found.position;
+        }
+
+        private static Vector3 Sample(Vector3 position)
+        {
+            Assert.That(NavMesh.SamplePosition(position, out var hit, SampleRadius, NavMesh.AllAreas), Is.True,
+                $"{position} 근처에 NavMesh가 없다.");
+            return hit.position;
+        }
+
+        private static float PathLength(Vector3 start, Vector3 goal)
+        {
+            var path = new NavMeshPath();
+            Assert.That(NavMesh.CalculatePath(start, goal, NavMesh.AllAreas, path), Is.True, $"{start} → {goal}");
+            Assert.That(path.status, Is.EqualTo(NavMeshPathStatus.PathComplete), $"{start} → {goal}");
+
+            IReadOnlyList<Vector3> corners = path.corners;
+            var length = 0f;
+            for (var i = 1; i < corners.Count; i++)
+            {
+                length += Vector3.Distance(corners[i - 1], corners[i]);
+            }
+
+            return length;
+        }
+    }
+}

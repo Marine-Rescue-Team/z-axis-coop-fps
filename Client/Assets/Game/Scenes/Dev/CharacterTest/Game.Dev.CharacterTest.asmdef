@@ -1,0 +1,19 @@
+{
+    "name": "Game.Dev.CharacterTest",
+    "rootNamespace": "Game.Dev.CharacterTest",
+    "references": [
+        "Game.Core",
+        "Game.Runtime",
+        "Game.MatchFlow",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

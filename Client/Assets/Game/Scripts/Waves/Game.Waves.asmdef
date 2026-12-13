@@ -1,0 +1,21 @@
+{
+    "name": "Game.Waves",
+    "rootNamespace": "Game.Waves",
+    "references": [
+        "Game.Core",
+        "Game.Data",
+        "Game.Runtime",
+        "Game.MatchFlow",
+        "Game.Pooling",
+        "Game.Enemies"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

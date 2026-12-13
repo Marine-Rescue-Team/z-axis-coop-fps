@@ -1,0 +1,19 @@
+{
+    "name": "Game.Dev.EmberSkills",
+    "rootNamespace": "Game.Dev.EmberSkills",
+    "references": [
+        "Game.Core",
+        "Game.Data",
+        "Game.Runtime",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

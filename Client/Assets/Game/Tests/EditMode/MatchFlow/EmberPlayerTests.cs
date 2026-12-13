@@ -1,0 +1,386 @@
+using Game.Core;
+using Game.Data;
+using Game.Runtime;
+using System.Text.RegularExpressions;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace Game.MatchFlow.Tests
+{
+    // EditMode에서는 Awake·Start가 불리지 않는다. Attach로 붙고 Restart로 판을 만든다.
+    public class EmberPlayerTests
+    {
+        private MatchFlowTestObjects objects;
+        private MatchRunner runner;
+        private EmberPlayer ember;
+        private PlayerWeapon weapon;
+        private EmberKitDriver kitDriver;
+        private PlayerMoveInput moveInput;
+        private PlayerSkillInput skillInput;
+        private PlayerLook look;
+        private EmberKitAsset kitAsset;
+        private AttackDefinitionAsset rifleAsset;
+
+        [SetUp]
+        public void SetUp()
+        {
+            objects = new MatchFlowTestObjects();
+            runner = objects.NewGameObject("Match").AddComponent<MatchRunner>();
+
+            var player = objects.NewGameObject("Ember");
+            look = player.AddComponent<PlayerLook>();
+            moveInput = player.AddComponent<PlayerMoveInput>();
+            weapon = player.AddComponent<PlayerWeapon>();
+            skillInput = player.AddComponent<PlayerSkillInput>();
+            ember = player.AddComponent<EmberPlayer>();
+            kitDriver = player.GetComponent<EmberKitDriver>();
+
+            kitAsset = objects.Add(ScriptableObject.CreateInstance<EmberKitAsset>());
+            rifleAsset = objects.Add(ScriptableObject.CreateInstance<AttackDefinitionAsset>());
+            MatchFlowTestObjects.Set(ember, "rifle", rifleAsset);
+            MatchFlowTestObjects.Set(ember, "kit", kitAsset);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            objects.DestroyAll();
+        }
+
+        [Test]
+        public void Attach_ThenNewMatch_BindsPlayerAndSharesOneAttack()
+        {
+            var changed = 0;
+            ember.KitChanged += _ => changed++;
+            ember.Attach(runner);
+            Assert.That(ember.Kit, Is.Null);
+
+            runner.Restart();
+
+            Assert.That(changed, Is.EqualTo(1));
+            Assert.That(ember.Kit, Is.Not.Null);
+            Assert.That(ember.Match, Is.SameAs(runner.Current));
+            Assert.That(ember.GetComponent<UnitLink>().Unit, Is.SameAs(runner.Player));
+            Assert.That(ember.Kit.Hero.Unit, Is.SameAs(runner.Player));
+            Assert.That(weapon.Attack, Is.SameAs(ember.Kit.Hero.Attack));
+            Assert.That(kitDriver.Kit, Is.SameAs(ember.Kit));
+        }
+
+        [Test]
+        public void Attach_WhenMatchAlreadyExists_BindsImmediately()
+        {
+            runner.Restart();
+
+            ember.Attach(runner);
+
+            Assert.That(ember.Kit, Is.Not.Null);
+            Assert.That(weapon.Attack, Is.SameAs(ember.Kit.Hero.Attack));
+        }
+
+        [Test]
+        public void NewMatch_MovesObjectToPlayerSpawn()
+        {
+            ember.transform.position = new Vector3(30f, 5f, 30f);
+            ember.Attach(runner);
+
+            runner.Restart();
+
+            var spawn = runner.Player.Position;
+            Assert.That(ember.transform.position, Is.EqualTo(new Vector3(spawn.X, spawn.Y, spawn.Z)));
+        }
+
+        [Test]
+        public void Frenzy_MultipliesWeaponDamageAndFireRate()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var gauge = ember.Kit.Hero.Gauge;
+            gauge.Charge(new DamageInfo(gauge.Max, DamageKind.NormalAttack, runner.Player));
+
+            Assert.That(kitDriver.UseUltimate(), Is.True);
+
+            var definition = kitAsset.ToDefinition();
+            Assert.That(weapon.Attack.DamageMultiplier, Is.EqualTo(definition.FrenzyDamageMultiplier));
+            Assert.That(weapon.Attack.FireRateMultiplier, Is.EqualTo(definition.FrenzyFireRateMultiplier));
+        }
+
+        [Test]
+        public void HornCall_MultipliesWeaponReloadSpeed()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+
+            Assert.That(weapon.Attack.ReloadSpeedMultiplier,
+                Is.EqualTo(kitAsset.ToDefinition().HornCallReloadSpeedMultiplier));
+        }
+
+        [Test]
+        public void WeaponHit_ChargesGauge()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var enemyDefinition = new UnitDefinition(100, removeOnDowned: false, autoRevive: false,
+                autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            var enemy = runner.Current.Registry.Create(enemyDefinition, Team.Enemy, default);
+
+            Assert.That(weapon.Attack.ApplyHit(enemy, 1f), Is.EqualTo(AttackHitResult.Applied));
+
+            Assert.That(ember.Kit.Hero.Gauge.Current, Is.EqualTo(weapon.Attack.Definition.Damage));
+        }
+
+        [Test]
+        public void MatchEnded_DisablesActionInput_KeepsLook_RestartEnablesAndResetsKit()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var firstKit = ember.Kit;
+            var gauge = firstKit.Hero.Gauge;
+            gauge.Charge(new DamageInfo(gauge.Max, DamageKind.NormalAttack, runner.Player));
+
+            var match = runner.Current;
+            match.Base.TakeDamage(new DamageInfo(match.Base.CurrentDurability, DamageKind.NormalAttack));
+
+            Assert.That(match.IsEnded, Is.True);
+            Assert.That(moveInput.enabled, Is.False);
+            Assert.That(weapon.enabled, Is.False);
+            Assert.That(skillInput.enabled, Is.False);
+            Assert.That(kitDriver.enabled, Is.False);
+            Assert.That(look.enabled, Is.True);
+
+            runner.Restart();
+
+            Assert.That(moveInput.enabled, Is.True);
+            Assert.That(weapon.enabled, Is.True);
+            Assert.That(skillInput.enabled, Is.True);
+            Assert.That(kitDriver.enabled, Is.True);
+            Assert.That(ember.Kit, Is.Not.SameAs(firstKit));
+            Assert.That(ember.Kit.Hero.Gauge.Current, Is.Zero);
+            Assert.That(weapon.Attack, Is.SameAs(ember.Kit.Hero.Attack));
+        }
+
+        [Test]
+        public void OldMatchEnding_AfterRestart_DoesNotDisableInput()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var oldMatch = runner.Current;
+            runner.Restart();
+
+            oldMatch.Base.TakeDamage(new DamageInfo(oldMatch.Base.CurrentDurability, DamageKind.NormalAttack));
+
+            Assert.That(weapon.enabled, Is.True);
+            Assert.That(moveInput.enabled, Is.True);
+        }
+
+        [Test]
+        public void KitAssetMissingOnRestart_ClearsKit_ButStillBindsPlayer()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+            var changed = 0;
+            ember.KitChanged += e => changed++;
+            MatchFlowTestObjects.Set(ember, "kit", null);
+            LogAssert.Expect(LogType.Error, new Regex("EmberPlayer"));
+
+            runner.Restart();
+
+            Assert.That(changed, Is.EqualTo(1));
+            Assert.That(ember.Kit, Is.Null);
+            Assert.That(kitDriver.Kit, Is.Null);
+            Assert.That(kitDriver.UseSkill2(), Is.False);
+            Assert.That(ember.Match, Is.SameAs(runner.Current));
+            Assert.That(ember.GetComponent<UnitLink>().Unit, Is.SameAs(runner.Player));
+            Assert.That(ember.GetComponent<UnitMotorDriver>().SpeedMultiplier, Is.EqualTo(1f));
+            Assert.That(weapon.enabled, Is.True);
+        }
+
+        [Test]
+        public void AddAlly_BeforeKit_Throws()
+        {
+            ember.Attach(runner);
+            var registry = new UnitRegistry();
+            var unit = registry.Create(TestAllyDefinition(), Team.Player, System.Numerics.Vector3.Zero);
+
+            Assert.Throws<System.InvalidOperationException>(() => ember.AddAlly(CreateAllyHero(registry, unit)));
+        }
+
+        [Test]
+        public void AddAlly_InRange_ReceivesHornCall_AndIsClearedOnNewMatch()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var ally = CreateAllyHero(runner.Current.Registry, CreateAllyUnit(runner.Current, 3f));
+
+            Assert.That(ember.AddAlly(ally), Is.True);
+            Assert.That(ember.AddAlly(ally), Is.False);
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+
+            var definition = kitAsset.ToDefinition();
+            Assert.That(ember.Kit.HornCallTargets, Has.Member(ally));
+            Assert.That(ally.MoveSpeedMultiplier, Is.EqualTo(definition.HornCallMoveSpeedMultiplier));
+            Assert.That(ally.Attack.ReloadSpeedMultiplier, Is.EqualTo(definition.HornCallReloadSpeedMultiplier));
+
+            // 새 판에서는 후보가 엠버 하나로 돌아간다. 이전 판의 아군(반경 안, 살아 있음)도 다시 더하지 않으면 걸리지 않는다.
+            runner.Restart();
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+            Assert.That(ember.Kit.HornCallTargets, Has.No.Member(ally));
+            Assert.That(ember.Kit.HornCallTargets, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void AddAlly_DoesNotCountAsConnectedPlayer()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var allyUnit = CreateAllyUnit(runner.Current, 3f);
+            ember.AddAlly(CreateAllyHero(runner.Current.Registry, allyUnit));
+
+            allyUnit.TakeDamage(new DamageInfo(allyUnit.CurrentHealth, DamageKind.TerrainDevice));
+            runner.Player.TakeDamage(new DamageInfo(runner.Player.CurrentHealth, DamageKind.TerrainDevice));
+
+            Assert.That(runner.Current.ConnectedPlayerCount, Is.EqualTo(1));
+            Assert.That(runner.Current.State, Is.EqualTo(MatchState.InProgress));
+        }
+
+        [Test]
+        public void AddAlly_OutOfHornCallRadius_IsNotBuffed()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var radius = kitAsset.ToDefinition().HornCallRadius;
+            var ally = CreateAllyHero(runner.Current.Registry, CreateAllyUnit(runner.Current, radius + 1f));
+            ember.AddAlly(ally);
+
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+
+            Assert.That(ember.Kit.HornCallTargets, Has.No.Member(ally));
+            Assert.That(ally.MoveSpeedMultiplier, Is.EqualTo(1f));
+        }
+
+        // ---- 플레이 중 수치 조정(#158) ----
+
+        private static void SetFloat(Object asset, string property, float value)
+        {
+            // 인스펙터 편집과 같은 경로다. 에셋의 OnValidate가 불려 EmberPlayer가 진행 중인 판에 반영한다.
+            var serialized = new SerializedObject(asset);
+            serialized.FindProperty(property).floatValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        [Test]
+        public void KitAssetEdited_AppliesToCurrentKit_KeepsKitAndState()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var kit = ember.Kit;
+            var attack = weapon.Attack;
+            runner.Player.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack));
+            var health = runner.Player.CurrentHealth;
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+            var hornCall = kit.Hero.Abilities.Get(AbilitySlot.Skill2);
+
+            SetFloat(kitAsset, "pushDistance", 7f);
+            SetFloat(kitAsset, "chargeCooldown", 3f);
+
+            Assert.That(ember.Kit, Is.SameAs(kit));
+            Assert.That(weapon.Attack, Is.SameAs(attack));
+            Assert.That(kit.Definition.PushDistance, Is.EqualTo(7f));
+            Assert.That(kit.Hero.Abilities.Get(AbilitySlot.Skill1).Definition.Cooldown, Is.EqualTo(3f));
+            Assert.That(runner.Player.CurrentHealth, Is.EqualTo(health));
+            Assert.That(hornCall.IsActive, Is.True);
+        }
+
+        [Test]
+        public void RifleAssetEdited_AppliesToCurrentAttack()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var attack = weapon.Attack;
+            Assert.That(attack.TryFire(), Is.True);
+            var ammo = attack.Ammo;
+
+            SetFloat(rifleAsset, "range", 12f);
+
+            Assert.That(weapon.Attack, Is.SameAs(attack));
+            Assert.That(attack.Definition.Range, Is.EqualTo(12f));
+            Assert.That(attack.Ammo, Is.EqualTo(ammo));
+        }
+
+        [Test]
+        public void KitAssetEdited_OutOfRange_KeepsLastValidValues_WarnsOnce_ThenAppliesWhenValidAgain()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var kit = ember.Kit;
+            var before = kit.Definition;
+            var warnings = 0;
+            void Count(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Warning && message.StartsWith("EmberPlayer:"))
+                {
+                    warnings++;
+                }
+            }
+
+            Application.logMessageReceived += Count;
+            try
+            {
+                // 돌진 속도 0은 범위 밖이다(치는 도중의 값). 여러 번 바뀌어도 경고는 한 번이다.
+                SetFloat(kitAsset, "chargeSpeed", 0f);
+                SetFloat(kitAsset, "pushDistance", 9f);
+                SetFloat(kitAsset, "chargeSpeed", -1f);
+
+                Assert.That(kit.Definition, Is.SameAs(before));
+                Assert.That(warnings, Is.EqualTo(1));
+
+                SetFloat(kitAsset, "chargeSpeed", 25f);
+
+                Assert.That(kit.Definition.ChargeSpeed, Is.EqualTo(25f));
+                Assert.That(kit.Definition.PushDistance, Is.EqualTo(9f));
+                Assert.That(warnings, Is.EqualTo(1));
+            }
+            finally
+            {
+                Application.logMessageReceived -= Count;
+            }
+        }
+
+        [Test]
+        public void AssetEdited_BeforeMatch_OrAfterPlayerDestroyed_DoesNothing()
+        {
+            Assert.DoesNotThrow(() => SetFloat(kitAsset, "pushDistance", 4f));
+
+            ember.Attach(runner);
+            runner.Restart();
+            Object.DestroyImmediate(ember.gameObject);
+
+            Assert.DoesNotThrow(() => SetFloat(kitAsset, "pushDistance", 5f));
+        }
+
+        private static UnitDefinition TestAllyDefinition()
+        {
+            return new UnitDefinition(100, removeOnDowned: false, autoRevive: false, autoReviveDelay: 0f,
+                revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+        }
+
+        // 플레이어(판의 출발 위치)에서 +x로 offset만큼 떨어진 플레이어 편 유닛. 접속한 플레이어로 넣지 않는다.
+        private Unit CreateAllyUnit(Game.Core.Match match, float offset)
+        {
+            var position = runner.Player.Position + new System.Numerics.Vector3(offset, 0f, 0f);
+            return match.Registry.Create(TestAllyDefinition(), Team.Player, position);
+        }
+
+        // 엠버와 같은 수치의 EmberKit에서 Hero만 쓴다(시험 씬의 서 있는 아군과 같다).
+        private Hero CreateAllyHero(UnitRegistry registry, Unit unit)
+        {
+            return new EmberKit(registry, unit,
+                objects.Add(ScriptableObject.CreateInstance<AttackDefinitionAsset>()).ToDefinition(),
+                kitAsset.ToDefinition(), System.Array.Empty<Hero>).Hero;
+        }
+    }
+}

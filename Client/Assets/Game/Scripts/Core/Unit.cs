@@ -1,0 +1,291 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.ExceptionServices;
+
+namespace Game.Core
+{
+    /// <summary>
+    /// 게임 규칙상의 유닛 하나. 플레이어, 일반 적, 보스가 모두 이 클래스를 쓴다.
+    /// UnitRegistry.Create로만 만든다.
+    /// </summary>
+    public sealed class Unit : IDamageable
+    {
+        public int Id { get; }
+        public Team Team { get; }
+        public UnitDefinition Definition { get; }
+        public int MaxHealth { get; }
+        public int CurrentHealth { get; private set; }
+        public Vector3 Position { get; set; }
+        public UnitLifeState State { get; private set; }
+
+        /// <summary>마지막으로 쓰러진 위치. 한 번도 쓰러지지 않았으면 의미 없는 값.</summary>
+        public Vector3 DownedPosition { get; private set; }
+
+        /// <summary>게임에서 완전히 빠졌는지. 한 번 빠지면 되돌릴 수 없다.</summary>
+        public bool IsRemoved { get; private set; }
+
+        /// <summary>
+        /// 부활 직후 무적의 남은 시간, 초. 0이면 무적이 아니다.
+        /// 부활할 때 Definition.ReviveInvincibleDuration으로 시작하고 UnitRegistry.Tick으로 줄어든다.
+        /// </summary>
+        public float InvincibleRemaining { get; private set; }
+
+        public bool IsInvincible => InvincibleRemaining > 0f;
+
+        public bool CanBeDamaged => State == UnitLifeState.Alive && !IsRemoved && !IsInvincible;
+
+        /// <summary>
+        /// 기절의 남은 시간, 초. 0이면 기절이 아니다. Stun으로 시작하고 UnitRegistry.Tick으로 줄어든다.
+        /// 쓰러지거나 빠지면 그 즉시 0이 된다(이벤트를 올리기 전에). 기절한 유닛은 움직이지도 공격하지도 않는다(두뇌가 본다).
+        /// </summary>
+        public float StunRemaining { get; private set; }
+
+        public bool IsStunned => StunRemaining > 0f;
+
+        /// <summary>
+        /// 붙잡혀 있는지(#127 뿔 들이받기에 끌려가는 중, #159 띄워져 아직 착지하지 않음). Hold로 건 효과가 하나라도 남아 있으면 true.
+        /// 붙잡힌 유닛은 스스로 움직이지도 공격하지도 않는다(두뇌가 본다). 시간이 정해진 상태가 아니라 효과를 끝내면 풀린다.
+        /// 효과라서 쓰러지거나 빠지면 그 즉시 풀린다.
+        /// </summary>
+        public bool IsHeld => holdCount > 0;
+
+        /// <summary>
+        /// 피해를 받아 체력이 깎였다. 쓰러뜨린 피해에도 Downed보다 먼저 불리며, 그때 유닛은 이미 쓰러진 상태다.
+        /// </summary>
+        public event Action<Unit, DamageInfo> Damaged;
+        public event Action<Unit> Downed;
+        public event Action<Unit> Revived;
+        public event Action<Unit> Removed;
+
+        /// <summary>지금 걸려 있는 효과의 수(UnitEffect).</summary>
+        public int EffectCount => effects.Count;
+
+        private readonly List<UnitEffect> effects = new List<UnitEffect>();
+        private int downedCount;
+        private int holdCount;
+
+        internal Unit(int id, Team team, UnitDefinition definition, Vector3 position)
+        {
+            Id = id;
+            Team = team;
+            Definition = definition;
+            MaxHealth = definition.MaxHealth;
+            CurrentHealth = MaxHealth;
+            Position = position;
+            State = UnitLifeState.Alive;
+        }
+
+        public void TakeDamage(DamageInfo damage)
+        {
+            if (!CanBeDamaged || damage.Amount <= 0)
+            {
+                return;
+            }
+
+            // 상태를 모두 바꾼 뒤에 이벤트를 올린다. 듣는 쪽은 항상 일관된 상태를 본다.
+            CurrentHealth = Math.Max(0, CurrentHealth - damage.Amount);
+            var downed = CurrentHealth == 0;
+            if (downed)
+            {
+                State = UnitLifeState.Downed;
+                DownedPosition = Position;
+                StunRemaining = 0f;
+                downedCount++;
+            }
+
+            var downedCountAtDamage = downedCount;
+            try
+            {
+                Damaged?.Invoke(this, damage);
+            }
+            finally
+            {
+                // Damaged를 듣는 쪽이 예외를 던져도 쓰러짐 처리는 끝낸다. 예외는 그대로 호출자에게 간다.
+                if (downed)
+                {
+                    FinishDowned(downedCountAtDamage);
+                }
+            }
+        }
+
+        private void FinishDowned(int downedCountAtDamage)
+        {
+            // Damaged를 듣는 쪽이 유닛을 제거하거나 되살렸다면 이 쓰러짐의 Downed는 올리지 않는다.
+            // 되살린 뒤 다시 쓰러뜨렸다면 그 쓰러짐의 Downed는 안쪽 호출이 이미 올렸다.
+            if (IsRemoved || State != UnitLifeState.Downed || downedCount != downedCountAtDamage)
+            {
+                return;
+            }
+
+            // 기획서: 쓰러지면 본인에게 걸려 있던 효과는 모두 사라진다. Downed를 듣는 쪽은 효과가 끝난 상태를 본다.
+            // 효과를 되돌리다 예외가 나도 쓰러짐 처리는 끝내고, 그 첫 예외를 마지막에 호출자에게 던진다.
+            var effectException = EndAllEffects();
+            try
+            {
+                Downed?.Invoke(this);
+
+                if (Definition.RemoveOnDowned && State == UnitLifeState.Downed)
+                {
+                    Remove();
+                }
+            }
+            catch (Exception) when (effectException != null)
+            {
+                // 첫 예외(효과)를 지키기 위해 이 예외는 버린다. 효과 예외가 없으면 걸러지지 않고 그대로 호출자에게 간다.
+            }
+
+            if (effectException != null)
+            {
+                ExceptionDispatchInfo.Capture(effectException).Throw();
+            }
+        }
+
+        /// <summary>
+        /// 쓰러진 유닛을 되살린다. 쓰러진 상태가 아니거나 제거된 유닛이면 아무 일도 하지 않고 false.
+        /// 언제 어디서 되살릴지는 호출하는 쪽이 정한다. 체력은 1과 최대 체력 사이로 맞춘다.
+        /// </summary>
+        public bool Revive(Vector3 position, int health)
+        {
+            if (State != UnitLifeState.Downed || IsRemoved)
+            {
+                return false;
+            }
+
+            State = UnitLifeState.Alive;
+            Position = position;
+            CurrentHealth = Math.Clamp(health, 1, MaxHealth);
+            InvincibleRemaining = Definition.ReviveInvincibleDuration;
+            Revived?.Invoke(this);
+            return true;
+        }
+
+        /// <summary>
+        /// 무적 시간을 흘린다. UnitRegistry.Tick에서만 부른다. 남은 시간이 정확히 0이 되면 그 순간부터 피해를 받는다.
+        /// </summary>
+        internal void TickInvincibility(float deltaTime)
+        {
+            if (InvincibleRemaining > 0f)
+            {
+                InvincibleRemaining = Math.Max(0f, InvincibleRemaining - deltaTime);
+            }
+        }
+
+        /// <summary>
+        /// 살아 있는 유닛을 duration초 동안 기절시킨다. 이미 기절 중이면 남은 시간과 duration 중 긴 쪽으로 맞춘다(더하지 않는다).
+        /// 기절시켰으면 true. 쓰러졌거나 빠진 유닛, duration이 0 이하·NaN·무한대면 아무 일도 하지 않고 false.
+        /// </summary>
+        public bool Stun(float duration)
+        {
+            if (State != UnitLifeState.Alive || IsRemoved || !(duration > 0f) || float.IsInfinity(duration))
+            {
+                return false;
+            }
+
+            StunRemaining = Math.Max(StunRemaining, duration);
+            return true;
+        }
+
+        /// <summary>
+        /// 기절 시간을 흘린다. UnitRegistry.Tick에서만 부른다. 남은 시간이 정확히 0이 되면 그 순간부터 기절이 아니다.
+        /// </summary>
+        internal void TickStun(float deltaTime)
+        {
+            if (StunRemaining > 0f)
+            {
+                StunRemaining = Math.Max(0f, StunRemaining - deltaTime);
+            }
+        }
+
+        /// <summary>
+        /// 살아 있는 유닛을 붙잡는다(IsHeld). 돌려받은 효과를 끝내면 풀리고, 그때 end(있으면)를 부른다.
+        /// 쓰러지거나 빠지면 다른 효과와 함께 끝난다. 쓰러졌거나 빠진 유닛에는 걸 수 없다(InvalidOperationException, AddEffect와 같다).
+        /// </summary>
+        public UnitEffect Hold(Action end = null)
+        {
+            var effect = AddEffect(() =>
+            {
+                holdCount--;
+                end?.Invoke();
+            });
+            holdCount++;
+            return effect;
+        }
+
+        /// <summary>게임에서 완전히 뺀다. 살아 있든 쓰러져 있든 가능하다.</summary>
+        public void Remove()
+        {
+            if (IsRemoved)
+            {
+                return;
+            }
+
+            IsRemoved = true;
+            StunRemaining = 0f;
+
+            // 효과를 되돌리다 예외가 나도 Removed는 올리고, 그 첫 예외를 마지막에 호출자에게 던진다.
+            var effectException = EndAllEffects();
+            try
+            {
+                Removed?.Invoke(this);
+            }
+            catch (Exception) when (effectException != null)
+            {
+                // 첫 예외(효과)를 지키기 위해 이 예외는 버린다.
+            }
+
+            if (effectException != null)
+            {
+                ExceptionDispatchInfo.Capture(effectException).Throw();
+            }
+        }
+
+        /// <summary>
+        /// 이 유닛에게 효과를 건다. end는 효과를 되돌리는 동작이고, 효과는 이미 낸 상태여야 한다.
+        /// 효과는 돌려받은 UnitEffect.End로 끝내며, 유닛이 쓰러지거나 빠지면 Downed, Removed를 올리기 전에 모두 끝난다.
+        /// 쓰러졌거나 빠진 유닛에는 걸 수 없다(InvalidOperationException). 거는 쪽이 먼저 살아 있는지 본다.
+        /// </summary>
+        public UnitEffect AddEffect(Action end)
+        {
+            if (end == null)
+            {
+                throw new ArgumentNullException(nameof(end));
+            }
+
+            if (State != UnitLifeState.Alive || IsRemoved)
+            {
+                throw new InvalidOperationException("쓰러졌거나 빠진 유닛에는 효과를 걸 수 없다.");
+            }
+
+            var effect = new UnitEffect(this, end);
+            effects.Add(effect);
+            return effect;
+        }
+
+        internal void ForgetEffect(UnitEffect effect)
+        {
+            effects.Remove(effect);
+        }
+
+        // 걸린 효과를 모두 끝낸다. 되돌리는 동작이 예외를 던져도 나머지를 끝내고, 첫 예외를 돌려준다(없으면 null).
+        private Exception EndAllEffects()
+        {
+            Exception firstException = null;
+
+            // End는 되돌리는 동작을 부르기 전에 목록에서 스스로 빠지므로, 예외가 나도 반복은 끝난다.
+            while (effects.Count > 0)
+            {
+                try
+                {
+                    effects[effects.Count - 1].End();
+                }
+                catch (Exception exception)
+                {
+                    firstException ??= exception;
+                }
+            }
+
+            return firstException;
+        }
+    }
+}

@@ -1,0 +1,297 @@
+using Game.Core;
+using UnityEngine;
+
+namespace Game.Runtime.Feedback
+{
+    /// <summary>
+    /// 엠버 스킬(EmberKit) 상태를 임시 표시 프리팹으로 보인다. 규칙은 바꾸지 않는다.
+    /// EmberKitDriver.KitChanged(새 판)마다 띄운 것을 모두 지우고 새 Kit에 붙는다. 컴포넌트가 꺼지거나 파괴될 때도 모두 지운다.
+    /// 판이 끝나도 따로 하지 않는다(EmberPlayer가 스킬 시간을 멈추므로 돌진·호령·폭주 표시는 멈춘 채 남는다).
+    /// 지속 표시는 매 프레임(LateUpdate) Kit 상태를 보고 켜고 끈다.
+    /// 벽 균열(#170): EmberKitDriver.ChargeWallHit(돌진으로 몸이 벽에 부딪힘)마다 그 지점에 wallCrackPrefab을 띄운다.
+    /// 프리팹에 FeedbackDecalFade가 있으면 다 사라져 꺼진 것을 다시 쓰고, 동시에 wallCrackMaxCount개까지만 둔다(넘으면 가장 오래된 것을 옮겨 쓴다).
+    /// </summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(EmberKitDriver))]
+    public sealed class EmberKitFeedback : MonoBehaviour
+    {
+        [Tooltip("화면(조준 카메라). 비우면 화면 표시(chargeScreen, hornCallBuff)를 띄우지 않는다.")]
+        [SerializeField] private Transform screenAnchor;
+
+        [Tooltip("몸. 비우면 이 오브젝트(발 위치).")]
+        [SerializeField] private Transform bodyAnchor;
+
+        [Tooltip("무기(1인칭 WeaponModel). 비우면 폭주 표시를 띄우지 않는다.")]
+        [SerializeField] private Transform weaponAnchor;
+
+        [Tooltip("지속(FeedbackLifetime 0). 뿔 들이받기 돌진(EmberKit.IsCharging) 동안 screenAnchor 위치·회전에 붙어 있다(프리팹 안에서 카메라 앞에 둔다).")]
+        [SerializeField] private GameObject chargeScreenPrefab;
+
+        [Tooltip("지속(FeedbackLifetime 0). 돌진 동안 bodyAnchor 위치·회전에 붙어 있다(+Z가 몸 정면). 다른 사람이 보는 표시.")]
+        [SerializeField] private GameObject chargeBodyPrefab;
+
+        [Tooltip("1회. EmberKit.ChargePushed마다 밀려난 유닛의 오브젝트(UnitLink.TryFind) 위치에 띄워 그 오브젝트에 붙인다. 회전은 월드 기본(+Y 위). 오브젝트를 못 찾으면 띄우지 않는다.")]
+        [SerializeField] private GameObject pushedPrefab;
+
+        [Tooltip("지속(FeedbackLifetime 0). 방울 호령이 켜진 동안 쓴 순간의 bodyAnchor 위치(바닥)에 월드로 고정해 띄운다(붙이지 않음, 회전은 월드 기본). " +
+                 "띄운 직후 IFeedbackRadius.SetRadius(EmberKitDefinition.HornCallRadius). 프리팹은 지름 1m 기준으로 만든다.")]
+        [SerializeField] private GameObject hornCallAreaPrefab;
+
+        [Tooltip("지속(FeedbackLifetime 0). 방울 호령이 엠버 자신에게 걸린 동안(HornCallTargets에 엠버가 있을 때) screenAnchor에 붙어 있다.")]
+        [SerializeField] private GameObject hornCallBuffPrefab;
+
+        [Tooltip("지속(FeedbackLifetime 0). 붉은 코 폭주가 켜진 동안 weaponAnchor 위치·회전에 붙어 있다(무기를 덮어 색이 바뀌어 보이게).")]
+        [SerializeField] private GameObject frenzyPrefab;
+
+        [Tooltip("1회. EmberKitDriver.ChargeWallHit(돌진으로 엠버나 적의 몸이 벽에 부딪힘)마다 부딪힌 지점에 월드로 띄운다(붙이지 않음). " +
+                 "+Z가 벽 안쪽(면 법선의 반대)을 본다: URP Decal Projector의 투영 방향. 맨 위에 FeedbackDecalFade가 있으면 다시 쓰고, " +
+                 "없으면(다른 종류의 표시) 띄우기만 하므로 FeedbackLifetime으로 스스로 사라지게 한다.")]
+        [SerializeField] private GameObject wallCrackPrefab;
+
+        [Tooltip("동시에 둘 벽 균열의 최대 개수(FeedbackDecalFade가 있는 프리팹만). 넘으면 가장 오래된 것을 새 자리로 옮긴다.")]
+        [SerializeField, Min(1)] private int wallCrackMaxCount = 12;
+
+        private readonly FeedbackInstances instances = new FeedbackInstances();
+
+        private EmberKitDriver driver;
+        private EmberKit kit;
+        private FeedbackSlot chargeScreen;
+        private FeedbackSlot chargeBody;
+        private FeedbackSlot hornCallArea;
+        private FeedbackSlot hornCallBuff;
+        private FeedbackSlot frenzy;
+
+        // 띄운 벽 균열(FeedbackDecalFade가 있는 것), 띄운 순서(앞이 가장 오래됨).
+        private readonly System.Collections.Generic.List<FeedbackDecalFade> wallCracks =
+            new System.Collections.Generic.List<FeedbackDecalFade>();
+
+        /// <summary>남은 표시 인스턴스 수. 테스트용.</summary>
+        internal int InstanceCount => instances.Count;
+
+        internal GameObject ChargeScreenInstance => chargeScreen.Instance;
+        internal GameObject ChargeBodyInstance => chargeBody.Instance;
+        internal GameObject HornCallAreaInstance => hornCallArea.Instance;
+        internal GameObject HornCallBuffInstance => hornCallBuff.Instance;
+        internal GameObject FrenzyInstance => frenzy.Instance;
+
+        /// <summary>지금 보이는(유지 중이거나 사라지는 중인) 벽 균열 수. 테스트용.</summary>
+        internal int WallCrackPlayingCount
+        {
+            get
+            {
+                var count = 0;
+                foreach (var crack in wallCracks)
+                {
+                    if (crack != null && crack.IsPlaying)
+                    {
+                        count++;
+                    }
+                }
+
+                return count;
+            }
+        }
+
+        private Transform BodyAnchor => bodyAnchor != null ? bodyAnchor : transform;
+
+        private void Awake()
+        {
+            Initialize();
+        }
+
+        /// <summary>
+        /// EmberKitDriver를 듣기 시작한다. 이미 Kit이 있으면 바로 붙는다. 두 번째부터는 아무 일도 하지 않는다.
+        /// 씬에서는 Awake가 부른다(Awake가 불리지 않는 EditMode 테스트용으로 연다).
+        /// </summary>
+        internal void Initialize()
+        {
+            if (driver != null)
+            {
+                return;
+            }
+
+            driver = GetComponent<EmberKitDriver>();
+            driver.KitChanged += OnKitChanged;
+            driver.ChargeWallHit += OnChargeWallHit;
+            OnKitChanged(driver);
+        }
+
+        private void OnDestroy()
+        {
+            if (driver != null)
+            {
+                driver.KitChanged -= OnKitChanged;
+                driver.ChargeWallHit -= OnChargeWallHit;
+            }
+
+            Detach();
+        }
+
+        private void OnDisable()
+        {
+            ClearAll();
+        }
+
+        private void LateUpdate()
+        {
+            UpdatePersistent();
+        }
+
+        /// <summary>지속 표시(돌진, 방울 호령, 폭주)를 지금 Kit 상태에 맞춘다. 씬에서는 LateUpdate가 매 프레임 부른다.</summary>
+        internal void UpdatePersistent()
+        {
+            var active = this != null && enabled && gameObject.activeInHierarchy && kit != null;
+            var abilities = active ? kit.Hero.Abilities : null;
+            var charging = active && kit.IsCharging;
+            var hornCallOn = active && abilities.Get(AbilitySlot.Skill2).IsActive;
+            var hornCallOnSelf = hornCallOn && Contains(kit.HornCallTargets, kit.Hero);
+            var frenzyOn = active && abilities.Get(AbilitySlot.Ultimate).IsActive;
+
+            if (instances.Toggle(ref chargeScreen, charging))
+            {
+                chargeScreen.Instance = SpawnAttached(chargeScreenPrefab, screenAnchor);
+            }
+
+            if (instances.Toggle(ref chargeBody, charging))
+            {
+                chargeBody.Instance = SpawnAttached(chargeBodyPrefab, BodyAnchor);
+            }
+
+            if (instances.Toggle(ref hornCallArea, hornCallOn))
+            {
+                hornCallArea.Instance = instances.Spawn(hornCallAreaPrefab, BodyAnchor.position, Quaternion.identity,
+                    null, this);
+                FeedbackInstances.SetRadius(hornCallArea.Instance, kit.Definition.HornCallRadius);
+            }
+
+            if (instances.Toggle(ref hornCallBuff, hornCallOnSelf))
+            {
+                hornCallBuff.Instance = SpawnAttached(hornCallBuffPrefab, screenAnchor);
+            }
+
+            if (instances.Toggle(ref frenzy, frenzyOn))
+            {
+                frenzy.Instance = SpawnAttached(frenzyPrefab, weaponAnchor);
+            }
+        }
+
+        private void OnKitChanged(EmberKitDriver changed)
+        {
+            Detach();
+            kit = changed.Kit;
+            if (kit != null)
+            {
+                kit.ChargePushed += OnChargePushed;
+            }
+
+            UpdatePersistent();
+        }
+
+        private void Detach()
+        {
+            if (kit != null)
+            {
+                kit.ChargePushed -= OnChargePushed;
+            }
+
+            kit = null;
+            ClearAll();
+        }
+
+        private void ClearAll()
+        {
+            instances.Clear();
+            wallCracks.Clear();
+            chargeScreen = default;
+            chargeBody = default;
+            hornCallArea = default;
+            hornCallBuff = default;
+            frenzy = default;
+        }
+
+        private void OnChargePushed(Unit target, System.Numerics.Vector3 displacement)
+        {
+            if (this == null || !enabled || !gameObject.activeInHierarchy || !UnitLink.TryFind(target, out var targetLink))
+            {
+                return;
+            }
+
+            var targetTransform = targetLink.transform;
+            instances.Spawn(pushedPrefab, targetTransform.position, Quaternion.identity, targetTransform, this);
+        }
+
+        private void OnChargeWallHit(Unit unit, Vector3 point, Vector3 normal)
+        {
+            ShowWallCrack(point, normal);
+        }
+
+        /// <summary>
+        /// 벽 균열을 point에, 면 법선 normal(벽에서 바깥쪽)의 반대쪽으로 투영하게 띄운다. ChargeWallHit마다 부른다(테스트용으로 연다).
+        /// </summary>
+        internal void ShowWallCrack(Vector3 point, Vector3 normal)
+        {
+            if (this == null || !enabled || !gameObject.activeInHierarchy || wallCrackPrefab == null
+                || !(normal.sqrMagnitude > 1e-6f))
+            {
+                return;
+            }
+
+            // +Z(투영 방향)가 면 안쪽을 보게 한다. 면이 수평이면 위 기준을 바꾼다.
+            var up = Mathf.Abs(normal.normalized.y) < 0.99f ? Vector3.up : Vector3.forward;
+            var rotation = Quaternion.LookRotation(-normal, up);
+
+            var crack = TakeWallCrack();
+            if (crack != null)
+            {
+                crack.Play(point, rotation);
+                return;
+            }
+
+            var instance = instances.Spawn(wallCrackPrefab, point, rotation, null, this);
+            if (instance.TryGetComponent<FeedbackDecalFade>(out crack))
+            {
+                wallCracks.Add(crack);
+                crack.Play(point, rotation);
+            }
+        }
+
+        // 다시 쓸 벽 균열: 다 사라져 꺼진 것, 없고 개수가 찼으면 가장 오래된 것. 새로 띄워야 하면 null.
+        private FeedbackDecalFade TakeWallCrack()
+        {
+            wallCracks.RemoveAll(crack => crack == null);
+            var index = wallCracks.FindIndex(crack => !crack.IsPlaying);
+            if (index < 0 && wallCracks.Count >= Mathf.Max(1, wallCrackMaxCount))
+            {
+                index = 0;
+            }
+
+            if (index < 0)
+            {
+                return null;
+            }
+
+            var taken = wallCracks[index];
+            wallCracks.RemoveAt(index);
+            wallCracks.Add(taken);
+            return taken;
+        }
+
+        private GameObject SpawnAttached(GameObject prefab, Transform anchor)
+        {
+            return anchor != null ? instances.Spawn(prefab, anchor.position, anchor.rotation, anchor, this) : null;
+        }
+
+        private static bool Contains(System.Collections.Generic.IReadOnlyList<Hero> heroes, Hero hero)
+        {
+            for (var i = 0; i < heroes.Count; i++)
+            {
+                if (heroes[i] == hero)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+}

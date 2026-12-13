@@ -13,12 +13,15 @@
 ## 1. 티켓 없이는 작업하지 않는다
 
 - 코드를 고치기 전에 티켓(GitHub 이슈)을 만듭니다. 한 줄짜리 수정도 같습니다.
-- 작업 티켓은 미리 만들어져 있지 않습니다. 작업자가 직접 만듭니다. `Planning/03-wbs-draft.md`는 참고용 초안입니다.
+- 마일스톤의 **필수 작업 티켓**은 마일스톤을 시작할 때 만들어 둡니다. 필수 작업은 통과 기준을 채우려면 반드시 끝나야 하는 작업입니다. `필수` 라벨과 담당자를 붙입니다.
+- 그 밖의 작업 티켓은 작업자가 직접 만듭니다. `필수` 라벨은 붙이지 않습니다.
+- `Planning/03-wbs-draft.md`는 아직 시작하지 않은 마일스톤의 참고용 밑그림입니다.
 - 티켓에는 마일스톤을 붙이고, 본문에 네 가지를 적습니다.
   - 만들 것
   - 완료 조건
   - 고치는 폴더
   - 관련 티켓 번호
+- 필수 작업 티켓은 네 가지에 더해 채우는 통과 기준을 적습니다. `milestones.yml`의 마일스톤 id와 기준 순서로 적습니다. 예: `M1-2`
 
 ```
 gh issue create --title "<제목>" --milestone "<마일스톤 제목>" --body "만들 것: ...
@@ -26,6 +29,18 @@ gh issue create --title "<제목>" --milestone "<마일스톤 제목>" --body "�
 폴더: Client/
 관련 티켓: 없음"
 ```
+
+필수 작업 티켓:
+
+```
+gh issue create --title "<제목>" --milestone "<마일스톤 제목>" --label 필수 --assignee <아이디> --body "만들 것: ...
+완료 조건: ...
+폴더: Client/
+관련 티켓: 없음
+채우는 통과 기준: M1-2"
+```
+
+- 내 필수 작업 보기: `gh issue list --milestone "<마일스톤 제목>" --label 필수 --assignee @me`
 
 - `[M0] 마일스톤 종료` 같은 종료 티켓은 자동으로 만들어집니다. 직접 만들지 않습니다.
 
@@ -63,9 +78,11 @@ gh pr create --base dev --title "[#12] 플레이어 이동" --body "Refs #12"
 | `Server/` | 서버 |
 | `Planning/` | 기획 |
 
-- 실제 아이디는 `.github/CODEOWNERS`에 있습니다.
+- 예외: `Planning/milestones.yml`과 `Planning/workflow/`는 일정과 작업 규칙이라 클라 1과 기획이 함께 담당합니다. `Planning/`의 나머지는 기획만 담당합니다.
+- 실제 아이디는 `.github/CODEOWNERS`에 있습니다. 요청 티켓의 담당자 지정과 `@` 호출에 이 아이디를 씁니다.
 - 내 담당 폴더를 고친 PR은 승인 없이 합칩니다.
 - 남의 폴더를 고친 PR은 그 폴더 담당의 승인이 있어야 합쳐집니다.
+- 남의 폴더를 고친 PR을 올리면 GitHub이 `.github/CODEOWNERS`를 보고 그 폴더 담당을 리뷰어로 자동 지정해 승인을 요청합니다. 리뷰어를 따로 지정하지 않습니다.
 - 남의 폴더에서 필요한 일은 직접 고치지 말고 요청 티켓을 만듭니다. 요청받는 사람을 담당자로 지정하고 본문에서 `@아이디`로 부릅니다. 그래야 알림이 갑니다.
 
 ```
@@ -77,23 +94,37 @@ gh issue create --title "<요청 제목>" --assignee <아이디> --body "@<아�
 
 ## 5. 티켓 상태와 완료
 
-보드(GitHub Projects)의 칸은 `할 일` → `진행 중` → `dev 확인 중` → `완료`입니다.
+보드는 조직의 GitHub Projects 1번입니다: https://github.com/orgs/Marine-Rescue-Team/projects/1
+칸(Status)은 `Todo` → `In Progress` → `Verify on dev` → `Done`입니다.
 
-1. 티켓을 만들면 `할 일`
-2. 작업을 시작하면 `진행 중`
-3. PR이 dev에 합쳐지면 `dev 확인 중`. PR을 올린 사람이 dev에서 실행해 완료 조건을 확인합니다.
-4. 확인이 끝나면 티켓을 닫습니다. 닫으면 보드에서 `완료`가 됩니다.
+1. 티켓을 만들면 자동으로 보드에 들어와 `Todo`
+2. 작업을 시작하면 `In Progress`
+3. PR이 dev에 합쳐지면 `Verify on dev`. PR을 올린 사람이 dev에서 실행해 완료 조건을 확인합니다.
+4. 확인이 끝나면 티켓을 닫습니다. 닫으면 보드에서 `Done`이 됩니다.
 
 ```
 gh issue close 12 --comment "dev에서 확인 완료"
 ```
 
-- 확인에서 문제가 나오면 티켓을 닫지 않고 `진행 중`으로 되돌려 고칩니다.
+- 확인에서 문제가 나오면 티켓을 닫지 않고 `In Progress`로 되돌려 고칩니다.
 - 사람의 확인 없이 티켓을 닫지 않습니다.
+- 카드를 `Done` 칸으로 옮기면 티켓이 닫힙니다. 확인이 끝나지 않은 티켓은 `Done`으로 옮기지 않습니다. 잘못 닫았다면 다시 열고 칸을 되돌립니다.
+
+칸을 옮기는 명령 (`gh auth refresh -s project`로 권한을 한 번 추가해야 합니다):
+
+```
+gh project field-list 1 --owner Marine-Rescue-Team --format json   # Status 필드 id와 칸별 option id
+gh project item-list 1 --owner Marine-Rescue-Team --format json    # 티켓의 item id
+gh project item-edit --project-id <프로젝트 id> --id <item id> \
+  --field-id <Status 필드 id> --single-select-option-id <칸 option id>
+```
+
+프로젝트 id는 `gh project view 1 --owner Marine-Rescue-Team --format json`에서 얻습니다.
 
 ## 6. 마일스톤
 
 - 일정과 통과 기준의 정본은 `Planning/milestones.yml`입니다. GitHub 마일스톤 화면은 여기서 자동으로 만들어지므로 직접 고치지 않습니다.
+- 통과 기준에는 그 마일스톤에서 하는 작업을 모두 적습니다. 작업 묶음 단위로 큼직하게 적고, 세세하게 적지 않으면 확인할 수 없는 것만 세세하게 적습니다.
 - 마일스톤을 끝낼 때: 통과 기준 확인 → 남은 티켓 정리 → `dev` → `main` PR(각 폴더 담당 승인) → `main`에 태그(`m0`, `m1`…) → 종료 티켓과 마일스톤 닫기.
 
 ## 7. 외부 에셋

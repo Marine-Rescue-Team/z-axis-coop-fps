@@ -1,0 +1,277 @@
+using System;
+using Game.Core;
+using UnityEngine;
+
+namespace Game.Runtime
+{
+    /// <summary>
+    /// 엠버의 스킬(EmberKit)을 이동(UnitMotorDriver)에 잇는 얇은 연결부. 규칙은 EmberKit에 있다.
+    /// 시간: 이 컴포넌트의 Update가 kit.Tick을 부르는 유일한 곳이다. 다른 곳에서 kit.Tick이나 Hero.Abilities.Tick을 부르지 않는다.
+    /// 매 프레임 motor.SpeedMultiplier를 kit.EffectiveMoveSpeedMultiplier로, motor.JumpBlocked를 !kit.CanJump(돌진 중 점프 불가)로,
+    /// motor.CrouchBlocked를 !kit.CanCrouch(돌진은 서서 한다, #98)로 맞추고,
+    /// 일어설 수 있는지(kit.CanStand)는 motor.CanStand로 넣는다(앉아 있고 머리 위가 막힌 자리에서는 돌진이 나가지 않는다).
+    /// 돌진 이동(kit.ChargeStep)은 AddSelfPropelledDisplacement(땅을 따라간다)로 넣는다.
+    /// 돌진이 끌고 가는 적(kit.Carried)은 ChargeCarry가 엠버보다 먼저 옮긴다(이어 닿기와 막힘 알림 포함). 몸 반지름(kit.BodyRadius)은
+    /// 엠버는 이 컴포넌트의 CharacterController, 적은 UnitLink로 찾은 오브젝트의 CharacterController에서 넣는다(ChargeCarry.Radius).
+    /// 끌고 가기를 마친 뒤 돌진이 끝나 있으면 kit.FinishCarry로 적을 놓고 민다.
+    /// 돌진이 끝나 민 적(kit.ChargePushed)은 공용 띄우기(Launch.ApplyFrontFirst, #159)로 PushDuration 동안 PushHeight만큼 띄워 민다.
+    /// 오래 끌려온 적일수록 약하게 민다: 세기(kit.PushScaleOf)만큼 거리와 높이를, 세기의 제곱근만큼 시간을 줄인다(LaunchArc.Weakened).
+    /// 수평 이동은 공용 Knockback이 나눠 민다(앞에서부터 밀기, Knockback.ApplyFrontFirst:
+    /// 돌진 방향으로 앞에 있는 적부터 옮겨 줄 선 적들이 서로 막지 않는다. 대상의 오브젝트는 UnitLink로 찾고,
+    /// 그 오브젝트에 UnitMotorDriver가 없으면 밀지 않는다). 살아 있는 대상만 밀고, 도중에 쓰러지거나 빠지면 남은 밀어내기를 Knockback이 버린다.
+    /// 밀리던 적이 벽이나 상자에 막히면(Knockback의 막힘 알림) kit.TryPushBlocked에 막은 상자(DestructibleLink의 Destructible, 벽이면 null)를
+    /// 넘긴다. 추가 피해, 기절, 상자 부수기는 EmberKit이 한다.
+    /// 돌진 이동을 넣기 전에 ChargeSweep으로 앞을 살펴, 닿을 파괴 가능한 물체를 부수고(엠버는 닿은 자리에서 잠깐 멈췄다가 이어 간다, EmberKit.Breaker)
+    /// 정면으로 막아선 벽이 있으면 돌진을 끝낸다(쓰러진 적은 UnitLink가 늘 판정에서 빼 두어 그대로 지나간다).
+    /// 엠버에 CharacterController가 없으면 살피지 않는다.
+    /// 벽에 부딪힌 자리(#170, ChargeWallHit): 돌진으로 몸이 벽에 부딪힐 때마다 그 유닛, 지점, 면 법선을 알린다. 표시(EmberKitFeedback)가 듣는다.
+    /// motor.SpeedMultiplier, motor.JumpBlocked, motor.CrouchBlocked를 매 프레임 덮어쓴다. 다른 효과가 같은 값을 쓰려면 이 컴포넌트를 거쳐야 한다.
+    /// 입력은 읽지 않는다(바깥이 UseSkill1/UseSkill2/UseUltimate를 부른다).
+    /// 오브젝트 위치를 Unit.Position에 옮기는 일은 하지 않는다(판정은 Unit.Position으로 하므로 바깥이 맞춰야 한다).
+    /// 이번 프레임에 넣은 이동이 같은 프레임에 반영되도록 UnitMotorDriver(기본 순서 0)보다 먼저 돈다.
+    /// 연결이 풀리거나 이 컴포넌트가 꺼지면 끌고 가던 적을 밀지 않고 놓는다(kit.ReleaseCarry, 붙잡힘이 남지 않게).
+    /// </summary>
+    [DefaultExecutionOrder(-10)]
+    public sealed class EmberKitDriver : MonoBehaviour
+    {
+        public EmberKit Kit { get; private set; }
+
+        /// <summary>
+        /// Bind나 Unbind로 Kit이 바뀐 직후(Bind는 한 번만 올린다). 이미 연결이 없는데 Unbind하면 올리지 않는다.
+        /// 표시(EmberKitFeedback)가 이걸 듣고 새 Kit에 붙는다.
+        /// </summary>
+        public event Action<EmberKitDriver> KitChanged;
+
+        /// <summary>
+        /// 돌진으로 몸이 벽에 부딪혔다(#170). (부딪힌 유닛, 지점(월드), 면 법선(벽에서 바깥쪽, 길이 1)). 실제로 벽에 닿은 몸마다 한 번이다.
+        /// <list type="bullet">
+        /// <item>엠버: 정면 벽에 막혀 돌진이 끝날 때(ChargeSweep, kit.TryStopAtWall이 true). 끌고 가던 정면의 적이 먼저 벽에 막혀
+        /// 돌진이 끝난 경우에는 엠버가 벽에 닿지 않았으므로 올리지 않는다.</item>
+        /// <item>끌려가던 적: 벽에 막힐 때(ChargeCarry, kit.TryCarryBlocked). 길이 막혀 함께 놓인 적은 그 적도 벽에 닿았을 때만.</item>
+        /// <item>돌진 끝에 밀려 날아가던 적: 벽에 막힐 때(Knockback의 막힘 알림).</item>
+        /// </list>
+        /// 상자(파괴 가능한 물체)나 다른 유닛에 막힌 것은 올리지 않는다. 한 번의 돌진에 유닛마다 많아야 한 번이다
+        /// (벽에 막힌 적은 놓여 더 끌려가지도 밀리지도 않고, 밀어내기는 막히면 끝난다. 추가 피해·기절과 같은 단위).
+        /// 지점은 막힘 판정의 캐스트가 닿은 자리를 그 몸의 머리 높이(wallHitHeight)로 맞춘 것이다(ChargeWallContact). 규칙은 바꾸지 않는다.
+        /// </summary>
+        public event Action<Unit, Vector3, Vector3> ChargeWallHit;
+
+        [Tooltip("벽에 부딪힌 자리(ChargeWallHit)의 높이: 부딪힌 몸(엠버든 적이든)의 발에서 그 캡슐 높이의 몇 배인지. 0은 발, 1은 머리 꼭대기. " +
+                 "기본 0.89는 머리·뿔 높이(엠버 1.8m면 1.6m = 눈높이). 그 높이에 벽면이 없으면(낮은 담) 실제로 닿은 자리를 쓴다.")]
+        [SerializeField, Range(0f, 1f)] private float wallHitHeight = 0.89f;
+
+        private readonly ChargeSweep sweep = new ChargeSweep();
+        private readonly ChargeCarry carry = new ChargeCarry();
+        private UnitMotorDriver motor;
+        private CharacterController controller;
+        private Func<Unit, float> bodyRadius;
+        private Func<bool> canStand;
+        private Action<Unit, CharacterController, RaycastHit> wallHit;
+
+        /// <param name="kit">엠버 스킬.</param>
+        /// <param name="emberMotor">엠버의 이동.</param>
+        public void Bind(EmberKit kit, UnitMotorDriver emberMotor)
+        {
+            // 이전 연결은 알리지 않고 풀고, 새 연결을 마친 뒤 한 번만 알린다.
+            Release();
+            Kit = kit ?? throw new ArgumentNullException(nameof(kit));
+            motor = emberMotor ? emberMotor : throw new ArgumentNullException(nameof(emberMotor));
+            controller = motor.GetComponent<CharacterController>();
+            Kit.ChargePushed += OnChargePushed;
+            bodyRadius ??= BodyRadiusOf;
+            Kit.BodyRadius = bodyRadius;
+            canStand ??= CanStand;
+            Kit.CanStand = canStand;
+            KitChanged?.Invoke(this);
+        }
+
+        /// <summary>
+        /// 뿔 들이받기. 방향의 Y는 버린다. 쓰면 true. 앉아 있었으면 일어서서 돌진하고, 일어설 수 없는 자리면 쓰지 않는다(#98).
+        /// </summary>
+        public bool UseSkill1(Vector3 direction)
+        {
+            if (Kit == null || !Kit.TryCharge(direction.ToNumerics()))
+            {
+                return false;
+            }
+
+            // 이 프레임의 이동이 아직 남았으면 바로 일어서게 한다(다음 Step부터는 매 프레임 맞춘다).
+            if (motor)
+            {
+                motor.CrouchBlocked = !Kit.CanCrouch;
+            }
+
+            return true;
+        }
+
+        /// <summary>방울 호령. 쓰면 true.</summary>
+        public bool UseSkill2()
+        {
+            return Kit != null && Kit.Hero.Abilities.TryUse(AbilitySlot.Skill2);
+        }
+
+        /// <summary>붉은 코 폭주. 게이지가 가득일 때만 쓰인다. 쓰면 true.</summary>
+        public bool UseUltimate()
+        {
+            return Kit != null && Kit.Hero.Abilities.TryUse(AbilitySlot.Ultimate);
+        }
+
+        private void Update()
+        {
+            Step(Time.deltaTime);
+        }
+
+        /// <summary>한 프레임 진행한다. Update가 부른다. 테스트에서 직접 부를 수 있게 internal로 둔다.</summary>
+        internal void Step(float dt)
+        {
+            if (Kit == null)
+            {
+                return;
+            }
+
+            Kit.Tick(dt);
+
+            if (motor)
+            {
+                // 끌고 가는 적은 엠버의 앞 살핌보다 먼저 옮긴다. 엠버의 길에 선 적이 엠버보다 먼저 벽·상자에 닿으므로,
+                // 그 적이 벽에 막히면 돌진이 여기서 끝나 아래 살핌이 그 너머의 벽·상자를 보지 않는다(상자면 부수고 이어 간다).
+                wallHit ??= RaiseWallHit;
+                carry.Step(Kit, controller, dt, wallHit);
+
+                // 옮기기 전에 살펴야 같은 프레임의 이동(UnitMotorDriver.Update)이 부서진 물체에 막히지 않는다.
+                // 벽이면 돌진이 여기서 끝나므로, 속도 배율과 점프는 살핀 뒤의 상태로 맞춘다.
+                sweep.BeforeMove(Kit, controller, out var wallStop);
+                if (wallStop.HasValue)
+                {
+                    RaiseWallHit(Kit.Hero.Unit, controller, wallStop.Value);
+                }
+
+                motor.SpeedMultiplier = Kit.EffectiveMoveSpeedMultiplier;
+                motor.JumpBlocked = !Kit.CanJump;
+                motor.CrouchBlocked = !Kit.CanCrouch;
+                // 돌진은 스스로 하는 이동이라 계단·내리막을 따라 땅에 붙어 내려간다(#109). 밀려나는 이동(Knockback)은 붙이지 않는다.
+                motor.AddSelfPropelledDisplacement(Kit.ChargeStep.ToUnity());
+            }
+
+            // 이번 프레임에 돌진이 끝났으면(끝까지 감, 길이 막힘, 벽) 마지막 끌고 가기까지 마친 뒤 적을 놓고 민다.
+            Kit?.FinishCarry();
+        }
+
+        // 연결된 이동이 없으면 일어설 수 있다고 본다.
+        private bool CanStand()
+        {
+            return !motor || motor.CanStand;
+        }
+
+        // 몸 반지름: 엠버는 이 연결의 컨트롤러, 적은 UnitLink로 찾은 오브젝트의 컨트롤러.
+        private float BodyRadiusOf(Unit unit)
+        {
+            if (Kit != null && ReferenceEquals(unit, Kit.Hero.Unit))
+            {
+                return ChargeCarry.Radius(controller);
+            }
+
+            return UnitLink.TryFind(unit, out var link) ? ChargeCarry.Radius(link.GetComponent<CharacterController>()) : 0f;
+        }
+
+        private void OnChargePushed(Unit target, System.Numerics.Vector3 displacement)
+        {
+            // 막힘 알림은 밀기 시작한 Kit에 넘긴다. 그사이 다른 Kit에 다시 연결돼도 그 돌진이 민 대상이다.
+            var kit = Kit;
+            // 줄 선 적들이 이동 순서와 상관없이 같은 거리를 가도록, 돌진 방향으로 앞에 있는 적부터 옮기게 한다.
+            // 띄워서 민다(#159). 높이가 0이면 수평 밀림(Knockback.ApplyFrontFirst)과 같다.
+            var push = displacement.ToUnity();
+            push.y = 0f;
+            var distance = push.magnitude;
+            if (float.IsNaN(distance) || float.IsInfinity(distance))
+            {
+                return;
+            }
+
+            // 변위에는 세기(끌려간 시간이 길수록 약하다)가 이미 곱해져 있다. 높이와 시간도 같은 세기로 줄인다(높이 × 세기, 시간 × √세기).
+            var arc = new LaunchArc(kit.Definition.PushDistance, kit.Definition.PushHeight, kit.Definition.PushDuration)
+                .Weakened(kit.PushScaleOf(target));
+            Launch.ApplyFrontFirstWithHit(target, push, new LaunchArc(distance, arc.Height, arc.Duration),
+                kit.ChargeDirection.ToUnity(), blocker => OnPushBlocked(kit, target, blocker));
+        }
+
+        private void OnPushBlocked(EmberKit kit, Unit target, RaycastHit blocker)
+        {
+            var destructible = blocker.collider != null ? blocker.collider.GetComponentInParent<DestructibleLink>() : null;
+            kit.TryPushBlocked(target, destructible != null ? destructible.Destructible : null);
+
+            // 벽에 막혔으면 부딪힌 자리를 알린다(상자는 부서져 사라지므로 알리지 않는다). 이 컴포넌트가 그사이 파괴됐으면 알리지 않는다.
+            if (destructible == null && this != null && UnitLink.TryFind(target, out var link))
+            {
+                RaiseWallHit(target, link.GetComponent<CharacterController>(), blocker);
+            }
+        }
+
+        private void RaiseWallHit(Unit unit, CharacterController body, RaycastHit hit)
+        {
+            if (ChargeWallHit == null || hit.collider == null)
+            {
+                return;
+            }
+
+            ChargeWallContact.Resolve(hit, body, wallHitHeight, out var point, out var normal);
+            ChargeWallHit.Invoke(unit, point, normal);
+        }
+
+        /// <summary>
+        /// 연결을 푼다. Kit이 null이 된다. 연결돼 있지 않으면 아무 일도 하지 않는다.
+        /// 끌고 가던 적은 밀지 않고 놓는다. 이미 시작한 밀어내기는 대상 쪽 Knockback의 것이라 그대로 간다
+        /// (대상이 쓰러지거나 빠지거나 연결이 풀리면 Knockback이 버린다).
+        /// </summary>
+        public void Unbind()
+        {
+            if (Release())
+            {
+                KitChanged?.Invoke(this);
+            }
+        }
+
+        // 연결을 풀기만 하고 알리지 않는다. 연결돼 있었으면 true.
+        private bool Release()
+        {
+            var hadKit = Kit != null;
+            if (hadKit)
+            {
+                Kit.ChargePushed -= OnChargePushed;
+                if (Kit.BodyRadius == bodyRadius)
+                {
+                    Kit.BodyRadius = null;
+                }
+
+                if (Kit.CanStand == canStand)
+                {
+                    Kit.CanStand = null;
+                }
+
+                Kit.ReleaseCarry();
+            }
+
+            if (motor)
+            {
+                motor.JumpBlocked = false;
+                motor.CrouchBlocked = false;
+            }
+
+            Kit = null;
+            motor = null;
+            controller = null;
+            return hadKit;
+        }
+
+        private void OnDisable()
+        {
+            // 꺼진 동안은 끌고 가는 적을 옮기지 않으므로 붙잡아 두지 않는다.
+            Kit?.ReleaseCarry();
+        }
+
+        private void OnDestroy()
+        {
+            Unbind();
+        }
+    }
+}
