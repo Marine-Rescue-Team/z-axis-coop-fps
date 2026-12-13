@@ -4,6 +4,7 @@ using Game.Enemies;
 using Game.Hud;
 using Game.Maps.Editor;
 using Game.MatchFlow;
+using Game.MatchFlow.Dev;
 using Game.Pooling;
 using Game.Waves;
 using NUnit.Framework;
@@ -23,6 +24,7 @@ namespace Game.MatchScene.Tests
     {
         private const string MatchScenePath = "Assets/Game/Scenes/Match/Match.unity";
         private const string MatchRoundPath = "Assets/Game/Data/Waves/MatchRound1.asset";
+        private const string MatchPlanPath = "Assets/Game/Data/Waves/MatchPlanPlaceholder.asset";
         private const string HudPrefabPath = "Assets/Game/Prefabs/UI/MatchHud.prefab";
         private const float PositionTolerance = 1e-3f;
 
@@ -60,16 +62,54 @@ namespace Game.MatchScene.Tests
             }
         }
 
+        // 한 판 전체의 흐름(#196): MatchRunner의 판 계획이 라운드를 정하고, 스포너의 단일 웨이브 구성과 반복(#129)은 쓰지 않는다.
         [Test]
-        public void WaveSpawner_UsesMatchRoundAsset_NotDevSceneAsset()
+        public void MatchRunner_UsesPlaceholderPlan_AndSpawnerDoesNotRepeatOneRound()
         {
-            var round = (RoundWavesAsset)new SerializedObject(Single<WaveSpawner>()).FindProperty("round").objectReferenceValue;
+            var plan = Single<MatchRunner>().Plan;
+            var spawnerData = new SerializedObject(Single<WaveSpawner>());
 
-            Assert.That(round, Is.Not.Null);
-            var path = AssetDatabase.GetAssetPath(round);
-            Assert.That(path, Is.EqualTo(MatchRoundPath));
-            Assert.That(path, Does.Not.StartWith("Assets/Game/Scenes/Dev/"));
-            Assert.That(round.EntranceCount, Is.EqualTo(3));
+            Assert.That(plan, Is.Not.Null);
+            Assert.That(AssetDatabase.GetAssetPath(plan), Is.EqualTo(MatchPlanPath));
+            Assert.That(spawnerData.FindProperty("repeatRound").boolValue, Is.False);
+            Assert.That(spawnerData.FindProperty("round").objectReferenceValue, Is.Null);
+        }
+
+        // 임시 계획: 세 라운드 모두 MatchRound1 웨이브 구성, 보스 자리에 일반 적(1, 1, 최종전 3). #198(보스)과 #206(웨이브 구성)에서 바꾼다.
+        [Test]
+        public void PlaceholderPlan_HasThreeRoundsOfMatchRound1WithOneOneThreeBosses()
+        {
+            var plan = AssetDatabase.LoadAssetAtPath<MatchPlanAsset>(MatchPlanPath);
+
+            Assert.That(plan, Is.Not.Null);
+            Assert.That(plan.RoundCount, Is.EqualTo(3));
+            var rounds = plan.ToRounds();
+            Assert.That(rounds.Select(round => round.Bosses.Count), Is.EqualTo(new[] { 1, 1, 3 }));
+            for (var index = 0; index < plan.RoundCount; index++)
+            {
+                var waves = plan.GetWaves(index);
+                Assert.That(AssetDatabase.GetAssetPath(waves), Is.EqualTo(MatchRoundPath), $"{index + 1}라운드");
+                Assert.That(AssetDatabase.GetAssetPath(waves), Does.Not.StartWith("Assets/Game/Scenes/Dev/"));
+                Assert.That(waves.EntranceCount, Is.EqualTo(3));
+            }
+
+            foreach (var boss in rounds.SelectMany(round => round.Bosses))
+            {
+                Assert.That(plan.TryFindEnemy(boss.EnemyId, out var enemy), Is.True, boss.EnemyId);
+                Assert.That(new[] { "potbelly", "lanky" }, Does.Contain(enemy.Id));
+                Assert.That(boss.Entrance, Is.InRange(0, 2));
+            }
+        }
+
+        // 개발용 건너뛰기 키(#196)는 MatchRunner와 같은 오브젝트에 있고 그 MatchRunner를 가리킨다.
+        [Test]
+        public void RoundSkipInput_IsOnRunner()
+        {
+            var runner = Single<MatchRunner>();
+            var input = Single<RoundSkipInput>();
+
+            Assert.That(input.gameObject, Is.SameAs(runner.gameObject));
+            Assert.That(new SerializedObject(input).FindProperty("runner").objectReferenceValue, Is.SameAs(runner));
         }
 
         [Test]

@@ -196,6 +196,7 @@ GameObject:
   - component: {fileID: 273015214}
   - component: {fileID: 273015213}
   - component: {fileID: 273015212}
+  - component: {fileID: 273015218}
   m_Layer: 0
   m_Name: Match
   m_TagString: Untagged
@@ -217,6 +218,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Game.MatchFlow::Game.MatchFlow.MatchRunner
   baseDurability: 2500
   baseLink: {fileID: 1016275129}
+  plan: {fileID: 11400000, guid: 25486d27d4134f289e146dae18888297, type: 2}
   playerDefinition: {fileID: 11400000, guid: b24ec3a1259cf5248a4b475b44548722, type: 2}
   playerMaxHealth: 100
   playerReviveDelay: 10
@@ -294,14 +296,14 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Game.Waves::Game.Waves.WaveSpawner
   runner: {fileID: 273015210}
-  round: {fileID: 11400000, guid: 5806bfc9c561f0d41bd5b7b8f3ee0741, type: 2}
+  round: {fileID: 0}
   entrances:
   - {fileID: 1016275128}
   - {fileID: 1016275127}
   - {fileID: 1016275126}
   pool: {fileID: 595780558}
   spawnSpread: 2
-  repeatRound: 1
+  repeatRound: 0
 --- !u!114 &273015216
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -353,6 +355,37 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d724514d2f0b47089ff54db881532455, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.MatchFlow::Game.MatchFlow.MatchStateLog
+--- !u!114 &273015218
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 273015209}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 19407ca053f54f16ae026f396de3e21f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.MatchFlow::Game.MatchFlow.Dev.RoundSkipInput
+  runner: {fileID: 273015210}
+  skipAction:
+    m_Name: SkipSection
+    m_Type: 1
+    m_ExpectedControlType: 
+    m_Id: 28e7f8ff-1ea1-4f04-b108-83c345566858
+    m_Processors: 
+    m_Interactions: 
+    m_SingletonActionBindings:
+    - m_Name: 
+      m_Id: 17368514-911d-43ea-9ec2-42fa6ea06d43
+      m_Path: <Keyboard>/f9
+      m_Interactions: 
+      m_Processors: 
+      m_Groups: 
+      m_Action: SkipSection
+      m_Flags: 0
+    m_Flags: 0
+    m_Priority: 0
 --- !u!1 &595780557
 GameObject:
   m_ObjectHideFlags: 0

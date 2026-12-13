@@ -22,6 +22,9 @@ namespace Game.Waves
     /// </para>
     /// <para>
     /// HUD: 웨이브 진행(Runner)이 바뀔 때마다 그 뷰를 MatchViews.Waves에 넣는다. 진행이 없어지면(파괴 포함) 자기가 넣은 뷰가 그대로 있을 때만 비운다.
+    /// 라운드 진행(#196): MatchRunner에 판 계획이 있으면 그 판의 RoundFlow를 흘리고, 라운드마다 바뀌는 WaveRunner의 생성 요청과
+    /// 보스 구간의 보스 생성 요청을 받아 적을 내보낸다. 내보낸 보스는 RoundFlow.TrackBoss로 알려 준다.
+    /// 이때 round와 repeatRound는 쓰지 않는다. 판 계획이 없으면(개발 씬) 전처럼 round 하나를 돌린다.
     /// </para>
     /// </summary>
     [DisallowMultipleComponent]
@@ -30,7 +33,7 @@ namespace Game.Waves
         [Tooltip("새 판을 알리고 그 판의 유닛 목록을 제공하는 MatchRunner.")]
         [SerializeField] private MatchRunner runner;
 
-        [Tooltip("일반 구간의 웨이브 구성.")]
+        [Tooltip("MatchRunner에 판 계획이 없을 때(개발 씬) 돌릴 일반 구간의 웨이브 구성. 판 계획이 있으면 쓰지 않는다.")]
         [SerializeField] private RoundWavesAsset round;
 
         [Tooltip("웨이브 구성에 적힌 입구 번호 순서대로 지정한다.")]
@@ -42,7 +45,7 @@ namespace Game.Waves
         [Tooltip("같은 입구에서 나오는 적의 수평 흩기 반경(m).")]
         [SerializeField, Min(0f)] private float spawnSpread = 1f;
 
-        [Tooltip("M1 빌드는 보스가 없어, 켜면 일반 구간의 적이 다 나온 순간 같은 웨이브 구성을 처음부터 반복한다.")]
+        [Tooltip("개발 씬용. 판 계획이 없을 때 켜면 일반 구간의 적이 다 나온 순간 같은 웨이브 구성을 처음부터 반복한다.")]
         [SerializeField] private bool repeatRound;
 
         private const double GoldenAngle = 2.399963229728653;
@@ -67,10 +70,16 @@ namespace Game.Waves
         private MatchRunner attachedRunner;
         private Match match;
 
+        // 지금 판의 라운드 진행. 판 계획이 없으면 null이고 Runner 하나만 돌린다.
+        private RoundFlow flow;
+
         private WaveRunner currentRunner;
         private IWaveView waveView;
 
-        /// <summary>지금 판의 웨이브 진행 상태. 새 판이 시작되기 전에는 null.</summary>
+        /// <summary>
+        /// 지금 판의 웨이브 진행 상태. 새 판이 시작되기 전에는 null.
+        /// 라운드 진행이 있으면 지금 라운드의 것이고, 라운드가 바뀌면 바뀐다(RunnerChanged).
+        /// </summary>
         public WaveRunner Runner
         {
             get => currentRunner;
@@ -175,7 +184,14 @@ namespace Game.Waves
         {
             if (match?.State == MatchState.InProgress)
             {
-                Runner?.Tick(deltaTime);
+                if (flow != null)
+                {
+                    flow.Tick(deltaTime);
+                }
+                else
+                {
+                    Runner?.Tick(deltaTime);
+                }
             }
 
             // 웨이브 다음에 몸을 치운다. 제거 알림에서 새 판이 시작돼도 새 판의 웨이브가 이번 스텝의 시간을 받지 않는다.
@@ -323,6 +339,30 @@ namespace Game.Waves
             }
 
             match = nextMatch;
+            if (source.Rounds != null)
+            {
+                AttachFlow(source.Rounds, source.Plan);
+            }
+            else
+            {
+                AttachSingleRound(nextMatch);
+            }
+
+            // 경고 출력 등에서 다시 새 판이 시작됐다면 안쪽 호출이 이미 알렸다.
+            if (!ReferenceEquals(match, nextMatch))
+            {
+                return;
+            }
+
+            if (!ReferenceEquals(previousRunner, Runner))
+            {
+                RunnerChanged?.Invoke(this);
+            }
+        }
+
+        /// <summary>판 계획이 없을 때: round 하나를 돌린다(repeatRound면 반복).</summary>
+        private void AttachSingleRound(Match nextMatch)
+        {
             var roundAsset = round;
             if (roundAsset == null)
             {
@@ -332,17 +372,7 @@ namespace Game.Waves
             {
                 try
                 {
-                    foreach (var problem in roundAsset.Validate())
-                    {
-                        WarnOnce(problem.Message);
-                    }
-
-                    var sceneEntranceCount = entrances?.Length ?? 0;
-                    if (roundAsset.EntranceCount != sceneEntranceCount)
-                    {
-                        WarnOnce($"웨이브 구성의 입구 수({roundAsset.EntranceCount})와 씬의 입구 수({sceneEntranceCount})가 다르다.");
-                    }
-
+                    WarnProblems(roundAsset);
                     if (!ReferenceEquals(match, nextMatch))
                     {
                         return;
@@ -370,76 +400,158 @@ namespace Game.Waves
                     WarnOnce($"웨이브 구성 '{roundAsset.name}'을 읽을 수 없다.");
                 }
             }
+        }
 
-            if (!ReferenceEquals(previousRunner, Runner))
+        /// <summary>판 계획이 있을 때: 그 판의 라운드 진행을 듣고 지금 라운드의 WaveRunner에 붙는다.</summary>
+        private void AttachFlow(RoundFlow nextFlow, MatchPlanAsset plan)
+        {
+            flow = nextFlow;
+            flow.SectionChanged += OnSectionChanged;
+            flow.BossSpawnRequested += OnBossSpawnRequested;
+            for (var index = 0; index < (plan != null ? plan.RoundCount : 0); index++)
             {
-                RunnerChanged?.Invoke(this);
+                var roundAsset = plan.GetWaves(index);
+                if (roundAsset != null)
+                {
+                    WarnProblems(roundAsset);
+                }
+            }
+
+            SetRunner(flow.Waves);
+        }
+
+        private void WarnProblems(RoundWavesAsset roundAsset)
+        {
+            foreach (var problem in roundAsset.Validate())
+            {
+                WarnOnce(problem.Message);
+            }
+
+            var sceneEntranceCount = entrances?.Length ?? 0;
+            if (roundAsset.EntranceCount != sceneEntranceCount)
+            {
+                WarnOnce($"웨이브 구성의 입구 수({roundAsset.EntranceCount})와 씬의 입구 수({sceneEntranceCount})가 다르다.");
+            }
+        }
+
+        private void SetRunner(WaveRunner next)
+        {
+            if (Runner != null)
+            {
+                Runner.SpawnRequested -= OnSpawnRequested;
+            }
+
+            Runner = next;
+            if (Runner != null)
+            {
+                Runner.SpawnRequested += OnSpawnRequested;
+            }
+        }
+
+        /// <summary>새 라운드가 시작되면 그 라운드의 WaveRunner로 바꾼다. 남아 있는 적은 그대로 둔다.</summary>
+        private void OnSectionChanged(RoundFlow source)
+        {
+            if (source != flow || ReferenceEquals(source.Waves, Runner))
+            {
+                return;
+            }
+
+            SetRunner(source.Waves);
+            RunnerChanged?.Invoke(this);
+        }
+
+        private void OnBossSpawnRequested(RoundFlow source, BossSpawn boss)
+        {
+            if (source != flow)
+            {
+                return;
+            }
+
+            var unit = SpawnEnemy(source, boss.EnemyId, boss.Entrance);
+            if (unit != null && source == flow)
+            {
+                source.TrackBoss(unit);
             }
         }
 
         private void OnSpawnRequested(WaveRunner source, WaveSpawn spawn)
         {
+            if (source != Runner)
+            {
+                return;
+            }
+
+            // 라운드 진행이 있으면 같은 판인지는 RoundFlow로 확인한다(생성 중에 라운드가 바뀌지는 않는다).
+            SpawnEnemy(flow != null ? (object)flow : source, spawn.EnemyId, spawn.Entrance);
+        }
+
+        /// <summary>
+        /// 적 하나를 입구에서 꺼내 지금 판의 유닛에 잇는다. 이은 유닛을 돌려주고, 내보내지 못했으면 null.
+        /// source는 요청한 쪽(WaveRunner 또는 RoundFlow)이다. 알림 안에서 새 판이 시작돼 지금 것이 아니게 되면 멈춘다.
+        /// </summary>
+        private Unit SpawnEnemy(object source, string enemyId, int entranceIndex)
+        {
             var currentMatch = match;
-            if (source != Runner || currentMatch?.State != MatchState.InProgress)
+            if (!IsCurrentSource(source) || currentMatch?.State != MatchState.InProgress)
             {
-                return;
+                return null;
             }
 
-            if (entrances == null || spawn.Entrance < 0 || spawn.Entrance >= entrances.Length
-                || entrances[spawn.Entrance] == null)
+            if (entrances == null || entranceIndex < 0 || entranceIndex >= entrances.Length
+                || entrances[entranceIndex] == null)
             {
-                WarnOnce($"입구 {spawn.Entrance}번이 비어 있다.");
-                return;
+                WarnOnce($"입구 {entranceIndex}번이 비어 있다.");
+                return null;
             }
 
-            entranceSpawnCounts.TryGetValue(spawn.Entrance, out var spawnIndex);
-            entranceSpawnCounts[spawn.Entrance] = spawnIndex + 1;
+            entranceSpawnCounts.TryGetValue(entranceIndex, out var spawnIndex);
+            entranceSpawnCounts[entranceIndex] = spawnIndex + 1;
 
             if (pool == null)
             {
                 WarnOnce("PoolService가 비어 있다.");
-                return;
+                return null;
             }
 
-            if (!enemyTypes.TryGetValue(spawn.EnemyId, out var enemy) || enemy == null)
+            if (!TryGetEnemyType(enemyId, out var enemy))
             {
-                WarnOnce($"적 ID '{spawn.EnemyId}'를 찾을 수 없다.");
-                return;
+                WarnOnce($"적 ID '{enemyId}'를 찾을 수 없다.");
+                return null;
             }
 
             var prefab = enemy.Prefab;
             if (prefab == null)
             {
-                WarnOnce($"적 '{spawn.EnemyId}'의 프리팹이 비어 있다.");
-                return;
+                WarnOnce($"적 '{enemyId}'의 프리팹이 비어 있다.");
+                return null;
             }
 
-            if (!TryGetDefinition(enemy, spawn.EnemyId, out var definition))
+            if (!TryGetDefinition(enemy, enemyId, out var definition))
             {
-                return;
+                return null;
             }
 
-            var entrance = entrances[spawn.Entrance];
+            var entrance = entrances[entranceIndex];
             var position = entrance.position + SpawnOffset(spawnIndex);
             IObjectSpawner spawner = pool;
             var instance = spawner.Spawn(prefab, position, entrance.rotation);
             if (instance == null)
             {
-                return;
+                return null;
             }
 
-            if (source != Runner || currentMatch.State != MatchState.InProgress)
+            if (!IsCurrentSource(source) || currentMatch.State != MatchState.InProgress)
             {
                 spawner.Despawn(instance);
-                return;
+                return null;
             }
 
             var link = instance.GetComponent<UnitLink>();
             if (link == null)
             {
-                WarnOnce($"적 '{spawn.EnemyId}' 프리팹 최상위에 UnitLink가 없다.");
+                WarnOnce($"적 '{enemyId}' 프리팹 최상위에 UnitLink가 없다.");
                 spawner.Despawn(instance);
-                return;
+                return null;
             }
 
             var readyToBind = false;
@@ -457,7 +569,7 @@ namespace Game.Waves
                 }
 
                 // 연결 해제나 유닛 제거 알림에서 새 판을 시작할 수 있다.
-                readyToBind = source == Runner && currentMatch.State == MatchState.InProgress && link != null;
+                readyToBind = IsCurrentSource(source) && currentMatch.State == MatchState.InProgress && link != null;
             }
             finally
             {
@@ -469,7 +581,7 @@ namespace Game.Waves
 
             if (!readyToBind)
             {
-                return;
+                return null;
             }
 
             ResetMotor(instance);
@@ -505,10 +617,39 @@ namespace Game.Waves
                 }
             }
 
-            if (source == Runner && link != null && ReferenceEquals(link.Unit, unit) && !unit.IsRemoved)
+            if (IsCurrentSource(source) && link != null && ReferenceEquals(link.Unit, unit) && !unit.IsRemoved)
             {
                 EnemySpawned?.Invoke(this, link, enemy);
             }
+
+            return IsTracked(link, unit) && !unit.IsRemoved ? unit : null;
+        }
+
+        private bool IsCurrentSource(object source)
+        {
+            return source != null && (flow != null ? ReferenceEquals(source, flow) : ReferenceEquals(source, Runner));
+        }
+
+        /// <summary>
+        /// 적 ID의 적 종류 에셋. 판 계획이 있으면 계획(보스, 각 라운드의 웨이브 구성)에서 찾아 기억해 둔다.
+        /// 판 계획이 없으면 판을 시작할 때 웨이브 구성에서 모아 둔 것만 쓴다.
+        /// </summary>
+        private bool TryGetEnemyType(string enemyId, out EnemyTypeAsset enemy)
+        {
+            if (enemyTypes.TryGetValue(enemyId, out enemy) && enemy != null)
+            {
+                return true;
+            }
+
+            var plan = flow != null && attachedRunner != null ? attachedRunner.Plan : null;
+            if (plan != null && plan.TryFindEnemy(enemyId, out enemy) && enemy != null)
+            {
+                enemyTypes[enemyId] = enemy;
+                return true;
+            }
+
+            enemy = null;
+            return false;
         }
 
         private bool TryGetDefinition(EnemyTypeAsset enemy, string id, out UnitDefinition definition)
@@ -611,7 +752,14 @@ namespace Game.Waves
                 Runner.SpawnRequested -= OnSpawnRequested;
             }
 
+            if (flow != null)
+            {
+                flow.SectionChanged -= OnSectionChanged;
+                flow.BossSpawnRequested -= OnBossSpawnRequested;
+            }
+
             Runner = null;
+            flow = null;
             match = null;
             enemyTypes.Clear();
             entranceSpawnCounts.Clear();
