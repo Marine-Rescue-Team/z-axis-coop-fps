@@ -4,6 +4,7 @@
     "references": [
         "Game.Core",
         "Game.Data",
+        "Game.Runtime",
         "Game.MatchFlow",
         "Game.Waves",
         "Game.Hud",

@@ -15,6 +15,9 @@ namespace Game.Runtime
         /// <summary>연결된 거점. 연결 전·해제 후 null.</summary>
         public Gate Gate { get; private set; }
 
+        /// <summary>표시 코드(피드백)가 보는 연결된 거점의 읽기 전용 상태. 연결 전·해제 후 null. Bind마다 새로 만들어진다(Bound 전에).</summary>
+        public IGateView View { get; private set; }
+
         /// <summary>피해 대상. 연결된 거점과 같다.</summary>
         public IDamageable Damageable => Gate;
 
@@ -28,6 +31,7 @@ namespace Game.Runtime
         public void Bind(Gate gate)
         {
             Gate = gate ?? throw new ArgumentNullException(nameof(gate));
+            View = new CoreGateView(gate);
             Bound?.Invoke(this);
         }
 
@@ -40,6 +44,7 @@ namespace Game.Runtime
             }
 
             Gate = null;
+            View = null;
             Unbound?.Invoke(this);
         }
     }

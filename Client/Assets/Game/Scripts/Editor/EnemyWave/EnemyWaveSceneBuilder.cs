@@ -345,8 +345,7 @@ namespace Game.EnemyWave.Editor
         }
 
         /// <summary>
-        /// 최소 HUD(#36) 프리팹. 프리팹의 참조는 비워 둔다(다른 씬에 놓아도 MatchRunner와 WaveSpawner를 스스로 찾는다).
-        /// 개발 씬의 인스턴스에는 ConnectScene이 직접 잇는다.
+        /// 최소 HUD(#36) 프리팹. 이을 참조가 없다(HUD는 MatchViews에서 읽으므로 어느 씬에 놓아도 된다, #192).
         /// </summary>
         private static GameObject BuildHudPrefab()
         {
@@ -509,11 +508,8 @@ namespace Game.EnemyWave.Editor
             bootData.FindProperty("navMeshSurface").objectReferenceValue = surface;
             bootData.ApplyModifiedPropertiesWithoutUndo();
 
-            var hud = (GameObject)PrefabUtility.InstantiatePrefab(hudPrefab, scene);
-            var hudData = new SerializedObject(hud.GetComponent<MatchHud>());
-            hudData.FindProperty("matchRunner").objectReferenceValue = runner;
-            hudData.FindProperty("waveSpawner").objectReferenceValue = spawner;
-            hudData.ApplyModifiedPropertiesWithoutUndo();
+            // HUD는 MatchViews에서 읽으므로 이을 참조가 없다(#192).
+            PrefabUtility.InstantiatePrefab(hudPrefab, scene);
         }
 
         private static GameObject PlacePrimitive(PrimitiveType type, string name, Vector3 position, Vector3 scale,

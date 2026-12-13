@@ -3,6 +3,7 @@ using System.Reflection;
 using Game.Core;
 using Game.Data;
 using Game.MatchFlow;
+using Game.Runtime;
 using Game.Waves;
 using NUnit.Framework;
 using UnityEditor;
@@ -13,7 +14,8 @@ using NumericsVector3 = System.Numerics.Vector3;
 
 namespace Game.Hud.Tests
 {
-    // EditMode에서는 Awake, OnEnable, Start가 불리지 않는다. 참조 찾기는 FindMissingReferences로, 판은 Restart로 만든다.
+    // EditMode에서는 Awake, OnEnable, Start, OnDestroy가 불리지 않는다. 판은 Restart로 만들고, 파괴는 OnDestroy 메시지를 대신 보낸다.
+    // HUD는 MatchViews(정적)에서 읽으므로 테스트마다 비우고 시작하고 끝낸다.
     public class MatchHudTests
     {
         private readonly List<Object> objects = new List<Object>();
@@ -21,7 +23,9 @@ namespace Game.Hud.Tests
         [SetUp]
         public void SetUp()
         {
-            // HUD는 씬 전체에서 MatchRunner와 WaveSpawner를 찾는다. 다른 테스트가 남긴 오브젝트를 잡지 않게 빈 씬에서 시작한다.
+            ClearViews();
+
+            // 다른 테스트가 남긴 오브젝트가 끼어들지 않게 빈 씬에서 시작한다.
             // 테스트 러너가 실행 전에 열린 씬을 저장할지 묻고 실행 뒤 되돌리므로, 사용자의 씬은 잃지 않는다.
             // NewScene은 저장 여부를 묻지 않는다(대화상자가 없어 배치 실행에서도 멈추지 않는다).
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -39,6 +43,22 @@ namespace Game.Hud.Tests
             }
 
             objects.Clear();
+            ClearViews();
+        }
+
+        private static void ClearViews()
+        {
+            MatchViews.LocalPlayer = null;
+            MatchViews.Base = null;
+            MatchViews.Waves = null;
+        }
+
+        // 플레이 중 파괴될 때처럼 OnDestroy 메시지를 보낸 뒤 파괴한다.
+        private static void DestroyLikePlay(Component component, Object target)
+        {
+            component.GetType().GetMethod("OnDestroy", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(component, null);
+            Object.DestroyImmediate(target);
         }
 
         private T NewComponent<T>(string name) where T : Component
@@ -79,95 +99,38 @@ namespace Game.Hud.Tests
             return spawner;
         }
 
+        // 실제 판 없이도 MatchViews에 들어 있는 뷰를 그대로 읽는다. 멀티플레이에서 받은 값으로 채운 뷰가 들어와도 HUD는 같다.
         [Test]
-        public void FindMissingReferences_EmptyFields_FindsRunnerAndSpawnerInScene()
+        public void Read_ViewsWithoutRunner_ReadsThem()
         {
-            var runner = NewComponent<MatchRunner>("Match");
-            var spawner = runner.gameObject.AddComponent<WaveSpawner>();
             var hud = NewComponent<MatchHud>("Hud");
+            MatchViews.LocalPlayer = new FakeUnitView { CurrentHealth = 40, MaxHealth = 120 };
+            MatchViews.Base = new FakeGateView { CurrentDurability = 900, MaxDurability = 2500 };
+            MatchViews.Waves = new FakeWaveView { CurrentWave = 2, WaveCount = 5, Cycle = 1 };
 
-            var searched = hud.FindMissingReferences(0f);
+            var readout = hud.Read();
 
-            Assert.That(searched, Is.True);
-            Assert.That(hud.MatchRunner, Is.SameAs(runner));
-            Assert.That(hud.WaveSpawner, Is.SameAs(spawner));
+            Assert.That(readout.Player.Current, Is.EqualTo(40));
+            Assert.That(readout.Player.Max, Is.EqualTo(120));
+            Assert.That(readout.PlayerDowned, Is.False);
+            Assert.That(readout.Base.Current, Is.EqualTo(900));
+            Assert.That(readout.Base.Max, Is.EqualTo(2500));
+            Assert.That(readout.Wave.Number, Is.EqualTo(2));
+            Assert.That(readout.Wave.Count, Is.EqualTo(5));
+            Assert.That(readout.Wave.Cycle, Is.EqualTo(1));
         }
 
         [Test]
-        public void FindMissingReferences_AssignedField_KeepsIt()
-        {
-            NewComponent<MatchRunner>("Other Match");
-            var assigned = NewComponent<MatchRunner>("Assigned Match");
-            var hud = NewComponent<MatchHud>("Hud");
-            var serialized = new SerializedObject(hud);
-            serialized.FindProperty("matchRunner").objectReferenceValue = assigned;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
-
-            hud.FindMissingReferences(0f);
-
-            Assert.That(hud.MatchRunner, Is.SameAs(assigned));
-        }
-
-        [Test]
-        public void FindMissingReferences_NothingInScene_DrawsNothingWithoutException()
+        public void Read_NoViews_DrawsNothingWithoutException()
         {
             var hud = NewComponent<MatchHud>("Hud");
 
             HudReadout readout = default;
-            Assert.DoesNotThrow(() =>
-            {
-                hud.FindMissingReferences(0f);
-                readout = hud.Read();
-            });
+            Assert.DoesNotThrow(() => readout = hud.Read());
 
-            Assert.That(hud.MatchRunner, Is.Null);
-            Assert.That(hud.WaveSpawner, Is.Null);
             Assert.That(readout.Player.Visible, Is.False);
             Assert.That(readout.Base.Visible, Is.False);
             Assert.That(readout.Wave.Visible, Is.False);
-        }
-
-        [Test]
-        public void FindMissingReferences_RunnerCreatedLater_FindsItAfterInterval()
-        {
-            var hud = NewComponent<MatchHud>("Hud");
-            hud.FindMissingReferences(10f);
-            var runner = NewComponent<MatchRunner>("Late Match");
-
-            var searchedEarly = hud.FindMissingReferences(10f + MatchHud.FindInterval * 0.5f);
-            var foundEarly = hud.MatchRunner;
-            var searchedLater = hud.FindMissingReferences(10f + MatchHud.FindInterval);
-
-            Assert.That(searchedEarly, Is.False);
-            Assert.That(foundEarly, Is.Null);
-            Assert.That(searchedLater, Is.True);
-            Assert.That(hud.MatchRunner, Is.SameAs(runner));
-        }
-
-        [Test]
-        public void FindMissingReferences_DestroyedRunner_FindsReplacement()
-        {
-            var first = NewComponent<MatchRunner>("First Match");
-            var hud = NewComponent<MatchHud>("Hud");
-            hud.FindMissingReferences(0f);
-            Assert.That(hud.MatchRunner, Is.SameAs(first));
-
-            Object.DestroyImmediate(first.gameObject);
-            var second = NewComponent<MatchRunner>("Second Match");
-            hud.FindMissingReferences(MatchHud.FindInterval);
-
-            Assert.That(hud.MatchRunner, Is.SameAs(second));
-        }
-
-        [Test]
-        public void FindMissingReferences_AllAssigned_DoesNotSearch()
-        {
-            var runner = NewComponent<MatchRunner>("Match");
-            runner.gameObject.AddComponent<WaveSpawner>();
-            var hud = NewComponent<MatchHud>("Hud");
-            hud.FindMissingReferences(0f);
-
-            Assert.That(hud.FindMissingReferences(100f), Is.False);
         }
 
         [Test]
@@ -176,7 +139,6 @@ namespace Game.Hud.Tests
             var runner = NewComponent<MatchRunner>("Match");
             runner.gameObject.AddComponent<WaveSpawner>();
             var hud = NewComponent<MatchHud>("Hud");
-            hud.FindMissingReferences(0f);
 
             var readout = hud.Read();
 
@@ -190,11 +152,10 @@ namespace Game.Hud.Tests
         {
             var runner = NewComponent<MatchRunner>("Match");
             var hud = NewComponent<MatchHud>("Hud");
-            hud.FindMissingReferences(0f);
             runner.Restart();
             Assert.That(hud.Read().Base.Visible, Is.True);
 
-            Object.DestroyImmediate(runner.gameObject);
+            DestroyLikePlay(runner, runner.gameObject);
             HudReadout readout = default;
             Assert.DoesNotThrow(() => readout = hud.Read());
 
@@ -207,7 +168,6 @@ namespace Game.Hud.Tests
         {
             var runner = NewComponent<MatchRunner>("Match");
             var hud = NewComponent<MatchHud>("Hud");
-            hud.FindMissingReferences(0f);
             runner.Restart();
             Hit(runner.Player, 15);
             Hit(runner.Current.Base, 150);
@@ -230,7 +190,6 @@ namespace Game.Hud.Tests
             var runner = NewComponent<MatchRunner>("Match");
             var spawner = NewWaveSpawner(runner);
             var hud = NewComponent<MatchHud>("Hud");
-            hud.FindMissingReferences(0f);
             runner.Restart();
             Assert.That(spawner.Runner, Is.Not.Null);
             var ready = hud.Read().Wave;
@@ -251,7 +210,6 @@ namespace Game.Hud.Tests
             var runner = NewComponent<MatchRunner>("Match");
             var spawner = NewWaveSpawner(runner);
             var hud = NewComponent<MatchHud>("Hud");
-            hud.FindMissingReferences(0f);
             runner.Restart();
             var previous = spawner.Runner;
             previous.Tick(2.5f);
@@ -271,11 +229,10 @@ namespace Game.Hud.Tests
             var runner = NewComponent<MatchRunner>("Match");
             var spawner = NewWaveSpawner(runner);
             var hud = NewComponent<MatchHud>("Hud");
-            hud.FindMissingReferences(0f);
             runner.Restart();
             Assert.That(hud.Read().Wave.Visible, Is.True);
 
-            Object.DestroyImmediate(spawner);
+            DestroyLikePlay(spawner, spawner);
             HudReadout readout = default;
             Assert.DoesNotThrow(() => readout = hud.Read());
 
@@ -288,7 +245,6 @@ namespace Game.Hud.Tests
         {
             var runner = NewComponent<MatchRunner>("Match");
             var hud = NewComponent<MatchHud>("Hud");
-            hud.FindMissingReferences(0f);
             runner.Restart();
 
             Hit(runner.Player, 1000);
@@ -430,6 +386,36 @@ namespace Game.Hud.Tests
         {
             Assert.That(MatchHud.WaveBoxWidth(280f, 100f), Is.EqualTo(280f));
             Assert.That(MatchHud.WaveBoxWidth(280f, 400f), Is.EqualTo(400f + MatchHud.WaveTextPadding * 2f));
+        }
+
+        private sealed class FakeUnitView : IUnitView
+        {
+            public int CurrentHealth { get; set; }
+            public int MaxHealth { get; set; }
+            public UnitLifeState State { get; set; }
+            public bool IsRemoved { get; set; }
+            public bool IsInvincible { get; set; }
+            public float StunRemaining { get; set; }
+            public bool IsHeld { get; set; }
+            public event System.Action Damaged { add { } remove { } }
+            public event System.Action Downed { add { } remove { } }
+            public event System.Action Revived { add { } remove { } }
+        }
+
+        private sealed class FakeGateView : IGateView
+        {
+            public int CurrentDurability { get; set; }
+            public int MaxDurability { get; set; }
+            public bool IsDestroyed => CurrentDurability <= 0;
+            public event System.Action Damaged { add { } remove { } }
+            public event System.Action Destroyed { add { } remove { } }
+        }
+
+        private sealed class FakeWaveView : IWaveView
+        {
+            public int CurrentWave { get; set; }
+            public int WaveCount { get; set; }
+            public int Cycle { get; set; }
         }
     }
 }

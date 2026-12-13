@@ -5,7 +5,7 @@ namespace Game.Runtime.Feedback
 {
     /// <summary>
     /// 유닛 사건을 임시 표시 프리팹으로 보인다. 적, 표적, 플레이어가 함께 쓴다(같은 오브젝트의 UnitLink에 연결된 유닛).
-    /// 코어 사건(Unit.Damaged/Downed/Revived, IsInvincible)을 듣기만 하고 규칙은 바꾸지 않는다.
+    /// 유닛의 읽기 전용 상태(UnitLink.View의 Damaged/Downed/Revived, IsInvincible)를 듣기만 하고 코어 Unit은 보지 않는다. 규칙은 바꾸지 않는다.
     /// <para>
     /// 모든 슬롯 공통: 띄우는 자리 = anchor 위치 + anchor 회전 × offset(월드 m), 회전 = anchor 회전(프리팹 +Z가 anchor 정면).
     /// anchor의 자식으로 붙인다(월드 크기를 지키므로 늘어난 스케일의 부모에서도 모양이 그대로다). 슬롯이 비어 있으면 띄우지 않는다.
@@ -26,22 +26,22 @@ namespace Game.Runtime.Feedback
         [Tooltip("anchor에서 띄울 자리까지, m. anchor의 회전을 따른다(스케일은 따르지 않는다). 적은 몸 위.")]
         [SerializeField] private Vector3 offset;
 
-        [Tooltip("1회. Unit.Damaged마다(쓰러뜨린 피해 포함) anchor에 붙여 띄운다. 수명은 프리팹의 FeedbackLifetime.")]
+        [Tooltip("1회. Damaged마다(쓰러뜨린 피해 포함) anchor에 붙여 띄운다. 수명은 프리팹의 FeedbackLifetime.")]
         [SerializeField] private GameObject damagedPrefab;
 
         [Tooltip("지속(FeedbackLifetime 0). 쓰러진 동안 anchor에 붙어 있다. Downed에 띄우고 Revived·연결 해제·다시 연결에서 지운다.")]
         [SerializeField] private GameObject downedPrefab;
 
-        [Tooltip("1회. Unit.Revived마다 anchor에 붙여 띄운다.")]
+        [Tooltip("1회. Revived마다 anchor에 붙여 띄운다.")]
         [SerializeField] private GameObject revivedPrefab;
 
-        [Tooltip("지속(FeedbackLifetime 0). Unit.IsInvincible(부활 직후 무적)인 동안 anchor에 붙어 있다. 끝 사건이 없어 매 프레임 상태를 본다.")]
+        [Tooltip("지속(FeedbackLifetime 0). IsInvincible(부활 직후 무적)인 동안 anchor에 붙어 있다. 끝 사건이 없어 매 프레임 상태를 본다.")]
         [SerializeField] private GameObject invinciblePrefab;
 
         private readonly FeedbackInstances instances = new FeedbackInstances();
 
         private UnitLink link;
-        private Unit unit;
+        private IUnitView unit;
         private FeedbackSlot downed;
         private FeedbackSlot invincible;
 
@@ -76,7 +76,7 @@ namespace Game.Runtime.Feedback
             link = GetComponent<UnitLink>();
             link.Bound += OnLinkBound;
             link.Unbound += OnLinkUnbound;
-            if (link.Unit != null)
+            if (link.View != null)
             {
                 OnLinkBound(link);
             }
@@ -121,7 +121,7 @@ namespace Game.Runtime.Feedback
         private void OnLinkBound(UnitLink boundLink)
         {
             Detach();
-            unit = boundLink.Unit;
+            unit = boundLink.View;
             unit.Damaged += OnDamaged;
             unit.Downed += OnDowned;
             unit.Revived += OnRevived;
@@ -153,17 +153,17 @@ namespace Game.Runtime.Feedback
             invincible = default;
         }
 
-        private void OnDamaged(Unit damaged, DamageInfo damage)
+        private void OnDamaged()
         {
             SpawnAtAnchor(damagedPrefab);
         }
 
-        private void OnDowned(Unit downedUnit)
+        private void OnDowned()
         {
             UpdatePersistent();
         }
 
-        private void OnRevived(Unit revived)
+        private void OnRevived()
         {
             UpdatePersistent();
             SpawnAtAnchor(revivedPrefab);

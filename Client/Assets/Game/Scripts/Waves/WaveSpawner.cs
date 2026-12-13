@@ -20,6 +20,9 @@ namespace Game.Waves
     /// 남는 중에 되살아나면 타이머를 버리고, 다시 쓰러지면 처음부터 잰다. 쓰러짐 알림 안에서는 제거하지 않는다(남는 시간 0이면 다음 Tick).
     /// 유닛 정의의 RemoveOnDowned가 켜져 있으면 코어가 쓰러진 순간 제거하므로 남는 시간은 쓰이지 않는다.
     /// </para>
+    /// <para>
+    /// HUD: 웨이브 진행(Runner)이 바뀔 때마다 그 뷰를 MatchViews.Waves에 넣는다. 진행이 없어지면(파괴 포함) 자기가 넣은 뷰가 그대로 있을 때만 비운다.
+    /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class WaveSpawner : MonoBehaviour
@@ -64,8 +67,28 @@ namespace Game.Waves
         private MatchRunner attachedRunner;
         private Match match;
 
+        private WaveRunner currentRunner;
+        private IWaveView waveView;
+
         /// <summary>지금 판의 웨이브 진행 상태. 새 판이 시작되기 전에는 null.</summary>
-        public WaveRunner Runner { get; private set; }
+        public WaveRunner Runner
+        {
+            get => currentRunner;
+            private set
+            {
+                if (waveView != null && ReferenceEquals(MatchViews.Waves, waveView))
+                {
+                    MatchViews.Waves = null;
+                }
+
+                currentRunner = value;
+                waveView = value != null ? new CoreWaveView(value) : null;
+                if (waveView != null)
+                {
+                    MatchViews.Waves = waveView;
+                }
+            }
+        }
 
         /// <summary>
         /// 지금 판에서 살아 있는(Alive) 적 수. 판이 없으면 0.

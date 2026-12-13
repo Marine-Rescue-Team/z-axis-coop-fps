@@ -34,6 +34,11 @@ namespace Game.Runtime
         /// <summary>연결된 유닛. 연결 전·해제 후 null.</summary>
         public Unit Unit { get; private set; }
 
+        /// <summary>
+        /// 표시 코드(피드백)가 보는 연결된 유닛의 읽기 전용 상태. 연결 전·해제 후 null. Bind마다 새로 만들어진다(Bound 전에).
+        /// </summary>
+        public IUnitView View { get; private set; }
+
         /// <summary>피해 대상. 연결된 유닛과 같다.</summary>
         public IDamageable Damageable => Unit;
 
@@ -68,6 +73,7 @@ namespace Game.Runtime
             Unbind();
 
             Unit = unit;
+            View = new CoreUnitView(unit);
             LinksByUnit[unit] = this;
             unit.Removed += OnUnitRemoved;
             unit.Downed += OnUnitDowned;
@@ -106,6 +112,7 @@ namespace Game.Runtime
             }
 
             Unit = null;
+            View = null;
             // 제거된 유닛이면 그 유닛을 넘겨 뺀 채로 두고, 아니면 null을 넘겨 되돌린다. 누가 Unbind를 불렀는지가 아니라 유닛 상태로 정한다.
             downedBody.Refresh(this, unit.IsRemoved ? unit : null);
             Unbound?.Invoke(this);
