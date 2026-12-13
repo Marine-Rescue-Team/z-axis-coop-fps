@@ -36,6 +36,9 @@ namespace Game.Runtime
     {
         public EmberKit Kit { get; private set; }
 
+        /// <summary>표시 코드(EmberKitFeedback)가 보는 지금 Kit의 읽기 전용 상태. Kit이 없으면 null. Bind마다 새로 만들어진다(KitChanged 전에).</summary>
+        public IEmberKitView View { get; private set; }
+
         /// <summary>
         /// Bind나 Unbind로 Kit이 바뀐 직후(Bind는 한 번만 올린다). 이미 연결이 없는데 Unbind하면 올리지 않는다.
         /// 표시(EmberKitFeedback)가 이걸 듣고 새 Kit에 붙는다.
@@ -75,6 +78,7 @@ namespace Game.Runtime
             // 이전 연결은 알리지 않고 풀고, 새 연결을 마친 뒤 한 번만 알린다.
             Release();
             Kit = kit ?? throw new ArgumentNullException(nameof(kit));
+            View = new CoreEmberKitView(kit, this);
             motor = emberMotor ? emberMotor : throw new ArgumentNullException(nameof(emberMotor));
             controller = motor.GetComponent<CharacterController>();
             Kit.ChargePushed += OnChargePushed;
@@ -258,6 +262,7 @@ namespace Game.Runtime
             }
 
             Kit = null;
+            View = null;
             motor = null;
             controller = null;
             return hadKit;

@@ -188,7 +188,7 @@ namespace Game.Runtime.Tests
             var prefab = HealthBarPrefab(out var fill, out var lag, out _);
             var bar = prefab.GetComponent<UnitHealthBar>();
             var unit = CreateUnit();
-            bar.SetUnit(unit);
+            bar.SetUnit(new CoreUnitView(unit));
             Assert.That(fill.localScale.x, Is.EqualTo(1f));
 
             unit.TakeDamage(new DamageInfo(30, DamageKind.NormalAttack));
@@ -206,14 +206,14 @@ namespace Game.Runtime.Tests
             var prefab = HealthBarPrefab(out _, out _, out var tickTemplate);
             var bar = prefab.GetComponent<UnitHealthBar>();
 
-            bar.SetUnit(CreateUnit(100));
+            bar.SetUnit(new CoreUnitView(CreateUnit(100)));
             Assert.That(bar.TickCount, Is.EqualTo(3), "25, 50, 75. 끝(100)에는 놓지 않는다");
             Assert.That(tickTemplate.gameObject.activeSelf, Is.False);
             var parent = tickTemplate.parent;
             Assert.That(parent.GetChild(parent.childCount - 1).localPosition.x, Is.EqualTo(0.75f).Within(1e-5f));
 
             var small = HealthBarPrefab(out _, out _, out _).GetComponent<UnitHealthBar>();
-            small.SetUnit(CreateUnit(60));
+            small.SetUnit(new CoreUnitView(CreateUnit(60)));
             Assert.That(small.TickCount, Is.EqualTo(2), "25, 50");
         }
 
@@ -224,7 +224,7 @@ namespace Game.Runtime.Tests
             var bar = prefab.GetComponent<UnitHealthBar>();
             var visual = prefab.transform.GetChild(0).gameObject;
             var unit = CreateUnit();
-            bar.SetUnit(unit);
+            bar.SetUnit(new CoreUnitView(unit));
             Assert.That(visual.activeSelf, Is.True, "기본은 가득 차 있어도 보인다");
 
             UnitHealthBar.HideAll = true;

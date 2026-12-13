@@ -21,6 +21,7 @@ namespace Game.Waves
     /// 유닛 정의의 RemoveOnDowned가 켜져 있으면 코어가 쓰러진 순간 제거하므로 남는 시간은 쓰이지 않는다.
     /// </para>
     /// <para>
+    /// HUD: 웨이브 진행(Runner)이 바뀔 때마다 그 뷰를 MatchViews.Waves에 넣는다. 진행이 없어지면(파괴 포함) 자기가 넣은 뷰가 그대로 있을 때만 비운다.
     /// 라운드 진행(#196): MatchRunner에 판 계획이 있으면 그 판의 RoundFlow를 흘리고, 라운드마다 바뀌는 WaveRunner의 생성 요청과
     /// 보스 구간의 보스 생성 요청을 받아 적을 내보낸다. 내보낸 보스는 RoundFlow.TrackBoss로 알려 준다.
     /// 이때 round와 repeatRound는 쓰지 않는다. 판 계획이 없으면(개발 씬) 전처럼 round 하나를 돌린다.
@@ -72,11 +73,31 @@ namespace Game.Waves
         // 지금 판의 라운드 진행. 판 계획이 없으면 null이고 Runner 하나만 돌린다.
         private RoundFlow flow;
 
+        private WaveRunner currentRunner;
+        private IWaveView waveView;
+
         /// <summary>
         /// 지금 판의 웨이브 진행 상태. 새 판이 시작되기 전에는 null.
         /// 라운드 진행이 있으면 지금 라운드의 것이고, 라운드가 바뀌면 바뀐다(RunnerChanged).
         /// </summary>
-        public WaveRunner Runner { get; private set; }
+        public WaveRunner Runner
+        {
+            get => currentRunner;
+            private set
+            {
+                if (waveView != null && ReferenceEquals(MatchViews.Waves, waveView))
+                {
+                    MatchViews.Waves = null;
+                }
+
+                currentRunner = value;
+                waveView = value != null ? new CoreWaveView(value) : null;
+                if (waveView != null)
+                {
+                    MatchViews.Waves = waveView;
+                }
+            }
+        }
 
         /// <summary>
         /// 지금 판에서 살아 있는(Alive) 적 수. 판이 없으면 0.

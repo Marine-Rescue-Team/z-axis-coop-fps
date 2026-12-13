@@ -13,6 +13,7 @@ namespace Game.MatchFlow
     /// 시간: LateUpdate에서 Match.Tick을 부르고, Match.Tick이 UnitRegistry.Tick(자동 부활, 부활 직후 무적)을 부른다.
     /// 판이 끝나면 Match.Tick은 아무 일도 하지 않는다.
     /// 새 판마다 씬의 파괴 가능한 물체(켜져 있는 DestructibleLink 모두)를 새 Destructible로 되살린다(ResetNew).
+    /// 새 판마다 HUD가 읽을 내 플레이어와 거점의 뷰를 MatchViews에 넣고, 파괴될 때 자기가 넣은 뷰가 그대로 있으면 비운다.
     /// 판 계획(plan)이 있으면 새 판마다 1라운드부터 시작하는 RoundFlow를 만들어 그 판의 승리 조건으로 넘긴다(Rounds).
     /// RoundFlow의 시간은 적을 내보내는 쪽(WaveSpawner)이 흘린다. 계획이 없으면 승리하지 않는 판이다.
     /// </summary>
@@ -72,9 +73,26 @@ namespace Game.MatchFlow
         /// <summary>새 판을 만들어 시작한 직후 불린다. 처음 판과 재시작한 판 모두에서 불린다.</summary>
         public event Action<MatchRunner> MatchCreated;
 
+        // 이 컴포넌트가 MatchViews에 넣은 뷰. 파괴될 때 그대로 있으면 비운다.
+        private IUnitView playerView;
+        private IGateView baseView;
+
         private void Start()
         {
             StartNewMatch();
+        }
+
+        private void OnDestroy()
+        {
+            if (playerView != null && ReferenceEquals(MatchViews.LocalPlayer, playerView))
+            {
+                MatchViews.LocalPlayer = null;
+            }
+
+            if (baseView != null && ReferenceEquals(MatchViews.Base, baseView))
+            {
+                MatchViews.Base = null;
+            }
         }
 
         // Update에서 일어난 피해 처리 뒤에 Tick을 불러, 같은 프레임의 승리와 패배가 겹치면 패배가 되게 한다.
@@ -117,6 +135,10 @@ namespace Game.MatchFlow
             Player = match.AddPlayer(definition, ToNumerics(playerSpawnPosition));
             Rounds = rounds;
             Current = match;
+            playerView = new CoreUnitView(Player);
+            baseView = new CoreGateView(match.Base);
+            MatchViews.LocalPlayer = playerView;
+            MatchViews.Base = baseView;
             match.Start();
             MatchCreated?.Invoke(this);
         }

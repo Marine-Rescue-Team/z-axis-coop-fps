@@ -5,12 +5,12 @@ namespace Game.Runtime.Feedback
 {
     /// <summary>
     /// 유닛 머리 위의 지속 표시(체력바, 기절, 붙잡힘)를 임시 표시 프리팹으로 보인다. 플레이어 캐릭터와 적 유닛(보스 포함)에 붙인다.
-    /// 같은 오브젝트의 UnitLink에 연결된 유닛의 상태를 매 프레임 읽기만 하고 규칙은 바꾸지 않는다.
+    /// 같은 오브젝트의 UnitLink에 연결된 유닛의 읽기 전용 상태(UnitLink.View)를 매 프레임 읽기만 하고 규칙은 바꾸지 않는다.
     /// 유닛이 아닌 것(상자, 거점 문, 설치물)에는 붙이지 않는다. UnitLink가 없으면 붙일 수도 없다.
     /// <para>
     /// 어떤 외관을 쓸지는 이 컴포넌트를 붙인 프리팹이 슬롯으로 정한다(적은 적용 체력바, 플레이어 캐릭터는 아군용, 보스는 보스용).
     /// 띄우는 자리와 방식은 UnitFeedback과 같다: anchor 위치 + anchor 회전 × offset에 띄워 anchor의 자식으로 붙인다(월드 크기 유지).
-    /// 띄운 직후 인스턴스의 모든 IFeedbackUnit에 유닛을 넘기고(체력바가 체력을 읽는 길), 화면을 향하는 부분(FeedbackKeepInView, FeedbackBillboard)을
+    /// 띄운 직후 인스턴스의 모든 IFeedbackUnit에 유닛의 상태(IUnitView)를 넘기고(체력바가 체력을 읽는 길), 화면을 향하는 부분(FeedbackKeepInView, FeedbackBillboard)을
     /// 그 자리에서 한 번 맞춘다(뜬 프레임부터 제자리·제 크기로 보이게).
     /// </para>
     /// <para>
@@ -38,16 +38,16 @@ namespace Game.Runtime.Feedback
         [Tooltip("지속. 살아 있는 동안(쓰러지거나 연결이 풀리기 전까지) 붙어 있다. 체력바.")]
         [SerializeField] private GameObject alivePrefab;
 
-        [Tooltip("지속. Unit.IsStunned(기절)인 동안 붙어 있다.")]
+        [Tooltip("지속. 기절(StunRemaining > 0)인 동안 붙어 있다.")]
         [SerializeField] private GameObject stunnedPrefab;
 
-        [Tooltip("지속. Unit.IsHeld(붙잡혀 끌려가는 중)인 동안 붙어 있다.")]
+        [Tooltip("지속. IsHeld(붙잡혀 끌려가는 중)인 동안 붙어 있다.")]
         [SerializeField] private GameObject heldPrefab;
 
         private readonly FeedbackInstances instances = new FeedbackInstances();
 
         private UnitLink link;
-        private Unit unit;
+        private IUnitView unit;
         private FeedbackSlot alive;
         private FeedbackSlot stunned;
         private FeedbackSlot held;
@@ -92,7 +92,7 @@ namespace Game.Runtime.Feedback
             link = GetComponent<UnitLink>();
             link.Bound += OnLinkBound;
             link.Unbound += OnLinkUnbound;
-            if (link.Unit != null)
+            if (link.View != null)
             {
                 OnLinkBound(link);
             }
@@ -130,7 +130,7 @@ namespace Game.Runtime.Feedback
                 alive.Instance = SpawnAtAnchor(alivePrefab);
             }
 
-            if (instances.Toggle(ref stunned, active && unit.IsStunned))
+            if (instances.Toggle(ref stunned, active && unit.StunRemaining > 0f))
             {
                 stunned.Instance = SpawnAtAnchor(stunnedPrefab);
             }
@@ -145,7 +145,7 @@ namespace Game.Runtime.Feedback
         {
             // 다른 유닛을 이으면 이전 유닛의 표시(깎인 체력바 포함)를 버리고 새로 띄운다.
             ClearAll();
-            unit = boundLink.Unit;
+            unit = boundLink.View;
             UpdatePersistent();
         }
 

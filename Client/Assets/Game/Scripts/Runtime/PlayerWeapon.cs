@@ -53,8 +53,21 @@ namespace Game.Runtime
         // 한 프레임 안에 눌렀다 뗀 빠른 클릭이면 이번 프레임에는 이미 잠긴 것으로 보인다. 그 클릭이 쏘지 않게 함께 본다.
         private bool wasLockedLastFrame;
 
+        private Attack currentAttack;
+
         /// <summary>지금 무기의 공격 상태. 연결 전·해제 후 null.</summary>
-        public Attack Attack { get; private set; }
+        public Attack Attack
+        {
+            get => currentAttack;
+            private set
+            {
+                currentAttack = value;
+                View = value != null ? new CoreWeaponView(value) : null;
+            }
+        }
+
+        /// <summary>표시 코드(PlayerWeaponFeedback, PlayerCrosshair)가 보는 지금 Attack의 읽기 전용 상태. Attack이 없으면 null.</summary>
+        public IWeaponView View { get; private set; }
 
         /// <summary>Attack이 새로 만들어지거나, SetAttack으로 바뀌거나, 없어졌다.</summary>
         public event Action<PlayerWeapon> AttackChanged;

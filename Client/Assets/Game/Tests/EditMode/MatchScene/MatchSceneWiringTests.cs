@@ -150,23 +150,22 @@ namespace Game.MatchScene.Tests
             Assert.That(new SerializedObject(input).FindProperty("runner").objectReferenceValue, Is.SameAs(runner));
         }
 
-        // 최소 HUD(#36)를 붙인다(#166). HUD는 그릴 때마다 MatchRunner와 WaveSpawner의 지금 값을 읽으므로
-        // 이 둘에 이어져 있으면 재시작한 판의 값도 따라간다(Game.Hud.Tests의 Read_AfterRestart_*).
+        // 최소 HUD(#36)를 붙인다(#166). HUD는 그릴 때마다 MatchViews(MatchRunner와 WaveSpawner가 채운다)의 지금 값을 읽으므로
+        // 재시작한 판의 값도 따라간다(#192, Game.Hud.Tests의 Read_AfterRestart_*).
         [Test]
-        public void Hud_IsPrefabInstanceWiredToRunnerAndSpawner()
+        public void Hud_IsPrefabInstance()
         {
             var hud = Single<MatchHud>();
-            var data = new SerializedObject(hud);
 
             Assert.That(hud.isActiveAndEnabled, Is.True);
             Assert.That(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(hud.gameObject), Is.EqualTo(HudPrefabPath));
-            Assert.That(data.FindProperty("matchRunner").objectReferenceValue, Is.SameAs(Single<MatchRunner>()));
-            Assert.That(data.FindProperty("waveSpawner").objectReferenceValue, Is.SameAs(Single<WaveSpawner>()));
+            Assert.That(Single<MatchRunner>(), Is.Not.Null);
+            Assert.That(Single<WaveSpawner>(), Is.Not.Null);
         }
 
-        // HUD의 모양과 배치는 프리팹(클라 2)의 것을 그대로 쓴다. 씬에서 덮어쓰는 것은 두 참조뿐이다.
+        // HUD의 모양과 배치는 프리팹(클라 2)의 것을 그대로 쓴다. 이을 참조도 없어 씬에서 덮어쓰는 값이 없다.
         [Test]
-        public void Hud_OverridesOnlyReferences()
+        public void Hud_OverridesNothing()
         {
             var hud = Single<MatchHud>();
             var overridden = PrefabUtility.GetPropertyModifications(hud.gameObject)
@@ -174,7 +173,7 @@ namespace Game.MatchScene.Tests
                 .Select(modification => modification.propertyPath)
                 .ToArray();
 
-            Assert.That(overridden, Is.EquivalentTo(new[] { "matchRunner", "waveSpawner" }));
+            Assert.That(overridden, Is.Empty);
         }
 
         // 임시 평지 경기장의 z축 배치 검사를 하역장 맵의 x축 배치로 바꿨다(#84): 거점(서쪽) - 시작 자리 - 입구(동쪽 벽).

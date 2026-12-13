@@ -1,5 +1,6 @@
 using System;
 using Game.Core;
+using Game.Runtime;
 using NUnit.Framework;
 using NumericsVector3 = System.Numerics.Vector3;
 
@@ -25,13 +26,21 @@ namespace Game.Hud.Tests
             target.TakeDamage(new DamageInfo(amount, DamageKind.NormalAttack));
         }
 
+        // HUD는 코어 객체 대신 읽기 전용 뷰를 받는다(#192). 코어 객체로 채운 뷰를 넘긴다.
+        private static HudReadout From(Match match, Unit player, WaveRunner waves)
+        {
+            return HudReadout.From(match != null ? new CoreGateView(match.Base) : null,
+                player != null ? new CoreUnitView(player) : null,
+                waves != null ? new CoreWaveView(waves) : null);
+        }
+
         [Test]
         public void From_NewMatch_ShowsFullPlayerAndBase()
         {
             var match = new Match(2500);
             var player = match.AddPlayer(PlayerDefinition(), NumericsVector3.Zero);
 
-            var readout = HudReadout.From(match, player, null);
+            var readout = From(match, player, null);
 
             Assert.That(readout.Player.Visible, Is.True);
             Assert.That(readout.Player.Current, Is.EqualTo(100));
@@ -52,7 +61,7 @@ namespace Game.Hud.Tests
             match.Start();
 
             Hit(player, 15);
-            var readout = HudReadout.From(match, player, null);
+            var readout = From(match, player, null);
 
             Assert.That(readout.Player.Current, Is.EqualTo(85));
             Assert.That(readout.Player.Max, Is.EqualTo(100));
@@ -68,7 +77,7 @@ namespace Game.Hud.Tests
             match.Start();
 
             Hit(player, 150);
-            var readout = HudReadout.From(match, player, null);
+            var readout = From(match, player, null);
 
             Assert.That(readout.Player.Visible, Is.True);
             Assert.That(readout.PlayerDowned, Is.True);
@@ -79,7 +88,7 @@ namespace Game.Hud.Tests
         [Test]
         public void From_NullPlayer_HidesPlayer()
         {
-            var readout = HudReadout.From(new Match(2500), null, null);
+            var readout = From(new Match(2500), null, null);
 
             Assert.That(readout.Player.Visible, Is.False);
             Assert.That(readout.PlayerDowned, Is.False);
@@ -94,7 +103,7 @@ namespace Game.Hud.Tests
             match.Start();
 
             match.RemovePlayer(player);
-            var readout = HudReadout.From(match, player, null);
+            var readout = From(match, player, null);
 
             Assert.That(readout.Player.Visible, Is.False);
             Assert.That(readout.PlayerDowned, Is.False);
@@ -103,7 +112,7 @@ namespace Game.Hud.Tests
         [Test]
         public void From_NullMatch_HidesBase()
         {
-            var readout = HudReadout.From(null, null, null);
+            var readout = From(null, null, null);
 
             Assert.That(readout.Base.Visible, Is.False);
             Assert.That(readout.Player.Visible, Is.False);
@@ -117,7 +126,7 @@ namespace Game.Hud.Tests
             match.Start();
 
             Hit(match.Base, 150);
-            var readout = HudReadout.From(match, null, null);
+            var readout = From(match, null, null);
 
             Assert.That(readout.Base.Current, Is.EqualTo(2350));
             Assert.That(readout.Base.Max, Is.EqualTo(2500));
@@ -131,7 +140,7 @@ namespace Game.Hud.Tests
             match.Start();
 
             Hit(match.Base, 9999);
-            var readout = HudReadout.From(match, null, null);
+            var readout = From(match, null, null);
 
             Assert.That(readout.Base.Visible, Is.True);
             Assert.That(readout.Base.Current, Is.Zero);
@@ -141,7 +150,7 @@ namespace Game.Hud.Tests
         [Test]
         public void From_NullWaveRunner_HidesWave()
         {
-            var readout = HudReadout.From(new Match(2500), null, null);
+            var readout = From(new Match(2500), null, null);
 
             Assert.That(readout.Wave.Visible, Is.False);
         }
@@ -151,7 +160,7 @@ namespace Game.Hud.Tests
         {
             var runner = new WaveRunner(new RoundWaveDefinition(10f, 1, Array.Empty<WaveDefinition>()));
 
-            var readout = HudReadout.From(null, null, runner);
+            var readout = From(null, null, runner);
 
             Assert.That(runner.WaveCount, Is.Zero);
             Assert.That(readout.Wave.Visible, Is.False);
@@ -162,7 +171,7 @@ namespace Game.Hud.Tests
         {
             var runner = new WaveRunner(new RoundWaveDefinition(10f, 1, new[] { Wave(1f), Wave(2f), Wave(3f) }));
 
-            var wave = HudReadout.From(null, null, runner).Wave;
+            var wave = From(null, null, runner).Wave;
 
             Assert.That(wave.Visible, Is.True);
             Assert.That(wave.IsBeforeFirstWave, Is.True);
@@ -177,7 +186,7 @@ namespace Game.Hud.Tests
             var runner = new WaveRunner(new RoundWaveDefinition(10f, 1, new[] { Wave(1f), Wave(2f), Wave(3f) }));
 
             runner.Tick(1.5f);
-            var wave = HudReadout.From(null, null, runner).Wave;
+            var wave = From(null, null, runner).Wave;
 
             Assert.That(wave.IsBeforeFirstWave, Is.False);
             Assert.That(wave.Number, Is.EqualTo(1));
@@ -192,11 +201,11 @@ namespace Game.Hud.Tests
 
             runner.Tick(3.5f);
             Assert.That(runner.IsFinished, Is.False);
-            var last = HudReadout.From(null, null, runner).Wave;
+            var last = From(null, null, runner).Wave;
 
             runner.Tick(5f);
             Assert.That(runner.IsFinished, Is.True);
-            var finished = HudReadout.From(null, null, runner).Wave;
+            var finished = From(null, null, runner).Wave;
 
             Assert.That(last.Number, Is.EqualTo(3));
             Assert.That(last.Count, Is.EqualTo(3));
@@ -212,9 +221,9 @@ namespace Game.Hud.Tests
 
             // 두 웨이브가 끝나면 2초에서 다음 회차로 넘어가고, 남은 0.5초가 새 회차에 남는다.
             runner.Tick(2.5f);
-            var ready = HudReadout.From(null, null, runner).Wave;
+            var ready = From(null, null, runner).Wave;
             runner.Tick(0.6f);
-            var first = HudReadout.From(null, null, runner).Wave;
+            var first = From(null, null, runner).Wave;
 
             Assert.That(ready.Cycle, Is.EqualTo(1));
             Assert.That(ready.IsBeforeFirstWave, Is.True);
