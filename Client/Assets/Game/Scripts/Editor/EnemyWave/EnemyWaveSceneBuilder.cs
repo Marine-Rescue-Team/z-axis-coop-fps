@@ -145,7 +145,7 @@ namespace Game.EnemyWave.Editor
         {
             var unit = WriteAsset<UnitDefinitionAsset>(PotbellyUnitPath, data =>
             {
-                data.FindProperty("maxHealth").intValue = 100;
+                data.FindProperty("maxHealth").intValue = 150;
                 // 쓰러진 몸은 남아 있다가 적 종류의 남는 시간 뒤에 스포너가 제거한다(#145). 자동 부활은 기본값(꺼짐) 그대로.
                 data.FindProperty("removeOnDowned").boolValue = false;
                 data.FindProperty("maxSpeed").floatValue = 3.5f;
@@ -216,7 +216,7 @@ namespace Game.EnemyWave.Editor
         {
             var unit = WriteAsset<UnitDefinitionAsset>(LankyUnitPath, data =>
             {
-                data.FindProperty("maxHealth").intValue = 60;
+                data.FindProperty("maxHealth").intValue = 100;
                 data.FindProperty("removeOnDowned").boolValue = false;
                 data.FindProperty("maxSpeed").floatValue = 3f;
                 data.FindProperty("jumpSpeed").floatValue = 0f;
