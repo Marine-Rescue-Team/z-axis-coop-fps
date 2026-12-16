@@ -12,6 +12,9 @@ namespace Game.Data
     [CreateAssetMenu(fileName = "EmberKit", menuName = "Game/Ember Kit")]
     public class EmberKitAsset : ScriptableObject
     {
+        [Tooltip("HUD에 보일 스킬 1, 스킬 2, 궁극기의 이름. 기획서의 엠버 스킬 이름.")]
+        [SerializeField] private AbilitySlotNames names = new AbilitySlotNames("뿔 들이받기", "방울 호령", "붉은 코 폭주");
+
         [Tooltip("궁극기 게이지 최대치. 매초 5씩 저절로 차고, 일반 공격으로 입힌 피해 1당 1씩 더 찬다.")]
         [SerializeField, Min(1)] private int ultimateMax = 4300;
 
@@ -108,6 +111,9 @@ namespace Game.Data
 
         [Tooltip("반경, m. 쓰는 순간 엠버에서 이 거리 안의 아군(엠버 포함)이 대상이다.")]
         [SerializeField, Min(0f)] private float hornCallRadius = 10f;
+
+        /// <summary>HUD에 보일 스킬 이름(#212). 규칙에는 쓰지 않는다.</summary>
+        public AbilitySlotNames Names => names;
 
         /// <summary>지금 값으로 EmberKitDefinition을 새로 만든다. 값이 범위를 벗어나 있으면 예외가 난다.</summary>
         public EmberKitDefinition ToDefinition()

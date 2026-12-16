@@ -51,6 +51,7 @@ namespace Game.Hud.Tests
             MatchViews.LocalPlayer = null;
             MatchViews.Base = null;
             MatchViews.Waves = null;
+            MatchViews.Rounds = null;
         }
 
         // 플레이 중 파괴될 때처럼 OnDestroy 메시지를 보낸 뒤 파괴한다.
@@ -99,6 +100,43 @@ namespace Game.Hud.Tests
             return spawner;
         }
 
+        // 세 라운드(보스 1, 1, 3)의 판 계획을 넣은 MatchRunner. 웨이브 구성은 비어 있다.
+        private MatchRunner NewRunnerWithPlan()
+        {
+            var runner = NewComponent<MatchRunner>("Match");
+            var boss = ScriptableObject.CreateInstance<EnemyTypeAsset>();
+            objects.Add(boss);
+            var bossData = new SerializedObject(boss);
+            bossData.FindProperty("id").stringValue = "boss";
+            bossData.ApplyModifiedPropertiesWithoutUndo();
+            var waves = ScriptableObject.CreateInstance<RoundWavesAsset>();
+            objects.Add(waves);
+
+            var plan = ScriptableObject.CreateInstance<MatchPlanAsset>();
+            objects.Add(plan);
+            var planData = new SerializedObject(plan);
+            var rounds = planData.FindProperty("rounds");
+            var bossCounts = new[] { 1, 1, 3 };
+            rounds.arraySize = bossCounts.Length;
+            for (var index = 0; index < bossCounts.Length; index++)
+            {
+                var round = rounds.GetArrayElementAtIndex(index);
+                round.FindPropertyRelative("waves").objectReferenceValue = waves;
+                var bosses = round.FindPropertyRelative("bosses");
+                bosses.arraySize = bossCounts[index];
+                for (var bossIndex = 0; bossIndex < bossCounts[index]; bossIndex++)
+                {
+                    bosses.GetArrayElementAtIndex(bossIndex).FindPropertyRelative("enemy").objectReferenceValue = boss;
+                }
+            }
+
+            planData.ApplyModifiedPropertiesWithoutUndo();
+            var runnerData = new SerializedObject(runner);
+            runnerData.FindProperty("plan").objectReferenceValue = plan;
+            runnerData.ApplyModifiedPropertiesWithoutUndo();
+            return runner;
+        }
+
         // 실제 판 없이도 MatchViews에 들어 있는 뷰를 그대로 읽는다. 멀티플레이에서 받은 값으로 채운 뷰가 들어와도 HUD는 같다.
         [Test]
         public void Read_ViewsWithoutRunner_ReadsThem()
@@ -118,6 +156,68 @@ namespace Game.Hud.Tests
             Assert.That(readout.Wave.Number, Is.EqualTo(2));
             Assert.That(readout.Wave.Count, Is.EqualTo(5));
             Assert.That(readout.Wave.Cycle, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Read_RoundViewWithoutRunner_ReadsIt()
+        {
+            var hud = NewComponent<MatchHud>("Hud");
+            MatchViews.Rounds = new FakeRoundView { Round = 2, RoundCount = 3, Section = RoundSection.Transition };
+
+            var round = hud.Read().Round;
+
+            Assert.That((round.Visible, round.Number, round.Count), Is.EqualTo((true, 2, 3)));
+            Assert.That(round.Announcement, Is.EqualTo(HudRoundAnnouncement.End));
+        }
+
+        [Test]
+        public void Read_RunnerWithoutPlan_HidesRound()
+        {
+            var runner = NewComponent<MatchRunner>("Match");
+            var hud = NewComponent<MatchHud>("Hud");
+            runner.Restart();
+
+            Assert.That(hud.Read().Round.Visible, Is.False);
+        }
+
+        [Test]
+        public void Read_RunnerWithPlan_ReadsRound_AndRestartStartsAtRoundOne()
+        {
+            var runner = NewRunnerWithPlan();
+            var hud = NewComponent<MatchHud>("Hud");
+            runner.Restart();
+            var start = hud.Read().Round;
+            for (var i = 0; i < 5; i++)
+            {
+                Assert.That(runner.Rounds.SkipSection(), Is.True);
+            }
+
+            Assume.That(runner.Rounds.Section, Is.EqualTo(RoundSection.Transition));
+            var end = hud.Read().Round;
+
+            runner.Restart();
+            var restarted = hud.Read().Round;
+
+            Assert.That((start.Visible, start.Number, start.Count, start.Announcement),
+                Is.EqualTo((true, 1, 3, HudRoundAnnouncement.Start)));
+            Assert.That((end.Number, end.Announcement), Is.EqualTo((2, HudRoundAnnouncement.End)));
+            Assert.That((restarted.Number, restarted.Count, restarted.Announcement),
+                Is.EqualTo((1, 3, HudRoundAnnouncement.Start)));
+        }
+
+        [Test]
+        public void Read_DestroyedRunnerWithPlan_HidesRoundWithoutException()
+        {
+            var runner = NewRunnerWithPlan();
+            var hud = NewComponent<MatchHud>("Hud");
+            runner.Restart();
+            Assert.That(hud.Read().Round.Visible, Is.True);
+
+            DestroyLikePlay(runner, runner.gameObject);
+            HudReadout readout = default;
+            Assert.DoesNotThrow(() => readout = hud.Read());
+
+            Assert.That(readout.Round.Visible, Is.False);
         }
 
         [Test]
@@ -307,6 +407,36 @@ namespace Game.Hud.Tests
             Assert.That(repeatedReady, Is.EqualTo("웨이브 준비 (3회차)"));
         }
 
+        [Test]
+        public void RoundText_SameValues_ReusesStringAndRebuildsOnChange()
+        {
+            var hud = NewComponent<MatchHud>("Hud");
+
+            var first = hud.RoundText(new HudRound(1, 3, HudRoundAnnouncement.Start));
+            var same = hud.RoundText(new HudRound(1, 3, HudRoundAnnouncement.None));
+            var changed = hud.RoundText(new HudRound(2, 3, HudRoundAnnouncement.None));
+
+            Assert.That(first, Is.EqualTo("라운드 1 / 3"));
+            Assert.That(same, Is.SameAs(first));
+            Assert.That(changed, Is.EqualTo("라운드 2 / 3"));
+        }
+
+        [Test]
+        public void AnnouncementText_StartEndAndNone()
+        {
+            var hud = NewComponent<MatchHud>("Hud");
+
+            var none = hud.AnnouncementText(new HudRound(1, 3, HudRoundAnnouncement.None));
+            var start = hud.AnnouncementText(new HudRound(2, 3, HudRoundAnnouncement.Start));
+            var same = hud.AnnouncementText(new HudRound(2, 3, HudRoundAnnouncement.Start));
+            var end = hud.AnnouncementText(new HudRound(2, 3, HudRoundAnnouncement.End));
+
+            Assert.That(none, Is.Null);
+            Assert.That(start, Is.EqualTo("2라운드 시작"));
+            Assert.That(same, Is.SameAs(start));
+            Assert.That(end, Is.EqualTo("2라운드 종료\n곧 3라운드 시작"));
+        }
+
         private static readonly Vector2 Margin = new Vector2(40f, 32f);
         private static readonly Vector2 PlayerSize = new Vector2(380f, 40f);
         private static readonly Vector2 BaseSize = new Vector2(640f, 40f);
@@ -345,6 +475,49 @@ namespace Game.Hud.Tests
 
             AssertInsideAndApart(normal, width, height, "기본 폭");
             AssertInsideAndApart(longWave, width, height, "긴 웨이브 글자");
+        }
+
+        private static readonly Vector2 RoundSize = new Vector2(280f, 48f);
+        private static readonly Vector2 AnnouncementSize = new Vector2(720f, 150f);
+
+        [TestCase(1920f, 1080f)]
+        [TestCase(1280f, 720f)]
+        [TestCase(3840f, 2160f)]
+        [TestCase(800f, 600f)]
+        [TestCase(2560f, 1080f)]
+        [TestCase(1080f, 1920f)]
+        [TestCase(320f, 240f)]
+        [TestCase(1080f, 1080f)]
+        [TestCase(200f, 1080f)]
+        public void ArrangeRound_StaysInsideScreenWithoutOverlap(float width, float height)
+        {
+            var layout = MatchHud.Arrange(width, height, Margin, PlayerSize, BaseSize, WaveSize);
+            var round = MatchHud.ArrangeRound(width, height, Margin, layout, RoundSize, AnnouncementSize);
+
+            foreach (var rect in new[] { round.Round, round.Announcement })
+            {
+                Assert.That(rect.xMin, Is.GreaterThanOrEqualTo(0f));
+                Assert.That(rect.yMin, Is.GreaterThanOrEqualTo(0f));
+                Assert.That(rect.xMax, Is.LessThanOrEqualTo(width + 1e-3f));
+                Assert.That(rect.yMax, Is.LessThanOrEqualTo(height + 1e-3f));
+                Assert.That(rect.Overlaps(layout.Player), Is.False, "내 체력");
+                Assert.That(rect.Overlaps(layout.Base), Is.False, "거점");
+                Assert.That(rect.Overlaps(layout.Wave), Is.False, "웨이브");
+            }
+
+            Assert.That(round.Round.Overlaps(round.Announcement), Is.False, "라운드-연출");
+        }
+
+        [Test]
+        public void ArrangeRound_At1080_TopLeftAndUpperCenter()
+        {
+            var layout = MatchHud.Arrange(1920f, 1080f, Margin, PlayerSize, BaseSize, WaveSize);
+            var round = MatchHud.ArrangeRound(1920f, 1080f, Margin, layout, RoundSize, AnnouncementSize);
+
+            Assert.That(round.Round, Is.EqualTo(new Rect(40f, 32f, 280f, 48f)));
+            Assert.That(round.Announcement.x, Is.EqualTo(600f));
+            Assert.That(round.Announcement.center.y, Is.EqualTo(1080f * MatchHud.AnnouncementCenterY).Within(1e-3f));
+            Assert.That(round.Announcement.size, Is.EqualTo(new Vector2(720f, 150f)));
         }
 
         [Test]
@@ -409,6 +582,14 @@ namespace Game.Hud.Tests
             public bool IsDestroyed => CurrentDurability <= 0;
             public event System.Action Damaged { add { } remove { } }
             public event System.Action Destroyed { add { } remove { } }
+        }
+
+        private sealed class FakeRoundView : IRoundView
+        {
+            public int Round { get; set; }
+            public int RoundCount { get; set; }
+            public RoundSection Section { get; set; }
+            public float NormalElapsed { get; set; }
         }
 
         private sealed class FakeWaveView : IWaveView
