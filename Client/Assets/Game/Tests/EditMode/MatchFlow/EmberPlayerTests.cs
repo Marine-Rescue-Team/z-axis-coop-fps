@@ -47,6 +47,9 @@ namespace Game.MatchFlow.Tests
         public void TearDown()
         {
             objects.DestroyAll();
+
+            // EditMode의 DestroyImmediate는 OnDestroy를 부르지 않으므로 EmberPlayer가 넣은 정적 뷰를 직접 비운다.
+            MatchViews.LocalAbilities = null;
         }
 
         [Test]
@@ -174,6 +177,64 @@ namespace Game.MatchFlow.Tests
 
             Assert.That(weapon.enabled, Is.True);
             Assert.That(moveInput.enabled, Is.True);
+        }
+
+        // HUD가 읽는 내 스킬 뷰(#212): 새 판마다 그 판의 Hero로 새로 넣고, 이름은 kit 에셋에서 온다.
+        [Test]
+        public void NewMatch_PutsLocalAbilitiesView_AndRestartRebindsToNewHero()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+
+            var first = MatchViews.LocalAbilities;
+            Assert.That(first, Is.Not.Null);
+            Assert.That(first.Get(AbilitySlot.Skill1).Name, Is.EqualTo(kitAsset.Names.Of(AbilitySlot.Skill1)));
+            Assert.That(first.Get(AbilitySlot.Ultimate).Name, Is.EqualTo(kitAsset.Names.Of(AbilitySlot.Ultimate)));
+            Assert.That(first.GaugeMax, Is.EqualTo(ember.Kit.Hero.Gauge.Max));
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+            Assert.That(first.Get(AbilitySlot.Skill2).IsActive, Is.True);
+
+            runner.Restart();
+
+            var second = MatchViews.LocalAbilities;
+            Assert.That(second, Is.Not.Null.And.Not.SameAs(first));
+            Assert.That(second.Get(AbilitySlot.Skill2).IsActive, Is.False);
+            Assert.That(second.Get(AbilitySlot.Skill2).CanUse, Is.True);
+            Assert.That(kitDriver.UseSkill2(), Is.True);
+            Assert.That(second.Get(AbilitySlot.Skill2).IsActive, Is.True);
+        }
+
+        [Test]
+        public void KitAssetMissingOnRestart_ClearsLocalAbilitiesView()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            Assert.That(MatchViews.LocalAbilities, Is.Not.Null);
+            MatchFlowTestObjects.Set(ember, "kit", null);
+            LogAssert.Expect(LogType.Error, new Regex("EmberPlayer"));
+
+            runner.Restart();
+
+            Assert.That(MatchViews.LocalAbilities, Is.Null);
+        }
+
+        [Test]
+        public void Destroyed_ClearsOwnLocalAbilitiesView_ButNotAnotherView()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var onDestroy = typeof(EmberPlayer).GetMethod("OnDestroy",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+            onDestroy.Invoke(ember, null);
+            Assert.That(MatchViews.LocalAbilities, Is.Null);
+
+            // 다른 곳(예: 네트워크 쪽)이 넣은 뷰는 건드리지 않는다.
+            runner.Restart();
+            var other = new CoreAbilitiesView(ember.Kit.Hero, default);
+            MatchViews.LocalAbilities = other;
+            onDestroy.Invoke(ember, null);
+            Assert.That(MatchViews.LocalAbilities, Is.SameAs(other));
         }
 
         [Test]

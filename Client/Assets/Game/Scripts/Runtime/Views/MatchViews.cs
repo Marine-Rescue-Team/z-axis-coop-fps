@@ -29,5 +29,18 @@ namespace Game.Runtime
             Base = null;
             Waves = null;
         }
+
+        /// <summary>
+        /// 내 플레이어 캐릭터의 스킬 1, 스킬 2, 궁극기와 게이지(#212). 없으면 null. 지금은 EmberPlayer가 새 판마다 넣고,
+        /// 파괴될 때 자기가 넣은 뷰가 그대로 있으면 비운다. 캐릭터가 늘면 그 캐릭터의 연결부가 같은 자리에 넣는다.
+        /// </summary>
+        public static IAbilitiesView LocalAbilities { get; set; }
+
+        // ResetStatics와 같은 이유로 비운다.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetLocalAbilities()
+        {
+            LocalAbilities = null;
+        }
     }
 }
