@@ -75,16 +75,16 @@ namespace Game.MatchScene.Tests
             Assert.That(spawnerData.FindProperty("round").objectReferenceValue, Is.Null);
         }
 
-        // 임시 계획: 세 라운드 모두 MatchRound1 웨이브 구성, 보스 자리에 일반 적(1, 1, 최종전 3). #198(보스)과 #206(웨이브 구성)에서 바꾼다.
+        // 임시 계획: 세 라운드 모두 MatchRound1 웨이브 구성(#206에서 바꾼다). 보스는 임시 보스(#198):
+        // 1라운드 장난감 병정, 2라운드 트리 맨, 최종전 가짜 산타 + 장난감 병정 + 트리 맨(기획서: 보스 3 + 보스 1, 2 재소환).
         [Test]
-        public void PlaceholderPlan_HasThreeRoundsOfMatchRound1WithOneOneThreeBosses()
+        public void PlaceholderPlan_HasThreeRoundsOfMatchRound1WithTemporaryBosses()
         {
             var plan = AssetDatabase.LoadAssetAtPath<MatchPlanAsset>(MatchPlanPath);
 
             Assert.That(plan, Is.Not.Null);
             Assert.That(plan.RoundCount, Is.EqualTo(3));
             var rounds = plan.ToRounds();
-            Assert.That(rounds.Select(round => round.Bosses.Count), Is.EqualTo(new[] { 1, 1, 3 }));
             for (var index = 0; index < plan.RoundCount; index++)
             {
                 var waves = plan.GetWaves(index);
@@ -93,10 +93,19 @@ namespace Game.MatchScene.Tests
                 Assert.That(waves.EntranceCount, Is.EqualTo(3));
             }
 
+            Assert.That(rounds.Select(round => round.Bosses.Select(boss => boss.EnemyId).ToArray()), Is.EqualTo(new[]
+            {
+                new[] { "toy-soldier" },
+                new[] { "tree-man" },
+                new[] { "fake-santa", "toy-soldier", "tree-man" },
+            }));
+
+            // 최종전의 셋은 서로 다른 입구에서 나온다.
+            Assert.That(rounds[2].Bosses.Select(boss => boss.Entrance), Is.EquivalentTo(new[] { 0, 1, 2 }));
             foreach (var boss in rounds.SelectMany(round => round.Bosses))
             {
                 Assert.That(plan.TryFindEnemy(boss.EnemyId, out var enemy), Is.True, boss.EnemyId);
-                Assert.That(new[] { "potbelly", "lanky" }, Does.Contain(enemy.Id));
+                Assert.That(AssetDatabase.GetAssetPath(enemy), Does.StartWith("Assets/Game/Data/Enemies/"));
                 Assert.That(boss.Entrance, Is.InRange(0, 2));
             }
         }

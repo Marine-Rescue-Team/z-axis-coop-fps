@@ -10,6 +10,9 @@ namespace Game.Core
         Approach,
         Retreat,
         Strafe,
+
+        /// <summary>좌우로 움직이지 않는 설정(RangedHarasserSettings.Strafes가 false, 보스)에서 유지 거리 안이라 그 자리에 선다.</summary>
+        Hold,
     }
 
     /// <summary>키다리의 이동 방향과 던질 때를 정한다. 실제 이동과 명중 판정은 바깥에서 한다.</summary>
@@ -126,6 +129,12 @@ namespace Game.Core
             if (distance > farthestStrafeDistance || (chasing && !revealed))
             {
                 state = RangedHarasserState.Approach;
+            }
+            else if (!settings.Strafes)
+            {
+                // 좌우로 움직이지 않는 설정(보스): 유지 거리 안이면 물러나지도 않고 그 자리에 선다.
+                state = RangedHarasserState.Hold;
+                direction = Vector3.Zero;
             }
             else if (chasing)
             {
