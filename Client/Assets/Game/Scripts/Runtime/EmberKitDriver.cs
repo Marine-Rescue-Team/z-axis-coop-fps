@@ -120,7 +120,8 @@ namespace Game.Runtime
         /// </summary>
         public bool ReleaseHornCall()
         {
-            return Kit != null && Kit.ReleaseHornCall();
+            // 꺼져 있으면(매치가 끝난 뒤 등) 뒤늦게 온 이벤트로 효과를 걸지 않는다.
+            return isActiveAndEnabled && Kit != null && Kit.ReleaseHornCall();
         }
 
         /// <summary>붉은 코 폭주. 게이지가 가득일 때만 쓰인다. 쓰면 true.</summary>
