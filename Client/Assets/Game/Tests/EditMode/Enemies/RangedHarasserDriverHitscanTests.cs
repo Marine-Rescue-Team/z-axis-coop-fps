@@ -134,13 +134,108 @@ namespace Game.Enemies.Tests
 
             Assert.That(player.MaxHealth - player.CurrentHealth, Is.EqualTo(6 * 45));
 
-            // 간격(1.2초)은 지났지만 재장전 중이다.
+            // 여섯 번째 발로 탄창이 비는 순간 재장전(2.5초)이 시작된다. 간격(1.2초)은 지났지만 재장전 중이다.
             driver.Step(1.2f);
             driver.Step(1.2f);
             Assert.That(player.MaxHealth - player.CurrentHealth, Is.EqualTo(6 * 45));
 
-            driver.Step(1.4f);
+            // 여섯 번째 발에서 2.6초: 재장전(2.5초)이 끝나 바로 쏜다(재장전이 빈 탄창으로 쏘려 할 때 시작했다면 3.7초).
+            driver.Step(0.2f);
             Assert.That(player.MaxHealth - player.CurrentHealth, Is.EqualTo(7 * 45));
+        }
+
+        // ---- 상자는 엄폐물: 즉시 명중은 길 위에서 처음 만나는 플레이어나 상자를 맞힌다 ----
+
+        [Test]
+        public void Step_CrateBetween_CrateTakesTheShotsUntilBroken_ThenPlayer()
+        {
+            var player = BoundPlayer(Vector3.right * 5f);
+            var crate = CreateCrate(Vector3.right * 2.5f);
+            Physics.SyncTransforms();
+
+            // 상자는 시야를 가리지 않으므로 상자 뒤의 플레이어에게 쏜다. 거리 배율은 대상까지의 거리(5m)로 본다.
+            driver.Step(0.1f);
+            Assert.That(crate.Destructible.CurrentHealth, Is.EqualTo(crate.Destructible.MaxHealth - 45));
+            Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth));
+
+            // 두 번째 발에 체력 50의 상자가 부서지고(콜라이더가 꺼진다) 세 번째 발은 플레이어가 맞는다.
+            driver.Step(1.2f);
+            Assert.That(crate.Destructible.IsBroken, Is.True);
+            Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth));
+
+            driver.Step(1.2f);
+            Assert.That(player.MaxHealth - player.CurrentHealth, Is.EqualTo(45));
+        }
+
+        [Test]
+        public void Step_NothingBetween_PlayerTakesTheShot_AndCrateBehindIsUntouched()
+        {
+            var player = BoundPlayer(Vector3.right * 5f);
+            var behind = CreateCrate(Vector3.right * 5f + Vector3.right * 1.5f);
+            Physics.SyncTransforms();
+
+            driver.Step(0.1f);
+
+            Assert.That(player.MaxHealth - player.CurrentHealth, Is.EqualTo(45));
+            Assert.That(behind.Destructible.CurrentHealth, Is.EqualTo(behind.Destructible.MaxHealth));
+        }
+
+        [Test]
+        public void Step_EnemyUnitBetween_DoesNotAbsorbTheShot()
+        {
+            var player = BoundPlayer(Vector3.right * 5f);
+            var ally = registry.Create(new UnitDefinition(100, false, false, 0f, RevivePointRule.DownedPosition, 1f),
+                Team.Enemy, (Origin + Vector3.right * 2.5f).ToNumerics());
+            Bind(ally, Vector3.right * 2.5f);
+            Physics.SyncTransforms();
+
+            driver.Step(0.1f);
+
+            Assert.That(player.MaxHealth - player.CurrentHealth, Is.EqualTo(45));
+            Assert.That(ally.CurrentHealth, Is.EqualTo(ally.MaxHealth));
+        }
+
+        [Test]
+        public void Step_GateBetween_IsNeverDamaged_PlayerTakesTheShot()
+        {
+            var player = BoundPlayer(Vector3.right * 5f);
+            var gateObject = CreateObject("Gate");
+            gateObject.transform.position = Origin + Vector3.right * 2.5f;
+            gateObject.AddComponent<BoxCollider>();
+            var gate = new Gate(Team.Player, 5000);
+            gateObject.AddComponent<GateLink>().Bind(gate);
+            Physics.SyncTransforms();
+
+            driver.Step(0.1f);
+
+            Assert.That(player.MaxHealth - player.CurrentHealth, Is.EqualTo(45));
+            Assert.That(gate.CurrentDurability, Is.EqualTo(gate.MaxDurability));
+        }
+
+        // 콜라이더(1m 상자)가 있는 플레이어. 몸 중심은 발에서 GroundLift 위다(컨트롤러 없음).
+        private Unit BoundPlayer(Vector3 offset)
+        {
+            var player = Player(offset);
+            Bind(player, offset);
+            return player;
+        }
+
+        private void Bind(Unit unit, Vector3 offset)
+        {
+            var gameObject = CreateObject("Unit");
+            gameObject.transform.position = Origin + offset;
+            gameObject.AddComponent<BoxCollider>();
+            gameObject.AddComponent<UnitLink>().Bind(unit);
+        }
+
+        private DestructibleLink CreateCrate(Vector3 offset)
+        {
+            var crate = CreateObject("Crate");
+            crate.transform.position = Origin + offset;
+            crate.AddComponent<BoxCollider>();
+            var link = crate.AddComponent<DestructibleLink>();
+            link.ResetNew();
+            return link;
         }
 
         private GameObject CreateObject(string name)

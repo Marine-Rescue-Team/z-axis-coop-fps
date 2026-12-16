@@ -25,6 +25,7 @@ MonoBehaviour:
   strafeSwitchInterval: 2
   projectileFlightTime: 0.8
   blastRadius: 1
+  singleTarget: 1
   knockbackDistance: 0
   knockbackDuration: 0
   projectilePrefab: {fileID: 7288906844955583726, guid: a33f6f7de1c9a5145ab8d5212f388125, type: 3}

@@ -165,6 +165,17 @@ namespace Game.Core
                 if (fired)
                 {
                     Thrown?.Invoke(origin, target, settings.ProjectileFlightTime);
+                    // 이 발로 탄창이 비었으면 바로 재장전을 시작한다(빈 탄창으로 다시 쏘려 할 때까지 기다리지 않는다).
+                    // 그래서 마지막 발 뒤 다음 발까지가 재장전 시간이고, 쏜 뒤 대상이 가려져도 재장전은 흐른다.
+                    // 탄창 없는 공격(키다리, 트리 맨)은 StartReload가 아무 일도 하지 않는다.
+                    if (attack.Ammo == 0)
+                    {
+                        attack.StartReload();
+                        if (!IsOwnerAlive)
+                        {
+                            return (Vector3.Zero, RangedHarasserState.Idle);
+                        }
+                    }
                 }
             }
 

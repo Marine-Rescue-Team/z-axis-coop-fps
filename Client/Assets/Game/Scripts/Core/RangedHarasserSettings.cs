@@ -32,9 +32,16 @@ namespace Game.Core
         /// </summary>
         public bool Strafes { get; }
 
+        /// <summary>
+        /// true(트리 맨의 전구)이면 투척물이 범위 피해 없이 하나만 맞힌다. 떨어진 곳에서 BlastRadius(맞는 판정 여유) 안의
+        /// 플레이어나 상자 가운데 가장 가까운 하나다(SingleHitRule). 거점과 다른 적은 맞히지 않는다.
+        /// false(키다리)이면 BlastRadius 안의 피해 대상 모두에게 폭발 피해를 준다.
+        /// </summary>
+        public bool SingleTarget { get; }
+
         public RangedHarasserSettings(float preferredDistance, float distanceTolerance, float strafeSwitchInterval,
             float projectileFlightTime, float blastRadius, float knockbackDistance, float knockbackDuration,
-            bool strafes = true)
+            bool strafes = true, bool singleTarget = false)
         {
             PreferredDistance = CheckPositive(preferredDistance, nameof(preferredDistance));
             DistanceTolerance = CheckNonNegative(distanceTolerance, nameof(distanceTolerance));
@@ -44,6 +51,7 @@ namespace Game.Core
             KnockbackDistance = CheckNonNegative(knockbackDistance, nameof(knockbackDistance));
             KnockbackDuration = CheckNonNegative(knockbackDuration, nameof(knockbackDuration));
             Strafes = strafes;
+            SingleTarget = singleTarget;
         }
 
         private static float CheckPositive(float value, string name)

@@ -66,6 +66,27 @@ namespace Game.Waves.Tests
             Assert.That(settings.BlastRadius, Is.LessThanOrEqualTo(1f));
             Assert.That(settings.KnockbackDistance, Is.Zero);
             Assert.That(type.Attack.ToDefinition().Falloff, Is.Null);
+            // 전구는 하나만 맞힌다(범위 피해 없음). 키다리의 폭발은 그대로 범위 피해다.
+            Assert.That(settings.SingleTarget, Is.True);
+            Assert.That(Load("LankyType").ToRangedHarasserSettings().SingleTarget, Is.False);
+        }
+
+        // 머리 위 체력바는 보스용 변형(눈금 1000마다)이라 6000/7000/12000에서 6/7/12칸이다.
+        [TestCase("ToySoldierType", 5)]
+        [TestCase("TreeManType", 6)]
+        [TestCase("FakeSantaType", 11)]
+        public void Bosses_UseBossHealthBar_WithFewTicks(string name, int expectedTicks)
+        {
+            var type = Load(name);
+            var overhead = type.Prefab.GetComponent<Game.Runtime.Feedback.UnitOverheadFeedback>();
+            Assert.That(overhead, Is.Not.Null, name);
+            var bar = (GameObject)new SerializedObject(overhead).FindProperty("alivePrefab").objectReferenceValue;
+            Assert.That(bar.name, Is.EqualTo("FB_Unit_HealthBar_Boss"));
+            var perTick = new SerializedObject(bar.GetComponent<Game.Runtime.Feedback.UnitHealthBar>())
+                .FindProperty("healthPerTick").intValue;
+            Assert.That(perTick, Is.EqualTo(1000));
+            // UnitHealthBar가 놓는 눈금 수: (최대 체력 - 1) / 눈금 간격.
+            Assert.That((type.Unit.ToDefinition().MaxHealth - 1) / perTick, Is.EqualTo(expectedTicks));
         }
 
         [Test]

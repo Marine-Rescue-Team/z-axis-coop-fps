@@ -50,6 +50,10 @@ namespace Game.Data
         [Tooltip("폭발 피해를 판정할 반경, m.")]
         [SerializeField, Min(0.01f)] private float blastRadius = 2f;
 
+        [Tooltip("켜면(트리 맨의 전구) 범위 피해 없이 하나만 맞힌다. 떨어진 곳에서 폭발 반경(맞는 판정 여유) 안의 " +
+            "플레이어나 상자 가운데 가장 가까운 하나이고, 거점과 다른 적은 맞히지 않는다. 끄면(키다리) 반경 안 모두에게 폭발 피해.")]
+        [SerializeField] private bool singleTarget;
+
         [Tooltip("폭발에 맞은 유닛을 밀어내는 거리, m.")]
         [SerializeField, Min(0f)] private float knockbackDistance = 1.5f;
 
@@ -85,7 +89,7 @@ namespace Game.Data
         public RangedHarasserSettings ToRangedHarasserSettings()
         {
             return new RangedHarasserSettings(preferredDistance, distanceTolerance, strafeSwitchInterval,
-                projectileFlightTime, blastRadius, knockbackDistance, knockbackDuration, strafe);
+                projectileFlightTime, blastRadius, knockbackDistance, knockbackDuration, strafe, singleTarget);
         }
     }
 }

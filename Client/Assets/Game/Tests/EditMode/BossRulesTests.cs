@@ -124,6 +124,51 @@ namespace Game.Core.Tests
             Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0.1f, target, true).State);
         }
 
+        // ---- 탄창이 비면 바로 재장전 ----
+
+        [Test]
+        public void Brain_LastRoundFired_StartsReloadAtOnce_EvenIfTargetThenHides()
+        {
+            var owner = registry.Create(BossDefinition(), Team.Enemy, Vector3.Zero);
+            var attack = new Attack(owner, new AttackDefinition(45, 1.2f, 15f, 6, 2.5f));
+            var brain = HoldingBrain(owner, attack);
+            var target = new Vector3(0, 0, 5);
+            var shots = 0;
+            brain.Thrown += (_, _, _) => shots++;
+
+            brain.Tick(0.1f, target, true);
+            for (var i = 1; i < 6; i++)
+            {
+                brain.Tick(1.2f, target, true);
+            }
+
+            Assert.AreEqual(6, shots);
+            Assert.AreEqual(0, attack.Ammo);
+            Assert.IsTrue(attack.IsReloading, "마지막 발을 쏜 그 스텝에 재장전을 시작한다");
+
+            // 쏜 뒤 대상이 가려져도(쏘려 하지 않아도) 재장전은 2.5초에 끝난다.
+            brain.Tick(2.5f, target, false);
+            Assert.IsFalse(attack.IsReloading);
+            Assert.AreEqual(6, attack.Ammo);
+        }
+
+        [Test]
+        public void Brain_AttackWithoutMagazine_NeverReloads()
+        {
+            // 키다리·트리 맨처럼 탄창이 없는 공격은 쏜 뒤에도 재장전하지 않고 간격마다 쏜다.
+            var owner = registry.Create(TestDefinitions.Boss(), Team.Enemy, Vector3.Zero);
+            var attack = new Attack(owner, new AttackDefinition(15, 2.5f, 16f, 0, 0f));
+            var brain = new RangedHarasserBrain(owner, attack, new RangedHarasserSettings(12f, 1.5f, 2f, 0.8f, 2f, 1.5f, 0.2f));
+            var shots = 0;
+            brain.Thrown += (_, _, _) => shots++;
+
+            brain.Tick(0.1f, new Vector3(0, 0, 12), true);
+            Assert.AreEqual(1, shots);
+            Assert.IsFalse(attack.IsReloading);
+            brain.Tick(2.5f, new Vector3(0, 0, 12), true);
+            Assert.AreEqual(2, shots);
+        }
+
         [Test]
         public void Brain_WithStrafeDefault_StillStrafesAndRetreats()
         {

@@ -74,8 +74,8 @@ namespace Game.EnemyWave.Editor
         }
 
         /// <summary>
-        /// 트리 맨: 키다리처럼 14m까지 다가와 전구를 던진다. 단일 투사체이고 범위 피해가 없으므로
-        /// 폭발 반경을 맞는 판정 정도(1m)로 작게, 넉백은 0으로 둔다. 피해 30, 1.5초 간격, 장전 없음, 사거리 25m.
+        /// 트리 맨: 키다리처럼 14m까지 다가와 전구를 던진다. 단일 투사체이고 범위 피해가 없으므로 하나만 맞히고(singleTarget),
+        /// 폭발 반경은 떨어진 곳에서 맞는 판정의 여유(1m)로만 쓴다. 넉백은 0. 피해 30, 1.5초 간격, 장전 없음, 사거리 25m.
         /// </summary>
         private static void BuildTreeMan(Material material)
         {
@@ -147,6 +147,8 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("hitscan").boolValue = hitscan;
                 data.FindProperty("projectileFlightTime").floatValue = 0.8f;
                 data.FindProperty("blastRadius").floatValue = 1f;
+                // 전구는 하나만 맞힌다(기획서: 단일 투사체, 범위 피해 없음). 총(즉시 명중)은 투척물이 없어 이 값을 쓰지 않는다.
+                data.FindProperty("singleTarget").boolValue = bulb != null;
                 data.FindProperty("knockbackDistance").floatValue = 0f;
                 data.FindProperty("knockbackDuration").floatValue = 0f;
                 data.FindProperty("projectilePrefab").objectReferenceValue = bulb;
@@ -223,9 +225,10 @@ namespace Game.EnemyWave.Editor
             feedback.FindProperty("invinciblePrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Enemy_Invincible");
             feedback.ApplyModifiedPropertiesWithoutUndo();
 
+            // 머리 위 체력바는 보스용 변형(눈금 1000마다). 일반 적 체력바(25마다)는 보스 체력에서 눈금이 바 전체를 덮는다.
             var overhead = new SerializedObject(root.AddComponent<UnitOverheadFeedback>());
             overhead.FindProperty("offset").vector3Value = offset;
-            overhead.FindProperty("alivePrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Unit_HealthBar_Enemy");
+            overhead.FindProperty("alivePrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Unit_HealthBar_Boss");
             overhead.FindProperty("stunnedPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Unit_Stunned");
             overhead.FindProperty("heldPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Unit_Held");
             overhead.ApplyModifiedPropertiesWithoutUndo();

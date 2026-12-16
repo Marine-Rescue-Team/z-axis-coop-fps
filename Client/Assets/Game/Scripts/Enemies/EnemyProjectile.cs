@@ -10,6 +10,8 @@ namespace Game.Enemies
     /// <summary>
     /// 던진 지점에서 정해 둔 목표까지 날아가 한 번 폭발한다. 판이 바뀌거나 끝나면 폭발 없이 반환된다.
     /// 폭발은 벽에 막힌다. 폭발 반경 안이어도 폭발 지점에서 벽(LineOfSight) 너머에 있는 대상은 피해와 넉백을 받지 않는다.
+    /// 하나만 맞히는 설정(RangedHarasserSettings.SingleTarget, 트리 맨의 전구)이면 폭발 반경을 맞는 판정의 여유로만 쓴다.
+    /// 반경 안에서 벽에 가리지 않고 SingleHitRule이 멈추는 것(플레이어, 상자) 가운데 떨어진 곳에 가장 가까운 하나만 맞힌다.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class EnemyProjectile : MonoBehaviour, IPoolable
@@ -222,6 +224,18 @@ namespace Game.Enemies
             var sightOrigin = LineOfSight.ClearPointToward(destination, destination + Vector3.up * LineOfSight.GroundLift,
                 LineOfSight.Layers);
             targets.Clear();
+            if (settings.SingleTarget)
+            {
+                var single = NearestSingleTarget(count, sightOrigin);
+                if (single != null)
+                {
+                    targets.Add(single);
+                }
+
+                Explode(targets);
+                return;
+            }
+
             for (var i = 0; i < count; i++)
             {
                 var collider = overlaps[i];
@@ -235,6 +249,44 @@ namespace Game.Enemies
             }
 
             Explode(targets);
+        }
+
+        /// <summary>
+        /// 하나만 맞히는 설정의 대상. 모아 둔 콜라이더 가운데 SingleHitRule이 멈추고 벽에 가리지 않는 것에서,
+        /// 콜라이더가 떨어진 곳에 가장 가까운 하나의 피해 대상이다. 없으면 null. 모아 둔 콜라이더 버퍼는 비운다.
+        /// </summary>
+        private IDamageable NearestSingleTarget(int count, Vector3 sightOrigin)
+        {
+            IDamageable nearest = null;
+            var nearestDistance = float.PositiveInfinity;
+            var ownerTeam = attack.Owner.Team;
+            for (var i = 0; i < count; i++)
+            {
+                var collider = overlaps[i];
+                overlaps[i] = null;
+                if (!UnitLink.TryGetDamageable(collider, out var target) || !SingleHitRule.Stops(ownerTeam, target))
+                {
+                    continue;
+                }
+
+                var distance = (ClosestPointOn(collider, destination) - destination).sqrMagnitude;
+                if (distance < nearestDistance
+                    && IsInSight(sightOrigin, target, collider, destination, settings.BlastRadius))
+                {
+                    nearest = target;
+                    nearestDistance = distance;
+                }
+            }
+
+            return nearest;
+        }
+
+        // ClosestPoint를 받지 않는 콜라이더(CharacterController, 비볼록 Mesh 등)는 경계 상자에서 가장 가까운 점을 쓴다.
+        private static Vector3 ClosestPointOn(Collider collider, Vector3 point)
+        {
+            var exact = collider is BoxCollider || collider is SphereCollider || collider is CapsuleCollider
+                        || (collider is MeshCollider mesh && mesh.convex);
+            return exact ? collider.ClosestPoint(point) : collider.bounds.ClosestPoint(point);
         }
 
         /// <summary>
