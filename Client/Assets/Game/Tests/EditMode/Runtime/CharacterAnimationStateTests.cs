@@ -285,6 +285,51 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void HornCall_UsedDuringCharge_PlaysWhenChargeEnds()
+        {
+            var state = new CharacterAnimationState(Settings);
+            state.Step(Dt, Input(kitChanged: true));
+            state.Step(Dt, Input(charging: true));
+
+            // 돌진 중에 켜진 호령은 돌진이 끝날 때까지 미룬다.
+            state.Step(Dt, Input(hornCall: true, charging: true));
+            Assert.That(state.HornCallStarted, Is.False);
+            Run(state, 0.3f, Input(hornCall: true, charging: true));
+            Assert.That(state.TotalHornCalls, Is.EqualTo(0));
+            Assert.That(state.HornCallWeight, Is.EqualTo(0f));
+
+            state.Step(Dt, Input(hornCall: true));
+            Assert.That(state.HornCallStarted, Is.True);
+            Assert.That(state.TotalHornCalls, Is.EqualTo(1));
+            Run(state, 0.3f, Input(hornCall: true));
+            Assert.That(state.HornCallWeight, Is.GreaterThan(0.9f));
+            Run(state, 3f, Input(hornCall: true));
+            Assert.That(state.TotalHornCalls, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void HornCall_UsedDuringCharge_ButOverBeforeChargeEnds_DoesNotPlay()
+        {
+            var state = new CharacterAnimationState(Settings);
+            state.Step(Dt, Input(kitChanged: true));
+            state.Step(Dt, Input(hornCall: true, charging: true));
+            state.Step(Dt, Input(charging: true));
+            Run(state, 0.5f, Input());
+            Assert.That(state.TotalHornCalls, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void HornCall_PendingFromCharge_IsDroppedWhenKitChanges()
+        {
+            var state = new CharacterAnimationState(Settings);
+            state.Step(Dt, Input(kitChanged: true));
+            state.Step(Dt, Input(hornCall: true, charging: true));
+            state.Step(Dt, Input(hornCall: true, charging: true, kitChanged: true));
+            Run(state, 0.5f, Input(hornCall: true));
+            Assert.That(state.TotalHornCalls, Is.EqualTo(0));
+        }
+
+        [Test]
         public void Step_IgnoresNonPositiveDeltaTime()
         {
             var state = new CharacterAnimationState(Settings);

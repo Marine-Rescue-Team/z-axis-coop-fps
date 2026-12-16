@@ -13,7 +13,7 @@ namespace Game.Runtime.Feedback
         [Tooltip("이 속도(m/s) 이상이면 이동 블렌드를 끝까지(반지름 1) 쓴다. 그보다 느리면 가운데의 서기 쪽으로 섞는다.")]
         [Min(0.01f)] public float fullBlendSpeed;
 
-        [Tooltip("앞으로 달리기 클립을 1배속으로 틀 때 발이 미끄러지지 않는 이동 속도, m/s(모델 크기를 반영한 값).")]
+        [Tooltip("앞으로 달리기 클립을 1배속으로 틀 때 발이 미끄러지지 않는 이동 속도, m/s(모델 크기를 반영한 값). 세 클립 속도는 발이 바닥에 붙은 프레임(발 높이 하위 5%)에서 발이 뒤로 밀리는 속도를 재서 넣었다.")]
         [Min(0.01f)] public float forwardClipSpeed;
 
         [Tooltip("뒤로 달리기 클립의 1배속 이동 속도, m/s.")]
@@ -53,9 +53,9 @@ namespace Game.Runtime.Feedback
             velocitySmoothTime = 0.12f,
             fullBlendSpeed = 1.5f,
             // 클립 원본의 이동량(앞·옆 2.04m/s, 뒤 1.73m/s) × 모델 크기 1.215.
-            forwardClipSpeed = 2.48f,
-            backwardClipSpeed = 2.1f,
-            sideClipSpeed = 2.48f,
+            forwardClipSpeed = 2.42f,
+            backwardClipSpeed = 2.08f,
+            sideClipSpeed = 2.4f,
             minPlaybackSpeed = 0.5f,
             maxPlaybackSpeed = 2.8f,
             fireHoldTime = 0.2f,
@@ -110,7 +110,7 @@ namespace Game.Runtime.Feedback
     /// (이미 켜진 호령에 다시 연결해도 시작하지 않는다). 동작은 hornCallLength 동안 한 번이고(6초 효과 내내가 아니다),
     /// 무게는 처음 hornCallBlendInTime 동안 오르고 끝의 hornCallBlendOutTime 동안 내려간다. 호령 층은 쏘기 층 위라 동작 중에는
     /// 상체를 호령이 갖고, 그 사이의 발은 아래의 쏘기 층에서 이어 돌다가 호령이 빠지면 다시 보인다.
-    /// 돌진 중에는 시작하지 않고, 돌진이 시작되면 하던 동작을 끊고 빨리 뺀다.</item>
+    /// 돌진 중에 켜졌으면 돌진이 끝나는 Step까지 미뤘다가, 그때 호령이 아직 켜져 있으면 시작한다. 돌진이 시작되면 하던 동작을 끊고 빨리 뺀다.</item>
     /// </list>
     /// </summary>
     public sealed class CharacterAnimationState
@@ -119,6 +119,7 @@ namespace Game.Runtime.Feedback
         private float sinceLastShot = float.PositiveInfinity;
         private int shotBaseline;
         private bool hornCallWasActive;
+        private bool hornCallPending;
         private bool gesturePlaying;
         private float gestureTime;
 
@@ -176,6 +177,7 @@ namespace Game.Runtime.Feedback
             KicksThisFrame = 0;
             TotalKicks = 0;
             hornCallWasActive = false;
+            hornCallPending = false;
             gesturePlaying = false;
             gestureTime = 0f;
             HornCallStarted = false;
@@ -247,8 +249,18 @@ namespace Game.Runtime.Feedback
 
         private void StepHornCall(float dt, in CharacterAnimationInput input)
         {
-            if (!input.KitSourceChanged && input.HornCallActive && !hornCallWasActive && !input.Charging)
+            if (input.KitSourceChanged || !input.HornCallActive)
             {
+                hornCallPending = false;
+            }
+            else if (!hornCallWasActive)
+            {
+                hornCallPending = true;
+            }
+
+            if (hornCallPending && !input.Charging)
+            {
+                hornCallPending = false;
                 gesturePlaying = true;
                 gestureTime = 0f;
                 HornCallStarted = true;

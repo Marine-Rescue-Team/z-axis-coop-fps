@@ -93,11 +93,20 @@ namespace Game.Runtime.Feedback
         {
             hasLastPosition = false;
             State.Reset();
+            // 다시 켜면 지금 뷰를 처음 보는 것으로 친다. 그래야 꺼지기 전부터 쌓인 발 수를 반동으로 세지 않고,
+            // 이미 켜져 있는 호령의 동작을 다시 틀지 않는다(첫 Step은 기준만 잡는다).
+            seenWeapon = null;
+            seenKit = null;
         }
 
         private void Update()
         {
-            var dt = Time.deltaTime;
+            Tick(Time.deltaTime);
+        }
+
+        /// <summary>한 프레임을 진행한다. Update가 부르고, 테스트는 직접 부른다.</summary>
+        internal void Tick(float dt)
+        {
             if (!(dt > 0f))
             {
                 return;

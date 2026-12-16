@@ -585,9 +585,9 @@ MonoBehaviour:
   settings:
     velocitySmoothTime: 0.12
     fullBlendSpeed: 1.5
-    forwardClipSpeed: 2.48
-    backwardClipSpeed: 2.1
-    sideClipSpeed: 2.48
+    forwardClipSpeed: 2.42
+    backwardClipSpeed: 2.08
+    sideClipSpeed: 2.4
     minPlaybackSpeed: 0.5
     maxPlaybackSpeed: 2.8
     fireHoldTime: 0.2
