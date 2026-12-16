@@ -8,6 +8,7 @@
         "Game.MatchFlow",
         "Game.Waves",
         "Game.Hud",
+        "Unity.InputSystem",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
