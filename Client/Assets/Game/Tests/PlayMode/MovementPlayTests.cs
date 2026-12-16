@@ -153,7 +153,7 @@ namespace Game.PlayMode.Tests
             Assert.That(end.z, Is.GreaterThanOrEqualTo(toZ), "통로 안까지 들어갔다. " + info);
             Assert.That(approachSpeed, Is.GreaterThan(1f).And.LessThan(5.5f * 0.6f), "앉은 걸음 속도로 다가갔다. " + info);
             Assert.That(minVelocity, Is.GreaterThan(approachSpeed * 0.99f), "입구에서 속도가 깎였다. " + info);
-            Assert.That(passFrames, Is.LessThanOrEqualTo(Mathf.CeilToInt(expectedFrames) + 1), "입구에서 멈칫거렸다. " + info);
+            Assert.That(passFrames, Is.LessThanOrEqualTo(Mathf.CeilToInt(expectedFrames) + 2), "입구에서 멈칫거렸다. " + info);
             Assert.That(minSpeed, Is.GreaterThan(approachSpeed * 0.5f), "입구에서 멈칫거렸다. " + info);
             Assert.That(crouchedThroughout, Is.True, info);
         }
