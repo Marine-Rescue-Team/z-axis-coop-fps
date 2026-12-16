@@ -655,6 +655,96 @@ namespace Game.Enemies.Tests
             }
         }
 
+        // ---- 하나만 맞히는 투척물(트리 맨의 전구, SingleTarget): 범위 피해 없음, 공격 대상은 플레이어뿐 ----
+
+        private void UseSingleTarget()
+        {
+            settings = new RangedHarasserSettings(14f, 0f, 2f, FlightTime, 1f, 0f, 0f, strafes: false,
+                singleTarget: true);
+        }
+
+        [Test]
+        public void SingleTarget_TwoPlayersAndGateInRadius_HitsOnlyTheNearestPlayer()
+        {
+            UseSingleTarget();
+            var near = CreateTarget(Team.Player, Impact + Vector3.right * 0.2f);
+            var far = CreateTarget(Team.Player, Impact + Vector3.left * 0.9f);
+            var gate = CreateGate(Impact + Vector3.forward * 0.6f);
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(near.CurrentHealth, Is.EqualTo(near.MaxHealth - Damage));
+            Assert.That(far.CurrentHealth, Is.EqualTo(far.MaxHealth));
+            Assert.That(gate.CurrentDurability, Is.EqualTo(gate.MaxDurability));
+            Assert.That(projectile.gameObject.activeSelf, Is.False);
+        }
+
+        [Test]
+        public void SingleTarget_OnlyGateAndEnemyInRadius_DamagesNothing()
+        {
+            UseSingleTarget();
+            var gate = CreateGate(Impact);
+            var ally = CreateTarget(Team.Enemy, Impact + Vector3.left * 0.5f);
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(gate.CurrentDurability, Is.EqualTo(gate.MaxDurability));
+            Assert.That(ally.CurrentHealth, Is.EqualTo(ally.MaxHealth));
+            Assert.That(projectile.gameObject.activeSelf, Is.False);
+        }
+
+        [Test]
+        public void SingleTarget_LandsOnCrate_CrateTakesItAndPlayerBesideDoesNot()
+        {
+            UseSingleTarget();
+            var crate = CreateCrate(Impact);
+            var player = CreateTarget(Team.Player, Impact + Vector3.right * 0.9f);
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(crate.Destructible.CurrentHealth, Is.EqualTo(crate.Destructible.MaxHealth - Damage));
+            Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth));
+        }
+
+        [Test]
+        public void SingleTarget_EnemyNearerThanPlayer_PlayerTakesIt()
+        {
+            UseSingleTarget();
+            var ally = CreateTarget(Team.Enemy, Impact);
+            var player = CreateTarget(Team.Player, Impact + Vector3.right * 0.8f);
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth - Damage));
+            Assert.That(ally.CurrentHealth, Is.EqualTo(ally.MaxHealth));
+        }
+
+        [Test]
+        public void Blast_DefaultSettings_StillHitsEveryPlayerAndTheGateInRadius()
+        {
+            // 키다리(SingleTarget 꺼짐)의 폭발은 그대로 반경 안 모두에게 들어간다.
+            Assert.That(settings.SingleTarget, Is.False);
+            var first = CreateTarget(Team.Player, Impact + Vector3.right * 0.2f);
+            var second = CreateTarget(Team.Player, Impact + Vector3.left * 0.9f);
+            var gate = CreateGate(Impact + Vector3.forward * 0.6f);
+            Physics.SyncTransforms();
+
+            var projectile = Launch(FlightTime);
+            projectile.Step(FlightTime);
+
+            Assert.That(first.CurrentHealth, Is.EqualTo(first.MaxHealth - Damage));
+            Assert.That(second.CurrentHealth, Is.EqualTo(second.MaxHealth - Damage));
+            Assert.That(gate.CurrentDurability, Is.EqualTo(gate.MaxDurability - Damage));
+        }
+
         private EnemyProjectile Launch(float flightTime, Vector3? from = null, EnemyContext context = null)
         {
             var launchPosition = from ?? Origin;

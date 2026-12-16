@@ -173,11 +173,13 @@ namespace Game.Core
 
         /// <summary>
         /// 살아 있는 유닛을 duration초 동안 기절시킨다. 이미 기절 중이면 남은 시간과 duration 중 긴 쪽으로 맞춘다(더하지 않는다).
-        /// 기절시켰으면 true. 쓰러졌거나 빠진 유닛, duration이 0 이하·NaN·무한대면 아무 일도 하지 않고 false.
+        /// 기절시켰으면 true. 쓰러졌거나 빠진 유닛, 기절 면역(Definition.ImmuneToStun, 보스), duration이 0 이하·NaN·무한대면
+        /// 아무 일도 하지 않고 false.
         /// </summary>
         public bool Stun(float duration)
         {
-            if (State != UnitLifeState.Alive || IsRemoved || !(duration > 0f) || float.IsInfinity(duration))
+            if (State != UnitLifeState.Alive || IsRemoved || Definition.ImmuneToStun || !(duration > 0f)
+                || float.IsInfinity(duration))
             {
                 return false;
             }

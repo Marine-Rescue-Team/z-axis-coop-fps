@@ -33,10 +33,16 @@ namespace Game.Core
         /// <summary>부활 직후 피해를 받지 않는 시간, 초. 0이면 부활 즉시 피해를 받는다(적은 보통 0).</summary>
         public float ReviveInvincibleDuration { get; }
 
+        /// <summary>true이면 기절하지 않는다(Unit.Stun이 아무 일도 하지 않는다). 기획서: 보스는 기절에 면역.</summary>
+        public bool ImmuneToStun { get; }
+
+        /// <summary>true이면 밀리지 않는다(엠버의 돌진에 닿아도 피해만 받고 끌려가거나 날아가지 않는다). 기획서: 보스는 밀리지 않음.</summary>
+        public bool ImmuneToPush { get; }
+
         /// <param name="movement">이동 수치. null이면 MotorSettings.Default를 쓴다.</param>
         public UnitDefinition(int maxHealth, bool removeOnDowned, bool autoRevive, float autoReviveDelay,
             RevivePointRule revivePoint, float reviveHealthRatio, MotorSettings movement = null,
-            float reviveInvincibleDuration = 0f)
+            float reviveInvincibleDuration = 0f, bool immuneToStun = false, bool immuneToPush = false)
         {
             if (maxHealth < 1)
             {
@@ -67,6 +73,8 @@ namespace Game.Core
             ReviveHealthRatio = reviveHealthRatio;
             Movement = movement ?? MotorSettings.Default;
             ReviveInvincibleDuration = reviveInvincibleDuration;
+            ImmuneToStun = immuneToStun;
+            ImmuneToPush = immuneToPush;
         }
     }
 }

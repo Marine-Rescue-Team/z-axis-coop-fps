@@ -1329,6 +1329,40 @@ namespace Game.Waves.Tests
             Assert.That(matchRunner.Current.State, Is.EqualTo(MatchState.Won));
         }
 
+        // 임시 보스(#198): 실제 장난감 병정 에셋을 보스로 내보내면 같은 풀·연결 경로로 나와 추적되고, 처치하면 보스 구간이 끝난다.
+        [Test]
+        public void Plan_RealBossAsset_SpawnsTrackedWithBossDefinitionAndItsDeathEndsBossSection()
+        {
+            SetWave((enemy, 0, 1, 0f));
+            var boss = AssetDatabase.LoadAssetAtPath<EnemyTypeAsset>("Assets/Game/Data/Enemies/ToySoldierType.asset");
+            Assert.That(boss, Is.Not.Null);
+            SetPlan(round, boss, roundCount: 2);
+            var types = new List<EnemyTypeAsset>();
+            spawner.EnemySpawned += (_, _, type) => types.Add(type);
+
+            StartMatch();
+            var rounds = matchRunner.Rounds;
+            spawner.Tick(0.1f);
+
+            Assert.That(types, Is.EqualTo(new[] { enemy, boss }));
+            Assert.That(rounds.Section, Is.EqualTo(RoundSection.Boss));
+            Assert.That(rounds.BossCount, Is.EqualTo(1));
+            var bossUnit = spawned[1].Unit;
+            Assert.That(bossUnit.MaxHealth, Is.EqualTo(6000));
+            Assert.That(bossUnit.Definition.ImmuneToStun, Is.True);
+            Assert.That(bossUnit.Definition.ImmuneToPush, Is.True);
+
+            // 일반 적을 처치해도 보스 구간은 끝나지 않는다.
+            Down(spawned[0].Unit);
+            spawner.Tick(0.1f);
+            Assert.That(rounds.Section, Is.EqualTo(RoundSection.Boss));
+
+            Down(bossUnit);
+            spawner.Tick(0.1f);
+
+            Assert.That(rounds.Section, Is.EqualTo(RoundSection.Transition));
+        }
+
         private void SetPlan(RoundWavesAsset waves, EnemyTypeAsset boss, int roundCount)
         {
             var plan = NewAsset<MatchPlanAsset>();

@@ -186,25 +186,32 @@ namespace Game.Waves
             return true;
         }
 
+        /// <summary>
+        /// 원거리 연결부를 초기화한다. 적 종류가 즉시 명중(EnemyTypeAsset.Hitscan, 보스의 총)이면 투척물과 풀 없이 넘긴다.
+        /// </summary>
         private void InitializeRangedHarasser(RangedHarasserDriver driver, EnemyTypeAsset enemy)
         {
-            if (pool == null)
+            GameObject projectile = null;
+            if (!enemy.Hitscan)
             {
-                WarnOnce("투척물 PoolService가 비어 있다.");
-                return;
-            }
+                if (pool == null)
+                {
+                    WarnOnce("투척물 PoolService가 비어 있다.");
+                    return;
+                }
 
-            var projectile = enemy.ProjectilePrefab;
-            if (projectile == null)
-            {
-                WarnOnce($"적 '{enemy.Id}'의 투척물 프리팹이 비어 있다.");
-                return;
-            }
+                projectile = enemy.ProjectilePrefab;
+                if (projectile == null)
+                {
+                    WarnOnce($"적 '{enemy.Id}'의 투척물 프리팹이 비어 있다.");
+                    return;
+                }
 
-            if (projectile.GetComponent<EnemyProjectile>() == null)
-            {
-                WarnOnce($"적 '{enemy.Id}'의 투척물 프리팹 최상위에 EnemyProjectile이 없다.");
-                return;
+                if (projectile.GetComponent<EnemyProjectile>() == null)
+                {
+                    WarnOnce($"적 '{enemy.Id}'의 투척물 프리팹 최상위에 EnemyProjectile이 없다.");
+                    return;
+                }
             }
 
             if (!rangedHarassers.TryGetValue(enemy, out var rangedConfig))
@@ -228,7 +235,8 @@ namespace Game.Waves
                 rangedHarassers.Add(enemy, rangedConfig);
             }
 
-            driver.Initialize(context, rangedConfig.Attack, rangedConfig.Settings, projectile, pool);
+            driver.Initialize(context, rangedConfig.Attack, rangedConfig.Settings, projectile,
+                projectile != null ? pool : null);
         }
 
         private void OnEnemySpawned(WaveSpawner source, UnitLink link, EnemyTypeAsset enemy)

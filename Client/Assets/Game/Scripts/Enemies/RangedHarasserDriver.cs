@@ -13,6 +13,9 @@ namespace Game.Enemies
     /// 가려진 대상에게 갈 길이 없으면(EnemyNavigator.IsDestinationUnreachable) 벽을 밀지 않고 제자리에 선다.
     /// Initialize와 유닛 연결의 순서는 상관없다. 연결이 풀리면 두뇌를 버린다.
     /// 풀에 돌아가면 이번 스폰의 설정도 버린다. 판이 진행 중이 아니면 멈추고 두뇌를 돌리지 않는다.
+    /// 투척물 프리팹 없이 초기화하면 즉시 명중(총)이다. 두뇌가 쏘는 순간(대상이 보이고 사거리 안) 대상 쪽으로 쏘아 바로 피해를 준다.
+    /// 길 위의 상자가 먼저 맞는다(HitNow).
+    /// 같은 방식으로 다가가 쏘는 보스(장난감 병정, 트리 맨, 가짜 산타)도 이 연결부를 쓴다(#198).
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(UnitLink), typeof(UnitMotorDriver), typeof(EnemyNavigator))]
@@ -37,10 +40,17 @@ namespace Game.Enemies
         private AttackDefinition attackDefinition;
         private RangedHarasserSettings settings;
         private GameObject projectilePrefab;
+
+        // 투척물 없이 초기화했다(즉시 명중). 초기화한 뒤 파괴된 투척물 프리팹은 즉시 명중으로 보지 않는다.
+        private bool hitscan;
         private IObjectSpawner spawner;
         private Attack currentAttack;
         private Vector3 throwSightOrigin;
         private Func<Unit, bool> isTargetVisible;
+        private RaycastHit[] shotHits = new RaycastHit[16];
+
+        // 이번 스텝의 대상. 즉시 명중은 두뇌가 쏜 순간 이 대상 쪽으로 쏜다.
+        private Unit aimTarget;
         private readonly RangedTargetTracker targetTracker = new RangedTargetTracker();
 
         /// <summary>지금 두뇌. 유닛 연결 전이나 Initialize 전이면 null.</summary>
@@ -51,7 +61,10 @@ namespace Game.Enemies
         /// <summary>마지막으로 UnitMotorDriver에 넣은 의도(테스트용).</summary>
         internal MoveIntent LastIntent { get; private set; }
 
-        /// <summary>스폰할 때 대상과 공격 수치, 투척물의 생성·회수 창구를 넣는다.</summary>
+        /// <summary>
+        /// 스폰할 때 대상과 공격 수치, 투척물의 생성·회수 창구를 넣는다.
+        /// projectilePrefab이 null이면 즉시 명중(투척물 없음)이고, 그때는 spawner도 null이어도 된다.
+        /// </summary>
         public void Initialize(EnemyContext enemyContext, AttackDefinition attack, RangedHarasserSettings harasserSettings,
             GameObject projectilePrefab, IObjectSpawner spawner)
         {
@@ -70,12 +83,7 @@ namespace Game.Enemies
                 throw new ArgumentNullException(nameof(harasserSettings));
             }
 
-            if (projectilePrefab == null)
-            {
-                throw new ArgumentNullException(nameof(projectilePrefab));
-            }
-
-            if (spawner == null)
+            if (projectilePrefab != null && spawner == null)
             {
                 throw new ArgumentNullException(nameof(spawner));
             }
@@ -85,6 +93,7 @@ namespace Game.Enemies
             settings = harasserSettings;
             this.projectilePrefab = projectilePrefab;
             this.spawner = spawner;
+            hitscan = ReferenceEquals(projectilePrefab, null);
 
             EnsureComponents();
             RebuildBrain();
@@ -105,6 +114,7 @@ namespace Game.Enemies
             settings = null;
             projectilePrefab = null;
             spawner = null;
+            hitscan = false;
             SetIntent(MoveIntent.None);
         }
 
@@ -186,7 +196,9 @@ namespace Game.Enemies
             }
 
             var targetPosition = target?.Position;
+            aimTarget = target;
             var decision = brain.Tick(deltaTime, targetPosition, targetVisible);
+            aimTarget = null;
             // 피격 알림에서 연결이 바뀌었으면 이전 유닛의 이동 결정을 버린다.
             if (!ReferenceEquals(Brain, brain))
             {
@@ -292,7 +304,7 @@ namespace Game.Enemies
             var unit = link != null ? link.Unit : null;
             // 풀에 반환된 뒤에는 링크에 남아 있는 이전 유닛으로 두뇌를 세우지 않는다.
             if (waitingForBind || unit == null || context == null || attackDefinition == null || settings == null
-                || projectilePrefab == null || spawner == null)
+                || (!hitscan && (projectilePrefab == null || spawner == null)))
             {
                 return;
             }
@@ -375,7 +387,18 @@ namespace Game.Enemies
         private void OnThrown(System.Numerics.Vector3 from, System.Numerics.Vector3 to, float flightTime)
         {
             var enemyContext = context;
-            if (projectilePrefab == null || enemyContext == null || !enemyContext.IsMatchInProgress)
+            if (enemyContext == null || !enemyContext.IsMatchInProgress)
+            {
+                return;
+            }
+
+            if (hitscan)
+            {
+                HitNow(from, to);
+                return;
+            }
+
+            if (projectilePrefab == null)
             {
                 return;
             }
@@ -407,6 +430,83 @@ namespace Game.Enemies
                 projectileSpawner.Despawn(instance);
                 Debug.LogWarning("RangedHarasserDriver: 투척물 프리팹에 EnemyProjectile이 없다.", this);
             }
+        }
+
+        /// <summary>
+        /// 즉시 명중. 두뇌가 쏜 순간 던지는 손 높이(시야 검사 원점)에서 대상의 몸 중심으로 쏘아, 길 위에서 처음 만나는 것에 피해를 준다.
+        /// 맞히는 것은 SingleHitRule이 정한다: 플레이어와 파괴 가능한 상자(엄폐물)에서 멈추고, 다른 적과 거점은 지나간다.
+        /// 그래서 상자 뒤의 플레이어 대신 상자가 맞아 부서지고, 부서지면(콜라이더가 꺼진다) 그 뒤로 플레이어가 맞는다.
+        /// 벽(LineOfSight.IsWall)에 막히면 아무것도 맞지 않는다. 길 위에 아무것도 없으면 대상이 맞는다(대상의 콜라이더가 없어도).
+        /// 거리는 무엇을 맞혔든 두뇌의 사거리 판정과 같은 대상까지의 수평 거리다(거리별 피해 감소도 이 거리로 본다).
+        /// 쏠지(대상이 보이는지)는 두뇌가 쏘기 전에 이미 봤다. 상자는 시야를 가리지 않으므로 상자 뒤의 대상에게도 쏜다.
+        /// </summary>
+        private void HitNow(System.Numerics.Vector3 from, System.Numerics.Vector3 to)
+        {
+            var target = aimTarget;
+            var attack = currentAttack;
+            if (target == null || attack == null)
+            {
+                return;
+            }
+
+            var hit = FirstShotHit(attack.Owner.Team, target);
+            if (hit == null)
+            {
+                return;
+            }
+
+            var x = (double)to.X - from.X;
+            var z = (double)to.Z - from.Z;
+            attack.ApplyHit(hit, (float)Math.Sqrt(x * x + z * z));
+        }
+
+        /// <summary>즉시 명중 한 발이 맞히는 것. 벽에 막히면 null, 길 위에 맞힐 것이 없으면 target.</summary>
+        private IDamageable FirstShotHit(Team ownerTeam, Unit target)
+        {
+            var origin = throwSightOrigin;
+            var offset = LineOfSight.BodyCenter(target) - origin;
+            var distance = offset.magnitude;
+            if (!(distance > 0f) || float.IsInfinity(distance))
+            {
+                return target;
+            }
+
+            var direction = offset / distance;
+            int count;
+            // 버퍼가 꽉 차면 빠진 콜라이더(가장 가까운 것 포함)가 있을 수 있어 넓혀 다시 본다.
+            while ((count = Physics.RaycastNonAlloc(origin, direction, shotHits, distance, LineOfSight.Layers,
+                       QueryTriggerInteraction.Ignore)) == shotHits.Length)
+            {
+                Array.Resize(ref shotHits, shotHits.Length * 2);
+            }
+
+            Array.Sort(shotHits, 0, count, HitDistanceComparer.Instance);
+            IDamageable result = target;
+            for (var i = 0; i < count; i++)
+            {
+                var collider = shotHits[i].collider;
+                if (LineOfSight.IsWall(collider))
+                {
+                    result = null;
+                    break;
+                }
+
+                if (UnitLink.TryGetDamageable(collider, out var damageable) && SingleHitRule.Stops(ownerTeam, damageable))
+                {
+                    result = damageable;
+                    break;
+                }
+            }
+
+            Array.Clear(shotHits, 0, count);
+            return result;
+        }
+
+        private sealed class HitDistanceComparer : IComparer<RaycastHit>
+        {
+            public static readonly HitDistanceComparer Instance = new HitDistanceComparer();
+
+            public int Compare(RaycastHit a, RaycastHit b) => a.distance.CompareTo(b.distance);
         }
     }
 }

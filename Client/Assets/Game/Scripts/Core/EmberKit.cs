@@ -608,7 +608,9 @@ namespace Game.Core
                 target.TakeDamage(new DamageInfo(Definition.ChargeDamage, DamageKind.Skill, ember));
             }
 
-            if (IsCharging && target.State == UnitLifeState.Alive && !target.IsRemoved)
+            // 밀리지 않는 대상(Definition.ImmuneToPush, 보스)은 피해만 받고 끌려가지 않는다. 끌고 가지 않으므로 끝에 밀리지도 않는다.
+            if (IsCharging && target.State == UnitLifeState.Alive && !target.IsRemoved
+                && !target.Definition.ImmuneToPush)
             {
                 carried.Add(target);
                 carriedSides.Add(side);

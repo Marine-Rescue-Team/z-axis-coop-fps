@@ -12,21 +12,28 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2282644151df4133be49b16ce08c7938, type: 3}
   m_Name: MatchPlanPlaceholder
   m_EditorClassIdentifier: Game.Data::Game.Data.MatchPlanAsset
-  note: "\uc784\uc2dc \uacc4\ud68d(#196). \uc138 \ub77c\uc6b4\ub4dc \ubaa8\ub450 MatchRound1 \uc6e8\uc774\ube0c \uad6c\uc131\uc744 \uc4f0\uace0, \ubcf4\uc2a4 \uc790\ub9ac\uc5d0 \uc77c\ubc18 \uc801(\ubc30\ubd88\ub69d\uc774, \ud0a4\ub2e4\ub9ac)\uc744 \ub300\uc2e0 \ub123\uc5c8\ub2e4. \ubcf4\uc2a4\ub294 #198, \ub77c\uc6b4\ub4dc 2\u00B73 \uc6e8\uc774\ube0c \uad6c\uc131\uc740 #206\uc5d0\uc11c \ubc14\uafbc\ub2e4."
+  note: "\uC784\uC2DC \uACC4\uD68D(#196). \uC138 \uB77C\uC6B4\uB4DC \uBAA8\uB450
+    MatchRound1 \uC6E8\uC774\uBE0C \uAD6C\uC131\uC744 \uC4F4\uB2E4. \uBCF4\uC2A4\uB294
+    \uC784\uC2DC \uBCF4\uC2A4(#198: \uCCB4\uB825, \uC774\uB3D9, \uC77C\uBC18 \uACF5\uACA9\uB9CC):
+    1\uB77C\uC6B4\uB4DC \uC7A5\uB09C\uAC10 \uBCD1\uC815, 2\uB77C\uC6B4\uB4DC \uD2B8\uB9AC
+    \uB9E8, \uCD5C\uC885\uC804 \uAC00\uC9DC \uC0B0\uD0C0 + \uC7A5\uB09C\uAC10 \uBCD1\uC815
+    + \uD2B8\uB9AC \uB9E8(\uC7AC\uC18C\uD658\uC740 \uBCF4\uC2A4 \uBAA9\uB85D\uC73C\uB85C\uB9CC
+    \uB098\uD0C0\uB0B8\uB2E4). \uB77C\uC6B4\uB4DC 2\xB73 \uC6E8\uC774\uBE0C \uAD6C\uC131\uC740
+    #206\uC5D0\uC11C \uBC14\uAFBC\uB2E4."
   rounds:
   - waves: {fileID: 11400000, guid: 5806bfc9c561f0d41bd5b7b8f3ee0741, type: 2}
     bosses:
-    - enemy: {fileID: 11400000, guid: 46f6537ec7ec1204c9256c8bc9ed247b, type: 2}
+    - enemy: {fileID: 11400000, guid: b76fe88983c83fd47b9acd09b2d95baa, type: 2}
       entrance: 1
   - waves: {fileID: 11400000, guid: 5806bfc9c561f0d41bd5b7b8f3ee0741, type: 2}
     bosses:
-    - enemy: {fileID: 11400000, guid: 311fe45a3a789624382a0b309c1e7f16, type: 2}
+    - enemy: {fileID: 11400000, guid: 5a92e61273017084483a2483c4c1a691, type: 2}
       entrance: 1
   - waves: {fileID: 11400000, guid: 5806bfc9c561f0d41bd5b7b8f3ee0741, type: 2}
     bosses:
-    - enemy: {fileID: 11400000, guid: 46f6537ec7ec1204c9256c8bc9ed247b, type: 2}
+    - enemy: {fileID: 11400000, guid: ae2b825facc27454e82f6099388d8d26, type: 2}
       entrance: 1
-    - enemy: {fileID: 11400000, guid: 46f6537ec7ec1204c9256c8bc9ed247b, type: 2}
+    - enemy: {fileID: 11400000, guid: b76fe88983c83fd47b9acd09b2d95baa, type: 2}
       entrance: 0
-    - enemy: {fileID: 11400000, guid: 311fe45a3a789624382a0b309c1e7f16, type: 2}
+    - enemy: {fileID: 11400000, guid: 5a92e61273017084483a2483c4c1a691, type: 2}
       entrance: 2
