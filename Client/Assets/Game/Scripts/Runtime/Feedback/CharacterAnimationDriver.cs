@@ -9,7 +9,8 @@ namespace Game.Runtime.Feedback
     /// <item>이동: 이 오브젝트의 위치 변화로 잰 평면 속도와 이 오브젝트의 앞 방향. 원격 플레이어도 오브젝트가 옮겨지므로 그대로 쓴다.
     /// 한 프레임에 maxTrackedSpeed보다 빨리 움직인 것(부활 지점으로 옮기기 등)은 이동으로 보지 않는다.</item>
     /// <item>쏘기: PlayerWeapon.View(IWeaponView)의 ShotCount가 는 만큼 쏜 것으로 본다. 뷰가 바뀐 프레임은 세지 않는다.</item>
-    /// <item>돌진과 방울 호령: EmberKitDriver.View(IEmberKitView)의 IsCharging, IsHornCallActive. 엠버가 아니면(없으면) 둘 다 꺼진 것으로 본다.</item>
+    /// <item>돌진과 방울 호령: EmberKitDriver.View(IEmberKitView)의 IsCharging, 그리고 IsHornCallCasting이나 IsHornCallActive(누른 순간
+    /// 시전이 켜지고, 효과가 걸리는 순간 시전이 꺼지며 효과가 켜지므로 한 번의 호령에 한 번 이어서 켜져 있다). 엠버가 아니면(없으면) 둘 다 꺼진 것으로 본다.</item>
     /// </list>
     /// 애니메이터: 파라미터 MoveX·MoveY(이동 블렌드), MoveSpeed(이동 상태의 재생 속도 배율), Charging(돌진 상태)을 쓰고,
     /// 상체 쏘기 층(fireLayer 이름)의 무게를 맞춘다. 쏜 프레임마다 그 층의 반동 동작(한 번의 반동, 반복하지 않는다)을 처음부터 다시 튼다:
@@ -136,7 +137,7 @@ namespace Game.Runtime.Feedback
                 Charging = kit != null && kit.IsCharging,
                 ShotCount = view != null ? view.ShotCount : 0,
                 ShotSourceChanged = !ReferenceEquals(view, seenWeapon),
-                HornCallActive = kit != null && kit.IsHornCallActive,
+                HornCallActive = kit != null && (kit.IsHornCallCasting || kit.IsHornCallActive),
                 KitSourceChanged = !ReferenceEquals(kit, seenKit),
             };
             seenWeapon = view;

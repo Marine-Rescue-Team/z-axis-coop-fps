@@ -118,6 +118,30 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void HornCallClip_HasReleaseEvent_ThatTheAnimatorObjectReceives()
+        {
+            // 클립 이벤트는 모델 임포트 설정에 있다(FBX는 그대로). 이벤트 함수는 애니메이터가 있는 오브젝트의 컴포넌트에서 찾는다.
+            var clip = AssetDatabase.LoadAllAssetsAtPath("Assets/Game/Art/Characters/Ember/Animations/Ember_HornCall.fbx")
+                .OfType<AnimationClip>().Single(c => !c.name.StartsWith("__preview"));
+            var events = clip.events.Where(e => e.functionName == EmberAnimationEvents.HornCallReleaseEvent).ToArray();
+            Assert.That(events, Has.Length.EqualTo(1));
+            Assert.That(events[0].time, Is.GreaterThan(0f).And.LessThan(clip.length));
+
+            var animator = Prefab.GetComponent<CharacterAnimationDriver>().Animator;
+            var receivers = animator.GetComponents<MonoBehaviour>()
+                .Where(b => b.GetType().GetMethod(events[0].functionName, System.Type.EmptyTypes) != null).ToArray();
+            Assert.That(receivers, Has.Length.EqualTo(1));
+            Assert.That(receivers[0], Is.InstanceOf<EmberAnimationEvents>());
+
+            // 내 몸은 내 카메라에 보이지 않아도 이벤트가 와야 하므로 애니메이터를 통째로 멈추는 컬링은 쓰지 않는다.
+            Assert.That(animator.cullingMode, Is.Not.EqualTo(AnimatorCullingMode.CullCompletely));
+
+            // 이벤트가 오지 않을 때 코어가 스스로 거는 최대 시전 시간은 이벤트 시각보다 길다.
+            var kit = AssetDatabase.LoadAssetAtPath<Game.Data.EmberKitAsset>("Assets/Game/Data/Heroes/EmberKit.asset");
+            Assert.That(kit.ToDefinition().HornCallWindUp, Is.GreaterThan(events[0].time));
+        }
+
+        [Test]
         public void DevThirdPersonView_UsesThePlayerCamera()
         {
             var view = Prefab.GetComponent<DevThirdPersonView>();

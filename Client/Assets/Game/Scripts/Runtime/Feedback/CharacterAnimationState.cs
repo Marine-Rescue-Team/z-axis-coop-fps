@@ -87,7 +87,7 @@ namespace Game.Runtime.Feedback
         /// <summary>발 수를 내는 무기 뷰가 지난 Step 뒤에 바뀌었는지(새 판, 다시 연결).</summary>
         public bool ShotSourceChanged;
 
-        /// <summary>방울 호령이 켜져 있는지(IEmberKitView.IsHornCallActive).</summary>
+        /// <summary>방울 호령을 시전하거나 효과가 걸려 있는지(IEmberKitView.IsHornCallCasting || IsHornCallActive).</summary>
         public bool HornCallActive;
 
         /// <summary>스킬 뷰가 지난 Step 뒤에 바뀌었는지(새 판, 다시 연결).</summary>

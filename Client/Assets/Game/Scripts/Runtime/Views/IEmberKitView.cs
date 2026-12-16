@@ -12,7 +12,13 @@ namespace Game.Runtime
         /// <summary>뿔 들이받기 돌진 중인지.</summary>
         bool IsCharging { get; }
 
-        /// <summary>방울 호령이 켜져 있는지.</summary>
+        /// <summary>
+        /// 방울 호령을 시전하는 중인지. 누른 순간부터 효과가 걸릴 때(호령 동작에서 팔이 내려오는 순간)까지. 몸의 호령 동작은
+        /// 이것이나 IsHornCallActive가 켜지는 순간 시작한다.
+        /// </summary>
+        bool IsHornCallCasting { get; }
+
+        /// <summary>방울 호령 효과가 걸려 있는지. 시전이 끝나 효과가 걸린 순간부터 지속 시간 동안이다(누른 순간이 아니다).</summary>
         bool IsHornCallActive { get; }
 
         /// <summary>방울 호령이 엠버 자신에게 걸려 있는지.</summary>
