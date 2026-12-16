@@ -12,6 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 907cba2799f84c3a9af707d5d72652a7, type: 3}
   m_Name: EmberKit
   m_EditorClassIdentifier: 
+  names:
+    skill1: "\uBFD4 \uB4E4\uC774\uBC1B\uAE30"
+    skill2: "\uBC29\uC6B8 \uD638\uB839"
+    ultimate: "\uBD89\uC740 \uCF54 \uD3ED\uC8FC"
   ultimateMax: 4300
   sharedGap: 0
   chargeCooldown: 8

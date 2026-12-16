@@ -24,6 +24,10 @@ namespace Game.MatchFlow
     /// 새 판이 만들어지면 다시 켠다.
     /// </para>
     /// <para>
+    /// HUD: 새 판마다 내 스킬 1, 스킬 2, 궁극기와 게이지의 뷰(CoreAbilitiesView, 이름은 kit 에셋의 Names)를 MatchViews.LocalAbilities에 넣는다(#212).
+    /// Kit이 없는 판이나 파괴될 때는 자기가 넣은 뷰가 그대로 있으면 비운다.
+    /// </para>
+    /// <para>
     /// 에디터에서는 플레이 중 kit·rifle 에셋의 값을 바꾸면 진행 중인 판에 바로 반영한다(#158, ApplyAssetChanges).
     /// 에셋의 Changed(에디터 전용)를 들을 때만 하고, 매 프레임 살피지 않는다. 빌드에는 이 연결이 없다.
     /// </para>
@@ -57,7 +61,10 @@ namespace Game.MatchFlow
         private bool kitAssetOutOfRange;
         private bool rifleAssetOutOfRange;
 
-        /// <summary>지금 판의 엠버 스킬. 판에 붙기 전에는 null. HUD가 게이지와 스킬 상태를 읽는다.</summary>
+        // 이 컴포넌트가 MatchViews.LocalAbilities에 넣은 뷰. 바꾸거나 파괴될 때 그대로 있으면 비운다.
+        private IAbilitiesView abilitiesView;
+
+        /// <summary>지금 판의 엠버 스킬. 판에 붙기 전에는 null. HUD는 이것 대신 MatchViews.LocalAbilities로 게이지와 스킬 상태를 읽는다.</summary>
         public EmberKit Kit { get; private set; }
 
         /// <summary>지금 붙어 있는 판. 판에 붙기 전에는 null.</summary>
@@ -127,6 +134,7 @@ namespace Game.MatchFlow
             StopListeningToAssets();
 #endif
             DetachMatch();
+            SetAbilitiesView(null);
         }
 
         /// <summary>
@@ -195,6 +203,7 @@ namespace Game.MatchFlow
             }
 
             Kit = newKit;
+            SetAbilitiesView(newKit != null ? new CoreAbilitiesView(newKit.Hero, kit.Names) : null);
             SetActionInputEnabled(!match.IsEnded);
             KitChanged?.Invoke(this);
         }
@@ -327,6 +336,21 @@ namespace Game.MatchFlow
             ApplyAssetChanges();
         }
 #endif
+
+        // 내 스킬 뷰를 바꾼다. 이전에 넣은 뷰가 MatchViews에 그대로 있을 때만 비우거나 바꾼다(다른 곳이 넣은 뷰는 두고, 새 뷰는 넣는다).
+        private void SetAbilitiesView(IAbilitiesView view)
+        {
+            if (abilitiesView != null && ReferenceEquals(MatchViews.LocalAbilities, abilitiesView))
+            {
+                MatchViews.LocalAbilities = null;
+            }
+
+            abilitiesView = view;
+            if (view != null)
+            {
+                MatchViews.LocalAbilities = view;
+            }
+        }
 
         private void OnMatchStateChanged(Match changed, MatchState state)
         {
