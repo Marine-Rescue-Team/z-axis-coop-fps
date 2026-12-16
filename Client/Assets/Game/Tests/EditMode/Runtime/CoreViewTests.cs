@@ -189,6 +189,34 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void RoundView_ReadsFlow_AndNormalElapsedOnlyInNormalSection()
+        {
+            var waves = new RoundWaveDefinition(60f, 1, new[] { new WaveDefinition(10f, Array.Empty<WaveSpawnEntry>()) });
+            var flow = new RoundFlow(new[]
+            {
+                new RoundPlan(waves, Array.Empty<BossSpawn>()),
+                new RoundPlan(waves, Array.Empty<BossSpawn>()),
+            });
+            var view = new CoreRoundView(flow);
+            Assert.That((view.Round, view.RoundCount, view.Section, view.NormalElapsed),
+                Is.EqualTo((1, 2, RoundSection.Normal, 0f)));
+
+            flow.Tick(1.5f);
+            Assert.That(view.NormalElapsed, Is.EqualTo(1.5f));
+
+            flow.SkipSection();
+            Assert.That((view.Section, view.NormalElapsed), Is.EqualTo((RoundSection.Boss, 0f)));
+            flow.SkipSection();
+            Assert.That((view.Round, view.Section, view.NormalElapsed), Is.EqualTo((1, RoundSection.Transition, 0f)));
+
+            // 다음 라운드의 일반 구간은 0부터 다시 잰다.
+            flow.SkipSection();
+            Assert.That((view.Round, view.Section, view.NormalElapsed), Is.EqualTo((2, RoundSection.Normal, 0f)));
+            flow.Tick(0.5f);
+            Assert.That(view.NormalElapsed, Is.EqualTo(0.5f));
+        }
+
+        [Test]
         public void WeaponView_FollowsPlayerWeaponAttack()
         {
             var player = objects.NewGameObject("Player");

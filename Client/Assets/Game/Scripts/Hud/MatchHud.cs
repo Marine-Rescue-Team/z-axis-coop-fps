@@ -11,6 +11,8 @@ namespace Game.Hud
     /// 특정 MatchRunner나 WaveSpawner를 보지 않으므로 어느 씬에 놓아도 참조를 이을 필요가 없다(#169).
     /// 재시작으로 판과 웨이브 진행이 바뀌어도 따로 다시 붙을 필요가 없고, 구독을 끊지 못해 남는 일도 없다.
     /// 크기는 1920×1080 화면 기준 픽셀 값이고, 폭과 높이 중 좁은 쪽 비율에 맞춰 함께 늘리고 줄인다.
+    /// 라운드 진행이 있으면(#211) 현재 라운드(왼쪽 위)와 라운드 시작·종료 연출(화면 위쪽 가운데)도 그린다.
+    /// 이 배치도 임시다. 기획서는 "현재 라운드와 시작·종료 연출"을 필요한 표시 항목으로만 적고 화면 배치는 정하지 않았다.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class MatchHud : MonoBehaviour
@@ -31,6 +33,15 @@ namespace Game.Hud
         [Tooltip("웨이브 표시 칸의 크기. 글자가 더 길면 글자에 맞춰 넓힌다.")]
         [SerializeField] private Vector2 waveBoxSize = new Vector2(280f, 48f);
 
+        [Tooltip("현재 라운드 표시 칸의 크기.")]
+        [SerializeField] private Vector2 roundBoxSize = new Vector2(280f, 48f);
+
+        [Tooltip("라운드 시작·종료 연출의 글자 크기.")]
+        [SerializeField, Min(1)] private int announcementFontSize = 44;
+
+        [Tooltip("라운드 시작·종료 연출 칸의 크기. 종료 연출은 두 줄이다.")]
+        [SerializeField] private Vector2 announcementSize = new Vector2(720f, 150f);
+
         [Tooltip("내 체력 막대 색. 임시 값.")]
         [SerializeField] private Color playerColor = new Color(0.3f, 0.75f, 0.35f);
 
@@ -48,6 +59,9 @@ namespace Game.Hud
         internal const string DownedText = "쓰러짐";
         internal const string WaveReadyText = "웨이브 준비";
 
+        // 연출 칸의 세로 가운데를 화면 높이의 이 비율에 둔다(위쪽 가운데). 임시 값.
+        internal const float AnnouncementCenterY = 0.3f;
+
         // 막대와 글자 뒤의 바탕. 밝은 배경 위에서도 글자가 읽히게 어둡고 반투명하게 깐다.
         private static readonly Color BackgroundColor = new Color(0f, 0f, 0f, 0.55f);
         private static readonly Color ShadowColor = new Color(0f, 0f, 0f, 0.9f);
@@ -60,6 +74,8 @@ namespace Game.Hud
         private readonly GUIContent playerContent = new GUIContent();
         private readonly GUIContent baseContent = new GUIContent();
         private readonly GUIContent waveContent = new GUIContent();
+        private readonly GUIContent roundContent = new GUIContent();
+        private readonly GUIContent announcementContent = new GUIContent();
         private string playerText;
         private int playerTextCurrent;
         private int playerTextMax;
@@ -71,6 +87,12 @@ namespace Game.Hud
         private int waveTextNumber;
         private int waveTextCount;
         private int waveTextCycle;
+        private string roundText;
+        private int roundTextNumber;
+        private int roundTextCount;
+        private string announcementText;
+        private int announcementTextNumber;
+        private HudRoundAnnouncement announcementTextKind;
 
         // 웨이브 글자의 폭(기준 픽셀). 글자가 바뀔 때만 다시 잰다.
         private string measuredWaveText;
@@ -85,7 +107,7 @@ namespace Game.Hud
         /// <summary>지금 그릴 값. MatchViews에서 비어 있는 항목은 보이지 않는다.</summary>
         internal HudReadout Read()
         {
-            return HudReadout.From(MatchViews.Base, MatchViews.LocalPlayer, MatchViews.Waves);
+            return HudReadout.From(MatchViews.Base, MatchViews.LocalPlayer, MatchViews.Waves, MatchViews.Rounds);
         }
 
         internal string PlayerText(HudBar bar, bool downed)
@@ -132,6 +154,41 @@ namespace Game.Hud
             }
 
             return waveText;
+        }
+
+        internal string RoundText(HudRound round)
+        {
+            if (roundText == null || round.Number != roundTextNumber || round.Count != roundTextCount)
+            {
+                roundTextNumber = round.Number;
+                roundTextCount = round.Count;
+                roundText = $"라운드 {round.Number} / {round.Count}";
+                roundContent.text = roundText;
+            }
+
+            return roundText;
+        }
+
+        /// <summary>지금 보일 연출의 글자. 연출이 없으면 null.</summary>
+        internal string AnnouncementText(HudRound round)
+        {
+            if (round.Announcement == HudRoundAnnouncement.None)
+            {
+                return null;
+            }
+
+            if (announcementText == null || round.Number != announcementTextNumber
+                || round.Announcement != announcementTextKind)
+            {
+                announcementTextNumber = round.Number;
+                announcementTextKind = round.Announcement;
+                announcementText = round.Announcement == HudRoundAnnouncement.Start
+                    ? $"{round.Number}라운드 시작"
+                    : $"{round.Number}라운드 종료\n곧 {round.Number + 1}라운드 시작";
+                announcementContent.text = announcementText;
+            }
+
+            return announcementText;
         }
 
         /// <summary>세 항목의 화면 사각형. GUI 좌표(y가 아래로 커진다).</summary>
@@ -196,6 +253,44 @@ namespace Game.Hud
             return new Layout(player, baseBar, wave);
         }
 
+        /// <summary>라운드 표시와 연출 칸의 화면 사각형. GUI 좌표.</summary>
+        internal readonly struct RoundLayout
+        {
+            public readonly Rect Round;
+            public readonly Rect Announcement;
+
+            public RoundLayout(Rect round, Rect announcement)
+            {
+                Round = round;
+                Announcement = announcement;
+            }
+        }
+
+        /// <summary>
+        /// 라운드 표시는 왼쪽 위, 연출 칸은 가운데에서 세로 가운데가 화면 높이의 AnnouncementCenterY인 곳에 놓는다.
+        /// 라운드 칸이 거점 막대와 겹치면 거점 막대 아랫줄로 내린다. 크기와 여백은 Arrange와 같이 기준 픽셀이고 화면 안으로 민다.
+        /// </summary>
+        internal static RoundLayout ArrangeRound(float screenWidth, float screenHeight, Vector2 margin, Layout layout,
+            Vector2 roundSize, Vector2 announcementSize)
+        {
+            var scale = Scale(screenWidth, screenHeight);
+            var screenW = Mathf.Max(0f, screenWidth);
+            var screenH = Mathf.Max(0f, screenHeight);
+            var marginX = Mathf.Max(0f, margin.x * scale);
+            var marginY = Mathf.Max(0f, margin.y * scale);
+
+            var round = Fit(marginX, marginY, roundSize * scale, screenW, screenH);
+            if (round.Overlaps(layout.Base))
+            {
+                round = Fit(round.x, layout.Base.yMax + RowGap * scale, round.size, screenW, screenH);
+            }
+
+            var announcementScaled = announcementSize * scale;
+            var announcement = Fit((screenW - announcementScaled.x) * 0.5f,
+                screenH * AnnouncementCenterY - announcementScaled.y * 0.5f, announcementScaled, screenW, screenH);
+            return new RoundLayout(round, announcement);
+        }
+
         /// <summary>웨이브 칸의 폭(기준 픽셀). 글자 폭에 양옆 여백을 더한 값이 기본 폭보다 크면 그 값.</summary>
         internal static float WaveBoxWidth(float baseWidth, float textWidth)
         {
@@ -220,7 +315,7 @@ namespace Game.Hud
             }
 
             var readout = Read();
-            if (!readout.Player.Visible && !readout.Base.Visible && !readout.Wave.Visible)
+            if (!readout.Player.Visible && !readout.Base.Visible && !readout.Wave.Visible && !readout.Round.Visible)
             {
                 return;
             }
@@ -259,6 +354,23 @@ namespace Game.Hud
             if (readout.Wave.Visible)
             {
                 DrawPanel(layout.Wave, 0f, Color.clear, waveContent, scale);
+            }
+
+            if (readout.Round.Visible)
+            {
+                var roundLayout = ArrangeRound(screenWidth, screenHeight, margin, layout, roundBoxSize, announcementSize);
+                RoundText(readout.Round);
+                DrawPanel(roundLayout.Round, 0f, Color.clear, roundContent, scale);
+                if (AnnouncementText(readout.Round) != null)
+                {
+                    // 연출은 큰 글자로 그리고, 뒤에 그리는 항목을 위해 글자 크기를 되돌린다.
+                    var announcementScaledSize = ScaledFontSize(announcementFontSize, screenWidth, screenHeight);
+                    textStyle.fontSize = announcementScaledSize;
+                    shadowStyle.fontSize = announcementScaledSize;
+                    DrawPanel(roundLayout.Announcement, 0f, Color.clear, announcementContent, scale);
+                    textStyle.fontSize = scaledFontSize;
+                    shadowStyle.fontSize = scaledFontSize;
+                }
             }
 
             GUI.color = previousColor;

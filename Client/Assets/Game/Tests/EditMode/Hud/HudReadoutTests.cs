@@ -242,6 +242,117 @@ namespace Game.Hud.Tests
             Assert.That(HudReadout.Ratio(current, max), Is.EqualTo(expected));
         }
 
+        // 기획서의 세 라운드. 일반 구간은 10초(빈 웨이브 하나)라 Tick으로 2초를 넘겨도 일반 구간에 머문다. 구간은 SkipSection으로 넘긴다.
+        private static RoundFlow ThreeRounds()
+        {
+            var waves = new RoundWaveDefinition(60f, 1, new[] { Wave(10f) });
+            var bosses = new[] { new BossSpawn("boss", 0) };
+            return new RoundFlow(new[]
+            {
+                new RoundPlan(waves, bosses), new RoundPlan(waves, bosses), new RoundPlan(waves, bosses),
+            });
+        }
+
+        private static HudRound RoundOf(RoundFlow flow)
+        {
+            return HudReadout.From(null, null, null, new CoreRoundView(flow)).Round;
+        }
+
+        [Test]
+        public void From_NoRoundView_HidesRound()
+        {
+            var round = From(new Match(2500), null, null).Round;
+
+            Assert.That(round.Visible, Is.False);
+            Assert.That(round.Announcement, Is.EqualTo(HudRoundAnnouncement.None));
+        }
+
+        [Test]
+        public void From_RoundView_ShowsRoundOfCount()
+        {
+            var flow = ThreeRounds();
+            var first = RoundOf(flow);
+            for (var i = 0; i < 3; i++)
+            {
+                flow.SkipSection();
+            }
+
+            var second = RoundOf(flow);
+
+            Assert.That((first.Visible, first.Number, first.Count), Is.EqualTo((true, 1, 3)));
+            Assert.That((second.Visible, second.Number, second.Count), Is.EqualTo((true, 2, 3)));
+        }
+
+        [Test]
+        public void From_RoundStart_AnnouncesStartForTwoSeconds()
+        {
+            var flow = ThreeRounds();
+            var atStart = RoundOf(flow);
+            flow.Tick(1.9f);
+            var before = RoundOf(flow);
+            flow.Tick(0.1f);
+            var after = RoundOf(flow);
+
+            Assert.That(HudReadout.RoundStartAnnouncementDuration, Is.EqualTo(2f));
+            Assert.That((atStart.Announcement, atStart.Number), Is.EqualTo((HudRoundAnnouncement.Start, 1)));
+            Assert.That((before.Announcement, before.Number), Is.EqualTo((HudRoundAnnouncement.Start, 1)));
+            Assert.That(after.Announcement, Is.EqualTo(HudRoundAnnouncement.None));
+            Assert.That(after.Number, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void From_BossSection_NoAnnouncement()
+        {
+            var flow = ThreeRounds();
+            flow.Tick(3f);
+            flow.SkipSection();
+
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Boss));
+            Assert.That(RoundOf(flow).Announcement, Is.EqualTo(HudRoundAnnouncement.None));
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        public void From_TransitionAfterBoss_AnnouncesEndOfRoundThenStartOfNext(int round)
+        {
+            var flow = ThreeRounds();
+            for (var i = 0; i < (round - 1) * 3; i++)
+            {
+                flow.SkipSection();
+            }
+
+            flow.Tick(3f);
+            flow.SkipSection();
+            flow.SkipSection();
+            Assume.That(flow.Section, Is.EqualTo(RoundSection.Transition));
+            var end = RoundOf(flow);
+            flow.Tick(1.9f);
+            var endLater = RoundOf(flow);
+            flow.Tick(0.2f);
+            Assume.That(flow.Section, Is.EqualTo(RoundSection.Normal));
+            var next = RoundOf(flow);
+
+            Assert.That((end.Announcement, end.Number, end.Count), Is.EqualTo((HudRoundAnnouncement.End, round, 3)));
+            Assert.That((endLater.Announcement, endLater.Number), Is.EqualTo((HudRoundAnnouncement.End, round)));
+            Assert.That((next.Announcement, next.Number), Is.EqualTo((HudRoundAnnouncement.Start, round + 1)));
+        }
+
+        [Test]
+        public void From_FinalRoundCleared_NoAnnouncement()
+        {
+            var flow = ThreeRounds();
+            for (var i = 0; i < 8; i++)
+            {
+                flow.SkipSection();
+            }
+
+            Assume.That(flow.Section, Is.EqualTo(RoundSection.Cleared));
+            var round = RoundOf(flow);
+
+            Assert.That((round.Visible, round.Number, round.Count), Is.EqualTo((true, 3, 3)));
+            Assert.That(round.Announcement, Is.EqualTo(HudRoundAnnouncement.None));
+        }
+
         [Test]
         public void HudWave_ClampsNumberIntoCount()
         {

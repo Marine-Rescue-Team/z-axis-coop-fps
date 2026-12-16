@@ -5,7 +5,7 @@ using Game.Runtime;
 namespace Game.Hud
 {
     /// <summary>
-    /// HUD에 그릴 값. 거점·플레이어·웨이브 진행의 읽기 전용 뷰에서 그 순간의 값만 읽어 만든다. 규칙은 바꾸지 않는다.
+    /// HUD에 그릴 값. 거점·플레이어·웨이브 진행·라운드 진행의 읽기 전용 뷰에서 그 순간의 값만 읽어 만든다. 규칙은 바꾸지 않는다.
     /// 화면과 상관없는 계산이라 UnityEngine을 쓰지 않는다.
     /// </summary>
     public readonly struct HudReadout
@@ -22,18 +22,26 @@ namespace Game.Hud
         /// <summary>웨이브 진행. 웨이브 진행이 없거나 웨이브가 0개인 라운드면 보이지 않는다.</summary>
         public HudWave Wave { get; }
 
-        private HudReadout(HudBar player, bool playerDowned, HudBar baseBar, HudWave wave)
+        /// <summary>지금 라운드와 시작·종료 연출. 라운드 진행이 없으면(판 계획이 없는 개발 씬) 보이지 않는다.</summary>
+        public HudRound Round { get; }
+
+        /// <summary>라운드 시작 연출을 보이는 시간, 초(기획서: 2초 동안 "n라운드 시작").</summary>
+        public const float RoundStartAnnouncementDuration = 2f;
+
+        private HudReadout(HudBar player, bool playerDowned, HudBar baseBar, HudWave wave, HudRound round)
         {
             Player = player;
             PlayerDowned = playerDowned;
             Base = baseBar;
             Wave = wave;
+            Round = round;
         }
 
         /// <param name="gate">지금 판의 거점. null이면 거점을 보이지 않는다.</param>
         /// <param name="player">내 플레이어. null이거나 제거됐으면 내 체력을 보이지 않는다.</param>
         /// <param name="waves">지금 판의 웨이브 진행. null이면 웨이브를 보이지 않는다.</param>
-        public static HudReadout From(IGateView gate, IUnitView player, IWaveView waves)
+        /// <param name="rounds">지금 판의 라운드 진행. null이면 라운드와 연출을 보이지 않는다.</param>
+        public static HudReadout From(IGateView gate, IUnitView player, IWaveView waves, IRoundView rounds = null)
         {
             var showPlayer = player != null && !player.IsRemoved;
             var playerBar = showPlayer ? new HudBar(player.CurrentHealth, player.MaxHealth) : default;
@@ -43,7 +51,30 @@ namespace Game.Hud
 
             // 웨이브가 없는 라운드는 보여줄 진행이 없다.
             var wave = waves != null && waves.WaveCount > 0 ? new HudWave(waves.CurrentWave, waves.WaveCount, waves.Cycle) : default;
-            return new HudReadout(playerBar, downed, baseBar, wave);
+            return new HudReadout(playerBar, downed, baseBar, wave, ReadRound(rounds));
+        }
+
+        // 기획서 "한 판의 흐름": 라운드 시작 뒤 2초 동안 "n라운드 시작", 1, 2라운드의 보스 처치 뒤 2초 전환 동안 "n라운드 종료"와
+        // n+1라운드 시작 안내. 전환은 마지막이 아닌 라운드에만 오고 그 길이가 기획서의 2초다(RoundFlow.TransitionDuration).
+        // 최종전의 보스를 처치한 뒤(Cleared)에는 연출이 없다(승리 화면은 따로 한다).
+        private static HudRound ReadRound(IRoundView rounds)
+        {
+            if (rounds == null || rounds.RoundCount <= 0)
+            {
+                return default;
+            }
+
+            var announcement = HudRoundAnnouncement.None;
+            if (rounds.Section == RoundSection.Normal && rounds.NormalElapsed < RoundStartAnnouncementDuration)
+            {
+                announcement = HudRoundAnnouncement.Start;
+            }
+            else if (rounds.Section == RoundSection.Transition && rounds.Round < rounds.RoundCount)
+            {
+                announcement = HudRoundAnnouncement.End;
+            }
+
+            return new HudRound(rounds.Round, rounds.RoundCount, announcement);
         }
 
         /// <summary>current / max를 0~1로 자른 값. max가 0 이하이면 0.</summary>
@@ -99,6 +130,40 @@ namespace Game.Hud
             Count = Math.Max(0, count);
             Number = Math.Clamp(number, 0, Count);
             Cycle = Math.Max(0, cycle);
+        }
+    }
+
+    /// <summary>라운드 연출의 종류.</summary>
+    public enum HudRoundAnnouncement
+    {
+        None,
+
+        /// <summary>"n라운드 시작". 라운드 시작 뒤 2초 동안.</summary>
+        Start,
+
+        /// <summary>"n라운드 종료"와 n+1라운드 시작 안내. 1, 2라운드의 보스 처치 뒤 2초 전환 동안.</summary>
+        End,
+    }
+
+    /// <summary>라운드 표시의 값. default는 보이지 않는 표시다.</summary>
+    public readonly struct HudRound
+    {
+        public bool Visible { get; }
+
+        /// <summary>지금 라운드 번호(1부터). 전환 중에는 끝난 라운드의 번호다.</summary>
+        public int Number { get; }
+
+        public int Count { get; }
+
+        /// <summary>지금 보일 연출. 종료 연출이면 다음 라운드는 Number + 1이다.</summary>
+        public HudRoundAnnouncement Announcement { get; }
+
+        public HudRound(int number, int count, HudRoundAnnouncement announcement)
+        {
+            Visible = true;
+            Count = Math.Max(0, count);
+            Number = Math.Clamp(number, 0, Count);
+            Announcement = announcement;
         }
     }
 }
