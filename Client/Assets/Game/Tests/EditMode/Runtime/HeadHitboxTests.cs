@@ -9,8 +9,8 @@ namespace Game.Runtime.Tests
     /// <summary>
     /// 머리 판정(HeadHitbox, 콜라이더 없는 구)과 PlayerWeapon의 부위 판정, 탄 퍼짐 방향(#99). 실제 콜라이더에 Physics.RaycastNonAlloc을 쏴서 본다.
     /// 적은 CharacterTest 씬과 같은 모양이다: 높이 2·반경 0.4 몸 캡슐, 그 안 (0, 1.65, 0)에 반경 0.3 머리 구.
-    /// 에디트 모드에서는 CharacterController가 레이캐스트에 잡히지 않아 같은 크기의 CapsuleCollider를 몸으로 쓴다.
-    /// 실제 CharacterController 몸으로는 PlayMode(CharacterTest 씬)에서 확인했다.
+    /// 여기 몸은 물리 모양 그대로 맞는 CapsuleCollider다. CharacterController 몸(선언된 캡슐로 맞는다, #237)은 BodyHitShapeTests와
+    /// 아래 빌더 적 테스트에서 본다.
     /// </summary>
     public class HeadHitboxTests
     {
@@ -68,21 +68,18 @@ namespace Game.Runtime.Tests
         {
             zone = HitZone.Body;
             nearestCollider = null;
-            var count = Physics.RaycastNonAlloc(ray, hits, 200f, Physics.DefaultRaycastLayers,
-                QueryTriggerInteraction.Ignore);
-            var nearest = PlayerWeapon.FindNearest(hits, count, shooter);
-            if (nearest < 0)
+            if (!PlayerWeapon.FindHit(ray, 200f, Physics.DefaultRaycastLayers, shooter, hits, out nearestCollider,
+                    out _, out var distance))
             {
                 return null;
             }
 
-            nearestCollider = hits[nearest].collider;
             if (!UnitLink.TryGetDamageable(nearestCollider, out var target))
             {
                 return null;
             }
 
-            zone = PlayerWeapon.ResolveZone(ray, nearestCollider, hits[nearest].distance);
+            zone = PlayerWeapon.ResolveZone(ray, nearestCollider, distance);
             return target;
         }
 
@@ -245,15 +242,12 @@ namespace Game.Runtime.Tests
         }
 
         // ---- 빌더가 만드는 적(배불뚝이, 키다리)의 머리(#144) ----
-        // 실측 맞는 캡슐: 플레이 모드에서 실제 프리팹의 CharacterController(skin 0.08)에 수평 레이를 쏴 잰 값을
-        // 보수적으로 줄인 것. 위아래는 몸 중심에서 반 높이의 0.8배, 반지름은 몸 반지름의 0.7배
-        // (실측: 배불뚝이 꼭대기 1.705, 반지름 0.460 = 0.71배 / 키다리 꼭대기 2.510, 반지름 0.262 = 0.87배).
-        private const float HitHalfHeightRatio = 0.8f;
-        private const float HitRadiusRatio = 0.7f;
+        // 사격의 몸 판정은 CharacterController에 선언된 캡슐이다(#237). 그래서 머리 구는 선언된 캡슐 안에 통째로 들면 된다.
+        // (예전에는 물리 모양 기준으로 위아래 0.8배, 반지름 0.7배 캡슐 안을 요구했다.)
 
         [TestCase("Assets/Game/Prefabs/Enemies/Potbelly.prefab")]
         [TestCase("Assets/Game/Prefabs/Enemies/Lanky.prefab")]
-        public void EnemyPrefab_HasOneHead_InsideMeasuredHitCapsule(string path)
+        public void EnemyPrefab_HasOneHead_InsideDeclaredBodyCapsule(string path)
         {
             // 빌더를 다시 돌리지 않아 프리팹이 낡았으면 여기서 실패한다.
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -283,30 +277,29 @@ namespace Game.Runtime.Tests
             var controller = prefab.GetComponent<CharacterController>();
             Assert.That(controller, Is.Not.Null);
             var bodyCenter = controller.center;
-            var hitHalfHeight = HitHalfHeightRatio * controller.height * 0.5f;
-            var hitRadius = HitRadiusRatio * controller.radius;
+            var halfHeight = controller.height * 0.5f;
             var headCenter = root.InverseTransformPoint(hitbox.WorldCenter);
             var headRadius = hitbox.WorldRadius;
 
-            Assert.That(SphereInsideCapsule(headCenter - bodyCenter, headRadius, hitRadius, hitHalfHeight), Is.True,
-                $"머리 구(중심 {headCenter.y:F3}, 반경 {headRadius:F3})가 실측 맞는 캡슐" +
-                $"(꼭대기 {bodyCenter.y + hitHalfHeight:F3}, 반지름 {hitRadius:F3}) 안");
+            Assert.That(SphereInsideCapsule(headCenter - bodyCenter, headRadius, controller.radius, halfHeight), Is.True,
+                $"머리 구(중심 {headCenter.y:F3}, 반경 {headRadius:F3})가 선언된 몸 캡슐" +
+                $"(꼭대기 {bodyCenter.y + halfHeight:F3}, 반지름 {controller.radius:F3}) 안");
             Assert.That(headCenter.y - headRadius, Is.GreaterThan(bodyCenter.y), "머리 아랫면이 몸 중심보다 위");
         }
 
         [TestCase(EnemyWaveSceneBuilder.PotbellyRadius, EnemyWaveSceneBuilder.PotbellyHeight)]
         [TestCase(EnemyWaveSceneBuilder.LankyRadius, EnemyWaveSceneBuilder.LankyHeight)]
-        public void BuiltEnemy_RayAtHeadHeightIsHead_AtChestHeightIsBody(float radius, float height)
+        public void BuiltEnemy_HeadUpToTopIsHead_ChestIsBody_AboveTopMisses(float radius, float height)
         {
             EnemyWaveSceneBuilder.HeadSphere(radius, height, out var centerHeight, out var headRadius);
+            Assert.That(centerHeight + headRadius, Is.EqualTo(height - 0.02f).Within(1e-4f), "머리 꼭대기는 몸 꼭대기 2cm 아래");
             var position = new Vector3(0f, 0f, 10f);
             var root = objects.NewGameObject("Enemy");
             root.transform.position = position;
-            // 에디트 모드에서는 CharacterController가 레이에 잡히지 않으므로, 실측 맞는 캡슐 크기의 캡슐을 몸으로 쓴다.
-            var hitTop = height * 0.5f * (1f + HitHalfHeightRatio);
-            var body = root.AddComponent<CapsuleCollider>();
-            body.radius = HitRadiusRatio * radius;
-            body.height = HitHalfHeightRatio * height;
+            // 빌더와 같은 CharacterController 몸. 에디트 모드에서는 물리에 잡히지 않아 선언된 캡슐 계산만으로 맞는다.
+            var body = root.AddComponent<CharacterController>();
+            body.radius = radius;
+            body.height = height;
             body.center = new Vector3(0f, height * 0.5f, 0f);
             var link = root.AddComponent<UnitLink>();
             var headObject = new GameObject("Head");
@@ -320,17 +313,22 @@ namespace Game.Runtime.Tests
 
             Assert.That(Shoot(new Vector3(0f, centerHeight, 0f), out var headZone, out _), Is.SameAs(link.Unit));
             Assert.That(headZone, Is.EqualTo(HitZone.Head));
-            Assert.That(Shoot(new Vector3(0f, centerHeight + headRadius * 0.8f, 0f), out var crownZone, out _),
-                Is.SameAs(link.Unit), "머리 윗부분도 몸에 맞는다");
+            Assert.That(Shoot(new Vector3(0f, centerHeight + headRadius * 0.9f, 0f), out var crownZone, out _),
+                Is.SameAs(link.Unit), "머리 꼭대기도 몸에 맞는다");
             Assert.That(crownZone, Is.EqualTo(HitZone.Head));
             Assert.That(Shoot(new Vector3(0f, height * 0.5f, 0f), out var chestZone, out _), Is.SameAs(link.Unit));
             Assert.That(chestZone, Is.EqualTo(HitZone.Body));
-            // 맞는 꼭대기보다 위(키다리면 2.6m)는 보이는 몸 안이라도 아무것도 맞지 않는다.
-            Assert.That(Shoot(new Vector3(0f, hitTop + 0.08f, 0f), out _, out var aboveTop), Is.Null);
+            Assert.That(Shoot(new Vector3(radius - 0.02f, height * 0.5f, 0f), out var edgeZone, out _),
+                Is.SameAs(link.Unit), "보이는 몸의 옆 가장자리");
+            Assert.That(edgeZone, Is.EqualTo(HitZone.Body));
+            // 보이는 몸의 꼭대기 바로 위와 옆 바깥은 맞지 않는다.
+            Assert.That(Shoot(new Vector3(0f, height + 0.02f, 0f), out _, out var aboveTop), Is.Null);
             Assert.That(aboveTop, Is.Null);
+            Assert.That(Shoot(new Vector3(radius + 0.02f, height * 0.5f, 0f), out _, out var outside), Is.Null);
+            Assert.That(outside, Is.Null);
         }
 
-        [TestCase(0.01f, 2f)]
+        [TestCase(0.005f, 2f)]
         [TestCase(0.65f, 0.6f)]
         public void HeadSphere_BodyTooSmall_Throws(float radius, float height)
         {
