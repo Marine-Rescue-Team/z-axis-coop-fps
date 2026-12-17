@@ -21,7 +21,8 @@ namespace Game.Core
     /// </para>
     /// <para>
     /// 인원별 보정(#197): 만들 때 받은 판 시작 인원수로 보정(PlayerScale)을 한 번 정한다. 중간에 인원이 줄어도 다시 계산하지 않는다.
-    /// 각 라운드의 WaveRunner는 보정한 웨이브 구성(PlayerCountScaling.ScaleWaves)으로 만든다. CurrentPlan은 보정 전의 계획이다.
+    /// 각 라운드의 WaveRunner는 보정한 웨이브 구성(PlayerCountScaling.ScaleWaves)으로 만들고, 끝 시각은 보정 전 구성표 기준으로 잡는다
+    /// (인원과 관계없이 보스가 같은 시각에 나온다). CurrentPlan은 보정 전의 계획이다.
     /// 보스 체력은 보스를 만드는 쪽이 PlayerScale로 줄인다(PlayerCountScaling.ScaleBoss). 보스의 체력 값은 적 종류 데이터에 있기 때문이다.
     /// </para>
     /// </summary>
@@ -249,7 +250,8 @@ namespace Game.Core
 
         private WaveRunner CreateWaves(RoundPlan plan)
         {
-            return new WaveRunner(PlayerCountScaling.ScaleWaves(plan.Waves, PlayerScale));
+            // 보정으로 적이 줄어도 일반 구간이 끝나는 시각(보스 등장)은 보정 전 구성표와 같게 한다.
+            return new WaveRunner(PlayerCountScaling.ScaleWaves(plan.Waves, PlayerScale), WaveRunner.GetEndTime(plan.Waves));
         }
 
         private static bool IsAlive(Unit unit)

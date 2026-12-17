@@ -7,27 +7,43 @@ namespace Game.Core.Tests
 {
     /// <summary>
     /// 인원별 보정(#197): 판 시작 인원수로 적 수와 보스 체력을 줄인다(3명 1.0, 싱글 0.5). 판 중간에 인원이 줄어도 다시 보정하지 않는다.
+    /// 적 수는 라운드 안의 적 종류별 합계에 곱하고, 일반 구간이 끝나는 시각(보스 등장)은 인원과 관계없이 같다.
     /// </summary>
     public class PlayerCountScalingTests
     {
-        // 같은 구성표: 웨이브 둘, 항목 셋(10마리, 3마리, 1마리).
-        private static RoundWaveDefinition SameTable()
+        // 개발용 판 계획의 구성표(Data/Waves/MatchRound1)와 같은 모양. 배불뚝이 30(3, 6, 6, 6, 9), 키다리 6(1, 2, 1, 2).
+        // 마지막 생성은 190 + 0.8 * 8 = 196.4초(배불뚝이), 키다리의 마지막은 190 + 2 + 4 = 196초.
+        private static RoundWaveDefinition MatchTable()
         {
             return new RoundWaveDefinition(240f, 3, new[]
             {
-                new WaveDefinition(0f, new[]
+                new WaveDefinition(5f, new[]
                 {
-                    new WaveSpawnEntry("belly", 0, 10, 2f, 1f),
-                    new WaveSpawnEntry("tall", WaveSpawnEntry.AllEntrances, 3, 5f, 0f),
+                    new WaveSpawnEntry("belly", 0, 3, 1.5f, 0f),
+                    new WaveSpawnEntry("lanky", 1, 1, 0f, 4f),
                 }),
-                new WaveDefinition(60f, new[] { new WaveSpawnEntry("belly", 2, 1, 0f, 0f) }),
+                new WaveDefinition(45f, new[] { new WaveSpawnEntry("belly", 1, 6, 1.5f, 0f) }),
+                new WaveDefinition(90f, new[]
+                {
+                    new WaveSpawnEntry("belly", 2, 6, 1.2f, 0f),
+                    new WaveSpawnEntry("lanky", 0, 2, 4f, 2f),
+                }),
+                new WaveDefinition(140f, new[]
+                {
+                    new WaveSpawnEntry("belly", WaveSpawnEntry.AllEntrances, 6, 1f, 0f),
+                    new WaveSpawnEntry("lanky", 2, 1, 0f, 3f),
+                }),
+                new WaveDefinition(190f, new[]
+                {
+                    new WaveSpawnEntry("belly", WaveSpawnEntry.AllEntrances, 9, 0.8f, 0f),
+                    new WaveSpawnEntry("lanky", 1, 2, 4f, 2f),
+                }),
             });
         }
 
-        private static RoundFlow Flow(int playerCount, int bossCount = 1)
+        private static RoundFlow Flow(RoundWaveDefinition table, int playerCount)
         {
-            var bosses = Enumerable.Range(0, bossCount).Select(index => new BossSpawn($"boss{index}", 0)).ToArray();
-            var plan = new RoundPlan(SameTable(), bosses);
+            var plan = new RoundPlan(table, new[] { new BossSpawn("boss", 0) });
             return new RoundFlow(new[] { plan, plan }, playerCount);
         }
 
@@ -39,6 +55,28 @@ namespace Game.Core.Tests
             flow.Tick(1000f);
             Assume.That(flow.Section, Is.EqualTo(RoundSection.Boss));
             return spawns;
+        }
+
+        // 0.25초씩(2진수로 정확한 값) 흘려 보스 구간이 시작된 시각을 잰다.
+        private static double BossStartTime(RoundWaveDefinition table, int playerCount)
+        {
+            var flow = Flow(table, playerCount);
+            var time = 0d;
+            while (flow.Section == RoundSection.Normal)
+            {
+                flow.Tick(0.25f);
+                time += 0.25d;
+                Assume.That(time, Is.LessThan(1000d));
+            }
+
+            return time;
+        }
+
+        private static Dictionary<string, int> CountByType(RoundWaveDefinition table)
+        {
+            return table.Waves.SelectMany(wave => wave.Entries)
+                .GroupBy(entry => entry.EnemyId)
+                .ToDictionary(group => group.Key, group => group.Sum(entry => entry.Count));
         }
 
         [TestCase(1, 0.5f)]
@@ -57,10 +95,11 @@ namespace Game.Core.Tests
             Assert.Throws<ArgumentOutOfRangeException>(() => PlayerCountScaling.GetScale(playerCount));
         }
 
-        [TestCase(10, 0.5f, 5)]
+        [TestCase(30, 0.5f, 15)]
         [TestCase(3, 0.5f, 2)]
         [TestCase(1, 0.5f, 1)]
-        [TestCase(4, 0.75f, 3)]
+        [TestCase(30, 0.75f, 23)]
+        [TestCase(6, 0.75f, 5)]
         [TestCase(7, 1f, 7)]
         public void ScaleCount_RoundsHalfUpAndKeepsAtLeastOne(int count, float scale, int expected)
         {
@@ -92,79 +131,154 @@ namespace Game.Core.Tests
             Assert.That(PlayerCountScaling.ScaleBoss(boss, 1f), Is.SameAs(boss));
         }
 
-        [Test]
-        public void ScaleWaves_KeepsWaveTimesAndFirstAndLastSpawnTime()
+        // 완료 조건: 같은 구성표로 1명과 3명일 때 나오는 적 수가 보정 값대로 다르다. 종류별 합계가 정확히 합계 × 보정(반올림).
+        [TestCase(1, 15, 3)]
+        [TestCase(2, 23, 5)]
+        [TestCase(3, 30, 6)]
+        public void ScaleWaves_MatchTable_PerTypeTotalIsTotalTimesScale(int playerCount, int belly, int lanky)
         {
-            var table = SameTable();
+            var scaled = PlayerCountScaling.ScaleWaves(MatchTable(), PlayerCountScaling.GetScale(playerCount));
 
-            var scaled = PlayerCountScaling.ScaleWaves(table, 0.5f);
+            var counts = CountByType(scaled);
+            Assert.That(counts["belly"], Is.EqualTo(belly));
+            Assert.That(counts["lanky"], Is.EqualTo(lanky));
+        }
 
-            Assert.That(scaled.Duration, Is.EqualTo(table.Duration));
-            Assert.That(scaled.EntranceCount, Is.EqualTo(table.EntranceCount));
-            Assert.That(scaled.Waves.Select(wave => wave.StartTime), Is.EqualTo(new[] { 0f, 60f }));
-            var belly = scaled.Waves[0].Entries[0];
-            Assert.That(belly.EnemyId, Is.EqualTo("belly"));
-            Assert.That(belly.Count, Is.EqualTo(5));
-            Assert.That(belly.StartDelay, Is.EqualTo(1f));
-            Assert.That(belly.Interval, Is.EqualTo(4.5f)); // 마지막 적: 1 + 2 * 9 = 1 + 4.5 * 4 = 19초
-            var tall = scaled.Waves[0].Entries[1];
-            Assert.That(tall.Entrance, Is.EqualTo(WaveSpawnEntry.AllEntrances));
-            Assert.That(tall.Count, Is.EqualTo(2));
-            Assert.That(tall.Interval, Is.EqualTo(10f));
-            Assert.That(scaled.Waves[1].Entries[0].Count, Is.EqualTo(1));
+        [Test]
+        public void ScaleWaves_Single_SplitsByCumulativeRoundingInOrderAndDropsZeroEntries()
+        {
+            var scaled = PlayerCountScaling.ScaleWaves(MatchTable(), 0.5f);
+
+            // 배불뚝이 누적 3, 9, 15, 21, 30 → 2, 5, 8, 11, 15. 키다리 누적 1, 3, 4, 6 → 1, 2, 2, 3(140초 웨이브의 키다리는 빠진다).
+            Assert.That(scaled.Waves.Select(wave => wave.StartTime), Is.EqualTo(new[] { 5f, 45f, 90f, 140f, 190f }));
+            Assert.That(scaled.Waves.SelectMany(wave => wave.Entries).Where(entry => entry.EnemyId == "belly").Select(entry => entry.Count),
+                Is.EqualTo(new[] { 2, 3, 3, 3, 4 }));
+            Assert.That(scaled.Waves.Select(wave => wave.Entries.Count(entry => entry.EnemyId == "lanky")),
+                Is.EqualTo(new[] { 1, 0, 1, 0, 1 }));
+            Assert.That(scaled.Waves.SelectMany(wave => wave.Entries).Where(entry => entry.EnemyId == "lanky").Select(entry => entry.Count),
+                Is.EqualTo(new[] { 1, 1, 1 }));
+
+            // 남은 항목: 입구와 첫 적 시각은 그대로, 2마리 이상이면 마지막 적 시각도 그대로(190초 배불뚝이 9 → 4: 0.8 * 8 = 6.4 = 간격 * 3).
+            var last = scaled.Waves[4].Entries[0];
+            Assert.That(last.Entrance, Is.EqualTo(WaveSpawnEntry.AllEntrances));
+            Assert.That(last.StartDelay, Is.EqualTo(0f));
+            Assert.That(last.Interval * 3f, Is.EqualTo(6.4f).Within(1e-4f));
             Assert.That(WaveSchedule.Validate(scaled), Is.Empty);
+
+            // 같은 입력이면 같은 결과(결정적).
+            Assert.That(PlayerCountScaling.ScaleWaves(MatchTable(), 0.5f).Waves.SelectMany(wave => wave.Entries).Select(entry => entry.Count),
+                Is.EqualTo(scaled.Waves.SelectMany(wave => wave.Entries).Select(entry => entry.Count)));
+        }
+
+        [Test]
+        public void ScaleWaves_KindWithOneEnemy_KeepsOne()
+        {
+            var table = new RoundWaveDefinition(60f, 1, new[]
+            {
+                new WaveDefinition(0f, new[] { new WaveSpawnEntry("rare", 0, 1, 0f, 5f), new WaveSpawnEntry("belly", 0, 4, 1f, 0f) }),
+            });
+
+            var counts = CountByType(PlayerCountScaling.ScaleWaves(table, 0.5f));
+
+            Assert.That(counts["rare"], Is.EqualTo(1));
+            Assert.That(counts["belly"], Is.EqualTo(2));
+        }
+
+        [Test]
+        public void ScaleWaves_FullScale_ReturnsSameTable()
+        {
+            var table = MatchTable();
+
             Assert.That(PlayerCountScaling.ScaleWaves(table, 1f), Is.SameAs(table));
         }
 
-        // 완료 조건: 같은 구성표로 1명과 3명일 때 나오는 적 수가 보정 값대로 다르다.
         [Test]
-        public void SameTable_SingleSpawnsHalfOfThreePlayers()
+        public void SameTable_SingleSpawnsHalfPerTypeOfThreePlayers()
         {
-            var three = RunNormal(Flow(3));
-            var single = RunNormal(Flow(1));
+            var three = RunNormal(Flow(MatchTable(), 3));
+            var single = RunNormal(Flow(MatchTable(), 1));
 
-            Assert.That(three.Count, Is.EqualTo(14));
-            Assert.That(single.Count, Is.EqualTo(8)); // 10 → 5, 3 → 2, 1 → 1
-            Assert.That(single.Count(spawn => spawn.EnemyId == "belly"), Is.EqualTo(6));
-            Assert.That(single.Count(spawn => spawn.EnemyId == "tall"), Is.EqualTo(2));
-            Assert.That(single.Max(spawn => spawn.Time), Is.EqualTo(three.Max(spawn => spawn.Time)));
+            Assert.That(three.Count(spawn => spawn.EnemyId == "belly"), Is.EqualTo(30));
+            Assert.That(three.Count(spawn => spawn.EnemyId == "lanky"), Is.EqualTo(6));
+            Assert.That(single.Count(spawn => spawn.EnemyId == "belly"), Is.EqualTo(15));
+            Assert.That(single.Count(spawn => spawn.EnemyId == "lanky"), Is.EqualTo(3));
+        }
+
+        // 보스 등장 시각은 인원과 관계없다: 실제 구성표 모양(마지막 생성 196.4초).
+        [Test]
+        public void BossStartTime_MatchTable_SameForOneTwoAndThreePlayers()
+        {
+            var three = BossStartTime(MatchTable(), 3);
+
+            Assert.That(three, Is.EqualTo(196.5d));
+            Assert.That(BossStartTime(MatchTable(), 1), Is.EqualTo(three));
+            Assert.That(BossStartTime(MatchTable(), 2), Is.EqualTo(three));
+        }
+
+        // 라운드의 마지막 생성이 2마리 항목(2, 6초)이고 1명이면 1마리(2초)가 되어도 보스는 6초에 나온다.
+        [Test]
+        public void BossStartTime_LastSpawnFromTwoToOneEntry_SameForOneAndThreePlayers()
+        {
+            var table = new RoundWaveDefinition(60f, 1, new[]
+            {
+                new WaveDefinition(0f, new[] { new WaveSpawnEntry("belly", 0, 4, 1f, 0f), new WaveSpawnEntry("lanky", 0, 2, 4f, 2f) }),
+            });
+            Assume.That(CountByType(PlayerCountScaling.ScaleWaves(table, 0.5f))["lanky"], Is.EqualTo(1));
+
+            Assert.That(BossStartTime(table, 3), Is.EqualTo(6d));
+            Assert.That(BossStartTime(table, 1), Is.EqualTo(6d));
+        }
+
+        // 라운드의 마지막 생성(10초)이 1명에서 0마리가 되어 빠져도 보스는 10초에 나온다.
+        [Test]
+        public void BossStartTime_LastSpawnEntryDropped_SameForOneAndThreePlayers()
+        {
+            var table = new RoundWaveDefinition(60f, 1, new[]
+            {
+                new WaveDefinition(0f, new[] { new WaveSpawnEntry("lanky", 0, 1, 0f, 0f), new WaveSpawnEntry("belly", 0, 2, 1f, 0f) }),
+                new WaveDefinition(5f, new[] { new WaveSpawnEntry("lanky", 0, 1, 0f, 5f) }),
+            });
+            Assume.That(PlayerCountScaling.ScaleWaves(table, 0.5f).Waves[1].Entries, Is.Empty);
+
+            Assert.That(BossStartTime(table, 3), Is.EqualTo(10d));
+            Assert.That(BossStartTime(table, 1), Is.EqualTo(10d));
         }
 
         [Test]
         public void Flow_KeepsPlayerCountAndScaleAndScalesEveryRound()
         {
-            var flow = Flow(1);
+            var flow = Flow(MatchTable(), 1);
 
             Assert.That(flow.PlayerCount, Is.EqualTo(1));
             Assert.That(flow.PlayerScale, Is.EqualTo(0.5f));
-            Assert.That(flow.Waves.TotalSpawnCount, Is.EqualTo(8));
-            Assert.That(flow.CurrentPlan.Waves.Waves[0].Entries[0].Count, Is.EqualTo(10)); // 계획은 보정 전 그대로
+            Assert.That(flow.Waves.TotalSpawnCount, Is.EqualTo(18));
+            Assert.That(flow.CurrentPlan.Waves.Waves[0].Entries[0].Count, Is.EqualTo(3)); // 계획은 보정 전 그대로
 
             Assert.That(flow.SkipSection(), Is.True); // 보스 구간(추적한 보스 없음)
             Assert.That(flow.SkipSection(), Is.True); // 전환
             Assert.That(flow.SkipSection(), Is.True); // 2라운드
 
             Assert.That(flow.Round, Is.EqualTo(2));
-            Assert.That(flow.Waves.TotalSpawnCount, Is.EqualTo(8));
+            Assert.That(flow.Waves.TotalSpawnCount, Is.EqualTo(18));
         }
 
         [Test]
         public void Flow_DefaultIsThreePlayersWithoutScaling()
         {
-            var plan = new RoundPlan(SameTable(), Array.Empty<BossSpawn>());
+            var plan = new RoundPlan(MatchTable(), Array.Empty<BossSpawn>());
 
             var flow = new RoundFlow(new[] { plan });
 
             Assert.That(flow.PlayerCount, Is.EqualTo(3));
             Assert.That(flow.PlayerScale, Is.EqualTo(1f));
-            Assert.That(flow.Waves.TotalSpawnCount, Is.EqualTo(14));
+            Assert.That(flow.Waves.TotalSpawnCount, Is.EqualTo(36));
         }
 
         [TestCase(0)]
         [TestCase(4)]
         public void Flow_PlayerCountOutsideOneToThree_Throws(int playerCount)
         {
-            var plan = new RoundPlan(SameTable(), Array.Empty<BossSpawn>());
+            var plan = new RoundPlan(MatchTable(), Array.Empty<BossSpawn>());
 
             Assert.Throws<ArgumentOutOfRangeException>(() => new RoundFlow(new[] { plan }, playerCount));
         }
@@ -173,7 +287,7 @@ namespace Game.Core.Tests
         [Test]
         public void PlayerLeavingMidMatch_DoesNotRescale()
         {
-            var flow = Flow(3);
+            var flow = Flow(MatchTable(), 3);
             var match = new Match(2500, flow);
             var first = match.AddPlayer(TestDefinitions.Player(), System.Numerics.Vector3.Zero);
             match.AddPlayer(TestDefinitions.Player(), System.Numerics.Vector3.Zero);
@@ -189,7 +303,7 @@ namespace Game.Core.Tests
             Assert.That(flow.Round, Is.EqualTo(2));
             Assert.That(flow.PlayerCount, Is.EqualTo(3));
             Assert.That(flow.PlayerScale, Is.EqualTo(1f));
-            Assert.That(flow.Waves.TotalSpawnCount, Is.EqualTo(14));
+            Assert.That(flow.Waves.TotalSpawnCount, Is.EqualTo(36));
         }
     }
 }
