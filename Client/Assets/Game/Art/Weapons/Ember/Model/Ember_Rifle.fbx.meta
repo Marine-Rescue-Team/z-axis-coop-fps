@@ -9,6 +9,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Ember_Rifle
     second: {fileID: 2100000, guid: e3a9613511912324ca7778baee2cf391, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ember_Rifle_Parts
+    second: {fileID: 2100000, guid: 6772de26f2a9a7f4a8ec9cbc2d8b6c05, type: 2}
   materials:
     materialImportMode: 1
     materialName: 0
