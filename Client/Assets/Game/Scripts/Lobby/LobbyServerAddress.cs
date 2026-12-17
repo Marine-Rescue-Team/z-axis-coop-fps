@@ -9,7 +9,7 @@ namespace Game.Lobby
     /// </summary>
     public static class LobbyServerAddress
     {
-        /// <summary>개발 중 같은 PC에서 띄운 로비 서버(Server/scripts/run-dev.ps1).</summary>
+        /// <summary>개발 중 같은 PC에서 띄운 로비 서버(Server/scripts/start-local.bat).</summary>
         public const string Default = "http://127.0.0.1:5270";
 
         /// <summary>실행 인자에서 주소를 찾는다. 없거나 http(s) 절대 주소가 아니면 fallback.</summary>

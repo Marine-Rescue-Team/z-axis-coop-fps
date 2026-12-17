@@ -22,28 +22,29 @@ flowchart LR
 
 ## 실행과 확인
 
-| 할 일 | 명령 (리포지토리 루트에서) |
-|---|---|
-| 빌드 | `dotnet build Server/LobbyServer.slnx` |
-| 테스트 | `dotnet test Server/LobbyServer.slnx` |
-| 개발 실행 | `powershell -File Server/scripts/run-dev.ps1` → http://localhost:5270/health |
-| 배포용 빌드 | `powershell -File Server/scripts/publish.ps1 -Runtime win-x64` (배포 때만 `linux-x64`). 결과 `Server/publish/`는 커밋하지 않음 |
+`Server/scripts/`의 bat을 탐색기에서 더블클릭하거나 명령 창에서 실행한다(어느 폴더에서 실행해도 된다).
+
+| 할 일 | 실행 | 하는 일 |
+|---|---|---|
+| 로컬 서버 전체 | `start-local.bat` | 방 서버 빌드가 없으면 빌드 → 로비 서버 실행. 방을 만들면 로비 서버가 방 서버를 띄운다. Ctrl+C로 끝내면 띄운 방 서버도 끝난다 |
+| └ 다시 빌드하고 실행 | `start-local.bat rebuild` | Client 코드를 바꿨을 때 |
+| └ 로비 서버만 | `start-local.bat lobby` | 방 서버 없이 API만 볼 때(방 만들기는 `no_game_server`) |
+| 방 서버만 | `start-room-server.bat [포트]` | 로비 없이 Mirror 방 서버만 연다(기본 UDP 7777). `Lobby.unity` 패널의 "방 서버 직접 접속"에 주소와 포트를 넣고 접속 |
+| 방 서버 빌드 | `build-room-server.bat` | Unity 배치 모드 빌드. 에디터가 열려 있으면 메뉴 **Game → Build → Room Server (Windows)**로 대신 빌드 |
+| 정리 | `stop-local.bat` | 남은 `RoomServer.exe`, `LobbyServer.exe`를 끝낸다(창을 X로 닫았을 때) |
+| 테스트 | `test.bat` | `dotnet test Server/LobbyServer.slnx` |
+| 배포용 빌드 | `publish.bat [win-x64\|linux-x64]` | 결과 `Server/publish/<런타임>/`(커밋하지 않음). 배포 때만 `linux-x64` |
+
+- 방 서버 빌드는 `Client/Builds/RoomServer-Windows/RoomServer.exe`, 로그는 `Client/Builds/logs/`(빌드 로그, 방마다 `room-<방 코드>.log`)에 남는다. 둘 다 커밋하지 않는다.
+- Unity는 `Client/ProjectSettings/ProjectVersion.txt`의 버전을 Unity Hub 기본 경로에서 찾는다. 다른 곳에 설치했으면 `UNITY_EXE` 환경 변수에 `Unity.exe` 경로를 정한다.
+- 방 서버를 인자 없이 직접 실행하면 사용법을 남기고 종료 코드 2로 끝난다.
 
 ### 방 서버까지 붙여서 확인
 
-1. Unity 메뉴 **Game → Build → Room Server (Windows)**로 방 서버를 빌드한다. 결과는 `Client/Builds/RoomServer-Windows/RoomServer.exe`(커밋하지 않음).
-2. 빌드 경로를 환경 변수로 넘겨 로비 서버를 실행한다(PowerShell, 리포지토리 루트).
-
-   ```powershell
-   $env:GameServer__ExecutablePath = "$PWD\Client\Builds\RoomServer-Windows\RoomServer.exe"
-   # 방 서버 로그를 남기려면(선택)
-   $env:GameServer__ExtraArguments__0 = "-logFile"
-   $env:GameServer__ExtraArguments__1 = "$PWD\Client\Builds\roomserver.log"
-   powershell -File Server/scripts/run-dev.ps1
-   ```
-
-3. Unity에서 `Assets/Game/Scenes/Dev/Lobby/Lobby.unity`를 Play하고 방 만들기, 코드로 입장, 빠른 참가를 누른다. "방 서버 접속: 연결됨"이 나오면 된다.
-4. 인원은 `curl "http://127.0.0.1:5270/rooms/<코드>?protocolVersion=1"`의 `PlayerCount`로 확인한다.
+1. `start-local.bat`을 실행한다. "Now listening on: http://localhost:5270"이 나오면 준비된 것이다.
+2. Unity에서 `Assets/Game/Scenes/Dev/Lobby/Lobby.unity`를 Play하고 방 만들기, 코드로 입장, 빠른 참가를 누른다. 로비 서버가 다른 PC에 있으면 패널의 로비 서버 주소를 바꾸고 적용을 누른다. "방 서버 접속: 연결됨"이 나오면 된다. 처음 방을 만들 때는 방 서버가 뜨느라 몇 초 걸린다.
+3. 인원은 `curl "http://127.0.0.1:5270/rooms/<코드>?protocolVersion=1"`의 `PlayerCount`, 방 서버 기록은 `Client/Builds/logs/room-<코드>.log`로 확인한다.
+4. 끝낼 때는 로비 서버 창에서 Ctrl+C를 누른다.
 
 ## 구조
 
@@ -56,7 +57,7 @@ Server/
 │   ├── Game.Shared/                     # ../../../Shared/Runtime 소스 링크 (netstandard2.1, C# 9)
 │   └── LobbyServer/                      # ASP.NET Core Minimal API
 ├── tests/LobbyServer.Tests/              # xUnit
-└── scripts/                             # 개발 실행, 배포용 빌드
+└── scripts/                             # 로컬 실행(로비·방 서버), 방 서버 빌드, 테스트, 배포용 빌드 (bat)
 ```
 
 `LobbyServer/` 안의 폴더:
