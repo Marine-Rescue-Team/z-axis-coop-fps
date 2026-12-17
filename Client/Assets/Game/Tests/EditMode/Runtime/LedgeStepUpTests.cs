@@ -9,7 +9,7 @@ namespace Game.Runtime.Tests
     /// 고치기 전에는 한도보다 높은 턱(0.4m, 0.6m)의 옆면을 대각선으로 밀어 미끄러지다가 상자의 세로 모서리 근처에 오면
     /// 캡슐 아래 반구가 턱 윗모서리에 얹혀 올라갔다(정면으로 밀면 막혔다). 시험 씬에서는 같은 높이 상자 사이의 이음매 근처에서도 올라갔는데,
     /// 여기서는 이음매로는 다시 나오지 않아 그 시험은 지키는 용도다. 실제 PhysX로 CharacterController를 움직인다.
-    /// 컨트롤러 수치는 엠버 프리팹과 같다(반지름 0.4, 높이 1.8, stepOffset 0.3, skinWidth 0.08).
+    /// 컨트롤러 수치는 엠버 프리팹과 같다(반지름 0.35, 높이 1.8, stepOffset 0.3, skinWidth 0.08).
     /// </summary>
     public class LedgeStepUpTests
     {
@@ -18,6 +18,9 @@ namespace Game.Runtime.Tests
 
         // 바닥(y=0) 위에 서 있을 때 유닛(원점)의 높이.
         private const float RestY = 0f;
+
+        // 엠버 캡슐 반지름(기획서 지름 70cm, #235).
+        private const float Radius = 0.35f;
 
         // 턱 앞면의 z. 유닛은 원점에서 +Z 쪽의 턱으로 간다.
         private const float LedgeFrontZ = 1f;
@@ -51,7 +54,7 @@ namespace Game.Runtime.Tests
             var motor = CreateUnit();
             var maxY = Walk(motor, Forward, fps, 1.5f);
             AssertStayedOnFloor(motor, maxY, "straight " + height + "m " + fps + "fps");
-            Assert.That(motor.transform.position.z, Is.LessThan(LedgeFrontZ - 0.4f + 0.01f));
+            Assert.That(motor.transform.position.z, Is.LessThan(LedgeFrontZ - Radius + 0.01f));
         }
 
         // 턱 앞면을 따라 +X로 미끄러지다가 턱의 세로 모서리(x=1.5)를 지난다.
@@ -66,7 +69,7 @@ namespace Game.Runtime.Tests
             AssertStayedOnFloor(motor, maxY, "corner " + height + "m " + fps + "fps");
 
             // 모서리를 돌아 턱 옆을 지나갔다(막혀 서 있지 않았다).
-            Assert.That(motor.transform.position.x, Is.GreaterThan(1.5f + 0.4f));
+            Assert.That(motor.transform.position.x, Is.GreaterThan(1.5f + Radius));
         }
 
         // 같은 높이의 상자 둘이 붙은 턱(시험 씬의 Step3과 Platform_0_6m처럼). 앞면을 따라 미끄러지며 이음매(x=1.0)를 지난다.
@@ -83,7 +86,7 @@ namespace Game.Runtime.Tests
 
             // 이음매를 지나 계속 미끄러졌다.
             Assert.That(motor.transform.position.x, Is.GreaterThan(1.5f));
-            Assert.That(motor.transform.position.z, Is.LessThan(LedgeFrontZ - 0.4f + 0.01f));
+            Assert.That(motor.transform.position.z, Is.LessThan(LedgeFrontZ - Radius + 0.01f));
         }
 
         // ---- 한도 이하의 턱: 정면으로도 대각선으로도 오른다 ----
@@ -99,7 +102,7 @@ namespace Game.Runtime.Tests
             var position = motor.transform.position;
             var info = "low " + height + "m " + fps + "fps diagonal=" + diagonal + ": " + position.ToString("F3");
             TestContext.WriteLine(info);
-            Assert.That(position.z, Is.GreaterThan(LedgeFrontZ + 0.4f), info);
+            Assert.That(position.z, Is.GreaterThan(LedgeFrontZ + Radius), info);
             Assert.That(position.y, Is.EqualTo(height + RestY).Within(0.01f), info);
             Assert.That(motor.IsGrounded, Is.True, info);
         }
@@ -125,7 +128,7 @@ namespace Game.Runtime.Tests
             var position = motor.transform.position;
             var info = "jump " + fps + "fps: " + position.ToString("F3");
             TestContext.WriteLine(info);
-            Assert.That(position.z, Is.GreaterThan(LedgeFrontZ + 0.4f), info);
+            Assert.That(position.z, Is.GreaterThan(LedgeFrontZ + Radius), info);
             Assert.That(position.y, Is.EqualTo(height + RestY).Within(0.01f), info);
             Assert.That(motor.IsGrounded, Is.True, info);
         }
@@ -144,7 +147,7 @@ namespace Game.Runtime.Tests
             var position = motor.transform.position;
             var info = "edge " + fps + "fps: " + position.ToString("F3");
             TestContext.WriteLine(info);
-            Assert.That(position.z, Is.GreaterThan(LedgeFrontZ + 0.4f), info);
+            Assert.That(position.z, Is.GreaterThan(LedgeFrontZ + Radius), info);
             Assert.That(position.y, Is.EqualTo(height + RestY).Within(0.01f), info);
         }
 
@@ -206,7 +209,7 @@ namespace Game.Runtime.Tests
             var gameObject = objects.NewGameObject("Unit");
             gameObject.transform.position = position;
             var controller = gameObject.AddComponent<CharacterController>();
-            controller.radius = 0.4f;
+            controller.radius = Radius;
             controller.height = 1.8f;
             controller.center = new Vector3(0f, 0.9f, 0f);
             controller.stepOffset = 0.3f;
