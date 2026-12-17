@@ -16,6 +16,9 @@ namespace Game.MatchFlow
     /// 새 판마다 HUD가 읽을 내 플레이어, 거점, 라운드 진행(계획이 없으면 null)의 뷰를 MatchViews에 넣고, 파괴될 때 자기가 넣은 뷰가 그대로 있으면 비운다.
     /// 판 계획(plan)이 있으면 새 판마다 1라운드부터 시작하는 RoundFlow를 만들어 그 판의 승리 조건으로 넘긴다(Rounds).
     /// RoundFlow의 시간은 적을 내보내는 쪽(WaveSpawner)이 흘린다. 계획이 없으면 승리하지 않는 판이다.
+    /// 인원별 보정(#197): RoundFlow를 만들 때 판 시작 인원수(StartingPlayerCount)를 넘겨 보정을 한 번 정한다.
+    /// 네트워크 전에는 이 판에 넣는 플레이어 수(1명)이고, 개발용으로 인스펙터에서 바꿀 수 있다.
+    /// 서버가 생기면 서버가 정한 시작 인원수를 RoundFlow에 넘기면 된다.
     /// </summary>
     public sealed class MatchRunner : MonoBehaviour
     {
@@ -28,6 +31,10 @@ namespace Game.MatchFlow
         [Tooltip("한 판의 라운드 계획(라운드별 웨이브 구성과 보스). 지정하면 마지막 라운드의 보스를 모두 처치할 때 승리한다. " +
             "비우면 라운드 진행과 승리가 없다(개발 씬).")]
         [SerializeField] private MatchPlanAsset plan;
+
+        [Tooltip("개발용. 인원별 보정(적 수, 보스 체력)에 쓸 판 시작 인원수(1~3). 0이면 이 판에 넣는 플레이어 수(지금은 1명). " +
+            "새 판(재시작)부터 적용된다.")]
+        [SerializeField, Range(0, PlayerCountScaling.FullPlayerCount)] private int playerCountOverride;
 
         [Header("플레이어")]
         [Tooltip("플레이어 유닛 데이터(엠버는 Data/Heroes/Ember). 지정하면 아래의 체력·부활 값 대신 이 에셋을 쓴다. 비우면 아래 값으로 만든다.")]
@@ -57,6 +64,15 @@ namespace Game.MatchFlow
         /// 새 판마다 새것이며 MatchCreated 전에 바뀐다. 화면은 여기서 지금 라운드와 구간을 읽는다.
         /// </summary>
         public RoundFlow Rounds { get; private set; }
+
+        /// <summary>
+        /// 판을 시작할 때의 인원수. 인원별 보정을 정하는 값이다(새 판마다 RoundFlow에 넘긴다).
+        /// 인스펙터의 개발용 값이 있으면 그 값, 없으면 이 판에 넣는 플레이어 수(LocalPlayerCount).
+        /// </summary>
+        public int StartingPlayerCount => playerCountOverride > 0 ? playerCountOverride : LocalPlayerCount;
+
+        /// <summary>이 컴포넌트가 새 판마다 넣는 플레이어 수. M1은 혼자 하는 판이라 한 명이다.</summary>
+        public const int LocalPlayerCount = 1;
 
         /// <summary>인스펙터에서 지정한 판 계획. 없으면 null.</summary>
         public MatchPlanAsset Plan => plan;
@@ -162,7 +178,7 @@ namespace Game.MatchFlow
 
             try
             {
-                return new RoundFlow(plan.ToRounds());
+                return new RoundFlow(plan.ToRounds(), StartingPlayerCount);
             }
             catch (ArgumentException exception)
             {
