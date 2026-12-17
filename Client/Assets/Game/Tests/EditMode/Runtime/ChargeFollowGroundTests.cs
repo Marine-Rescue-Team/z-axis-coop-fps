@@ -8,7 +8,7 @@ namespace Game.Runtime.Tests
     /// <summary>
     /// 돌진이 땅을 따라 내려가기(#109). 돌진(스스로 하는 바깥 이동)은 계단과 걸을 수 있는 경사를 따라 땅에 붙어 내려가고,
     /// stepOffset(0.3m)보다 큰 낙차에서는 붙지 않고 그대로 나가 떨어진다. 밀려나는 이동(#24)은 바뀌지 않는다.
-    /// 실제 PhysX로 CharacterController를 움직인다. 컨트롤러 수치는 엠버 프리팹과 같다(반지름 0.4, 높이 1.8, stepOffset 0.3, skinWidth 0.08).
+    /// 실제 PhysX로 CharacterController를 움직인다. 컨트롤러 수치는 엠버 프리팹과 같다(반지름 0.35, 높이 1.8, stepOffset 0.3, skinWidth 0.08).
     /// 돌진은 실제 엠버 수치(20m/s, 0.4초, 8m)다.
     /// </summary>
     public class ChargeFollowGroundTests
@@ -24,7 +24,8 @@ namespace Game.Runtime.Tests
         // 드라이버가 캡슐을 이만큼 올려 두므로 원점(발)은 땅에 선다(#224).
         private const float Skin = 0.08f;
 
-        private const float Radius = 0.4f;
+        // 엠버 캡슐 반지름(기획서 지름 70cm, #235).
+        private const float Radius = 0.35f;
 
         private FeedbackTestObjects objects;
         private UnitRegistry registry;

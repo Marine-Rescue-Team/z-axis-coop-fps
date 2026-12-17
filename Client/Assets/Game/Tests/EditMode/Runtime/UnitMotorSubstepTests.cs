@@ -7,13 +7,16 @@ namespace Game.Runtime.Tests
     /// <summary>
     /// 큰 이동을 작게 나눠 옮기기(#104). 빠른 이동(돌진 20m/s)이 낮은 프레임에서도 계단을 끝까지 오르는지,
     /// 보통 속도의 이동(걷기, 점프, 밀려남, 경사, 벽, 천장)은 나누기 전과 같은지 본다. 실제 PhysX로 CharacterController를 움직인다.
-    /// 컨트롤러 수치는 엠버 프리팹과 같다(반지름 0.4, 높이 1.8, stepOffset 0.3, skinWidth 0.08).
+    /// 컨트롤러 수치는 엠버 프리팹과 같다(반지름 0.35, 높이 1.8, stepOffset 0.3, skinWidth 0.08).
     /// </summary>
     public class UnitMotorSubstepTests
     {
         private const float ChargeSpeed = 20f;
         private const float ChargeDistance = 8f;
         private const float FirstRiserZ = 1f;
+
+        // 엠버 캡슐 반지름(기획서 지름 70cm, #235).
+        private const float Radius = 0.35f;
 
         // 컨트롤러의 접촉 여유. 캡슐은 바닥에서 이만큼 떠서 멈추고, 드라이버가 캡슐을 이만큼 올려 두어 원점은 바닥에 선다(#224).
         private const float Skin = 0.08f;
@@ -59,12 +62,14 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void Standing_CapsuleRaisedBySkinWidth_OriginOnFloor()
+        public void Standing_CapsuleBottomRaisedBySkinWidth_TopAtPrefabHeight_OriginOnFloor()
         {
             CreateFloor();
             var motor = CreateUnit(MotorSettings.Default);
             var controller = motor.GetComponent<CharacterController>();
-            Assert.That(controller.center.y, Is.EqualTo(0.9f + Skin).Within(1e-4f));
+
+            // 캡슐 바닥은 원점에서 접촉 여유 위(#224), 꼭대기는 프리팹 높이 1.8 그대로다(#233).
+            AssertStandingShape(controller);
 
             // 원점을 바닥에 놓으면(스폰·부활 자리) 캡슐은 접촉 여유만큼 뜬 서 있는 자리에 있고, 그대로 선다.
             controller.enabled = false;
@@ -79,9 +84,15 @@ namespace Game.Runtime.Tests
             Assert.That(motor.transform.position.y, Is.EqualTo(0f).Within(1e-3f));
             Assert.That(motor.IsGrounded, Is.True);
 
-            // 한 번만 올린다.
+            // 한 번만 바꾼다.
             motor.Step(1f / 60f);
-            Assert.That(controller.center.y, Is.EqualTo(0.9f + Skin).Within(1e-4f));
+            AssertStandingShape(controller);
+        }
+
+        private static void AssertStandingShape(CharacterController controller)
+        {
+            Assert.That(controller.center.y - controller.height * 0.5f, Is.EqualTo(Skin).Within(1e-4f), "캡슐 바닥");
+            Assert.That(controller.center.y + controller.height * 0.5f, Is.EqualTo(1.8f).Within(1e-4f), "캡슐 꼭대기");
         }
 
         // ---- 계단: 돌진처럼 바깥 이동으로, 또는 자기 속도로 20m/s ----
@@ -300,9 +311,9 @@ namespace Game.Runtime.Tests
                 + " z=" + position.z.ToString("F4") + " v=" + motor.Velocity.ToString("F3");
             TestContext.WriteLine(info);
 
-            // 벽 앞에 멈추고(반지름 0.4), 벽을 따라 미끄러진다.
-            Assert.That(position.z, Is.LessThan(1f - 0.4f + 0.01f), info);
-            Assert.That(position.z, Is.GreaterThan(1f - 0.4f - 0.1f), info);
+            // 벽 앞에 멈추고(반지름만큼 앞), 벽을 따라 미끄러진다.
+            Assert.That(position.z, Is.LessThan(1f - Radius + 0.01f), info);
+            Assert.That(position.z, Is.GreaterThan(1f - Radius - 0.1f), info);
             Assert.That(motor.Velocity.x, Is.GreaterThan(0f), info);
             Assert.That(motor.IsGrounded, Is.True, info);
 
@@ -332,7 +343,8 @@ namespace Game.Runtime.Tests
             {
                 var vyBefore = motor.Velocity.y;
                 motor.Step(dt);
-                maxTop = Mathf.Max(maxTop, motor.transform.position.y + Skin + 1.8f);
+                // 캡슐 꼭대기는 원점에서 프리팹 높이(1.8)다(#233).
+                maxTop = Mathf.Max(maxTop, motor.transform.position.y + 1.8f);
                 if (vyBefore > 0f && motor.Velocity.y == 0f)
                 {
                     hit = true;
@@ -355,10 +367,10 @@ namespace Game.Runtime.Tests
             TestContext.WriteLine(info);
             Assert.That(position.z, Is.GreaterThan(ChargeDistance - 0.1f), info);
 
-            // 계단 위에 서 있다. 가파른 계단에서는 캡슐 아래 반구(반지름 0.4)가 앞 계단 모서리에 걸쳐 서므로,
+            // 계단 위에 서 있다. 가파른 계단에서는 캡슐 아래 반구가 앞 계단 모서리에 걸쳐 서므로,
             // 발밑 계단 높이부터 캡슐 앞끝 아래 계단 높이(접촉 여유만큼 더)까지를 본다.
             var under = (Mathf.FloorToInt((position.z - FirstRiserZ) / run) + 1) * rise;
-            var front = (Mathf.FloorToInt((position.z + 0.4f - FirstRiserZ) / run) + 1) * rise;
+            var front = (Mathf.FloorToInt((position.z + Radius - FirstRiserZ) / run) + 1) * rise;
             Assert.That(position.y + Skin, Is.InRange(under - 0.05f, front + 0.1f), info);
             Assert.That(motor.IsGrounded, Is.True, info);
         }
@@ -395,7 +407,7 @@ namespace Game.Runtime.Tests
             // 캡슐 바닥이 땅보다 조금 위(0.05)에 오게 둔다. 원점은 캡슐 바닥보다 접촉 여유만큼 아래다.
             gameObject.transform.position = new Vector3(0f, 0.05f - Skin, 0f);
             var controller = gameObject.AddComponent<CharacterController>();
-            controller.radius = 0.4f;
+            controller.radius = Radius;
             controller.height = 1.8f;
             controller.center = new Vector3(0f, 0.9f, 0f);
             controller.stepOffset = 0.3f;

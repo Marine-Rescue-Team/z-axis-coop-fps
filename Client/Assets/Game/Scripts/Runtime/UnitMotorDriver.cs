@@ -11,7 +11,8 @@ namespace Game.Runtime
     /// CharacterController가 꺼져 있는 동안(쓰러진 적의 몸을 판정에서 뺄 때 등)은 움직이지 않고, 그동안 들어온 바깥 이동은 버린다.
     /// 앉기: 앉을지는 UnitMotor가 정하고, 여기서는 머리 위가 막혔는지 살펴 넘기고 결과에 맞춰 컨트롤러 높이를 바꾼다.
     /// 높이는 발 위치(캡슐 바닥)를 그대로 두고 바꾼다. 그래서 앉고 설 때 땅에서 뜨거나 바닥에 묻히지 않는다(공중에서도 같다).
-    /// 서 있는 높이와 중심은 처음 스텝 때(Awake가 돌면 그때)의 컨트롤러 값이다. 그때 캡슐을 접촉 여유(skinWidth)만큼 올려 원점이 바닥에 오게 한다(#224).
+    /// 서 있는 높이와 중심은 처음 스텝 때(Awake가 돌면 그때)의 컨트롤러 값이다. 그때 캡슐 바닥을 접촉 여유(skinWidth)만큼 올려 원점이 바닥에 오게 하고(#224),
+    /// 꼭대기는 원점에서 프리팹 높이(앉으면 crouchHeight)에 두어 몸 판정이 프리팹 높이를 넘지 않게 한다(#233).
     /// 머리보다 위에서 닿은 면은 벽으로 보지 않는다(IsAboveHead). 앉아서 낮은 통로에 들어갈 때 입구에서 속도를 잃지 않게 한다.
     /// 나눠 옮기기(#104): 한 스텝의 이동(자기 속도 × dt + 바깥 이동)이 수평으로 maxSubstepDistance보다 길면 같은 크기로 나눠 Move를 여러 번 부른다.
     /// CharacterController는 Move 한 번에 stepOffset까지만 올라서므로, 빠른 이동(돌진)이 낮은 프레임에서 턱 여러 개를 한 번에 넘다 막히지 않게 한다.
@@ -33,8 +34,8 @@ namespace Game.Runtime
         [Tooltip("땅에 있을 때 매 스텝 아래로 붙이는 최소 거리(m). 경사·계단에서 접지가 끊기지 않게 한다.")]
         [SerializeField, Min(0f)] private float groundSnapDistance = 0.1f;
 
-        [Tooltip("앉았을 때 몸 판정(CharacterController) 높이(m). 임시 값(#98): 서 있는 1.8에서 눈높이가 낮아지는 만큼(0.6) 뺀 값. " +
-            "반지름의 두 배보다 낮거나 서 있는 높이보다 높으면 그 범위로 자른다.")]
+        [Tooltip("앉았을 때 몸 판정(CharacterController) 꼭대기의 원점 기준 높이(m). 엠버 프리팹은 기획서 캐릭터 크기 표의 웅크림 높이 1.3이다(#235). " +
+            "캡슐이 반지름의 두 배보다 낮아지거나 서 있을 때보다 높아지면 그 범위로 자른다.")]
         [SerializeField, Min(0f)] private float crouchHeight = 1.2f;
 
         [Tooltip("한 번의 Move로 옮기는 최대 수평 거리(m). 이보다 긴 스텝 이동은 나눠 옮긴다(#104). 임시 값: 컨트롤러가 Move 한 번에 " +
@@ -674,18 +675,23 @@ namespace Game.Runtime
 
             standingShapeCaptured = true;
 
-            // 컨트롤러는 바닥에서 접촉 여유(skinWidth)만큼 떠서 멈춘다(#224). 캡슐을 그만큼 올려 두면 캡슐의 월드 위치는 그대로이고
+            // 컨트롤러는 바닥에서 접촉 여유(skinWidth)만큼 떠서 멈춘다(#224). 캡슐 바닥을 그만큼 올려 두면
             // 오브젝트 원점이 실제 바닥에 온다. 그래서 원점 기준인 보이는 몸, 머리 판정, 눈높이, 머리 위 표시가 프리팹 값대로 바닥에 선다.
-            // 프리팹에는 캡슐 바닥을 원점(center.y = height / 2)에 두고 만든다. 한 번만 올린다(풀에서 다시 꺼내도 그대로).
-            controller.center += Vector3.up * controller.skinWidth;
+            // 꼭대기는 프리팹에 적힌 높이 그대로 두고(#233) 높이를 접촉 여유만큼 줄인다. 그래야 몸 판정이 머리 위 빈 곳까지 늘지 않는다.
+            // 프리팹에는 캡슐 바닥을 원점(center.y = height / 2)에 두고 만든다. 한 번만 바꾼다(풀에서 다시 꺼내도 그대로).
+            var skin = controller.skinWidth;
+            controller.height -= skin;
+            controller.center += Vector3.up * (skin * 0.5f);
             standingHeight = controller.height;
             standingCenter = controller.center;
         }
 
+        // 앉은 캡슐의 꼭대기가 원점에서 crouchHeight에 오는 높이(서 있을 때와 같이 캡슐 바닥은 원점에서 접촉 여유 위다, #233).
         private float CrouchedHeight()
         {
+            var bottom = standingCenter.y - standingHeight * 0.5f;
             var min = Mathf.Min(controller.radius * 2f, standingHeight);
-            return Mathf.Clamp(crouchHeight, min, standingHeight);
+            return Mathf.Clamp(crouchHeight - bottom, min, standingHeight);
         }
 
         // 발 위치(캡슐 바닥)를 그대로 두고 높이만 바꾼다. 바뀔 때만 건드린다.
