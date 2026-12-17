@@ -19,7 +19,9 @@ namespace Game.Lobby
                 case LobbyErrors.NoGameServer:
                 case LobbyErrors.ServerStartFailed: return "방 서버를 열지 못했습니다. 잠시 후 다시 시도하세요.";
                 case LobbyClientErrors.NetworkError: return "서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.";
-                case LobbyClientErrors.InvalidResponse: return "서버 응답을 읽지 못했습니다.";
+                case LobbyClientErrors.InvalidResponse: return "서버 응답을 읽지 못했습니다. 로비 서버 주소를 확인하세요.";
+                case LobbyClientErrors.InvalidAddress: return "로비 서버 주소 설정이 틀렸습니다.";
+                case LobbyClientErrors.Unexpected: return "요청 중 오류가 났습니다. 잠시 후 다시 시도하세요.";
                 case null: return string.Empty;
                 default: return "알 수 없는 오류입니다: " + error;
             }

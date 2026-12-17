@@ -67,6 +67,9 @@ namespace Game.Lobby.Tests
         [TestCase(LobbyErrors.RoomFull)]
         [TestCase(LobbyErrors.VersionMismatch)]
         [TestCase(LobbyClientErrors.NetworkError)]
+        [TestCase(LobbyClientErrors.InvalidResponse)]
+        [TestCase(LobbyClientErrors.InvalidAddress)]
+        [TestCase(LobbyClientErrors.Unexpected)]
         public void ErrorText_HasMessageForKnownCodes(string error)
         {
             Assert.That(LobbyErrorText.Describe(error), Is.Not.Empty.And.Not.StartWith("알 수 없는"));

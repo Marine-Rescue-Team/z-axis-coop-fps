@@ -48,7 +48,13 @@ namespace Game.Lobby
         /// <summary>서버에 연결하지 못했거나 시간 안에 응답이 없었다. 로비 서버 주소와 실행 여부를 확인한다.</summary>
         public const string NetworkError = "network_error";
 
-        /// <summary>응답을 읽지 못했다(로비 서버가 아니거나 형식이 다름).</summary>
+        /// <summary>응답을 읽지 못했다(로비 서버가 아니거나 형식이 다르거나 필수 값이 없음).</summary>
         public const string InvalidResponse = "invalid_response";
+
+        /// <summary>로비 서버 주소 설정이 http(s) 절대 주소가 아니다. 요청을 보내지 않았다.</summary>
+        public const string InvalidAddress = "invalid_address";
+
+        /// <summary>요청을 보내거나 결과를 처리하다 예상하지 못한 예외가 났다. 예외는 로그에 남는다.</summary>
+        public const string Unexpected = "unexpected_error";
     }
 }

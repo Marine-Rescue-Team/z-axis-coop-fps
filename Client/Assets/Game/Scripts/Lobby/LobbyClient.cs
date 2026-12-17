@@ -52,7 +52,7 @@ namespace Game.Lobby
         public Awaitable<LobbyResult<RoomInfo>> CreateRoomAsync(CancellationToken cancellationToken = default)
         {
             var body = JsonUtility.ToJson(new CreateRoomRequest { ProtocolVersion = ProtocolVersion.Current });
-            return SendAsync<RoomInfo>(UnityWebRequest.kHttpVerbPOST, LobbyApiPaths.Rooms, body, cancellationToken);
+            return SendRoomAsync(UnityWebRequest.kHttpVerbPOST, LobbyApiPaths.Rooms, body, cancellationToken);
         }
 
         /// <summary>
@@ -66,14 +66,14 @@ namespace Game.Lobby
                 return Completed(LobbyResult<RoomInfo>.Failure(LobbyErrors.InvalidCode, "방 코드 형식이 틀렸다.", 0));
             }
 
-            return SendAsync<RoomInfo>(UnityWebRequest.kHttpVerbGET, FindRoomPath(normalized), null, cancellationToken);
+            return SendRoomAsync(UnityWebRequest.kHttpVerbGET, FindRoomPath(normalized), null, cancellationToken);
         }
 
         /// <summary>빠른 참가. 자리가 남은 공개 방에 들어가거나 새 공개 방이 열린다.</summary>
         public Awaitable<LobbyResult<RoomInfo>> QuickMatchAsync(CancellationToken cancellationToken = default)
         {
             var body = JsonUtility.ToJson(new QuickMatchRequest { ProtocolVersion = ProtocolVersion.Current });
-            return SendAsync<RoomInfo>(UnityWebRequest.kHttpVerbPOST, LobbyApiPaths.QuickMatch, body, cancellationToken);
+            return SendRoomAsync(UnityWebRequest.kHttpVerbPOST, LobbyApiPaths.QuickMatch, body, cancellationToken);
         }
 
         /// <summary>정리된 코드로 찾기 경로(쿼리에 프로토콜 버전 포함).</summary>
@@ -83,8 +83,15 @@ namespace Game.Lobby
                    + ProtocolVersion.Current.ToString(CultureInfo.InvariantCulture);
         }
 
+        /// <summary>방 정보를 받는 요청. 필수 값(코드, 호스트, 포트)이 빠진 성공 응답은 <see cref="LobbyClientErrors.InvalidResponse"/>.</summary>
+        private Awaitable<LobbyResult<RoomInfo>> SendRoomAsync(string method, string path, string jsonBody,
+            CancellationToken cancellationToken)
+        {
+            return SendAsync<RoomInfo>(method, path, jsonBody, LobbyResponseParser.IsCompleteRoom, cancellationToken);
+        }
+
         private async Awaitable<LobbyResult<T>> SendAsync<T>(string method, string path, string jsonBody,
-            CancellationToken cancellationToken) where T : class
+            Func<T, bool> isComplete, CancellationToken cancellationToken) where T : class
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var request = new UnityWebRequest(BaseUrl + path, method)
@@ -118,7 +125,7 @@ namespace Game.Lobby
                                  || request.result == UnityWebRequest.Result.DataProcessingError
                 ? request.error ?? "연결 실패"
                 : null;
-            return LobbyResponseParser.Parse<T>(request.responseCode, request.downloadHandler?.text, transportError);
+            return LobbyResponseParser.Parse(request.responseCode, request.downloadHandler?.text, transportError, isComplete);
         }
 
         private static async Awaitable<LobbyResult<RoomInfo>> Completed(LobbyResult<RoomInfo> result)

@@ -46,8 +46,40 @@ namespace Game.Lobby
 
         private void Awake()
         {
+            TryCreateClient(out _);
+        }
+
+        /// <summary>테스트용: 인스펙터의 로비 서버 주소를 바꾸고 다음 요청에서 클라이언트를 새로 만든다.</summary>
+        internal void SetServerUrl(string url)
+        {
+            lobbyServerUrl = url;
+            client = null;
+        }
+
+        /// <summary>
+        /// 로비 서버 클라이언트를 만든다. 주소가 http(s) 절대 주소가 아니면 만들지 않고 이유를 돌려준다.
+        /// Awake에서 실패해도 요청마다 다시 시도하므로, 요청은 실패로 끝나고 요청 중 상태에 남지 않는다.
+        /// </summary>
+        private bool TryCreateClient(out string reason)
+        {
+            reason = null;
+            if (client != null)
+            {
+                return true;
+            }
+
             var url = LobbyServerAddress.Resolve(Environment.GetCommandLineArgs(), lobbyServerUrl);
-            client = new LobbyClient(url, timeoutSeconds);
+            try
+            {
+                client = new LobbyClient(url, timeoutSeconds);
+                return true;
+            }
+            catch (ArgumentException exception)
+            {
+                reason = exception.Message;
+                Debug.LogWarning($"[Lobby] 로비 서버 클라이언트를 만들지 못했다: {reason}", this);
+                return false;
+            }
         }
 
         private void OnDestroy()
@@ -90,18 +122,28 @@ namespace Game.Lobby
             }
         }
 
-        private async void Run(Func<CancellationToken, Awaitable<LobbyResult<RoomInfo>>> send)
+        /// <summary>
+        /// 요청 하나를 보내고 결과로 상태를 바꾼다. 어떤 경우에도 요청 중 상태로 남지 않는다:
+        /// 결과가 오면 Found·Failed, 취소되면 Idle, 예상하지 못한 예외면 Failed(<see cref="LobbyClientErrors.Unexpected"/>).
+        /// </summary>
+        internal async void Run(Func<CancellationToken, Awaitable<LobbyResult<RoomInfo>>> send)
         {
             if (IsBusy)
             {
                 return;
             }
 
+            Room = null;
+            Error = null;
+            if (!TryCreateClient(out var reason))
+            {
+                Fail(LobbyClientErrors.InvalidAddress, reason);
+                return;
+            }
+
             pending = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
             var mine = pending;
             Current = Status.Busy;
-            Room = null;
-            Error = null;
 
             LobbyResult<RoomInfo> result;
             try
@@ -110,22 +152,34 @@ namespace Game.Lobby
             }
             catch (OperationCanceledException)
             {
+                // Cancel로 끝났으면 이미 Idle이다. 오브젝트가 없어지는 중이라 끊겼다면 여기서 Idle로 되돌린다.
+                if (ClearPending(mine))
+                {
+                    Current = Status.Idle;
+                }
+
+                return;
+            }
+            catch (Exception exception)
+            {
+                if (ClearPending(mine))
+                {
+                    Debug.LogException(exception, this);
+                    Fail(LobbyClientErrors.Unexpected, exception.Message);
+                }
+
                 return;
             }
 
             // Cancel 뒤에 새 요청이 시작됐다면 이 결과는 버린다.
-            if (mine != pending)
+            if (!ClearPending(mine))
             {
                 return;
             }
 
-            pending.Dispose();
-            pending = null;
             if (!result.IsSuccess)
             {
-                Current = Status.Failed;
-                Error = result.Error;
-                Debug.LogWarning($"[Lobby] {result}");
+                Fail(result.Error, result.Message);
                 return;
             }
 
@@ -133,6 +187,26 @@ namespace Game.Lobby
             Room = result.Value;
             Debug.Log($"[Lobby] 방 {Room.Code} → {Room.Host}:{Room.Port} ({Room.PlayerCount}/{Room.MaxPlayers})");
             RoomFound?.Invoke(Room);
+        }
+
+        /// <summary>이 요청이 아직 지금 요청이면 정리하고 true. Cancel됐거나 새 요청으로 바뀌었으면 false.</summary>
+        private bool ClearPending(CancellationTokenSource mine)
+        {
+            if (mine != pending)
+            {
+                return false;
+            }
+
+            pending.Dispose();
+            pending = null;
+            return true;
+        }
+
+        private void Fail(string error, string message)
+        {
+            Current = Status.Failed;
+            Error = error;
+            Debug.LogWarning($"[Lobby] 실패 {error}: {message}", this);
         }
     }
 }
