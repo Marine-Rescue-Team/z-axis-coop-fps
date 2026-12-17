@@ -11,6 +11,7 @@
         "Game.Enemies",
         "Game.Waves",
         "Game.Hud",
+        "Game.Maps",
         "Game.Maps.Editor",
         "Unity.AI.Navigation",
         "UnityEngine.TestRunner",

@@ -1,0 +1,79 @@
+using System;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using UnityEngine;
+
+namespace Game.Maps
+{
+    /// <summary>
+    /// 맵 배치 데이터 파일(JSON) 읽기와 쓰기. 쓰기는 들여쓴 JSON이고, 읽고 다시 써도 같은 글자가 나온다(값이 흔들리지 않는다).
+    /// 값이 맞는지(빈 영역, 겹침 등)는 MapLayoutValidator가 본다.
+    /// </summary>
+    public static class MapLayoutJson
+    {
+        /// <summary>이 코드가 읽고 쓰는 파일 형식 버전.</summary>
+        public const int CurrentVersion = 1;
+
+        // 줄 끝의 float 값(소수점이나 지수가 있는 수). 정수 값(version, 입구 번호)과 문자열은 건드리지 않는다.
+        private static readonly Regex FloatValue = new Regex(
+            @"(?<=: )-?\d+(?:\.\d+(?:[eE][+-]?\d+)?|[eE][+-]?\d+)(?=,?$)", RegexOptions.Multiline);
+
+        [Serializable]
+        private sealed class VersionOnly
+        {
+            public int version;
+        }
+
+        /// <summary>JSON을 읽는다. JSON이 아니거나 버전이 다르면 FormatException을 던진다.</summary>
+        public static MapLayoutData Parse(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                throw new FormatException("맵 배치 파일이 비어 있다.");
+            }
+
+            VersionOnly header;
+            try
+            {
+                header = JsonUtility.FromJson<VersionOnly>(json);
+            }
+            catch (ArgumentException exception)
+            {
+                throw new FormatException($"맵 배치 파일을 JSON으로 읽지 못했다. {exception.Message}", exception);
+            }
+
+            if (header == null)
+            {
+                throw new FormatException("맵 배치 파일을 JSON으로 읽지 못했다.");
+            }
+
+            if (header.version != CurrentVersion)
+            {
+                throw new FormatException(header.version == 0
+                    ? $"맵 배치 파일에 version이 없다. 이 코드가 읽는 버전은 {CurrentVersion}이다."
+                    : $"맵 배치 파일 버전 {header.version}은 읽을 수 없다. 이 코드가 읽는 버전은 {CurrentVersion}이다.");
+            }
+
+            return JsonUtility.FromJson<MapLayoutData>(json);
+        }
+
+        /// <summary>
+        /// 사람이 읽기 좋게 들여쓴 JSON. 줄바꿈은 LF이고 끝에 줄바꿈 하나를 붙인다.
+        /// JsonUtility는 float를 double로 펼쳐 쓰므로(6.3 → 6.300000190734863), 같은 float로 되읽히는 가장 짧은 표기로 바꿔 쓴다.
+        /// </summary>
+        public static string ToJson(MapLayoutData data)
+        {
+            if (data == null)
+            {
+                throw new ArgumentNullException(nameof(data));
+            }
+
+            var json = JsonUtility.ToJson(data, true).Replace("\r\n", "\n");
+            return FloatValue.Replace(json, match =>
+            {
+                var value = (float)double.Parse(match.Value, NumberStyles.Float, CultureInfo.InvariantCulture);
+                return value.ToString("R", CultureInfo.InvariantCulture);
+            }) + "\n";
+        }
+    }
+}
