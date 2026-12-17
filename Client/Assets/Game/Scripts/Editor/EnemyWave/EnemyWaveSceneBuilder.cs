@@ -53,11 +53,12 @@ namespace Game.EnemyWave.Editor
         };
 
         // 배불뚝이 몸: 가로로 넓은 캡슐. CharacterController와 보이는 모양을 같은 치수로 맞춘다.
+        // 키(높이)는 기획서 캐릭터 크기 표의 값(배불뚝이 160cm, 키다리 200cm, #235). 반지름은 기획서에 판정 값이 없어(미정) 임시 값이다.
         // 머리 판정 치수 테스트(HeadHitboxTests)가 같은 값을 쓰도록 internal로 연다.
         internal const float PotbellyRadius = 0.65f;
-        internal const float PotbellyHeight = 1.9f;
+        internal const float PotbellyHeight = 1.6f;
         internal const float LankyRadius = 0.3f;
-        internal const float LankyHeight = 2.8f;
+        internal const float LankyHeight = 2.0f;
 
         // 머리 구(HeadSphere). 근거는 HeadSphere 주석.
         // 반경 상한, m. 굵은 배불뚝이의 머리 아랫면이 가슴까지 내려오지 않게 한다.

@@ -27,8 +27,8 @@ Transform:
   m_GameObject: {fileID: 2027792627198025598}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 1.4, z: 0}
-  m_LocalScale: {x: 0.6, y: 1.4, z: 0.6}
+  m_LocalPosition: {x: 0, y: 1, z: 0}
+  m_LocalScale: {x: 0.6, y: 1, z: 0.6}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1530848294778028951}
@@ -150,13 +150,13 @@ CharacterController:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Height: 2.8
+  m_Height: 2
   m_Radius: 0.3
   m_SlopeLimit: 45
   m_StepOffset: 0.3
   m_SkinWidth: 0.08
   m_MinMoveDistance: 0.001
-  m_Center: {x: 0, y: 1.4, z: 0}
+  m_Center: {x: 0, y: 1, z: 0}
 --- !u!114 &1793336739515794355
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -199,7 +199,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.UnitFeedback
   anchor: {fileID: 0}
-  offset: {x: 0, y: 3.1, z: 0}
+  offset: {x: 0, y: 2.3, z: 0}
   damagedPrefab: {fileID: 8212032938859744401, guid: 3035d61c9f44a594798ca17f6669123f, type: 3}
   downedPrefab: {fileID: 9221034503109033170, guid: 68514c07adfd59b40a65dbc2fa81038a, type: 3}
   revivedPrefab: {fileID: 16179331256760087, guid: 3b6b9b6688d62ad40b30582adfd85b8c, type: 3}
@@ -217,7 +217,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.UnitOverheadFeedback
   anchor: {fileID: 0}
-  offset: {x: 0, y: 3.1, z: 0}
+  offset: {x: 0, y: 2.3, z: 0}
   localPlayer: 0
   alivePrefab: {fileID: 723768998756011015, guid: 421406fcff5d545408a4a13ab02a8cfc, type: 3}
   stunnedPrefab: {fileID: 4231828065281995401, guid: 5466ab1d59af6c6449224fc8d7bff5d6, type: 3}
@@ -310,7 +310,7 @@ Transform:
   m_GameObject: {fileID: 8985796159891037727}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 2.29, z: 0}
+  m_LocalPosition: {x: 0, y: 1.57, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

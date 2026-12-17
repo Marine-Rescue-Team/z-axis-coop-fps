@@ -13,6 +13,6 @@
 
 - 그림만: `FB_WallCrack_Decal.mat`의 `Base Map`을 새 텍스처(알파가 모양)로 바꾼다. 노멀 맵이 있으면 `Normal Map`에 넣고 `Normal Blend`를 올린다.
 - 값(인스펙터, 프리팹 맨 위의 `FeedbackDecalFade`): `Hold Time`(유지, 2초), `Fade Time`(사라지는 시간, 1.5초), `Diameter`(가로·세로, 1.5m), `Opacity`, `Random Roll`(띄울 때마다 무작위로 돌림).
-- 높이(인스펙터, `EmberPlayer` 프리팹의 `EmberKitDriver` → `Wall Hit Height`): 부딪힌 몸(엠버든 적이든)의 발에서 그 캡슐 높이의 몇 배 자리에 띄울지, 0(발)~1(머리 꼭대기). 기본 0.89는 머리·뿔 높이다(엠버 1.8m → 1.6m, 배불뚝이 1.9m → 1.69m, 키다리 2.8m → 2.49m). 앉아 있으면 낮아진 캡슐 기준이다. 그 높이에 벽면이 없으면(낮은 담) 실제로 닿은 자리에 띄운다.
+- 높이(인스펙터, `EmberPlayer` 프리팹의 `EmberKitDriver` → `Wall Hit Height`): 부딪힌 몸(엠버든 적이든)의 발에서 그 캡슐 높이의 몇 배 자리에 띄울지, 0(발)~1(머리 꼭대기). 기본 0.89는 머리·뿔 높이다(캡슐 바닥은 발에서 접촉 여유 0.08 위라 엠버 1.8m → 약 1.61m, 배불뚝이 1.6m → 약 1.43m, 키다리 2.0m → 약 1.79m). 앉아 있으면 낮아진 캡슐 기준이다. 그 높이에 벽면이 없으면(낮은 담) 실제로 닿은 자리에 띄운다.
 - 번짐(Decal Projector): 투영 상자의 깊이는 `Projection Depth` 0.15m, `Pivot` Z 0.045로 벽 면 앞 3cm부터 면 안쪽 12cm까지만 덮는다. 벽 앞에 붙어 선 유닛의 몸이나 벽 뒤쪽 면에 묻으면 이 두 값을 줄인다. 굽은 면에서 끊기면 늘린다.
 - 통째로: 새 프리팹을 만들어 `EmberPlayer` 프리팹의 `EmberKitFeedback` → `Wall Crack Prefab`에 넣는다. 프리팹의 +Z가 벽 안쪽을 본다. 데칼이 아닌 표시(파티클, 메시)여도 된다. 그때는 `FeedbackDecalFade` 대신 `FeedbackLifetime`으로 스스로 사라지게 한다(다시 쓰지 않고 매번 새로 띄운다). 콜라이더는 넣지 않는다.

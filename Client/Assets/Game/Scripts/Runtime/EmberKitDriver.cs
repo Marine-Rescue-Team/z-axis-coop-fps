@@ -108,10 +108,20 @@ namespace Game.Runtime
             return true;
         }
 
-        /// <summary>방울 호령. 쓰면 true.</summary>
+        /// <summary>방울 호령. 쓰면 true. 효과는 시전이 끝날 때 걸린다(ReleaseHornCall, 최대 시전 시간).</summary>
         public bool UseSkill2()
         {
             return Kit != null && Kit.Hero.Abilities.TryUse(AbilitySlot.Skill2);
+        }
+
+        /// <summary>
+        /// 방울 호령 시전을 마치고 효과를 건다(kit.ReleaseHornCall). 엠버 몸의 호령 동작에서 팔이 내려오는 순간의 애니메이션 이벤트
+        /// (EmberAnimationEvents.HornCallRelease)가 부른다. 시전 중이 아니면 아무 일도 하지 않고 false.
+        /// </summary>
+        public bool ReleaseHornCall()
+        {
+            // 꺼져 있으면(매치가 끝난 뒤 등) 뒤늦게 온 이벤트로 효과를 걸지 않는다.
+            return isActiveAndEnabled && Kit != null && Kit.ReleaseHornCall();
         }
 
         /// <summary>붉은 코 폭주. 게이지가 가득일 때만 쓰인다. 쓰면 true.</summary>

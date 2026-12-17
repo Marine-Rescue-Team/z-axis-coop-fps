@@ -34,7 +34,7 @@ namespace Game.Runtime
         [Tooltip("땅에 있을 때 매 스텝 아래로 붙이는 최소 거리(m). 경사·계단에서 접지가 끊기지 않게 한다.")]
         [SerializeField, Min(0f)] private float groundSnapDistance = 0.1f;
 
-        [Tooltip("앉았을 때 몸 판정(CharacterController) 꼭대기의 원점 기준 높이(m). 임시 값(#98): 서 있는 1.8에서 눈높이가 낮아지는 만큼(0.6) 뺀 값. " +
+        [Tooltip("앉았을 때 몸 판정(CharacterController) 꼭대기의 원점 기준 높이(m). 엠버 프리팹은 기획서 캐릭터 크기 표의 웅크림 높이 1.3이다(#235). " +
             "캡슐이 반지름의 두 배보다 낮아지거나 서 있을 때보다 높아지면 그 범위로 자른다.")]
         [SerializeField, Min(0f)] private float crouchHeight = 1.2f;
 
