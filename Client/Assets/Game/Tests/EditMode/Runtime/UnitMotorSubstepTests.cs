@@ -59,12 +59,14 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void Standing_CapsuleRaisedBySkinWidth_OriginOnFloor()
+        public void Standing_CapsuleBottomRaisedBySkinWidth_TopAtPrefabHeight_OriginOnFloor()
         {
             CreateFloor();
             var motor = CreateUnit(MotorSettings.Default);
             var controller = motor.GetComponent<CharacterController>();
-            Assert.That(controller.center.y, Is.EqualTo(0.9f + Skin).Within(1e-4f));
+
+            // 캡슐 바닥은 원점에서 접촉 여유 위(#224), 꼭대기는 프리팹 높이 1.8 그대로다(#233).
+            AssertStandingShape(controller);
 
             // 원점을 바닥에 놓으면(스폰·부활 자리) 캡슐은 접촉 여유만큼 뜬 서 있는 자리에 있고, 그대로 선다.
             controller.enabled = false;
@@ -79,9 +81,15 @@ namespace Game.Runtime.Tests
             Assert.That(motor.transform.position.y, Is.EqualTo(0f).Within(1e-3f));
             Assert.That(motor.IsGrounded, Is.True);
 
-            // 한 번만 올린다.
+            // 한 번만 바꾼다.
             motor.Step(1f / 60f);
-            Assert.That(controller.center.y, Is.EqualTo(0.9f + Skin).Within(1e-4f));
+            AssertStandingShape(controller);
+        }
+
+        private static void AssertStandingShape(CharacterController controller)
+        {
+            Assert.That(controller.center.y - controller.height * 0.5f, Is.EqualTo(Skin).Within(1e-4f), "캡슐 바닥");
+            Assert.That(controller.center.y + controller.height * 0.5f, Is.EqualTo(1.8f).Within(1e-4f), "캡슐 꼭대기");
         }
 
         // ---- 계단: 돌진처럼 바깥 이동으로, 또는 자기 속도로 20m/s ----
@@ -332,7 +340,8 @@ namespace Game.Runtime.Tests
             {
                 var vyBefore = motor.Velocity.y;
                 motor.Step(dt);
-                maxTop = Mathf.Max(maxTop, motor.transform.position.y + Skin + 1.8f);
+                // 캡슐 꼭대기는 원점에서 프리팹 높이(1.8)다(#233).
+                maxTop = Mathf.Max(maxTop, motor.transform.position.y + 1.8f);
                 if (vyBefore > 0f && motor.Velocity.y == 0f)
                 {
                     hit = true;
