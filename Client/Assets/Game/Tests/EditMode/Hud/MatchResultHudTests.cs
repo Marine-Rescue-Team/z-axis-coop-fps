@@ -539,6 +539,91 @@ namespace Game.Hud.Tests
 
         // ---- 같은 버튼 연타 막기 ----
 
+        // 버튼마다 따로 기억한다. 사이에 다른 버튼을 눌러도 재시작이 1초 안에 두 번 나가지 않는다.
+        [Test]
+        public void PressGuard_OtherButtonInBetween_StillBlocksFirst()
+        {
+            var guard = new MatchResultPressGuard();
+
+            guard.Sent(MatchResultButton.Restart, MatchState.Lost, 10f);
+            Assert.That(guard.CanSend(MatchResultButton.LeaveToMain, MatchState.Lost, 10.2f), Is.True);
+            guard.Sent(MatchResultButton.LeaveToMain, MatchState.Lost, 10.2f);
+
+            Assert.That(guard.CanSend(MatchResultButton.Restart, MatchState.Lost, 10.4f), Is.False, "재시작은 아직 1초 안");
+            Assert.That(guard.CanSend(MatchResultButton.LeaveToMain, MatchState.Lost, 10.4f), Is.False, "메인으로도 1초 안");
+            Assert.That(guard.CanSend(MatchResultButton.Restart, MatchState.Lost, 11f), Is.True, "재시작은 1초가 지남");
+            Assert.That(guard.CanSend(MatchResultButton.LeaveToMain, MatchState.Lost, 11f), Is.False, "메인으로는 아직 1초 안");
+        }
+
+        [Test]
+        public void ScreenPress_RestartLeaveRestart_SendsRestartOnce()
+        {
+            var screen = NewComponent<MatchResultScreen>("Result");
+            var requests = new FakeRequests { CanRestart = true, CanLeaveToMain = true };
+            MatchViews.Match = new FakeMatchView { State = MatchState.Lost };
+            MatchViews.Requests = requests;
+            var readout = MatchResultScreen.Read();
+
+            Assert.That(screen.Press(MatchResultButton.Restart, readout, 1f), Is.True);
+            Assert.That(screen.Press(MatchResultButton.LeaveToMain, readout, 1.3f), Is.True);
+            Assert.That(screen.Press(MatchResultButton.Restart, readout, 1.6f), Is.False);
+
+            Assert.That(requests.RestartCount, Is.EqualTo(1));
+            Assert.That(requests.LeaveCount, Is.EqualTo(1));
+        }
+
+        // ---- 화면이 뜨기 전 클릭 막기 ----
+
+        private const float ClickDelay = 0.4f;
+
+        // 패배가 정해진 프레임에 눌린 클릭(화면을 한 번도 그리기 전)은 받지 않는다.
+        [Test]
+        public void ClickGate_PressOnFirstVisibleFrame_IsIgnored()
+        {
+            var gate = new MatchResultClickGate();
+
+            Assert.That(gate.Accept(false, 5f, ClickDelay, true), Is.False, "화면이 없으면 받지 않는다");
+            Assert.That(gate.Accept(true, 5f, ClickDelay, true), Is.False, "보이기 시작한 프레임의 클릭");
+            Assert.That(gate.Accept(true, 5.2f, ClickDelay, true), Is.False, "기다리는 동안의 클릭");
+            Assert.That(gate.Accept(true, 5.5f, ClickDelay, true), Is.True, "기다린 뒤 새로 누른 클릭");
+        }
+
+        // 기다리기 전부터(또는 기다리는 동안) 누르고 있던 버튼은 떼고 다시 눌러야 받는다.
+        [Test]
+        public void ClickGate_ButtonHeldFromBefore_IsIgnoredUntilPressedAgain()
+        {
+            var gate = new MatchResultClickGate();
+
+            gate.Accept(true, 5f, ClickDelay, true);
+            for (var time = 5.1f; time < 6f; time += 0.1f)
+            {
+                Assert.That(gate.Accept(true, time, ClickDelay, false), Is.False, "누르고 있기만 한 프레임");
+            }
+
+            Assert.That(gate.Accept(true, 6f, ClickDelay, true), Is.True, "떼고 다시 누름");
+        }
+
+        [Test]
+        public void ClickGate_HiddenThenShownAgain_WaitsAgain()
+        {
+            var gate = new MatchResultClickGate();
+            gate.Accept(true, 5f, ClickDelay, false);
+            Assert.That(gate.Accept(true, 6f, ClickDelay, true), Is.True);
+
+            gate.Accept(false, 7f, ClickDelay, false);
+
+            Assert.That(gate.Accept(true, 8f, ClickDelay, true), Is.False, "다시 보이기 시작한 프레임");
+            Assert.That(gate.Accept(true, 8.5f, ClickDelay, true), Is.True);
+        }
+
+        [Test]
+        public void ClickGate_ZeroDelay_AcceptsFirstFrame()
+        {
+            var gate = new MatchResultClickGate();
+
+            Assert.That(gate.Accept(true, 5f, 0f, true), Is.True);
+        }
+
         [Test]
         public void PressGuard_BlocksSameButtonUntilStateChangesOrCooldown()
         {

@@ -13,6 +13,7 @@ namespace Game.Hud
     /// <para>
     /// 클릭: 이 프로젝트는 새 Input System만 쓰므로(Active Input Handling) 빌드에서 OnGUI는 마우스 이벤트를 받지 않는다.
     /// 그래서 Update에서 Input System의 마우스(Mouse.current)를 읽어 누른 순간의 위치를 버튼 사각형(Arrange)에 맞춰 본다(HitTest).
+    /// 화면이 보이기 시작한 뒤 clickDelay초가 지나 새로 눌린 클릭만 받는다(MatchResultClickGate). 화면이 뜨기 전에 누른 클릭은 받지 않는다.
     /// OnGUI는 그리기만 한다. 키보드: 패배 화면의 재시작은 Enter(MatchRestartInput)가 같은 요청 경로로 한다.
     /// </para>
     /// <para>
@@ -51,6 +52,10 @@ namespace Game.Hud
 
         [SerializeField] private Color buttonHoverColor = new Color(0.4f, 0.4f, 0.5f, 0.95f);
 
+        [Header("입력")]
+        [Tooltip("화면이 보이기 시작한 뒤 클릭을 받지 않는 초(unscaled). 화면이 뜨기 전에 누른 클릭이 버튼으로 처리되지 않게 한다.")]
+        [SerializeField, Min(0f)] private float clickDelay = 0.4f;
+
         internal const string RestartText = "재시작";
         internal const string LeaveToMainText = "메인으로";
 
@@ -66,6 +71,7 @@ namespace Game.Hud
         private readonly GUIContent leaveToMainContent = new GUIContent(LeaveToMainText);
         private readonly ResultCursorHold cursorHold = new ResultCursorHold();
         private readonly MatchResultPressGuard pressGuard = new MatchResultPressGuard();
+        private readonly MatchResultClickGate clickGate = new MatchResultClickGate();
 
         private GUIStyle textStyle;
         private GUIStyle shadowStyle;
@@ -199,14 +205,14 @@ namespace Game.Hud
             var readout = Read();
             var mouse = Mouse.current;
             pointer = mouse != null ? ToGuiPoint(mouse.position.ReadValue(), Screen.height) : new Vector2(-1f, -1f);
-            if (!readout.Visible)
+            var pressed = mouse != null && mouse.leftButton.wasPressedThisFrame;
+            if (!clickGate.Accept(readout.Visible, Time.unscaledTime, clickDelay, pressed))
             {
-                pressGuard.Reset();
-                return;
-            }
+                if (!readout.Visible)
+                {
+                    pressGuard.Reset();
+                }
 
-            if (mouse == null || !mouse.leftButton.wasPressedThisFrame)
-            {
                 return;
             }
 

@@ -19,6 +19,9 @@ namespace Game.PlayMode.Tests
     {
         private const string HudPrefabPath = "Assets/Game/Prefabs/UI/MatchHud.prefab";
 
+        // 결과 화면이 클릭을 받기 시작할 때까지 기다리는 초(MatchResultScreen.clickDelay 기본 0.4초보다 조금 길게).
+        private const float ClickWait = 0.5f;
+
         private Mouse mouse;
         private int shots;
 
@@ -75,6 +78,16 @@ namespace Game.PlayMode.Tests
             Assert.That(Cursor.visible, Is.True);
             Assert.That(CursorClaims.IsClaimed, Is.True);
 
+            // 화면이 뜬 직후(clickDelay 안)에 재시작 버튼을 눌러도 받지 않는다. 그동안 누르고 있던 버튼도 떼기 전까지 받지 않는다.
+            var early = ButtonCenter(MatchResultButton.Restart);
+            QueueMouse(early, true);
+            yield return null;
+            Assert.That(Runner.Current, Is.SameAs(lost), "화면이 뜬 직후의 클릭은 받지 않는다");
+            yield return new WaitForSecondsRealtime(ClickWait);
+            Assert.That(Runner.Current, Is.SameAs(lost), "기다리는 동안 누르고 있던 버튼은 받지 않는다");
+            QueueMouse(early, false);
+            yield return null;
+
             // 버튼 바깥을 눌렀다 뗀다(마우스를 움직이며). 아무 요청도 가지 않고, PlayerLook이 커서를 잠그거나 시점을 돌리지 않는다.
             var yaw = Ember.transform.eulerAngles.y;
             var outside = new Vector2(5f, 5f);
@@ -112,6 +125,7 @@ namespace Game.PlayMode.Tests
             var lost = Runner.Current;
             Lose();
             yield return null;
+            yield return new WaitForSecondsRealtime(ClickWait);
 
             var restart = ButtonCenter(MatchResultButton.Restart);
             QueueMouse(restart, true);
