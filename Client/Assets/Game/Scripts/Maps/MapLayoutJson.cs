@@ -18,13 +18,12 @@ namespace Game.Maps
         private static readonly Regex FloatValue = new Regex(
             @"(?<=: )-?\d+(?:\.\d+(?:[eE][+-]?\d+)?|[eE][+-]?\d+)(?=,?$)", RegexOptions.Multiline);
 
-        [Serializable]
-        private sealed class VersionOnly
-        {
-            public int version;
-        }
-
-        /// <summary>JSON을 읽는다. JSON이 아니거나 버전이 다르면 FormatException을 던진다.</summary>
+        /// <summary>
+        /// JSON을 읽는다. 다음이면 FormatException을 던지고 메시지에 무엇이 틀렸는지 적는다:
+        /// JSON 문법이 틀림, version이 없거나 정수가 아니거나 CurrentVersion이 아님,
+        /// 필드의 키가 빠짐(모든 필드가 필수다), 값의 형이 틀림(예: 수 자리에 문자열).
+        /// 값이 맞는지(빈 영역, 겹침 등)는 MapLayoutValidator가 본다.
+        /// </summary>
         public static MapLayoutData Parse(string json)
         {
             if (string.IsNullOrWhiteSpace(json))
@@ -32,29 +31,29 @@ namespace Game.Maps
                 throw new FormatException("맵 배치 파일이 비어 있다.");
             }
 
-            VersionOnly header;
+            var root = MapLayoutJsonShape.Read(json);
+            var version = MapLayoutJsonShape.ReadVersion(root);
+            if (version != CurrentVersion)
+            {
+                throw new FormatException($"맵 배치 파일 버전 {version}은 읽을 수 없다. 이 코드가 읽는 버전은 {CurrentVersion}이다.");
+            }
+
+            var problems = MapLayoutJsonShape.Check(root, typeof(MapLayoutData));
+            if (problems.Count > 0)
+            {
+                throw new FormatException($"맵 배치 파일에 빠지거나 형이 틀린 값이 {problems.Count}개 있다.\n"
+                    + string.Join("\n", problems));
+            }
+
             try
             {
-                header = JsonUtility.FromJson<VersionOnly>(json);
+                return JsonUtility.FromJson<MapLayoutData>(json)
+                    ?? throw new FormatException("맵 배치 파일을 JSON으로 읽지 못했다.");
             }
             catch (ArgumentException exception)
             {
                 throw new FormatException($"맵 배치 파일을 JSON으로 읽지 못했다. {exception.Message}", exception);
             }
-
-            if (header == null)
-            {
-                throw new FormatException("맵 배치 파일을 JSON으로 읽지 못했다.");
-            }
-
-            if (header.version != CurrentVersion)
-            {
-                throw new FormatException(header.version == 0
-                    ? $"맵 배치 파일에 version이 없다. 이 코드가 읽는 버전은 {CurrentVersion}이다."
-                    : $"맵 배치 파일 버전 {header.version}은 읽을 수 없다. 이 코드가 읽는 버전은 {CurrentVersion}이다.");
-            }
-
-            return JsonUtility.FromJson<MapLayoutData>(json);
         }
 
         /// <summary>

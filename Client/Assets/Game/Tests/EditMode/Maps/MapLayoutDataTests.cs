@@ -75,20 +75,66 @@ namespace Game.Maps.Tests
         }
 
         [Test]
-        public void MissingValues_AreReportedByName_AndLayoutIsNotBuilt()
+        public void Parse_RejectsVersionZeroOrNotInteger_WithTheValue()
+        {
+            var zero = Assert.Throws<FormatException>(() =>
+                MapLayoutJson.Parse(FileText().Replace("\"version\": 1,", "\"version\": 0,")));
+            Assert.That(zero.Message, Does.Contain("버전 0"));
+
+            var text = Assert.Throws<FormatException>(() =>
+                MapLayoutJson.Parse(FileText().Replace("\"version\": 1,", "\"version\": \"1\",")));
+            Assert.That(text.Message, Does.Contain("version").And.Contain("\"1\"").And.Contain("정수가 아니다"));
+        }
+
+        /// <summary>0이 정당한 값이라도 키가 빠지면 0으로 읽지 않고 빠진 키를 경로로 알려 준다.</summary>
+        [Test]
+        public void Parse_ReportsEveryMissingKeyByPath()
         {
             var text = FileText();
             text = RemoveBlock(text, "gate", '{', '}');
             text = RemoveBlock(text, "entrances", '[', ']');
-            text = Regex.Replace(text, "^    \"wallHeight\": .*\n", "", RegexOptions.Multiline);
-            var data = MapLayoutJson.Parse(text);
+            text = RemoveLine(text, "    \"wallHeight\": ");
+            text = RemoveLine(text, "    \"entranceSpawnSpread\": ");
+            // 배열 원소와 그 안 객체의 키: 첫 층 덩어리의 name, 첫 물체 영역의 minY.
+            text = RemoveLine(text, "            \"name\": \"2F Upper Band\",");
+            var firstMinY = Regex.Match(text, "\"props\": \\[.*?(                \"minY\": [^\n]*\n)", RegexOptions.Singleline);
+            Assert.That(firstMinY.Success, Is.True);
+            text = text.Remove(firstMinY.Groups[1].Index, firstMinY.Groups[1].Length);
 
-            var problems = MapLayoutValidator.Validate(data);
+            var error = Assert.Throws<FormatException>(() => MapLayoutJson.Parse(text));
 
-            AssertReported(problems, "wallHeight");
-            AssertReported(problems, "gate");
-            AssertReported(problems, "entrances");
-            Assert.Throws<ArgumentException>(() => new MapLayout(data));
+            foreach (var path in new[]
+                     {
+                         "gate가 없다", "entrances가 없다", "wallHeight가 없다", "entranceSpawnSpread가 없다",
+                         "floors[0].name가 없다", "props[0].area.minY가 없다",
+                     })
+            {
+                Assert.That(error.Message, Does.Contain(path));
+            }
+        }
+
+        /// <summary>형이 틀린 값은 JsonUtility의 ArgumentException이 아니라 FormatException으로, 파일 경로를 붙여 알려 준다.</summary>
+        [Test]
+        public void Parse_ReportsWrongTypes_AsFormatException_WithFilePathFromLoader()
+        {
+            var text = FileText().Replace("\"width\": 60,", "\"width\": \"abc\",")
+                .Replace("\"floors\": [", "\"floors\": {\"x\": [");
+            text = Regex.Replace(text, "(\"floors\": \\{\"x\": \\[.*?\n    \\])", "$1}", RegexOptions.Singleline);
+
+            var error = Assert.Throws<FormatException>(() => MapLayoutJson.Parse(text));
+            Assert.That(error.Message, Does.Contain("width").And.Contain("abc"));
+            Assert.That(error.Message, Does.Contain("floors").And.Contain("배열"));
+
+            var loaded = Assert.Throws<InvalidOperationException>(() => LoadingDockLayoutFile.ParseText(text));
+            Assert.That(loaded.Message, Does.StartWith(LoadingDockLayoutFile.AssetPath));
+            Assert.That(loaded.InnerException, Is.InstanceOf<FormatException>());
+        }
+
+        [Test]
+        public void Parse_ReportsBrokenJsonWithLine()
+        {
+            var error = Assert.Throws<FormatException>(() => MapLayoutJson.Parse(FileText().Replace("\"depth\": 35,", "\"depth\" 35,")));
+            Assert.That(error.Message, Does.Contain("4번째 줄"));
         }
 
         [Test]
@@ -110,10 +156,10 @@ namespace Game.Maps.Tests
         {
             var data = LoadingDockLayoutFile.LoadData();
             // 가운데 계단의 진행을 4.2m(평면도 원래 값, 약 56도)로 되돌린다.
-            var center = data.ramps[0];
+            var center = data.ramps.Single(ramp => ramp.name == "Center Stairs 2F-1F");
             center.area = new MapRectData(center.area.minX, center.area.minY, center.area.minX + 4.2f, center.area.maxY);
             // 난간 하나를 엠버가 넘을 수 있는 1.2m로 낮춘다.
-            var railing = data.railings[0];
+            var railing = data.railings.Single(item => item.name == "Railing y12.1");
             railing.top = railing.bottom + 1.2f;
             // 나무상자 5를 나무상자 4에서 1.6m 띄운다(#54에서 고치기 전 값).
             var crate4 = Prop(data, "Wooden Crate 4");
@@ -150,6 +196,14 @@ namespace Game.Maps.Tests
         {
             Assert.That(problems.Any(problem => parts.All(problem.Contains)), Is.True,
                 $"[{string.Join(", ", parts)}]를 담은 문제가 없다. 받은 문제:\n{string.Join("\n", problems)}");
+        }
+
+        /// <summary>target으로 시작하는 줄을 지운다.</summary>
+        private static string RemoveLine(string text, string target)
+        {
+            var removed = Regex.Replace(text, "^" + Regex.Escape(target) + ".*\n", "", RegexOptions.Multiline);
+            Assert.That(removed, Is.Not.EqualTo(text), target);
+            return removed;
         }
 
         private static string FileText()

@@ -39,6 +39,9 @@ namespace Game.Maps
         // 층 경계에 걸치는지 볼 때 모서리에서 이만큼 안쪽을 본다.
         private const float EdgeInset = 0.01f;
 
+        // 높이가 맞는지 볼 때의 허용 오차(m).
+        private const float HeightTolerance = 1e-3f;
+
         // 원기둥(얼음 기둥) 영역이 정사각형인지 볼 때의 허용 오차.
         private const float SquareTolerance = 1e-3f;
 
@@ -59,6 +62,8 @@ namespace Game.Maps
             problems.AddRange(CheckPropOverlaps(layout));
             problems.AddRange(CheckRailingsOutsideRamps(layout));
             problems.AddRange(CheckRailingHeights(layout));
+            problems.AddRange(CheckRailingsStandOnFloor(layout));
+            problems.AddRange(CheckGantryPillars(layout));
             problems.AddRange(CheckBlockerGaps(layout));
             problems.AddRange(CheckEntranceSpawnCircle(layout));
             problems.AddRange(CheckIcicleMarks(layout));
@@ -135,6 +140,8 @@ namespace Game.Maps
             RequireRect(problems, "treeFoliage(트리 잎)", data.treeFoliage);
 
             var names = new Dictionary<string, string>();
+            var rampNames = (data.ramps ?? Array.Empty<MapRampData>()).Where(ramp => ramp != null)
+                .Select(ramp => ramp.name).ToArray();
             if (data.floors == null || data.floors.Length == 0)
             {
                 problems.Add("floors(층 덩어리)가 하나도 없다.");
@@ -151,7 +158,7 @@ namespace Game.Maps
                         continue;
                     }
 
-                    label = RequireName(problems, names, label, floor.name);
+                    label = RequireName(problems, names, rampNames, label, floor.name);
                     RequireRect(problems, label, floor.area);
                     if (!Finite(floor.top) || !(floor.top > data.floor1))
                     {
@@ -162,7 +169,7 @@ namespace Game.Maps
 
             ForEach(problems, data.ramps, "ramps", (ramp, label) =>
             {
-                label = RequireName(problems, names, label, ramp.name);
+                label = RequireName(problems, names, rampNames, label, ramp.name);
                 RequireRect(problems, label, ramp.area);
                 if (!Finite(ramp.high) || !Finite(ramp.low) || !(ramp.high > ramp.low))
                 {
@@ -172,7 +179,7 @@ namespace Game.Maps
 
             ForEach(problems, data.railings, "railings", (railing, label) =>
             {
-                label = RequireName(problems, names, label, railing.name);
+                label = RequireName(problems, names, rampNames, label, railing.name);
                 RequireRect(problems, label, railing.area);
                 if (!Finite(railing.bottom) || !Finite(railing.top) || !(railing.top > railing.bottom))
                 {
@@ -201,7 +208,7 @@ namespace Game.Maps
             var kinds = Enum.GetNames(typeof(PropKind));
             ForEach(problems, data.props, "props", (prop, label) =>
             {
-                label = RequireName(problems, names, label, prop.name);
+                label = RequireName(problems, names, rampNames, label, prop.name);
                 if (!kinds.Contains(prop.kind))
                 {
                     problems.Add($"{label}의 kind '{prop.kind}'를 모른다. {string.Join(", ", kinds)} 중 하나여야 한다.");
@@ -275,6 +282,18 @@ namespace Game.Maps
                 problems.Add($"부활 구역 {zone}이 거점 {layout.Gate}과 겹친다.");
             }
 
+            // 잎 영역과 따로, 실제 콜라이더인 줄기(지름 TreeTrunkDiameter)로도 본다.
+            var trunk = layout.TreeTrunk;
+            if (trunk.Overlaps(zone))
+            {
+                problems.Add($"트리 줄기 {trunk}가 부활 구역 {zone}과 겹친다.");
+            }
+
+            if (trunk.Overlaps(layout.Gate))
+            {
+                problems.Add($"트리 줄기 {trunk}가 거점 {layout.Gate}과 겹친다.");
+            }
+
             foreach (var (name, area) in Obstacles(layout))
             {
                 if (area.Overlaps(zone))
@@ -328,6 +347,19 @@ namespace Game.Maps
                 if (prop.Area.Overlaps(layout.TreeFoliage))
                 {
                     problems.Add($"{prop.Name} {prop.Area}이 트리 {layout.TreeFoliage}와 겹친다.");
+                }
+
+                if (prop.Area.Overlaps(layout.TreeTrunk))
+                {
+                    problems.Add($"{prop.Name} {prop.Area}이 트리 줄기 {layout.TreeTrunk}와 겹친다.");
+                }
+            }
+
+            foreach (var railing in layout.Railings)
+            {
+                if (railing.Area.Overlaps(layout.TreeTrunk))
+                {
+                    problems.Add($"{railing.Name} {railing.Area}이 트리 줄기 {layout.TreeTrunk}와 겹친다.");
                 }
             }
 
@@ -391,6 +423,53 @@ namespace Game.Maps
                 foreach (var (name, area) in WallsAround(layout, blockers[i].Floor))
                 {
                     CheckGap(problems, blockers[i].Name, blockers[i].Shape, name, Shape.Of(area));
+                }
+            }
+
+            return problems;
+        }
+
+        /// <summary>
+        /// 난간의 bottom은 선 자리 바닥과 같고, 난간은 층 경계나 계단에 걸치지 않는다.
+        /// 가운데 계단의 1F 쪽 옆벽(계단 바깥 1F에 선다)도 같은 규칙으로 1F 바닥에 선다.
+        /// </summary>
+        public static List<string> CheckRailingsStandOnFloor(MapLayout layout)
+        {
+            var problems = new List<string>();
+            foreach (var railing in layout.Railings)
+            {
+                var floor = layout.FloorAt(railing.Area.CenterX, railing.Area.CenterY, out var onRamp);
+                if (!onRamp && Mathf.Abs(railing.Bottom - floor) > HeightTolerance)
+                {
+                    problems.Add($"{railing.Name}의 bottom {railing.Bottom}m가 선 자리 바닥 {floor}m와 다르다. 떠 있거나 바닥에 묻힌다.");
+                }
+
+                CheckOnSingleFloor(problems, layout, railing.Name, railing.Area, floor);
+            }
+
+            return problems;
+        }
+
+        /// <summary>갠트리 기둥은 놓인 바닥에서 갠트리 상단(gantryTop)까지 솟아 보에 닿는다.</summary>
+        public static List<string> CheckGantryPillars(MapLayout layout)
+        {
+            var problems = new List<string>();
+            foreach (var prop in layout.Props)
+            {
+                if (prop.Kind != PropKind.GantryPillar)
+                {
+                    continue;
+                }
+
+                var top = layout.FloorAt(prop.Area.CenterX, prop.Area.CenterY) + prop.Height;
+                if (Mathf.Abs(top - layout.GantryTop) > HeightTolerance)
+                {
+                    problems.Add($"{prop.Name}의 꼭대기가 {top}m다. 갠트리 상단 {layout.GantryTop}m(보)에 닿아야 한다.");
+                }
+
+                if (!layout.GantryBeams.Any(beam => beam.Overlaps(prop.Area)))
+                {
+                    problems.Add($"{prop.Name} {prop.Area} 위에 갠트리 보가 없다.");
                 }
             }
 
@@ -536,8 +615,7 @@ namespace Game.Maps
             }
 
             var tree = layout.TreeFoliage;
-            var trunk = MapRect.Around(tree.CenterX, tree.CenterY, layout.TreeTrunkDiameter);
-            yield return ("Tree Trunk", layout.FloorAt(tree.CenterX, tree.CenterY), Shape.Circle(trunk));
+            yield return (MapObjectNames.TreeTrunk, layout.FloorAt(tree.CenterX, tree.CenterY), Shape.Circle(layout.TreeTrunk));
         }
 
         /// <summary>
@@ -587,8 +665,9 @@ namespace Game.Maps
 
         private static void CheckOnSingleFloor(List<string> problems, MapLayout layout, string name, MapRect area, float expected)
         {
-            var xs = new[] { area.MinX + EdgeInset, area.CenterX, area.MaxX - EdgeInset };
-            var ys = new[] { area.MinY + EdgeInset, area.CenterY, area.MaxY - EdgeInset };
+            // 아주 얇은 사각형에서 안쪽으로 들인 점이 사각형 밖으로 나가지 않게 가운데를 넘지 않는다.
+            var xs = new[] { Mathf.Min(area.MinX + EdgeInset, area.CenterX), area.CenterX, Mathf.Max(area.MaxX - EdgeInset, area.CenterX) };
+            var ys = new[] { Mathf.Min(area.MinY + EdgeInset, area.CenterY), area.CenterY, Mathf.Max(area.MaxY - EdgeInset, area.CenterY) };
             foreach (var x in xs)
             {
                 foreach (var y in ys)
@@ -639,12 +718,19 @@ namespace Game.Maps
         }
 
         /// <summary>이름이 비었거나 다른 오브젝트와 겹치면 문제로 남긴다. 이후 메시지에 쓸 이름표를 돌려준다.</summary>
-        private static string RequireName(List<string> problems, Dictionary<string, string> names, string label, string name)
+        private static string RequireName(List<string> problems, Dictionary<string, string> names, string[] rampNames,
+            string label, string name)
         {
             if (string.IsNullOrWhiteSpace(name))
             {
                 problems.Add($"{label}의 name이 비었다.");
                 return label;
+            }
+
+            var clash = MapObjectNames.FindClash(name, rampNames);
+            if (clash != null)
+            {
+                problems.Add($"{label}의 이름 '{name}': {clash}.");
             }
 
             if (names.TryGetValue(name, out var first))

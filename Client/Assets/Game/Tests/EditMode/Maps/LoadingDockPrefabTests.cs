@@ -320,8 +320,8 @@ namespace Game.Maps.Tests
         [Test]
         public void Stairs_Through1_5F_AreConnectedWithoutDetour()
         {
-            var upper = layout.Ramps[1].Area;
-            var lower = layout.Ramps[2].Area;
+            var upper = layout.Ramps.Single(ramp => ramp.Name == "Stairs 2F-1.5F").Area;
+            var lower = layout.Ramps.Single(ramp => ramp.Name == "Stairs 1.5F-1F").Area;
             var level15 = layout.Floors.Single(floor => floor.Top == layout.Floor15).Area;
             var points = new[]
             {

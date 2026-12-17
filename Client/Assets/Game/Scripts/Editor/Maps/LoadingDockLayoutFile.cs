@@ -41,9 +41,15 @@ namespace Game.Maps.Editor
                 throw new InvalidOperationException($"하역장 배치 파일이 없다. {AssetPath}");
             }
 
+            return ParseText(File.ReadAllText(AssetPath));
+        }
+
+        /// <summary>파일 내용을 읽는다. 읽지 못하면 파일 경로를 앞에 붙인 InvalidOperationException.</summary>
+        internal static MapLayoutData ParseText(string text)
+        {
             try
             {
-                return MapLayoutJson.Parse(File.ReadAllText(AssetPath));
+                return MapLayoutJson.Parse(text);
             }
             catch (FormatException exception)
             {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Game.Core;
 using Game.Data;
 using Game.Enemies;
@@ -69,19 +70,14 @@ namespace Game.Maps.Editor
         [MenuItem("Game/Dev/Build Loading Dock Scene")]
         public static void Build()
         {
-            // 배치 파일은 빌드할 때마다 새로 읽는다. 검사에서 문제가 나오면 아무것도 바꾸지 않고 멈춘다.
-            var layout = LoadingDockLayoutFile.Load();
-            var problems = MapLayoutValidator.Validate(layout);
-            if (problems.Count > 0)
-            {
-                foreach (var problem in problems)
-                {
-                    Debug.LogError($"{LoadingDockLayoutFile.AssetPath}: {problem}");
-                }
+            // 배치 파일은 빌드할 때마다 새로 읽는다.
+            BuildFrom(LoadingDockLayoutFile.Load());
+        }
 
-                throw new InvalidOperationException($"하역장 배치 파일에 문제가 {problems.Count}개 있어 빌드를 멈춘다. "
-                    + $"{LoadingDockLayoutFile.AssetPath}\n" + string.Join("\n", problems));
-            }
+        /// <summary>배치로 맵 프리팹과 개발 씬을 만든다. 검사(개발 라운드 조건 포함)에서 문제가 나오면 에셋을 쓰기 전에 멈춘다.</summary>
+        internal static void BuildFrom(MapLayout layout)
+        {
+            EnsureBuildable(layout);
 
             if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
             {
@@ -211,21 +207,21 @@ namespace Game.Maps.Editor
                 baker.FindProperty("surface").objectReferenceValue = surface;
                 baker.ApplyModifiedPropertiesWithoutUndo();
 
-                var rails = Group(root.transform, "Rails");
-                BuildFloors(layout, Group(root.transform, "Floors"), materials);
-                BuildStairs(layout, Group(root.transform, "Stairs"), materials);
-                BuildWalls(layout, Group(root.transform, "Walls"), materials);
-                BuildRailings(layout, Group(root.transform, "Railings"), materials);
+                var rails = Group(root.transform, MapObjectNames.Rails);
+                BuildFloors(layout, Group(root.transform, MapObjectNames.Floors), materials);
+                BuildStairs(layout, Group(root.transform, MapObjectNames.Stairs), materials);
+                BuildWalls(layout, Group(root.transform, MapObjectNames.Walls), materials);
+                BuildRailings(layout, Group(root.transform, MapObjectNames.Railings), materials);
                 BuildGantry(layout, rails, materials);
-                BuildProps(layout, materials, woodenCrate, giftCrate, Group(root.transform, "Crates"),
-                    Group(root.transform, "GiftBoxes"), Group(root.transform, "IcePillars"),
-                    Group(root.transform, "Conveyors"), rails);
-                BuildIcicleMarks(layout, Group(root.transform, "Icicles"), materials);
-                BuildTree(layout, Group(root.transform, "Tree"), materials);
-                BuildGate(layout, Group(root.transform, "Gate"), materials, gateDamaged, gateDestroyed);
-                BuildEntrances(layout, Group(root.transform, "Entrances"), materials);
+                BuildProps(layout, materials, woodenCrate, giftCrate, Group(root.transform, MapObjectNames.Crates),
+                    Group(root.transform, MapObjectNames.GiftBoxes), Group(root.transform, MapObjectNames.IcePillars),
+                    Group(root.transform, MapObjectNames.Conveyors), rails);
+                BuildIcicleMarks(layout, Group(root.transform, MapObjectNames.Icicles), materials);
+                BuildTree(layout, Group(root.transform, MapObjectNames.Tree), materials);
+                BuildGate(layout, Group(root.transform, MapObjectNames.Gate), materials, gateDamaged, gateDestroyed);
+                BuildEntrances(layout, Group(root.transform, MapObjectNames.Entrances), materials);
 
-                var revive = new GameObject("RevivePoint").transform;
+                var revive = new GameObject(MapObjectNames.RevivePoint).transform;
                 revive.SetParent(root.transform, false);
                 revive.localPosition = layout.ToUnity(layout.RespawnX, layout.RespawnY,
                     layout.FloorAt(layout.RespawnX, layout.RespawnY));
@@ -244,7 +240,8 @@ namespace Game.Maps.Editor
             var groundArea = new MapRect(-layout.WallThickness, -layout.WallThickness,
                 layout.Width + layout.EntranceAlcoveDepth + layout.WallThickness,
                 layout.Depth + layout.WallThickness);
-            PlaceBox(layout, parent, "1F Ground", groundArea, -GroundThickness, layout.Floor1, materials.Floor1);
+            PlaceBox(layout, parent, MapObjectNames.Ground, groundArea, layout.Floor1 - GroundThickness, layout.Floor1,
+                materials.Floor1);
 
             foreach (var floor in layout.Floors)
             {
@@ -262,7 +259,7 @@ namespace Game.Maps.Editor
 
                 var area = new MapRect(layout.Width, entrance.MinY,
                     layout.Width + layout.EntranceAlcoveDepth, entrance.MaxY);
-                PlaceBox(layout, parent, $"Entrance {entrance.Number} Alcove Floor", area, layout.Floor1,
+                PlaceBox(layout, parent, MapObjectNames.EntranceAlcoveFloor(entrance.Number), area, layout.Floor1,
                     entrance.Floor, materials.Floor2);
             }
         }
@@ -278,7 +275,7 @@ namespace Game.Maps.Editor
                 var group = Group(parent, ramp.Name);
                 if (ramp.Low > layout.Floor1)
                 {
-                    PlaceBox(layout, group, $"{ramp.Name} Support", ramp.Area, layout.Floor1, ramp.Low,
+                    PlaceBox(layout, group, MapObjectNames.RampSupport(ramp.Name), ramp.Area, layout.Floor1, ramp.Low,
                         materials.Stairs);
                 }
 
@@ -295,7 +292,7 @@ namespace Game.Maps.Editor
                         ? new MapRect(ramp.Area.MinX + from, ramp.Area.MinY, ramp.Area.MinX + to, ramp.Area.MaxY)
                         : new MapRect(ramp.Area.MinX, ramp.Area.MinY + from, ramp.Area.MaxX, ramp.Area.MinY + to);
                     var top = ramp.High - ramp.Rise * (i + 1) / steps;
-                    var step = PlaceBox(layout, group, $"{ramp.Name} Step {i:00}", area, ramp.Low, top,
+                    var step = PlaceBox(layout, group, MapObjectNames.RampStep(ramp.Name, i), area, ramp.Low, top,
                         materials.Stairs);
                     Object.DestroyImmediate(step.GetComponent<Collider>());
                 }
@@ -326,7 +323,7 @@ namespace Game.Maps.Editor
                 size = new Vector3(ramp.Width, thickness, length);
             }
 
-            var collider = new GameObject($"{ramp.Name} Ramp Collider");
+            var collider = new GameObject(MapObjectNames.RampCollider(ramp.Name));
             collider.transform.SetParent(parent, false);
             collider.transform.localPosition = top - rotation * Vector3.up * (thickness * 0.5f);
             collider.transform.localRotation = rotation;
@@ -334,33 +331,36 @@ namespace Game.Maps.Editor
             collider.AddComponent<BoxCollider>();
         }
 
+        /// <summary>바깥 벽은 1F 지면(Floor1)에서 WallHeight까지 선다.</summary>
         private static void BuildWalls(MapLayout layout, Transform parent, MapMaterials materials)
         {
             var t = layout.WallThickness;
             var width = layout.Width;
             var depth = layout.Depth;
             var alcove = layout.EntranceAlcoveDepth;
-            var height = layout.WallHeight;
+            var bottom = layout.Floor1;
+            var top = layout.WallHeight;
+            var wall = materials.Wall;
 
-            PlaceBox(layout, parent, "Wall West", new MapRect(-t, -t, 0f, depth + t), 0f, height, materials.Wall);
-            PlaceBox(layout, parent, "Wall North", new MapRect(-t, -t, width + alcove + t, 0f), 0f, height,
-                materials.Wall);
-            PlaceBox(layout, parent, "Wall South", new MapRect(-t, depth, width + alcove + t, depth + t), 0f, height,
-                materials.Wall);
+            PlaceBox(layout, parent, MapObjectNames.WallWest, new MapRect(-t, -t, 0f, depth + t), bottom, top, wall);
+            PlaceBox(layout, parent, MapObjectNames.WallNorth, new MapRect(-t, -t, width + alcove + t, 0f), bottom, top,
+                wall);
+            PlaceBox(layout, parent, MapObjectNames.WallSouth, new MapRect(-t, depth, width + alcove + t, depth + t),
+                bottom, top, wall);
 
-            // 오른쪽 벽은 입구 세 곳만 뚫는다. 뚫린 곳 뒤는 막힌 공간(입구 밖)이다.
+            // 오른쪽 벽은 입구 자리만 뚫는다. 뚫린 곳 뒤는 막힌 공간(입구 밖)이다.
             var from = 0f;
             foreach (var entrance in layout.Entrances)
             {
-                PlaceBox(layout, parent, $"Wall East {entrance.Number}",
-                    new MapRect(width, from, width + alcove, entrance.MinY), 0f, height, materials.Wall);
+                PlaceBox(layout, parent, MapObjectNames.WallEast(entrance.Number),
+                    new MapRect(width, from, width + alcove, entrance.MinY), bottom, top, wall);
                 from = entrance.MaxY;
             }
 
-            PlaceBox(layout, parent, "Wall East End", new MapRect(width, from, width + alcove, depth), 0f, height,
-                materials.Wall);
-            PlaceBox(layout, parent, "Wall East Back", new MapRect(width + alcove, -t, width + alcove + t, depth + t),
-                0f, height, materials.Wall);
+            PlaceBox(layout, parent, MapObjectNames.WallEastEnd, new MapRect(width, from, width + alcove, depth), bottom,
+                top, wall);
+            PlaceBox(layout, parent, MapObjectNames.WallEastBack,
+                new MapRect(width + alcove, -t, width + alcove + t, depth + t), bottom, top, wall);
         }
 
         private static void BuildRailings(MapLayout layout, Transform parent, MapMaterials materials)
@@ -375,7 +375,7 @@ namespace Game.Maps.Editor
         {
             for (var i = 0; i < layout.GantryBeams.Count; i++)
             {
-                PlaceBox(layout, parent, $"Gantry Beam {i}", layout.GantryBeams[i],
+                PlaceBox(layout, parent, MapObjectNames.GantryBeam(i), layout.GantryBeams[i],
                     layout.GantryTop - layout.GantryBeamThickness, layout.GantryTop,
                     materials.Gantry);
             }
@@ -418,7 +418,7 @@ namespace Game.Maps.Editor
             var top = layout.GantryTop - layout.GantryBeamThickness;
             for (var i = 0; i < layout.IcicleMarks.Count; i++)
             {
-                var mark = PlaceBox(layout, parent, $"Icicle Mark {i + 1}", layout.IcicleMarks[i],
+                var mark = PlaceBox(layout, parent, MapObjectNames.IcicleMark(i + 1), layout.IcicleMarks[i],
                     top - layout.IcicleMarkHeight, top, materials.Icicle);
                 Object.DestroyImmediate(mark.GetComponent<Collider>());
             }
@@ -430,13 +430,13 @@ namespace Game.Maps.Editor
             var area = layout.TreeFoliage;
             var floor = layout.FloorAt(area.CenterX, area.CenterY);
             var bottom = floor + layout.TreeTrunkHeight;
-            PlaceCylinder(layout, parent, "Tree Trunk", area.CenterX, area.CenterY, layout.TreeTrunkDiameter, floor,
+            PlaceCylinder(layout, parent, MapObjectNames.TreeTrunk, area.CenterX, area.CenterY, layout.TreeTrunkDiameter, floor,
                 bottom, materials.TreeTrunk, true);
             var diameter = Mathf.Min(area.SizeX, area.SizeY);
             for (var i = 0; i < TreeTiers.Length; i++)
             {
                 var (ratio, height) = TreeTiers[i];
-                PlaceCylinder(layout, parent, $"Tree Foliage {i + 1}", area.CenterX, area.CenterY, diameter * ratio,
+                PlaceCylinder(layout, parent, MapObjectNames.TreeFoliage(i + 1), area.CenterX, area.CenterY, diameter * ratio,
                     bottom, bottom + height, materials.TreeFoliage, false);
                 bottom += height;
             }
@@ -486,7 +486,7 @@ namespace Game.Maps.Editor
         {
             var area = layout.Gate;
             var gate = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            gate.name = "Base";
+            gate.name = MapObjectNames.GateBase;
             gate.GetComponent<Renderer>().sharedMaterial = materials.Gate;
             gate.transform.SetParent(parent, false);
             gate.transform.localPosition = layout.ToUnity(area.CenterX, area.CenterY,
@@ -506,7 +506,7 @@ namespace Game.Maps.Editor
         {
             foreach (var entrance in layout.Entrances)
             {
-                var point = new GameObject($"Entrance {entrance.Number}").transform;
+                var point = new GameObject(MapObjectNames.Entrance(entrance.Number)).transform;
                 point.SetParent(parent, false);
                 point.localPosition = layout.ToUnity(layout.EntranceSpawnX, entrance.CenterY,
                     entrance.Floor);
@@ -514,33 +514,153 @@ namespace Game.Maps.Editor
 
                 var markArea = new MapRect(entrance.Area.MinX, entrance.MinY,
                     layout.Width + layout.EntranceAlcoveDepth, entrance.MaxY);
-                var mark = PlaceBox(layout, parent, $"Entrance {entrance.Number} Marker", markArea, entrance.Floor,
+                var mark = PlaceBox(layout, parent, MapObjectNames.EntranceMarker(entrance.Number), markArea, entrance.Floor,
                     entrance.Floor + 0.02f, materials.Entrance);
                 Object.DestroyImmediate(mark.GetComponent<Collider>());
                 mark.transform.SetParent(point, true);
             }
         }
 
+        /// <summary>개발 라운드의 스폰 한 줄. Lanky가 false면 배불뚝이. Entrance는 WaveSpawner 입구 번호(0부터) 또는 모든 입구.</summary>
+        internal readonly struct DevSpawn
+        {
+            public readonly bool Lanky;
+            public readonly int Entrance;
+            public readonly int Count;
+            public readonly float Interval;
+            public readonly float Delay;
+
+            public DevSpawn(bool lanky, int entrance, int count, float interval, float delay)
+            {
+                Lanky = lanky;
+                Entrance = entrance;
+                Count = count;
+                Interval = interval;
+                Delay = delay;
+            }
+        }
+
+        internal readonly struct DevWave
+        {
+            public readonly string Name;
+            public readonly float Start;
+            public readonly DevSpawn[] Spawns;
+
+            public DevWave(string name, float start, DevSpawn[] spawns)
+            {
+                Name = name;
+                Start = start;
+                Spawns = spawns;
+            }
+        }
+
+        /// <summary>
+        /// 개발 라운드 구성. EnemyWaveRound와 같은 구성: 모든 입구 동시, 순환, 입구별. 입구 번호 0부터 = 기획서 입구 1부터.
+        /// 배치 파일의 입구 수에 맞춘다: 입구별 웨이브는 입구마다 한 줄이고, 특정 입구를 쓰는 줄은 번호를 입구 수로 나눈 나머지로 돌린다.
+        /// 입구가 셋이면 #54의 구성과 같다.
+        /// </summary>
+        internal static DevWave[] DevRoundPlan(int entranceCount)
+        {
+            int At(int entrance) => entranceCount > 0 ? entrance % entranceCount : entrance;
+
+            var perEntrance = new List<DevSpawn>();
+            for (var i = 0; i < entranceCount; i++)
+            {
+                perEntrance.Add(new DevSpawn(false, i, 2, 1.5f, i));
+            }
+
+            perEntrance.Add(new DevSpawn(true, At(0), 1, 0f, 3f));
+            return new[]
+            {
+                new DevWave(entranceCount == 3 ? "세 입구 동시 스폰" : "모든 입구 동시 스폰", 3f, new[]
+                {
+                    new DevSpawn(false, WaveSpawnEntry.AllEntrances, 3, 0f, 0f),
+                    new DevSpawn(true, At(1), 1, 0f, 3f),
+                }),
+                new DevWave("순환 스폰", 22f, new[]
+                {
+                    new DevSpawn(false, WaveSpawnEntry.AllEntrances, 6, 0.65f, 0f),
+                    new DevSpawn(true, At(2), 1, 0f, 1.5f),
+                }),
+                new DevWave("입구별 스폰", 44f, perEntrance.ToArray()),
+            };
+        }
+
+        /// <summary>
+        /// 빌드할 수 있는지 본다. 배치 검사(MapLayoutValidator), 맵 루트 이름과의 충돌, 개발 라운드가 요구하는 입구.
+        /// 에셋을 하나도 쓰지 않는다. Build()는 이것이 빈 목록일 때만 에셋을 쓴다.
+        /// </summary>
+        internal static List<string> CheckBuildable(MapLayout layout)
+        {
+            var problems = MapLayoutValidator.Validate(layout);
+            var root = Path.GetFileNameWithoutExtension(MapPrefabPath);
+            foreach (var name in layout.Floors.Select(floor => floor.Name).Concat(layout.Ramps.Select(ramp => ramp.Name))
+                .Concat(layout.Railings.Select(railing => railing.Name)).Concat(layout.Props.Select(prop => prop.Name)))
+            {
+                if (name == root)
+                {
+                    problems.Add($"이름 '{name}'이 맵 프리팹 루트 이름과 겹친다.");
+                }
+            }
+
+            var count = layout.Entrances.Count;
+            if (count < 1)
+            {
+                problems.Add("개발 라운드에 쓸 입구가 없다.");
+            }
+
+            var plan = DevRoundPlan(count);
+            for (var w = 0; w < plan.Length; w++)
+            {
+                foreach (var spawn in plan[w].Spawns)
+                {
+                    if (spawn.Entrance != WaveSpawnEntry.AllEntrances && (spawn.Entrance < 0 || spawn.Entrance >= count))
+                    {
+                        problems.Add($"개발 라운드 웨이브 '{plan[w].Name}'이 없는 입구 번호 {spawn.Entrance}를 쓴다. 입구는 {count}곳이다.");
+                    }
+                }
+            }
+
+            return problems;
+        }
+
+        /// <summary>CheckBuildable에서 문제가 나오면 문제마다 오류를 남기고 InvalidOperationException으로 멈춘다.</summary>
+        internal static void EnsureBuildable(MapLayout layout)
+        {
+            var problems = CheckBuildable(layout);
+            if (problems.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var problem in problems)
+            {
+                Debug.LogError($"{LoadingDockLayoutFile.AssetPath}: {problem}");
+            }
+
+            throw new InvalidOperationException($"하역장 배치 파일에 문제가 {problems.Count}개 있어 빌드를 멈춘다. "
+                + $"{LoadingDockLayoutFile.AssetPath}\n" + string.Join("\n", problems));
+        }
+
         private static RoundWavesAsset BuildRound(MapLayout layout, EnemyTypeAsset potbelly, EnemyTypeAsset lanky)
         {
-            // EnemyWaveRound와 같은 구성: 세 입구 동시, 순환, 입구별. 입구 번호 0~2 = 기획서 입구 1~3.
+            var plan = DevRoundPlan(layout.Entrances.Count);
             var round = WriteAsset<RoundWavesAsset>(RoundPath, data =>
             {
                 data.FindProperty("duration").floatValue = 60f;
                 data.FindProperty("entranceCount").intValue = layout.Entrances.Count;
                 var waves = data.FindProperty("waves");
-                waves.arraySize = 3;
-                var first = SetWave(waves, 0, "세 입구 동시 스폰", 3f, 2);
-                SetEntry(first, 0, potbelly, WaveSpawnEntry.AllEntrances, 3, 0f, 0f);
-                SetEntry(first, 1, lanky, 1, 1, 0f, 3f);
-                var second = SetWave(waves, 1, "순환 스폰", 22f, 2);
-                SetEntry(second, 0, potbelly, WaveSpawnEntry.AllEntrances, 6, 0.65f, 0f);
-                SetEntry(second, 1, lanky, 2, 1, 0f, 1.5f);
-                var third = SetWave(waves, 2, "입구별 스폰", 44f, 4);
-                SetEntry(third, 0, potbelly, 0, 2, 1.5f, 0f);
-                SetEntry(third, 1, potbelly, 1, 2, 1.5f, 1f);
-                SetEntry(third, 2, potbelly, 2, 2, 1.5f, 2f);
-                SetEntry(third, 3, lanky, 0, 1, 0f, 3f);
+                waves.arraySize = plan.Length;
+                for (var w = 0; w < plan.Length; w++)
+                {
+                    var entries = SetWave(waves, w, plan[w].Name, plan[w].Start, plan[w].Spawns.Length);
+                    for (var i = 0; i < plan[w].Spawns.Length; i++)
+                    {
+                        var spawn = plan[w].Spawns[i];
+                        SetEntry(entries, i, spawn.Lanky ? lanky : potbelly, spawn.Entrance, spawn.Count, spawn.Interval,
+                            spawn.Delay);
+                    }
+                }
             });
 
             // 적 종류가 빠지는 등 잘못 저장되면 조용히 넘어가지 않는다.
@@ -584,11 +704,11 @@ namespace Game.Maps.Editor
             UnitDefinitionAsset emberUnit, RoundWavesAsset round)
         {
             var gate = map.GetComponentInChildren<GateLink>();
-            var revivePoint = FindRequired(map.transform, "RevivePoint").position;
+            var revivePoint = FindRequired(map.transform, MapObjectNames.RevivePoint).position;
             var entrances = new Transform[layout.Entrances.Count];
             for (var i = 0; i < entrances.Length; i++)
             {
-                entrances[i] = FindRequired(map.transform, $"Entrances/Entrance {layout.Entrances[i].Number}");
+                entrances[i] = FindRequired(map.transform, $"{MapObjectNames.Entrances}/{MapObjectNames.Entrance(layout.Entrances[i].Number)}");
             }
 
             var matchObject = new GameObject("Match");

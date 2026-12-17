@@ -15,6 +15,8 @@ namespace Game.Maps.Tests
         // 걸을 수 있는 경사의 한계. 엠버·적의 CharacterController slopeLimit와 NavMesh 에이전트 최대 경사.
         private const float MovementSlopeLimit = 45f;
 
+        private const string CenterStairs = "Center Stairs 2F-1F";
+
         private MapLayout layout;
 
         [OneTimeSetUp]
@@ -148,7 +150,7 @@ namespace Game.Maps.Tests
         [Test]
         public void CenterStairs_KeepsPlannedWidthAndTopEdge()
         {
-            var center = layout.Ramps[0];
+            var center = FindRamp(CenterStairs);
 
             Assert.That(center.Width, Is.EqualTo(9.7f).Within(Tolerance));
             Assert.That(center.Area.MinX, Is.EqualTo(21f));
@@ -161,7 +163,7 @@ namespace Game.Maps.Tests
         {
             // 가운데 계단의 1F 쪽 옆벽: 2F 덩어리가 끝나는 x 28.5에서의 계단 면 높이(1.8m) + 난간 높이.
             var guard = layout.Railings.Single(railing => railing.Name == "Center Stairs Guard");
-            var expected = layout.Ramps[0].HeightAt(28.5f, 21.8f) + layout.RailingHeight;
+            var expected = FindRamp(CenterStairs).HeightAt(28.5f, 21.8f) + layout.RailingHeight;
 
             Assert.That(guard.Top, Is.EqualTo(expected).Within(Tolerance));
         }
@@ -174,6 +176,11 @@ namespace Game.Maps.Tests
             Assert.That(point.x, Is.EqualTo(10f));
             Assert.That(point.y, Is.EqualTo(3.1f));
             Assert.That(point.z, Is.EqualTo(30f));
+        }
+
+        private Ramp FindRamp(string name)
+        {
+            return layout.Ramps.Single(ramp => ramp.Name == name);
         }
     }
 }

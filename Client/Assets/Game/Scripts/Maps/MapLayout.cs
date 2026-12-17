@@ -99,6 +99,9 @@ namespace Game.Maps
             });
         }
 
+        /// <summary>트리 줄기(콜라이더가 있는 원기둥)의 바닥을 감싸는 정사각형. 잎 가운데에 선다.</summary>
+        public MapRect TreeTrunk => MapRect.Around(TreeFoliage.CenterX, TreeFoliage.CenterY, TreeTrunkDiameter);
+
         public float RespawnX => RespawnZone.CenterX;
         public float RespawnY => RespawnZone.CenterY;
 
@@ -174,6 +177,7 @@ namespace Game.Maps
             }
 
             yield return ("Tree", TreeFoliage);
+            yield return (MapObjectNames.TreeTrunk, TreeTrunk);
 
             foreach (var prop in Props)
             {
@@ -183,7 +187,8 @@ namespace Game.Maps
 
         private static IReadOnlyList<TOut> ReadOnly<TIn, TOut>(TIn[] items, Converter<TIn, TOut> convert)
         {
-            return Array.AsReadOnly(Array.ConvertAll(items, convert));
+            // 빠진 선택 목록(null)은 빈 목록으로 다룬다. 필수 목록(floors, entrances)은 CheckStructure가 먼저 막는다.
+            return Array.AsReadOnly(Array.ConvertAll(items ?? Array.Empty<TIn>(), convert));
         }
 
         private static MapRect ToRect(MapRectData rect)
