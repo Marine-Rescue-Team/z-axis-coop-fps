@@ -13,3 +13,4 @@
 | `Planning/models/ember-rig.fbx` | 엠버 3D 모델과 리깅 (임시, 텍스처와 애니메이션 없음) | Meshy로 생성, Blender에서 리깅 | Meshy 이용약관 (무료 요금제 생성물은 CC BY 4.0) | 가능 | Meshy, Blender | pyc6269 | 2026-12-09 |
 | `Planning/models/ember-mesh.fbx` | 엠버 3D 모델 원본 (리깅 없음, 텍스처 4장 포함) | Meshy로 생성 | Meshy 이용약관 (무료 요금제 생성물은 CC BY 4.0) | 가능 | Meshy | pyc6269 | 2026-12-13 |
 | `Client/Assets/Game/Art/Characters/Ember/Model/` (모델 1개, 텍스처 2장), `Client/Assets/Game/Art/Characters/Ember/Animations/*.fbx` 17개 | 엠버 3D 모델, 리깅, 애니메이션 (대기, 4방향 이동, 사격, 돌진, 방울 호령, 점프, 낙하, 착지, 앉아서 대기, 앉아서 4방향 이동) | Meshy로 모델 생성, Codex와 Blender로 리깅과 애니메이션 제작 | Meshy 이용약관 3.2 (유료 요금제 생성물은 생성한 사람이 소유). 리깅과 애니메이션은 팀 제작 | 가능 | Meshy, Codex, Blender | AnsirH | 2026-12-17 |
+| `Client/Assets/Game/Art/Weapons/Ember/Model/` (모델 1개, 텍스처 3장) | 엠버 무기 3D 모델 (방울 개조 돌격소총). 게임에 쓰는 크기로 줄이고 원점과 방향을 맞춤, 금속도와 거칠기 텍스처는 한 장으로 합침 | Meshy로 모델 생성, Blender로 크기와 방향 조정 | Meshy 이용약관 3.2 (유료 요금제 생성물은 생성한 사람이 소유) | 가능 | Meshy, Blender | AnsirH | 2026-12-17 |
