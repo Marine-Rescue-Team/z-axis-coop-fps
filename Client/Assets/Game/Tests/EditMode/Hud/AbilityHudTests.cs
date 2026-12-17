@@ -23,6 +23,7 @@ namespace Game.Hud.Tests
         public void SetUp()
         {
             MatchViews.LocalAbilities = null;
+            MatchViews.Match = null;
         }
 
         [TearDown]
@@ -38,6 +39,7 @@ namespace Game.Hud.Tests
 
             objects.Clear();
             MatchViews.LocalAbilities = null;
+            MatchViews.Match = null;
         }
 
         private AbilityHud NewHud()

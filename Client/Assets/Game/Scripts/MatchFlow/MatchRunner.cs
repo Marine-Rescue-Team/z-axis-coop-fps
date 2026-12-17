@@ -3,6 +3,7 @@ using Game.Core;
 using Game.Data;
 using Game.Runtime;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using NumericsVector3 = System.Numerics.Vector3;
 
 namespace Game.MatchFlow
@@ -19,8 +20,11 @@ namespace Game.MatchFlow
     /// 인원별 보정(#197): RoundFlow를 만들 때 판 시작 인원수(StartingPlayerCount)를 넘겨 보정을 한 번 정한다.
     /// 네트워크 전에는 이 판에 넣는 플레이어 수(1명)이고, 개발용으로 인스펙터에서 바꿀 수 있다.
     /// 서버가 생기면 서버가 정한 시작 인원수를 RoundFlow에 넘기면 된다.
+    /// 결과 화면(#202): 새 판마다 판 상태 뷰(MatchViews.Match)와 버튼 요청(MatchViews.Requests, 이 컴포넌트)도 넣는다.
+    /// 재시작은 패배로 끝난 판에서만(MatchRestartInput과 같은 조건), 메인으로는 mainSceneName이 있을 때만 된다.
+    /// 멀티플레이에서는 클라의 네트워크 쪽이 서버에 요청하는 IMatchRequests를 대신 넣는다.
     /// </summary>
-    public sealed class MatchRunner : MonoBehaviour
+    public sealed class MatchRunner : MonoBehaviour, IMatchRequests
     {
         [Tooltip("거점(창고 문) 최대 체력. 임시 값 2500.")]
         [SerializeField, Min(1)] private int baseDurability = 2500;
@@ -35,6 +39,10 @@ namespace Game.MatchFlow
         [Tooltip("개발용. 인원별 보정(적 수, 보스 체력)에 쓸 판 시작 인원수(1~3). 0이면 이 판에 넣는 플레이어 수(지금은 1명). " +
             "새 판(재시작)부터 적용된다.")]
         [SerializeField, Range(0, PlayerCountScaling.FullPlayerCount)] private int playerCountOverride;
+
+        [Tooltip("결과 화면의 '메인으로' 버튼이 불러올 씬 이름(빌드 설정에 있어야 한다). 비우면 버튼이 보이지 않는다. " +
+            "메인 화면(접속 화면, #201)이 생기면 그 씬 이름을 넣는다.")]
+        [SerializeField] private string mainSceneName = "";
 
         [Header("플레이어")]
         [Tooltip("플레이어 유닛 데이터(엠버는 Data/Heroes/Ember). 지정하면 아래의 체력·부활 값 대신 이 에셋을 쓴다. 비우면 아래 값으로 만든다.")]
@@ -93,6 +101,7 @@ namespace Game.MatchFlow
         private IUnitView playerView;
         private IGateView baseView;
         private IRoundView roundView;
+        private IMatchStateView matchView;
 
         private void Start()
         {
@@ -115,6 +124,16 @@ namespace Game.MatchFlow
             {
                 MatchViews.Rounds = null;
             }
+
+            if (matchView != null && ReferenceEquals(MatchViews.Match, matchView))
+            {
+                MatchViews.Match = null;
+            }
+
+            if (ReferenceEquals(MatchViews.Requests, this))
+            {
+                MatchViews.Requests = null;
+            }
         }
 
         // Update에서 일어난 피해 처리 뒤에 Tick을 불러, 같은 프레임의 승리와 패배가 겹치면 패배가 되게 한다.
@@ -128,6 +147,30 @@ namespace Game.MatchFlow
         public void Restart()
         {
             StartNewMatch();
+        }
+
+        /// <summary>지금 판이 패배로 끝났는지. 결과 화면의 재시작 버튼은 이때만 보인다(MatchRestartInput과 같은 조건).</summary>
+        public bool CanRestart => Current != null && Current.State == MatchState.Lost;
+
+        /// <summary>패배로 끝난 판이면 새 판을 시작한다. 그 밖에는 아무 일도 하지 않는다.</summary>
+        public void RequestRestart()
+        {
+            if (CanRestart)
+            {
+                Restart();
+            }
+        }
+
+        /// <summary>메인 화면 씬 이름(mainSceneName)이 있는지.</summary>
+        public bool CanLeaveToMain => !string.IsNullOrEmpty(mainSceneName);
+
+        /// <summary>메인 화면 씬을 불러온다. 씬 이름이 비어 있으면 아무 일도 하지 않는다.</summary>
+        public void RequestLeaveToMain()
+        {
+            if (CanLeaveToMain)
+            {
+                SceneManager.LoadScene(mainSceneName);
+            }
         }
 
         private void StartNewMatch()
@@ -165,6 +208,9 @@ namespace Game.MatchFlow
             // 계획이 없는 판이면 라운드 표시를 비운다. 이전 판의 라운드 진행이 남지 않게 한다.
             roundView = rounds != null ? new CoreRoundView(rounds) : null;
             MatchViews.Rounds = roundView;
+            matchView = new CoreMatchStateView(match);
+            MatchViews.Match = matchView;
+            MatchViews.Requests = this;
             match.Start();
             MatchCreated?.Invoke(this);
         }

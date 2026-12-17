@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Game.Runtime;
 using UnityEngine;
 
@@ -13,6 +14,9 @@ namespace Game.Hud
     /// 크기는 1920×1080 화면 기준 픽셀 값이고, 폭과 높이 중 좁은 쪽 비율에 맞춰 함께 늘리고 줄인다.
     /// 라운드 진행이 있으면(#211) 현재 라운드(왼쪽 위)와 라운드 시작·종료 연출(화면 위쪽 가운데)도 그린다.
     /// 이 배치도 임시다. 기획서는 "현재 라운드와 시작·종료 연출"을 필요한 표시 항목으로만 적고 화면 배치는 정하지 않았다.
+    /// 팀원(#202): MatchViews.Teammates의 팀원마다 이름과 체력(쓰러졌으면 "쓰러짐")을 내 체력 막대 위에 한 줄씩 쌓는다.
+    /// 목록은 그릴 때마다 읽는다(접속이 끊기면 바뀐다). 팀원이 없으면(혼자 하는 판) 아무것도 그리지 않는다. 배치는 임시다.
+    /// 판이 끝나면(MatchViews.Match) 라운드 시작·종료 연출을 그리지 않는다. 결과는 MatchResultScreen이 보인다.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class MatchHud : MonoBehaviour
@@ -47,6 +51,15 @@ namespace Game.Hud
 
         [Tooltip("거점 체력 막대 색. 임시 값.")]
         [SerializeField] private Color baseColor = new Color(0.85f, 0.6f, 0.2f);
+
+        [Tooltip("팀원 한 줄(이름과 체력)의 크기. 내 체력 막대 위에 쌓는다.")]
+        [SerializeField] private Vector2 teammateRowSize = new Vector2(380f, 36f);
+
+        [Tooltip("팀원 줄의 글자 크기.")]
+        [SerializeField, Min(1)] private int teammateFontSize = 22;
+
+        [Tooltip("팀원 체력 막대 색. 임시 값.")]
+        [SerializeField] private Color teammateColor = new Color(0.3f, 0.6f, 0.85f);
 
         /// <summary>크기 값의 기준 화면, 픽셀.</summary>
         internal const float ReferenceWidth = 1920f;
@@ -98,6 +111,10 @@ namespace Game.Hud
         private string measuredWaveText;
         private float measuredWaveWidth;
 
+        // 이번에 그릴 팀원과 줄마다의 글자 캐시. 팀원이 늘 때만 커진다.
+        private readonly List<HudTeammate> teammates = new List<HudTeammate>();
+        private readonly List<TeammateLabel> teammateTexts = new List<TeammateLabel>();
+
         private void Awake()
         {
             // GUILayout을 쓰지 않으므로 Layout 이벤트 처리를 건너뛴다.
@@ -107,7 +124,26 @@ namespace Game.Hud
         /// <summary>지금 그릴 값. MatchViews에서 비어 있는 항목은 보이지 않는다.</summary>
         internal HudReadout Read()
         {
-            return HudReadout.From(MatchViews.Base, MatchViews.LocalPlayer, MatchViews.Waves, MatchViews.Rounds);
+            return HudReadout.From(MatchViews.Base, MatchViews.LocalPlayer, MatchViews.Waves, MatchViews.Rounds,
+                MatchViews.Match);
+        }
+
+        /// <summary>지금 그릴 팀원(MatchViews.Teammates에서 보일 팀원만). 돌려주는 목록은 다음 호출에서 다시 쓴다.</summary>
+        internal List<HudTeammate> ReadTeammates()
+        {
+            HudReadout.ReadTeammates(MatchViews.Teammates, teammates);
+            return teammates;
+        }
+
+        /// <summary>row번째 팀원 줄의 글자. 이름과 체력, 쓰러졌으면 이름과 "쓰러짐".</summary>
+        internal string TeammateText(int row, HudTeammate teammate)
+        {
+            while (teammateTexts.Count <= row)
+            {
+                teammateTexts.Add(new TeammateLabel());
+            }
+
+            return teammateTexts[row].Get(teammate);
         }
 
         internal string PlayerText(HudBar bar, bool downed)
@@ -291,6 +327,22 @@ namespace Game.Hud
             return new RoundLayout(round, announcement);
         }
 
+        /// <summary>
+        /// row번째(0부터) 팀원 줄의 화면 사각형. 내 체력 막대 바로 위부터 RowGap을 두고 위로 쌓는다. 왼쪽은 내 체력 막대와 맞춘다.
+        /// 크기는 기준 픽셀이고 Scale만큼 늘리고 줄이며 화면 안으로 민다. GUI 좌표.
+        /// </summary>
+        internal static Rect ArrangeTeammate(float screenWidth, float screenHeight, Layout layout, Vector2 rowSize,
+            int row)
+        {
+            var scale = Scale(screenWidth, screenHeight);
+            var screenW = Mathf.Max(0f, screenWidth);
+            var screenH = Mathf.Max(0f, screenHeight);
+            var size = rowSize * scale;
+            var gap = RowGap * scale;
+            var y = layout.Player.yMin - (size.y + gap) * (Mathf.Max(0, row) + 1);
+            return Fit(layout.Player.xMin, y, size, screenW, screenH);
+        }
+
         /// <summary>웨이브 칸의 폭(기준 픽셀). 글자 폭에 양옆 여백을 더한 값이 기본 폭보다 크면 그 값.</summary>
         internal static float WaveBoxWidth(float baseWidth, float textWidth)
         {
@@ -315,7 +367,9 @@ namespace Game.Hud
             }
 
             var readout = Read();
-            if (!readout.Player.Visible && !readout.Base.Visible && !readout.Wave.Visible && !readout.Round.Visible)
+            var visibleTeammates = ReadTeammates();
+            if (!readout.Player.Visible && !readout.Base.Visible && !readout.Wave.Visible && !readout.Round.Visible
+                && visibleTeammates.Count == 0)
             {
                 return;
             }
@@ -343,6 +397,25 @@ namespace Game.Hud
                 PlayerText(readout.Player, readout.PlayerDowned);
                 var ratio = readout.PlayerDowned ? 0f : readout.Player.Ratio;
                 DrawPanel(layout.Player, ratio, playerColor, playerContent, scale);
+            }
+
+            if (visibleTeammates.Count > 0)
+            {
+                // 팀원 줄은 작은 글자로 그리고, 뒤에 그리는 항목을 위해 글자 크기를 되돌린다. 쓰러졌으면 막대를 비운다.
+                var teammateScaledSize = ScaledFontSize(teammateFontSize, screenWidth, screenHeight);
+                textStyle.fontSize = teammateScaledSize;
+                shadowStyle.fontSize = teammateScaledSize;
+                for (var row = 0; row < visibleTeammates.Count; row++)
+                {
+                    var teammate = visibleTeammates[row];
+                    TeammateText(row, teammate);
+                    var rect = ArrangeTeammate(screenWidth, screenHeight, layout, teammateRowSize, row);
+                    DrawPanel(rect, teammate.Downed ? 0f : teammate.Health.Ratio, teammateColor,
+                        teammateTexts[row].Content, scale);
+                }
+
+                textStyle.fontSize = scaledFontSize;
+                shadowStyle.fontSize = scaledFontSize;
             }
 
             if (readout.Base.Visible)
@@ -428,6 +501,33 @@ namespace Game.Hud
             };
             style.normal.textColor = color;
             return style;
+        }
+
+        // 팀원 줄 하나의 글자 캐시. 이름, 체력, 쓰러짐이 바뀔 때만 다시 만든다(다른 항목과 같은 이유).
+        private sealed class TeammateLabel
+        {
+            public readonly GUIContent Content = new GUIContent();
+            private string text;
+            private string name;
+            private int current;
+            private int max;
+            private bool downed;
+
+            public string Get(HudTeammate teammate)
+            {
+                if (text == null || !ReferenceEquals(teammate.Name, name) || teammate.Health.Current != current
+                    || teammate.Health.Max != max || teammate.Downed != downed)
+                {
+                    name = teammate.Name;
+                    current = teammate.Health.Current;
+                    max = teammate.Health.Max;
+                    downed = teammate.Downed;
+                    text = downed ? $"{name}  {DownedText}" : $"{name}  {current} / {max}";
+                    Content.text = text;
+                }
+
+                return text;
+            }
         }
     }
 }
