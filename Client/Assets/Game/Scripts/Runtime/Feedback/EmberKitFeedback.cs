@@ -7,6 +7,8 @@ namespace Game.Runtime.Feedback
     /// EmberKitDriver.KitChanged(새 판)마다 띄운 것을 모두 지우고 새 스킬 상태에 붙는다. 컴포넌트가 꺼지거나 파괴될 때도 모두 지운다.
     /// 판이 끝나도 따로 하지 않는다(EmberPlayer가 스킬 시간을 멈추므로 돌진·호령·폭주 표시는 멈춘 채 남는다).
     /// 지속 표시는 매 프레임(LateUpdate) 스킬 상태를 보고 켜고 끈다.
+    /// 방울 호령 범위(#220)는 1회 표시다: 호령이 꺼짐 → 켜짐으로 바뀐 순간(누른 순간)에 한 번 띄우고, 프리팹의 FeedbackLifetime으로 스스로 사라진다.
+    /// 호령이 이어지거나 끝나는 것과는 상관없다(호령은 누른 순간 반경 안의 아군에게만 걸리고, 남는 구역이 없다).
     /// 벽 균열(#170): ChargeWallHit(돌진으로 몸이 벽에 부딪힘)마다 그 지점에 wallCrackPrefab을 띄운다.
     /// 프리팹에 FeedbackDecalFade가 있으면 다 사라져 꺼진 것을 다시 쓰고, 동시에 wallCrackMaxCount개까지만 둔다(넘으면 가장 오래된 것을 옮겨 쓴다).
     /// </summary>
@@ -32,8 +34,9 @@ namespace Game.Runtime.Feedback
         [Tooltip("1회. ChargePushed마다 밀려난 유닛의 오브젝트 위치에 띄워 그 오브젝트에 붙인다. 회전은 월드 기본(+Y 위). 오브젝트를 못 찾으면 띄우지 않는다.")]
         [SerializeField] private GameObject pushedPrefab;
 
-        [Tooltip("지속(FeedbackLifetime 0). 방울 호령이 켜진 동안 쓴 순간의 bodyAnchor 위치(바닥)에 월드로 고정해 띄운다(붙이지 않음, 회전은 월드 기본). " +
-                 "띄운 직후 IFeedbackRadius.SetRadius(HornCallRadius, 코어 EmberKitDefinition.HornCallRadius). 프리팹은 지름 1m 기준으로 만든다.")]
+        [Tooltip("1회(FeedbackLifetime > 0). 방울 호령을 쓴 순간(꺼짐 → 켜짐) bodyAnchor 위치(바닥)에 월드로 고정해 한 번 띄운다(붙이지 않음, 회전은 월드 기본). " +
+                 "띄운 직후 IFeedbackRadius.SetRadius(HornCallRadius, 코어 EmberKitDefinition.HornCallRadius). 프리팹은 지름 1m 기준으로 만든다. " +
+                 "호령이 켜져 있는 동안 남는 구역이 아니므로 FeedbackLifetime으로 잠깐 보인 뒤 스스로 사라지게 한다. 앞의 것이 남아 있을 때 다시 쓰면 앞의 것을 지우고 새로 띄운다.")]
         [SerializeField] private GameObject hornCallAreaPrefab;
 
         [Tooltip("지속(FeedbackLifetime 0). 방울 호령이 엠버 자신에게 걸린 동안(IsHornCallOnSelf) screenAnchor에 붙어 있다.")]
@@ -56,7 +59,8 @@ namespace Game.Runtime.Feedback
         private IEmberKitView kit;
         private FeedbackSlot chargeScreen;
         private FeedbackSlot chargeBody;
-        private FeedbackSlot hornCallArea;
+        private GameObject hornCallArea;
+        private bool hornCallWasActive;
         private FeedbackSlot hornCallBuff;
         private FeedbackSlot frenzy;
 
@@ -69,7 +73,7 @@ namespace Game.Runtime.Feedback
 
         internal GameObject ChargeScreenInstance => chargeScreen.Instance;
         internal GameObject ChargeBodyInstance => chargeBody.Instance;
-        internal GameObject HornCallAreaInstance => hornCallArea.Instance;
+        internal GameObject HornCallAreaInstance => hornCallArea;
         internal GameObject HornCallBuffInstance => hornCallBuff.Instance;
         internal GameObject FrenzyInstance => frenzy.Instance;
 
@@ -134,12 +138,16 @@ namespace Game.Runtime.Feedback
             UpdatePersistent();
         }
 
-        /// <summary>지속 표시(돌진, 방울 호령, 폭주)를 지금 스킬 상태에 맞춘다. 씬에서는 LateUpdate가 매 프레임 부른다.</summary>
+        /// <summary>
+        /// 지속 표시(돌진, 방울 호령 버프, 폭주)를 지금 스킬 상태에 맞추고, 방울 호령이 새로 켜졌으면 범위를 한 번 띄운다.
+        /// 씬에서는 LateUpdate가 매 프레임 부른다.
+        /// </summary>
         internal void UpdatePersistent()
         {
             var active = this != null && enabled && gameObject.activeInHierarchy && kit != null;
             var charging = active && kit.IsCharging;
-            var hornCallOn = active && kit.IsHornCallActive;
+            var hornCallNow = kit != null && kit.IsHornCallActive;
+            var hornCallOn = active && hornCallNow;
             var hornCallOnSelf = hornCallOn && kit.IsHornCallOnSelf;
             var frenzyOn = active && kit.IsFrenzyActive;
 
@@ -153,12 +161,13 @@ namespace Game.Runtime.Feedback
                 chargeBody.Instance = SpawnAttached(chargeBodyPrefab, BodyAnchor);
             }
 
-            if (instances.Toggle(ref hornCallArea, hornCallOn))
+            // 꺼져 있던 동안에도 켜짐을 따라가 두므로, 다시 켜졌을 때 이미 켜져 있던 호령은 띄우지 않는다.
+            if (hornCallOn && !hornCallWasActive)
             {
-                hornCallArea.Instance = instances.Spawn(hornCallAreaPrefab, BodyAnchor.position, Quaternion.identity,
-                    null, this);
-                FeedbackInstances.SetRadius(hornCallArea.Instance, kit.HornCallRadius);
+                ShowHornCallArea();
             }
+
+            hornCallWasActive = hornCallNow;
 
             if (instances.Toggle(ref hornCallBuff, hornCallOnSelf))
             {
@@ -181,6 +190,9 @@ namespace Game.Runtime.Feedback
                 kit.ChargeWallHit += OnChargeWallHit;
             }
 
+            // 붙기 전에 이미 켜져 있던 호령은 누른 순간을 못 봤으므로 범위를 띄우지 않는다.
+            hornCallWasActive = kit != null && kit.IsHornCallActive;
+
             UpdatePersistent();
         }
 
@@ -202,7 +214,7 @@ namespace Game.Runtime.Feedback
             wallCracks.Clear();
             chargeScreen = default;
             chargeBody = default;
-            hornCallArea = default;
+            hornCallArea = null;
             hornCallBuff = default;
             frenzy = default;
         }
@@ -215,6 +227,14 @@ namespace Game.Runtime.Feedback
             }
 
             instances.Spawn(pushedPrefab, targetTransform.position, Quaternion.identity, targetTransform, this);
+        }
+
+        // 범위를 쓴 자리에 한 번 띄운다. 앞의 것이 아직 보이면 지우고 새로 띄운다(겹쳐 보이지 않게).
+        private void ShowHornCallArea()
+        {
+            instances.Despawn(hornCallArea);
+            hornCallArea = instances.Spawn(hornCallAreaPrefab, BodyAnchor.position, Quaternion.identity, null, this);
+            FeedbackInstances.SetRadius(hornCallArea, kit.HornCallRadius);
         }
 
         private void OnChargeWallHit(Vector3 point, Vector3 normal)
