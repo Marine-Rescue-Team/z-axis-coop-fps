@@ -10,12 +10,21 @@ namespace Game.Runtime.Tests
     /// <summary>
     /// 돌진 중 3인칭 보기(#246): 진행 계산(ChargeViewBlend), 화면 바꾸기(ThirdPersonViewRig), 둘을 잇는 ChargeThirdPersonView.
     /// 한 프레임은 실행 순서대로 kit.Tick(드라이버 Step) → ChargeThirdPersonView.Step(900) → rig.Apply(1000)로 흉내 낸다.
+    /// 방식별로 나눈다: Settings는 Cut(한 번에 바꾸기), Zoom은 ZoomFade(눈에서 물러나며 화면 점으로 섞기).
     /// </summary>
     public class ChargeThirdPersonViewTests
     {
         private const float Tolerance = 1e-4f;
 
-        private static readonly ChargeViewSettings Settings = ChargeViewSettings.Default;
+        private static readonly ChargeViewSettings Settings = WithMode(ChargeViewMode.Cut);
+        private static readonly ChargeViewSettings Zoom = WithMode(ChargeViewMode.ZoomFade);
+
+        private static ChargeViewSettings WithMode(ChargeViewMode mode)
+        {
+            var settings = ChargeViewSettings.Default;
+            settings.mode = mode;
+            return settings;
+        }
 
         private FeedbackTestObjects objects;
 
@@ -557,6 +566,7 @@ namespace Game.Runtime.Tests
             };
             setup.View = player.AddComponent<ChargeThirdPersonView>();
             FeedbackTestObjects.Set(setup.View, "rig", rig);
+            setup.View.SetSettings(Settings);
             return setup;
         }
 

@@ -320,5 +320,27 @@ namespace Game.Runtime.Tests
             Assert.That(view.Settings.swapDistance, Is.GreaterThan(0.3f));
             Assert.That(view.Settings.swapDistance, Is.LessThan(view.Settings.Offset.magnitude));
         }
+
+        [Test]
+        public void ChargeThirdPersonView_DefaultsToZoomFade_WithTheDitherShader()
+        {
+            var view = Prefab.GetComponent<ChargeThirdPersonView>();
+            Assert.That(view.Settings.mode, Is.EqualTo(ChargeViewMode.ZoomFade));
+            var shader = new SerializedObject(view).FindProperty("ditherShader").objectReferenceValue as Shader;
+            Assert.That(shader, Is.Not.Null, "referenced so it ships in builds");
+            Assert.That(shader.name, Is.EqualTo("Hidden/Game/LitDitherFade"));
+            Assert.That(shader.isSupported, Is.True);
+            // 몸(내 몸 층)과 1인칭 팔·무기는 URP Lit이라 화면 점으로 섞을 수 있다.
+            var camera = Prefab.GetComponentInChildren<Camera>(true);
+            foreach (var renderer in Prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                foreach (var material in renderer.sharedMaterials)
+                {
+                    Assert.That(material.shader.name, Is.EqualTo("Universal Render Pipeline/Lit"), renderer.name);
+                }
+            }
+
+            Assert.That(camera, Is.Not.Null);
+        }
     }
 }

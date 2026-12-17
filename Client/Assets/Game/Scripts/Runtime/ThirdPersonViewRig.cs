@@ -19,6 +19,7 @@ namespace Game.Runtime
     /// 카메라와 렌더러를 같은 LateUpdate에서 함께 바꾸므로 그 프레임 그리기에는 둘 중 하나만 나온다(둘 다 보이거나 둘 다 없는 프레임이 없다).
     /// 1인칭 카메라는 끄기만 하고 옮기지 않는다. 조준(PlayerWeapon)과 돌진 방향(PlayerSkillInput)은 그 카메라의 자리·방향을 그대로 쓴다.
     /// renderer.enabled는 건드리지 않아, 표시 코드가 켜고 끄는 것과 섞이지 않는다. 3인칭인 동안 새로 생긴 1인칭 표시도 매 프레임 찾아 숨긴다.
+    /// 요청에 keepVisible을 넘기면 그 1인칭 렌더러는 숨기지 않는다(줌아웃이 1인칭 팔·무기를 직접 서서히 감출 때).
     /// </para>
     /// 꺼지거나 파괴되면 1인칭으로 돌린다.
     /// </summary>
@@ -37,6 +38,7 @@ namespace Game.Runtime
         private int requestPriority;
         private Vector3 requestPosition;
         private Quaternion requestRotation = Quaternion.identity;
+        private ICollection<Renderer> requestKeepVisible;
 
         /// <summary>1인칭 카메라.</summary>
         public Camera FirstPersonCamera => firstPersonCamera;
@@ -53,7 +55,8 @@ namespace Game.Runtime
         /// <param name="position">3인칭 카메라 자리(월드).</param>
         /// <param name="rotation">3인칭 카메라 방향(월드).</param>
         /// <param name="priority">한 프레임에 요청이 여럿이면 큰 쪽을 쓴다.</param>
-        public void Request(Vector3 position, Quaternion rotation, int priority = 0)
+        /// <param name="keepVisible">숨기지 않고 둘 1인칭 렌더러(요청한 쪽이 직접 보이고 감춘다). null이면 모두 숨긴다.</param>
+        public void Request(Vector3 position, Quaternion rotation, int priority = 0, ICollection<Renderer> keepVisible = null)
         {
             if (requested && priority < requestPriority)
             {
@@ -64,6 +67,7 @@ namespace Game.Runtime
             requestPriority = priority;
             requestPosition = position;
             requestRotation = rotation;
+            requestKeepVisible = keepVisible;
         }
 
         /// <summary>테스트와 에디터 코드에서 1인칭 카메라를 넣는다.</summary>
@@ -81,10 +85,12 @@ namespace Game.Runtime
         internal void Apply()
         {
             var show = requested;
+            var keep = requestKeepVisible;
             requested = false;
+            requestKeepVisible = null;
             if (show)
             {
-                ShowThirdPerson(requestPosition, requestRotation);
+                ShowThirdPerson(requestPosition, requestRotation, keep);
             }
             else
             {
@@ -107,7 +113,7 @@ namespace Game.Runtime
             }
         }
 
-        private void ShowThirdPerson(Vector3 position, Quaternion rotation)
+        private void ShowThirdPerson(Vector3 position, Quaternion rotation, ICollection<Renderer> keep)
         {
             if (viewCamera == null)
             {
@@ -137,10 +143,24 @@ namespace Game.Runtime
                     firstPersonCameraOff = true;
                 }
 
+                // 이번에 남겨 둘 렌더러를 이전에 숨겼으면 되돌린다.
+                if (keep != null)
+                {
+                    for (var i = hiddenRenderers.Count - 1; i >= 0; i--)
+                    {
+                        var hidden = hiddenRenderers[i];
+                        if (hidden != null && keep.Contains(hidden))
+                        {
+                            hidden.forceRenderingOff = false;
+                            hiddenRenderers.RemoveAt(i);
+                        }
+                    }
+                }
+
                 firstPersonCamera.GetComponentsInChildren(true, scan);
                 foreach (var renderer in scan)
                 {
-                    if (renderer != null && !renderer.forceRenderingOff)
+                    if (renderer != null && !renderer.forceRenderingOff && (keep == null || !keep.Contains(renderer)))
                     {
                         renderer.forceRenderingOff = true;
                         hiddenRenderers.Add(renderer);
