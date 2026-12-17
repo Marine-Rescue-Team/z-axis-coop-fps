@@ -15,8 +15,11 @@ namespace Game.Runtime.Tests
         private const float ChargeDistance = 8f;
         private const float FirstRiserZ = 1f;
 
-        // 바닥(y=0) 위에 서 있을 때 유닛의 높이. 컨트롤러가 접촉 여유(skinWidth 0.08)만큼 떠 있다.
-        private const float RestY = 0.08f;
+        // 컨트롤러의 접촉 여유. 캡슐은 바닥에서 이만큼 떠서 멈추고, 드라이버가 캡슐을 이만큼 올려 두어 원점은 바닥에 선다(#224).
+        private const float Skin = 0.08f;
+
+        // 바닥(y=0) 위에 서 있을 때 유닛(원점)의 높이.
+        private const float RestY = 0f;
 
         private FeedbackTestObjects objects;
 
@@ -30,6 +33,55 @@ namespace Game.Runtime.Tests
         public void TearDown()
         {
             objects.DestroyAll();
+        }
+
+        // ---- 원점이 바닥에 선다(#224) ----
+
+        // 드라이버는 캡슐을 접촉 여유만큼 올려 원점(보이는 몸, 머리 판정, 눈높이의 기준)을 바닥에 세운다. 그 전제는 프리팹의
+        // 캡슐 바닥이 원점에 있다는 것이다. 새 캐릭터 프리팹도 여기서 잡힌다.
+        [Test]
+        public void CharacterPrefabs_HaveMotorDriver_AndCapsuleBottomAtOrigin()
+        {
+            var checkedCount = 0;
+            foreach (var guid in UnityEditor.AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Game" }))
+            {
+                var path = UnityEditor.AssetDatabase.GUIDToAssetPath(guid);
+                var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                foreach (var controller in prefab.GetComponentsInChildren<CharacterController>(true))
+                {
+                    checkedCount++;
+                    Assert.That(controller.GetComponent<UnitMotorDriver>(), Is.Not.Null, path);
+                    Assert.That(controller.center.y - controller.height * 0.5f, Is.EqualTo(0f).Within(1e-4f), path);
+                }
+            }
+
+            Assert.That(checkedCount, Is.GreaterThanOrEqualTo(6), "엠버와 적 다섯 종");
+        }
+
+        [Test]
+        public void Standing_CapsuleRaisedBySkinWidth_OriginOnFloor()
+        {
+            CreateFloor();
+            var motor = CreateUnit(MotorSettings.Default);
+            var controller = motor.GetComponent<CharacterController>();
+            Assert.That(controller.center.y, Is.EqualTo(0.9f + Skin).Within(1e-4f));
+
+            // 원점을 바닥에 놓으면(스폰·부활 자리) 캡슐은 접촉 여유만큼 뜬 서 있는 자리에 있고, 그대로 선다.
+            controller.enabled = false;
+            motor.transform.position = Vector3.zero;
+            controller.enabled = true;
+            Physics.SyncTransforms();
+            for (var i = 0; i < 30; i++)
+            {
+                motor.Step(1f / 60f);
+            }
+
+            Assert.That(motor.transform.position.y, Is.EqualTo(0f).Within(1e-3f));
+            Assert.That(motor.IsGrounded, Is.True);
+
+            // 한 번만 올린다.
+            motor.Step(1f / 60f);
+            Assert.That(controller.center.y, Is.EqualTo(0.9f + Skin).Within(1e-4f));
         }
 
         // ---- 계단: 돌진처럼 바깥 이동으로, 또는 자기 속도로 20m/s ----
@@ -280,7 +332,7 @@ namespace Game.Runtime.Tests
             {
                 var vyBefore = motor.Velocity.y;
                 motor.Step(dt);
-                maxTop = Mathf.Max(maxTop, motor.transform.position.y + 1.8f);
+                maxTop = Mathf.Max(maxTop, motor.transform.position.y + Skin + 1.8f);
                 if (vyBefore > 0f && motor.Velocity.y == 0f)
                 {
                     hit = true;
@@ -307,7 +359,7 @@ namespace Game.Runtime.Tests
             // 발밑 계단 높이부터 캡슐 앞끝 아래 계단 높이(접촉 여유만큼 더)까지를 본다.
             var under = (Mathf.FloorToInt((position.z - FirstRiserZ) / run) + 1) * rise;
             var front = (Mathf.FloorToInt((position.z + 0.4f - FirstRiserZ) / run) + 1) * rise;
-            Assert.That(position.y, Is.InRange(under - 0.05f, front + 0.1f), info);
+            Assert.That(position.y + Skin, Is.InRange(under - 0.05f, front + 0.1f), info);
             Assert.That(motor.IsGrounded, Is.True, info);
         }
 
@@ -340,13 +392,14 @@ namespace Game.Runtime.Tests
         private UnitMotorDriver CreateUnit(MotorSettings settings)
         {
             var gameObject = objects.NewGameObject("Unit");
-            gameObject.transform.position = new Vector3(0f, 0.05f, 0f);
+            // 캡슐 바닥이 땅보다 조금 위(0.05)에 오게 둔다. 원점은 캡슐 바닥보다 접촉 여유만큼 아래다.
+            gameObject.transform.position = new Vector3(0f, 0.05f - Skin, 0f);
             var controller = gameObject.AddComponent<CharacterController>();
             controller.radius = 0.4f;
             controller.height = 1.8f;
             controller.center = new Vector3(0f, 0.9f, 0f);
             controller.stepOffset = 0.3f;
-            controller.skinWidth = 0.08f;
+            controller.skinWidth = Skin;
             controller.slopeLimit = 45f;
             var motor = gameObject.AddComponent<UnitMotorDriver>();
             motor.Initialize(settings);

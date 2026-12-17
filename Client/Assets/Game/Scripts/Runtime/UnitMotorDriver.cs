@@ -11,7 +11,7 @@ namespace Game.Runtime
     /// CharacterController가 꺼져 있는 동안(쓰러진 적의 몸을 판정에서 뺄 때 등)은 움직이지 않고, 그동안 들어온 바깥 이동은 버린다.
     /// 앉기: 앉을지는 UnitMotor가 정하고, 여기서는 머리 위가 막혔는지 살펴 넘기고 결과에 맞춰 컨트롤러 높이를 바꾼다.
     /// 높이는 발 위치(캡슐 바닥)를 그대로 두고 바꾼다. 그래서 앉고 설 때 땅에서 뜨거나 바닥에 묻히지 않는다(공중에서도 같다).
-    /// 서 있는 높이와 중심은 처음 스텝 때의 컨트롤러 값이다.
+    /// 서 있는 높이와 중심은 처음 스텝 때(Awake가 돌면 그때)의 컨트롤러 값이다. 그때 캡슐을 접촉 여유(skinWidth)만큼 올려 원점이 바닥에 오게 한다(#224).
     /// 머리보다 위에서 닿은 면은 벽으로 보지 않는다(IsAboveHead). 앉아서 낮은 통로에 들어갈 때 입구에서 속도를 잃지 않게 한다.
     /// 나눠 옮기기(#104): 한 스텝의 이동(자기 속도 × dt + 바깥 이동)이 수평으로 maxSubstepDistance보다 길면 같은 크기로 나눠 Move를 여러 번 부른다.
     /// CharacterController는 Move 한 번에 stepOffset까지만 올라서므로, 빠른 이동(돌진)이 낮은 프레임에서 턱 여러 개를 한 번에 넘다 막히지 않게 한다.
@@ -673,6 +673,11 @@ namespace Game.Runtime
             }
 
             standingShapeCaptured = true;
+
+            // 컨트롤러는 바닥에서 접촉 여유(skinWidth)만큼 떠서 멈춘다(#224). 캡슐을 그만큼 올려 두면 캡슐의 월드 위치는 그대로이고
+            // 오브젝트 원점이 실제 바닥에 온다. 그래서 원점 기준인 보이는 몸, 머리 판정, 눈높이, 머리 위 표시가 프리팹 값대로 바닥에 선다.
+            // 프리팹에는 캡슐 바닥을 원점(center.y = height / 2)에 두고 만든다. 한 번만 올린다(풀에서 다시 꺼내도 그대로).
+            controller.center += Vector3.up * controller.skinWidth;
             standingHeight = controller.height;
             standingCenter = controller.center;
         }

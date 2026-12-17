@@ -11,6 +11,9 @@ namespace Game.Runtime.Tests
         private const float Dt = 1f / 60f;
         private const float Tolerance = 1e-4f;
 
+        // 컨트롤러의 접촉 여유(기본 0.08). 드라이버가 캡슐을 이만큼 올려 두어 캡슐 바닥의 로컬 높이가 이 값이고 원점은 땅에 선다(#224).
+        private const float Skin = 0.08f;
+
         private FeedbackTestObjects objects;
 
         [SetUp]
@@ -35,16 +38,16 @@ namespace Game.Runtime.Tests
 
             Assert.IsTrue(motor.IsCrouched);
             Assert.AreEqual(1.2f, controller.height, Tolerance);
-            Assert.AreEqual(0.6f, controller.center.y, Tolerance);
-            Assert.AreEqual(0f, Bottom(controller), Tolerance);
+            Assert.AreEqual(0.6f + Skin, controller.center.y, Tolerance);
+            Assert.AreEqual(Skin, Bottom(controller), Tolerance);
 
             motor.SetIntent(CrouchIntent(false));
             motor.Step(Dt);
 
             Assert.IsFalse(motor.IsCrouched);
             Assert.AreEqual(1.8f, controller.height, Tolerance);
-            Assert.AreEqual(0.9f, controller.center.y, Tolerance);
-            Assert.AreEqual(0f, Bottom(controller), Tolerance);
+            Assert.AreEqual(0.9f + Skin, controller.center.y, Tolerance);
+            Assert.AreEqual(Skin, Bottom(controller), Tolerance);
             LogAssert.NoUnexpectedReceived();
         }
 
@@ -126,7 +129,7 @@ namespace Game.Runtime.Tests
             motor.Step(Dt);
 
             Assert.AreEqual(0.8f, controller.height, Tolerance);
-            Assert.AreEqual(0f, Bottom(controller), Tolerance);
+            Assert.AreEqual(Skin, Bottom(controller), Tolerance);
         }
 
         [Test]
@@ -297,7 +300,8 @@ namespace Game.Runtime.Tests
             floor.transform.position = new Vector3(0f, -0.5f, 0f);
 
             var gameObject = objects.NewGameObject("Player");
-            gameObject.transform.position = new Vector3(0f, 0.05f, 0f);
+            // 캡슐 바닥이 땅보다 조금 위(0.05)에 오게 둔다. 원점은 캡슐 바닥보다 접촉 여유만큼 아래다.
+            gameObject.transform.position = new Vector3(0f, 0.05f - Skin, 0f);
             controller = gameObject.AddComponent<CharacterController>();
             controller.radius = 0.4f;
             controller.height = 1.8f;
