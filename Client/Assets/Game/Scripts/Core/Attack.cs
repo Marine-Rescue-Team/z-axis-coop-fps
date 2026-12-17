@@ -19,6 +19,15 @@ namespace Game.Core
 
         public bool IsReloading { get; private set; }
 
+        /// <summary>
+        /// 이번 재장전이 얼마나 진행됐는지, 0~1(#245). 재장전 중이 아니면 0. 배율 1 기준으로 남은 재장전에서 구하므로
+        /// ReloadSpeedMultiplier가 크면 그만큼 빨리 오르고, 도중에 배율이 바뀌면 그때부터 오르는 빠르기가 바뀐다.
+        /// 1에 닿는 Tick에 재장전이 끝나(IsReloading이 꺼지고 탄창이 찬다) 0으로 돌아간다. 1인칭 재장전 동작을 이 값에 맞춰 튼다.
+        /// </summary>
+        public float ReloadProgress => IsReloading && Definition.ReloadTime > 0f
+            ? Math.Min(Math.Max(1f - reloadRemaining / Definition.ReloadTime, 0f), 1f)
+            : 0f;
+
         /// <summary>다음 발이 쓸 탄 퍼짐, 도(조준선에서 벗어날 수 있는 최대 각도). 퍼짐이 없는 공격이면 늘 0.</summary>
         public float CurrentSpread { get; private set; }
 

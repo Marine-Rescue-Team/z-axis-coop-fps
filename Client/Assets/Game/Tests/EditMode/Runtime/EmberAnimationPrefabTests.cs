@@ -184,7 +184,8 @@ namespace Game.Runtime.Tests
         [Test]
         public void FirstPersonRifle_MuzzleIsWiredToWeaponFeedback()
         {
-            // 1인칭 무기(#236): WeaponModel 아래 무기의 Muzzle이 총구 표시의 시작점이고, 재장전·폭주 표시는 WeaponModel에 붙는다.
+            // 1인칭 무기(#236, #245): WeaponModel 아래 1인칭 모델의 움직이는 총에 붙은 WeaponAnchor(3인칭 무기 모델과 같은 틀:
+            // 손잡이 원점, +Z 총구, 크기 1)가 재장전·폭주 표시의 자리이고, 그 아래 Muzzle이 총구 표시의 시작점이다.
             var camera = Prefab.GetComponentInChildren<Camera>(true);
             var weaponModel = camera.transform.Find("WeaponModel");
             Assert.That(weaponModel, Is.Not.Null);
@@ -195,10 +196,67 @@ namespace Game.Runtime.Tests
             Assert.That(muzzle, Is.Not.Null);
             Assert.That(muzzle.name, Is.EqualTo("Muzzle"));
             Assert.That(muzzle.IsChildOf(weaponModel), Is.True);
-            Assert.That(muzzle.parent, Is.Not.EqualTo(weaponModel), "총구는 무기 모델 프리팹 안의 Muzzle이다.");
-            Assert.That(feedback.FindProperty("weaponAnchor").objectReferenceValue, Is.EqualTo(weaponModel));
+
+            var anchor = (Transform)feedback.FindProperty("weaponAnchor").objectReferenceValue;
+            Assert.That(anchor, Is.Not.Null);
+            Assert.That(anchor.name, Is.EqualTo("WeaponAnchor"));
+            Assert.That(anchor.parent.name, Is.EqualTo("Ember_Rifle"), "애니메이션으로 움직이는 1인칭 총을 따라간다.");
+            Assert.That(anchor.parent.GetComponent<MeshRenderer>(), Is.Not.Null);
+            Assert.That(anchor.IsChildOf(weaponModel), Is.True);
+            Assert.That(muzzle.parent, Is.EqualTo(anchor));
+            Assert.That(anchor.lossyScale.x, Is.EqualTo(1f).Within(1e-3f));
             Assert.That(new SerializedObject(Prefab.GetComponent<EmberKitFeedback>()).FindProperty("weaponAnchor").objectReferenceValue,
-                Is.EqualTo(weaponModel));
+                Is.EqualTo(anchor));
+        }
+
+        [Test]
+        public void FirstPersonModel_HasAnimatorDrivenByDriver_WithClipsThatBindToTheModel()
+        {
+            // 1인칭 팔과 무기(#245): 대기·이동 블렌드, 쏘기 층의 FireA·FireB, 맨 위 재장전 층의 Reload(위치를 ReloadTime으로 정한다).
+            var driver = Prefab.GetComponent<FirstPersonAnimationDriver>();
+            Assert.That(driver, Is.Not.Null);
+            var animator = driver.Animator;
+            Assert.That(animator, Is.Not.Null);
+            var camera = Prefab.GetComponentInChildren<Camera>(true);
+            Assert.That(animator.transform.IsChildOf(camera.transform.Find("WeaponModel")), Is.True);
+            Assert.That(animator.applyRootMotion, Is.False);
+            Assert.That(camera.GetComponentInChildren<SkinnedMeshRenderer>(true), Is.Not.Null, "팔(스킨)이 1인칭 카메라 아래에 있다.");
+
+            var controller = (AnimatorController)animator.runtimeAnimatorController;
+            Assert.That(controller, Is.Not.Null);
+            var names = controller.layers.Select(l => l.name).ToList();
+            var fire = names.IndexOf(driver.FireLayer);
+            var reload = names.IndexOf(driver.ReloadLayer);
+            Assert.That(fire, Is.GreaterThan(0));
+            Assert.That(reload, Is.GreaterThan(fire), "재장전이 쏘기 위에서 팔을 갖는다.");
+            foreach (var index in new[] { fire, reload })
+            {
+                Assert.That(controller.layers[index].blendingMode, Is.EqualTo(AnimatorLayerBlendingMode.Override));
+                Assert.That(controller.layers[index].defaultWeight, Is.EqualTo(0f));
+            }
+
+            var reloadState = controller.layers[reload].stateMachine.states.Select(s => s.state).Single(s => s.name == "Reload");
+            Assert.That(reloadState.timeParameterActive, Is.True);
+            Assert.That(reloadState.timeParameter, Is.EqualTo("ReloadTime"));
+            Assert.That(((AnimationClip)reloadState.motion).isLooping, Is.False, "진행 1이 클립 끝이어야 한다(반복하면 처음으로 돌아간다).");
+            var fireStates = controller.layers[fire].stateMachine.states.Select(s => s.state.name);
+            Assert.That(fireStates, Is.SupersetOf(new[] { "FireA", "FireB" }));
+            var locomotion = (BlendTree)controller.layers[0].stateMachine.defaultState.motion;
+            Assert.That(locomotion.blendParameter, Is.EqualTo("Move"));
+            Assert.That(locomotion.children.Select(c => c.motion.name), Is.EqualTo(new[] { "Ember_FirstPerson_Idle", "Ember_FirstPerson_Move" }));
+
+            // 클립의 모든 곡선이 이 애니메이터 아래의 오브젝트를 가리킨다(경로가 어긋나면 팔이 움직이지 않는다).
+            foreach (var clip in controller.animationClips.Distinct())
+            {
+                foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+                {
+                    Assert.That(animator.transform.Find(binding.path), Is.Not.Null, clip.name + ": " + binding.path);
+                }
+            }
+
+            // 탄창은 재장전 동작에서 움직인다.
+            var reloadClip = (AnimationClip)reloadState.motion;
+            Assert.That(AnimationUtility.GetCurveBindings(reloadClip).Any(b => b.path.EndsWith("/Magazine")), Is.True);
         }
 
         [Test]
