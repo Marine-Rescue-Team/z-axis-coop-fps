@@ -1,15 +1,18 @@
 {
-    "name": "Game.Net.Editor",
-    "rootNamespace": "Game.Net.Editor",
-    "references": [],
-    "includePlatforms": [
-        "Editor"
+    "name": "Game.Server",
+    "rootNamespace": "Game.Server",
+    "references": [
+        "Game.Net",
+        "Game.Lobby",
+        "Game.Shared",
+        "Mirror"
     ],
+    "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
     "overrideReferences": false,
     "precompiledReferences": [],
-    "autoReferenced": false,
+    "autoReferenced": true,
     "defineConstraints": [],
     "versionDefines": [],
     "noEngineReferences": false

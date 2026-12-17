@@ -6,7 +6,7 @@ using Game.Shared.Rooms;
 using UnityEngine;
 using UnityEngine.Networking;
 
-namespace Game.Net
+namespace Game.Server
 {
     /// <summary>
     /// 방 서버가 로비 서버에 상태(방 상태, 인원)를 보고한다. Server/README.md "방 서버가 지킬 것"의 순서를 따른다.

@@ -3,7 +3,7 @@ using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
-namespace Game.Net.Editor
+namespace Game.Server.Editor
 {
     /// <summary>
     /// 방 서버(데디케이트 서버, 헤드리스) 빌드 메뉴. 클라와 같은 프로젝트에서 Server 하위 대상으로 빌드한다.
@@ -26,7 +26,7 @@ namespace Game.Net.Editor
             Build(BuildTarget.StandaloneLinux64, "RoomServer-Linux/RoomServer.x86_64");
         }
 
-        /// <summary>배치 모드 빌드용: Unity -batchmode -quit -executeMethod Game.Net.Editor.RoomServerBuild.BuildWindowsBatch</summary>
+        /// <summary>배치 모드 빌드용: Unity -batchmode -quit -executeMethod Game.Server.Editor.RoomServerBuild.BuildWindowsBatch</summary>
         public static void BuildWindowsBatch()
         {
             var report = Build(BuildTarget.StandaloneWindows64, "RoomServer-Windows/RoomServer.exe");
@@ -45,7 +45,22 @@ namespace Game.Net.Editor
                 options = BuildOptions.Development,
             };
 
-            var report = BuildPipeline.BuildPlayer(options);
+            // BuildPlayer는 에디터의 Standalone 하위 대상을 Server로 바꿔 둔다. 그대로 두면 에디터가
+            // UNITY_SERVER로 컴파일돼 Play에서 서버 빌드 전용 코드가 돈다. 빌드 뒤 원래 값으로 되돌린다.
+            var previousSubtarget = EditorUserBuildSettings.standaloneBuildSubtarget;
+            BuildReport report;
+            try
+            {
+                report = BuildPipeline.BuildPlayer(options);
+            }
+            finally
+            {
+                if (EditorUserBuildSettings.standaloneBuildSubtarget != previousSubtarget)
+                {
+                    EditorUserBuildSettings.standaloneBuildSubtarget = previousSubtarget;
+                }
+            }
+
             var summary = report.summary;
             if (summary.result == BuildResult.Succeeded)
             {

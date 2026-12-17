@@ -6,20 +6,24 @@ using UnityEngine;
 namespace Game.Net
 {
     /// <summary>
-    /// 방 서버와 클라의 Mirror 연결을 맡는다.
+    /// 방 서버와 클라의 Mirror 연결을 맡는다. 서버와 클라 양쪽에서 같은 컴포넌트를 쓴다.
     /// <para>
-    /// 방 서버: 실행 인자(<see cref="RoomServerArgs"/>)가 있으면 그 포트로 서버를 열고, 로비 서버에 상태를 보고한다.
-    /// 첫 보고는 서버가 열린 뒤 Waiting(0명). 접속·끊김마다 인원을 보고한다.
+    /// 서버: <see cref="StartRoomServer"/>로 포트를 열고, 인원이 바뀌면 <see cref="ServerPlayerCountChanged"/>를 알린다.
+    /// 실행 인자 읽기와 로비 서버 보고는 Game.Server의 RoomServerHost가 한다.
     /// </para>
     /// <para>
     /// 클라: <see cref="ConnectTo"/>로 로비 서버가 알려 준 방 서버(Host, Port)에 접속한다.
-    /// 아직 플레이어 오브젝트는 만들지 않는다(autoCreatePlayer 끔). 판 흐름과 동기화는 #85 7절의 다음 작업이다.
+    /// 아직 플레이어 오브젝트는 만들지 않는다(autoCreatePlayer 끔). 판 흐름은 #189에서 한다.
     /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class RoomNetworkManager : NetworkManager
     {
-        private LobbyStatusReporter reporter;
+        /// <summary>서버가 열렸다.</summary>
+        public event Action ServerStarted;
+
+        /// <summary>서버의 접속 인원이 바뀌었다. 인자는 지금 인원.</summary>
+        public event Action<int> ServerPlayerCountChanged;
 
         /// <summary>클라가 방 서버에 접속했다.</summary>
         public event Action ClientConnected;
@@ -27,11 +31,11 @@ namespace Game.Net
         /// <summary>클라 연결이 끊겼다(접속 실패 포함).</summary>
         public event Action ClientDisconnected;
 
-        /// <summary>이 프로세스가 방 서버로 동작 중이면 그 인자.</summary>
-        public RoomServerArgs ServerArgs { get; private set; }
-
         /// <summary>클라가 마지막으로 접속을 시도한 방.</summary>
         public RoomInfo TargetRoom { get; private set; }
+
+        /// <summary>서버에 접속한 인원.</summary>
+        public int ServerPlayerCount => NetworkServer.active ? NetworkServer.connections.Count : 0;
 
         public override void Awake()
         {
@@ -39,31 +43,17 @@ namespace Game.Net
             base.Awake();
         }
 
-        public override void Start()
+        /// <summary>이 프로세스를 방 서버로 연다. 클라로 접속 중이면 열지 않는다.</summary>
+        public void StartRoomServer(ushort port)
         {
-            base.Start();
-            if (!RoomServerArgs.TryParse(Environment.GetCommandLineArgs(), out var args, out var error))
+            if (NetworkClient.active)
             {
-                if (error != null)
-                {
-                    Debug.LogError("[RoomServer] 실행 인자가 틀려 종료한다: " + error);
-                    Application.Quit(2);
-                }
-
+                Debug.LogWarning("[Room] 클라로 접속 중이라 서버를 열지 않는다.");
                 return;
             }
 
-            ServerArgs = args;
-            SetPort(args.Port);
-            Debug.Log("[RoomServer] 시작: " + args);
-            reporter = new LobbyStatusReporter(args);
+            SetPort(port);
             StartServer();
-        }
-
-        public override void Update()
-        {
-            base.Update();
-            reporter?.Tick(Time.realtimeSinceStartup);
         }
 
         /// <summary>로비 서버가 알려 준 방 서버에 접속한다. 이미 연결 중이면 끊고 다시 접속한다.</summary>
@@ -95,22 +85,22 @@ namespace Game.Net
         public override void OnStartServer()
         {
             base.OnStartServer();
-            reporter?.Set(RoomState.Waiting, 0);
+            ServerStarted?.Invoke();
         }
 
         public override void OnServerConnect(NetworkConnectionToClient conn)
         {
             base.OnServerConnect(conn);
-            Debug.Log($"[RoomServer] 접속: {conn.connectionId}, 인원 {NetworkServer.connections.Count}");
-            ReportPlayerCount();
+            Debug.Log($"[RoomServer] 접속: {conn.connectionId}, 인원 {ServerPlayerCount}");
+            ServerPlayerCountChanged?.Invoke(ServerPlayerCount);
         }
 
         public override void OnServerDisconnect(NetworkConnectionToClient conn)
         {
             base.OnServerDisconnect(conn);
             // Mirror는 이 호출 전에 끊긴 연결을 connections에서 뺀다.
-            Debug.Log($"[RoomServer] 끊김: {conn.connectionId}, 인원 {NetworkServer.connections.Count}");
-            ReportPlayerCount();
+            Debug.Log($"[RoomServer] 끊김: {conn.connectionId}, 인원 {ServerPlayerCount}");
+            ServerPlayerCountChanged?.Invoke(ServerPlayerCount);
         }
 
         public override void OnClientConnect()
@@ -125,17 +115,6 @@ namespace Game.Net
             base.OnClientDisconnect();
             Debug.Log($"[Room] 방 {TargetRoom?.Code} 연결 끊김");
             ClientDisconnected?.Invoke();
-        }
-
-        public override void OnApplicationQuit()
-        {
-            reporter?.SendEnded();
-            base.OnApplicationQuit();
-        }
-
-        private void ReportPlayerCount()
-        {
-            reporter?.Set(RoomState.Waiting, NetworkServer.connections.Count);
         }
 
         private void SetPort(ushort port)

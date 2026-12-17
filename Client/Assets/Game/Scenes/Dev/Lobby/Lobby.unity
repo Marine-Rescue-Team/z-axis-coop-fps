@@ -130,6 +130,7 @@ GameObject:
   - component: {fileID: 123477481}
   - component: {fileID: 123477482}
   - component: {fileID: 123477483}
+  - component: {fileID: 123477484}
   m_Layer: 0
   m_Name: Network
   m_TagString: Untagged
@@ -228,6 +229,18 @@ MonoBehaviour:
   evaluationMethod: 0
   evaluationInterval: 3
   timeInterpolationGui: 0
+--- !u!114 &123477484
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 123477480}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c456ee61872b8a445be1b5d6ba1896cb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Server::Game.Server.RoomServerHost
 --- !u!1 &1561683091
 GameObject:
   m_ObjectHideFlags: 0
