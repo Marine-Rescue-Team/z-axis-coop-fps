@@ -447,6 +447,22 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void Fall_JumpingAgainOnTheLandingStep_PlaysJumpAgain()
+        {
+            // 땅에 닿은 스텝에 바로 다시 뛰면 모터가 땅 위를 알리지 않아 공중이 이어진다. 위로 빠르면 점프로 다시 간다.
+            var state = new CharacterAnimationState(Settings);
+            state.Step(Dt, Input(airborne: true, verticalSpeed: 7f));
+            Run(state, 0.6f, Input(airborne: true, verticalSpeed: -5f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Fall));
+            state.Step(Dt, Input(airborne: true, verticalSpeed: 6.8f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Jump));
+
+            // 점프 중에는 위로 빨라도 처음부터 다시 틀지 않는다.
+            Run(state, 0.1f, Input(airborne: true, verticalSpeed: 5f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Jump));
+        }
+
+        [Test]
         public void WalkingOffALedge_FallsAfterDelay_WithoutJump()
         {
             var settings = Settings;

@@ -181,6 +181,7 @@ namespace Game.Runtime.Feedback
     /// <item>앉기(#230): 앉아 있으면 Crouched를 켠다(돌진 중에는 끈다). 재생 속도는 앉은 이동 클립 속도(crouch*ClipSpeed)로 맞춘다.</item>
     /// <item>공중(#230, AirPhase): 땅을 떠난 Step에 위 속도가 jumpDetectSpeed 이상이면 Jump, jumpLength가 지나면 Fall.
     /// 점프 없이 떠났으면(턱에서 걸어 떨어짐) fallDelay 넘게 공중일 때만 Fall로 간다. 그 전에 다시 땅에 닿으면(계단·턱 내려가기) 아무 동작도 틀지 않는다.
+    /// Fall 중에 위 속도가 jumpDetectSpeed 이상이 되면(땅에 닿은 스텝에 바로 다시 뜀) 다시 Jump로 간다.
     /// Jump나 Fall에서 땅에 닿으면 Land를 landTime 동안(그 사이 landMoveSpeed 이상으로 움직이면 landMovingTime에) 보이고 Ground로 돌아간다.
     /// 돌진 중에는 Ground로 두고(돌진 동작이 덮는다) 착지 동작도 틀지 않는다. 돌진이 끝났을 때 공중이면 Fall로 간다.
     /// 상체 층(쏘기, 호령)은 공중과 앉기에서도 그대로 돈다.</item>
@@ -356,6 +357,11 @@ namespace Game.Runtime.Feedback
                     if (!input.Airborne)
                     {
                         SetAirPhase(CharacterAirPhase.Land);
+                    }
+                    else if (AirPhase == CharacterAirPhase.Fall && input.VerticalSpeed >= settings.jumpDetectSpeed)
+                    {
+                        // 땅에 닿은 스텝에 바로 다시 뛰면 모터가 땅 위를 한 번도 알리지 않는다. 위로 빠르면 새 점프로 본다.
+                        SetAirPhase(CharacterAirPhase.Jump);
                     }
                     else if (AirPhase == CharacterAirPhase.Jump && phaseTime >= settings.jumpLength)
                     {

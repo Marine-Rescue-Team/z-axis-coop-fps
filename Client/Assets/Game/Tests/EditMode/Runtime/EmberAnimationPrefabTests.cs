@@ -88,6 +88,14 @@ namespace Game.Runtime.Tests
             }
 
             Assert.That(OnPhase(To("Jump", "Fall"), CharacterAirPhase.Fall), Is.True);
+            Assert.That(OnPhase(To("Fall", "Jump"), CharacterAirPhase.Jump), Is.True, "착지 스텝에 다시 뛴 점프");
+
+            // 낙하로 섞이는 도중에 착지·땅으로 바뀌면 낙하 쪽의 전환(Fall → Land, Fall → Locomotion)이 끊고 들어온다.
+            // 끊지 못하면 땅 위에서 낙하 자세가 전환 시간만큼 섞였다 빠진다.
+            foreach (var from in new[] { "Locomotion", "CrouchLocomotion", "Land" })
+            {
+                Assert.That(To(from, "Fall").interruptionSource, Is.EqualTo(TransitionInterruptionSource.Destination), from);
+            }
             Assert.That(OnPhase(To("Jump", "Land"), CharacterAirPhase.Land), Is.True);
             Assert.That(OnPhase(To("Fall", "Land"), CharacterAirPhase.Land), Is.True);
             Assert.That(OnPhase(To("Land", "Locomotion"), CharacterAirPhase.Ground), Is.True);
