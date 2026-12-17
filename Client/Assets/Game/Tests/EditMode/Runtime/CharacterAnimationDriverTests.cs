@@ -74,5 +74,21 @@ namespace Game.Runtime.Tests
             driver.Tick(Dt);
             Assert.That(driver.KickCount, Is.EqualTo(1));
         }
+
+        [Test]
+        public void WithoutMotor_VerticalMovementIsNotAJump()
+        {
+            // 땅에 닿았는지는 UnitMotorDriver에서 읽는다(#230). 없으면 땅 위로 보므로 위로 옮겨져도 점프 동작을 틀지 않는다.
+            var gameObject = new GameObject("Body");
+            created.Add(gameObject);
+            var driver = gameObject.AddComponent<CharacterAnimationDriver>();
+            CallPrivate(driver, "Awake");
+            CallPrivate(driver, "OnEnable");
+            driver.Tick(Dt);
+            gameObject.transform.position += new Vector3(0f, 0.12f, 0f);
+            driver.Tick(Dt);
+            Assert.That(driver.State.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+            Assert.That(driver.State.Crouched, Is.False);
+        }
     }
 }
