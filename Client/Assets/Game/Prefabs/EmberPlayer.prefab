@@ -464,7 +464,7 @@ MonoBehaviour:
   impactDamagePrefab: {fileID: 1901742783220023625, guid: 9c5e9bc81a6dede4293c136338c2780c, type: 3}
   impactNoDamagePrefab: {fileID: 585061692126059217, guid: 11f39dcc4ac7b0c4188d90f425a9d285, type: 3}
   hitMarkerPrefab: {fileID: 7665868123589173339, guid: 7d686f1d74903e5459d47e38d1619979, type: 3}
-  reloadingPrefab: {fileID: 9126155938554897611, guid: 5f6aff9cbedc8384f93c2ee791891175, type: 3}
+  reloadingPrefab: {fileID: 0}
 --- !u!114 &1209163958845953906
 MonoBehaviour:
   m_ObjectHideFlags: 0
