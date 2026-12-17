@@ -15,7 +15,8 @@ namespace Game.PlayMode.Tests
     {
         /// <summary>
         /// 유닛을 놓을 때 바닥에서 띄우는 높이, m. 바닥에 딱 붙여 놓은 컨트롤러는 접촉 여유(skinWidth)만큼 뜨지 않고 머물다가
-        /// 옆으로 움직일 때 올라서므로, 조금 위에서 떨어뜨려 처음부터 서 있는 높이(바닥 + skinWidth)에 서게 한다.
+        /// 옆으로 움직일 때 올라서므로, 조금 위에서 떨어뜨려 처음부터 서 있는 높이에 서게 한다. 서 있으면 캡슐 바닥은 바닥 + skinWidth,
+        /// 원점은 바닥이다(UnitMotorDriver가 캡슐을 skinWidth만큼 올려 둔다, #224). 드라이버가 붙은 유닛은 바닥에 놓아도 처음부터 서 있지만 그대로 둔다.
         /// </summary>
         public const float DropHeight = 0.1f;
 

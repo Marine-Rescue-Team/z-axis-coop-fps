@@ -67,6 +67,10 @@ namespace Game.Runtime.Tests
 
         private const float Frame = 0.02f;
 
+        // 컨트롤러의 접촉 여유(기본 0.08). 드라이버가 캡슐을 이만큼 올려 두어 원점은 캡슐 바닥보다 이만큼 아래(서 있으면 땅)다(#224).
+        // 유닛을 놓는 자리는 캡슐 바닥으로 적고, 원점은 그보다 이만큼 아래에 둔다.
+        private const float Skin = 0.08f;
+
         [Test]
         public void Charge_HeadOnWall_EndsEarly_EmberStaysInFrontOfWall()
         {
@@ -146,7 +150,7 @@ namespace Game.Runtime.Tests
             // 서 있으면(같은 천장 밖) 쓸 수 있다.
             motor.SetIntent(MoveIntent.None);
             motor.GetComponent<CharacterController>().enabled = false;
-            motor.transform.position = new Vector3(6f, 0.05f, 0f);
+            motor.transform.position = new Vector3(6f, 0.05f - Skin, 0f);
             motor.GetComponent<CharacterController>().enabled = true;
             Physics.SyncTransforms();
             motor.Step(Frame);
@@ -952,7 +956,7 @@ namespace Game.Runtime.Tests
             return driver;
         }
 
-        // 바닥에 선 적. 몇 프레임 돌려 땅에 붙인다.
+        // 바닥에 선 적. position은 캡슐 바닥 자리다. 몇 프레임 돌려 땅에 붙인다.
         private TestEnemy SpawnEnemy(Vector3 position, float radius = 0.4f)
         {
             var unit = CreateEnemy(position, out var body, out var enemyMotor, radius);
@@ -1028,8 +1032,8 @@ namespace Game.Runtime.Tests
         private const float LaunchHeight = 0.5f;
         private const float LaunchDuration = 0.25f;
 
-        // 적이 서 있을 때의 Y(접촉 여유만큼 떠 있다).
-        private const float StandingY = 0.08f;
+        // 적이 서 있을 때의 원점 Y(땅).
+        private const float StandingY = 0f;
 
         private void UseLaunchedPush()
         {
@@ -1143,7 +1147,7 @@ namespace Game.Runtime.Tests
             controller.height = 1.8f;
             controller.center = new Vector3(0f, 0.9f, 0f);
             CreateBox("Floor", new Vector3(0f, -0.5f, 0f), new Vector3(40f, 1f, 40f));
-            motor.transform.position = new Vector3(0f, 2.05f, 0f);
+            motor.transform.position = new Vector3(0f, 2.05f - Skin, 0f);
             motor.Initialize(MotorSettings.Default);
             var kit = CreateKit(20f, 0.4f, 10, 1.5f, PushDistance, LaunchDuration, 30, CrateHitPause, LaunchHeight);
             driver.Bind(kit, motor);
@@ -1343,7 +1347,7 @@ namespace Game.Runtime.Tests
         private Unit CreateEnemy(Vector3 position, out GameObject enemy, out UnitMotorDriver enemyMotor, float radius = 0.4f)
         {
             enemy = objects.NewGameObject("Enemy");
-            enemy.transform.position = position;
+            enemy.transform.position = position - Vector3.up * Skin;
             enemyMotor = enemy.AddComponent<UnitMotorDriver>();
             var enemyController = enemy.GetComponent<CharacterController>();
             enemyController.radius = radius;
@@ -1540,7 +1544,7 @@ namespace Game.Runtime.Tests
             controller.radius = 0.4f;
             controller.height = 1.8f;
             controller.center = new Vector3(0f, 0.9f, 0f);
-            motor.transform.position = new Vector3(0f, 0.05f, 0f);
+            motor.transform.position = new Vector3(0f, 0.05f - Skin, 0f);
             motor.Initialize(MotorSettings.Default);
             kit = CreateKit(chargeSpeed, chargeDuration, blockedDamage, hitRadius, pushDistance, pushDuration, chargeDamage,
                 crateHitPause, pushHeight, pushMinScale);
