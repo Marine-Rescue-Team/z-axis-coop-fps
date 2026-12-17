@@ -303,8 +303,22 @@ namespace Game.Runtime.Tests
             var bindings = serialized.FindProperty("toggleAction.m_SingletonActionBindings");
             Assert.That(bindings.arraySize, Is.EqualTo(1));
             Assert.That(bindings.GetArrayElementAtIndex(0).FindPropertyRelative("m_Path").stringValue, Is.EqualTo("<Keyboard>/f8"));
-            var camera = serialized.FindProperty("firstPersonCamera").objectReferenceValue;
-            Assert.That(camera, Is.SameAs(Prefab.GetComponentInChildren<Camera>(true)));
+            var rig = Prefab.GetComponent<ThirdPersonViewRig>();
+            Assert.That(rig, Is.Not.Null);
+            Assert.That(serialized.FindProperty("rig").objectReferenceValue, Is.SameAs(rig));
+            Assert.That(rig.FirstPersonCamera, Is.SameAs(Prefab.GetComponentInChildren<Camera>(true)));
+        }
+
+        [Test]
+        public void ChargeThirdPersonView_UsesTheRig_AndSwapsOutsideTheHead()
+        {
+            var view = Prefab.GetComponent<ChargeThirdPersonView>();
+            Assert.That(view, Is.Not.Null);
+            var serialized = new SerializedObject(view);
+            Assert.That(serialized.FindProperty("rig").objectReferenceValue, Is.SameAs(Prefab.GetComponent<ThirdPersonViewRig>()));
+            // 바꾸는 자리는 머리 밖이고 끝 자리보다 가깝다.
+            Assert.That(view.Settings.swapDistance, Is.GreaterThan(0.3f));
+            Assert.That(view.Settings.swapDistance, Is.LessThan(view.Settings.Offset.magnitude));
         }
     }
 }

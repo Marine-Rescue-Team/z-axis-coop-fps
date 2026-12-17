@@ -247,6 +247,8 @@ GameObject:
   - component: {fileID: 5649569354133527405}
   - component: {fileID: 916324356932505078}
   - component: {fileID: 5615052542000551757}
+  - component: {fileID: 8687324994270145947}
+  - component: {fileID: 8590019681725952763}
   m_Layer: 0
   m_Name: EmberPlayer
   m_TagString: Untagged
@@ -592,7 +594,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 238825e2a44903e47a63083c3859840c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Dev.DevThirdPersonView
-  firstPersonCamera: {fileID: 1091578846266881896}
+  rig: {fileID: 8687324994270145947}
   toggleAction:
     m_Name: ThirdPersonView
     m_Type: 1
@@ -654,6 +656,45 @@ MonoBehaviour:
     moveBlendTime: 0.15
     fireHoldTime: 0.4
     fireBlendOutTime: 0.15
+--- !u!114 &8687324994270145947
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8802897792711008866}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bef75f64e7d7f6c439f0cf32188662c1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ThirdPersonViewRig
+  firstPersonCamera: {fileID: 1091578846266881896}
+--- !u!114 &8590019681725952763
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8802897792711008866}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 75a5be3cd89bb834e9ba10525e1d631b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.ChargeThirdPersonView
+  rig: {fileID: 8687324994270145947}
+  obstacleMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  settings:
+    outTime: 0.12
+    holdAfterCharge: 0.05
+    inTime: 0.15
+    swapDistance: 1.2
+    back: 2.4
+    up: 0.6
+    right: 0
+    tilt: 8
+    collisionRadius: 0.15
 --- !u!1001 &697238247632537821
 PrefabInstance:
   m_ObjectHideFlags: 0
