@@ -90,6 +90,9 @@ namespace Game.Runtime.Feedback
         /// <summary>방울 호령을 시전하거나 효과가 걸려 있는지(IEmberKitView.IsHornCallCasting || IsHornCallActive).</summary>
         public bool HornCallActive;
 
+        /// <summary>방울 호령을 시전하는 중인지(IEmberKitView.IsHornCallCasting). 앞 호령의 효과가 아직 걸려 있을 때 다시 쓴 것을 알아보는 데 쓴다.</summary>
+        public bool HornCallCasting;
+
         /// <summary>스킬 뷰가 지난 Step 뒤에 바뀌었는지(새 판, 다시 연결).</summary>
         public bool KitSourceChanged;
     }
@@ -106,7 +109,7 @@ namespace Game.Runtime.Feedback
     /// <item>반동: 발 수가 는 만큼이 이번 프레임의 반동 횟수(KicksThisFrame)다. 한 프레임에 두 발이면 2다. 발 수를 내는 쪽이 바뀌었거나
     /// (새 판, 다시 연결) 발 수가 줄었으면 그 값을 새 기준으로 삼기만 하고 반동으로 세지 않는다. 돌진 중의 발도 센다(무게가 0이라 보이지 않는다).</item>
     /// <item>쏘기 무게는 마지막 발 뒤 fireHoldTime 동안 1을 향해, 그 뒤 0을 향해 일정한 빠르기로 간다. 돌진 중에는 더 빨리 0으로 간다.</item>
-    /// <item>방울 호령: 호령이 꺼짐에서 켜짐으로 바뀐 Step에 한 번 시작한다(HornCallStarted). 스킬 뷰가 바뀐 Step은 기준만 잡는다
+    /// <item>방울 호령: 호령이 꺼짐에서 켜짐으로 바뀐 Step, 또는 켜져 있는 채로 새 시전이 시작된 Step에 한 번 시작한다(HornCallStarted). 스킬 뷰가 바뀐 Step은 기준만 잡는다
     /// (이미 켜진 호령에 다시 연결해도 시작하지 않는다). 동작은 hornCallLength 동안 한 번이고(6초 효과 내내가 아니다),
     /// 무게는 처음 hornCallBlendInTime 동안 오르고 끝의 hornCallBlendOutTime 동안 내려간다. 호령 층은 쏘기 층 위라 동작 중에는
     /// 상체를 호령이 갖고, 그 사이의 발은 아래의 쏘기 층에서 이어 돌다가 호령이 빠지면 다시 보인다.
@@ -119,6 +122,7 @@ namespace Game.Runtime.Feedback
         private float sinceLastShot = float.PositiveInfinity;
         private int shotBaseline;
         private bool hornCallWasActive;
+        private bool hornCallWasCasting;
         private bool hornCallPending;
         private bool gesturePlaying;
         private float gestureTime;
@@ -177,6 +181,7 @@ namespace Game.Runtime.Feedback
             KicksThisFrame = 0;
             TotalKicks = 0;
             hornCallWasActive = false;
+            hornCallWasCasting = false;
             hornCallPending = false;
             gesturePlaying = false;
             gestureTime = 0f;
@@ -253,8 +258,10 @@ namespace Game.Runtime.Feedback
             {
                 hornCallPending = false;
             }
-            else if (!hornCallWasActive)
+            else if (!hornCallWasActive || (input.HornCallCasting && !hornCallWasCasting))
             {
+                // 꺼져 있다가 켜졌거나, 앞 호령의 효과가 아직 걸려 있는 동안 새 시전이 시작됐다(효과는 건 순간부터 세서
+                // 스킬의 지속보다 시전 시간만큼 늦게 끝나므로, 재사용 대기가 없으면 그 사이에 다시 쓸 수 있다).
                 hornCallPending = true;
             }
 
@@ -268,6 +275,7 @@ namespace Game.Runtime.Feedback
             }
 
             hornCallWasActive = input.HornCallActive;
+            hornCallWasCasting = input.HornCallCasting;
             if (input.Charging)
             {
                 gesturePlaying = false;

@@ -13,7 +13,7 @@ namespace Game.Runtime.Tests
         private static CharacterAnimationSettings Settings => CharacterAnimationSettings.Default;
 
         private static CharacterAnimationInput Input(Vector3 velocity = default, bool charging = false, int shots = 0,
-            bool shotSourceChanged = false, bool hornCall = false, bool kitChanged = false)
+            bool shotSourceChanged = false, bool hornCall = false, bool kitChanged = false, bool casting = false)
         {
             return new CharacterAnimationInput
             {
@@ -22,7 +22,8 @@ namespace Game.Runtime.Tests
                 Charging = charging,
                 ShotCount = shots,
                 ShotSourceChanged = shotSourceChanged,
-                HornCallActive = hornCall,
+                HornCallActive = hornCall || casting,
+                HornCallCasting = casting,
                 KitSourceChanged = kitChanged,
             };
         }
@@ -249,6 +250,36 @@ namespace Game.Runtime.Tests
             state.Step(Dt, Input(hornCall: true));
             Assert.That(state.HornCallStarted, Is.True);
             Assert.That(state.TotalHornCalls, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void HornCall_RecastWhilePreviousEffectIsStillOn_PlaysAgain()
+        {
+            // 효과는 건 순간부터 세서 스킬의 지속보다 늦게 끝난다. 재사용 대기가 없으면(시험 씬의 초기화 모드) 그 사이에 다시 쓸 수 있고,
+            // 그때는 켜짐이 끊기지 않은 채 새 시전만 시작된다.
+            var state = new CharacterAnimationState(Settings);
+            state.Step(Dt, Input(kitChanged: true));
+            Run(state, 0.8f, Input(casting: true));
+            Run(state, 5.5f, Input(hornCall: true));
+            Assert.That(state.TotalHornCalls, Is.EqualTo(1));
+
+            state.Step(Dt, Input(hornCall: true, casting: true));
+            Assert.That(state.HornCallStarted, Is.True);
+            Assert.That(state.TotalHornCalls, Is.EqualTo(2));
+
+            // 그 시전이 이어지는 동안과 효과로 넘어간 뒤에는 다시 시작하지 않는다.
+            Run(state, 0.8f, Input(hornCall: true, casting: true));
+            Run(state, 2f, Input(hornCall: true));
+            Assert.That(state.TotalHornCalls, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void HornCall_BindingToACastInProgress_DoesNotStartGesture()
+        {
+            var state = new CharacterAnimationState(Settings);
+            state.Step(Dt, Input(casting: true, kitChanged: true));
+            Run(state, 1f, Input(casting: true));
+            Assert.That(state.TotalHornCalls, Is.EqualTo(0));
         }
 
         [Test]

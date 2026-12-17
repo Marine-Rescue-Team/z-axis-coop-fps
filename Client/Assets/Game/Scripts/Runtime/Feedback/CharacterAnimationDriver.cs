@@ -138,6 +138,7 @@ namespace Game.Runtime.Feedback
                 ShotCount = view != null ? view.ShotCount : 0,
                 ShotSourceChanged = !ReferenceEquals(view, seenWeapon),
                 HornCallActive = kit != null && (kit.IsHornCallCasting || kit.IsHornCallActive),
+                HornCallCasting = kit != null && kit.IsHornCallCasting,
                 KitSourceChanged = !ReferenceEquals(kit, seenKit),
             };
             seenWeapon = view;
