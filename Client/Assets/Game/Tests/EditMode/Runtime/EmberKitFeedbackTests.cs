@@ -157,6 +157,48 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void HornCall_AppliedAgainWhilePreviousEffectIsStillOn_ShowsAreaAgain()
+        {
+            // 효과는 건 순간부터 세서 스킬의 지속보다 시전 시간만큼 늦게 끝난다. 재사용 대기가 없으면(시험 씬의 초기화 모드)
+            // 그 사이에 다시 써서, 표시가 보는 프레임들 사이에 켜짐이 끊기지 않은 채 새로 걸릴 수 있다(#234).
+            var areaPrefab = objects.NewPrefab("HornArea");
+            FeedbackTestObjects.Set(feedback, "hornCallAreaPrefab", areaPrefab);
+            var kit = BindNewKit(KitDefinition(new AbilityDefinition(0f, 1f), hornCallWindUp: 0.5f));
+
+            Assert.That(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2), Is.True);
+            feedback.UpdatePersistent();
+            Assert.That(feedback.HornCallAreaInstance, Is.Null, "시전 중에는 아직 띄우지 않는다");
+            kit.Tick(0.5f);
+            feedback.UpdatePersistent();
+            var first = feedback.HornCallAreaInstance;
+            Assert.That(first, Is.Not.Null);
+
+            // 스킬의 지속(1초)은 끝났고 효과(걸린 뒤 1초)는 남아 있다. 다시 쓴다.
+            kit.Tick(0.6f);
+            feedback.UpdatePersistent();
+            Assert.That(kit.IsHornCallActive, Is.True);
+            driver.transform.position = new Vector3(-5f, 0f, 1f);
+            Assert.That(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2), Is.True);
+            feedback.UpdatePersistent();
+            Assert.That(feedback.HornCallAreaInstance, Is.SameAs(first), "다시 시전하는 동안에는 새로 띄우지 않는다");
+
+            // 이 Tick에 앞 효과가 끝나고 새 효과가 걸린다. 표시가 볼 때는 앞뒤로 계속 켜져 있다.
+            kit.Tick(0.5f);
+            Assert.That(kit.IsHornCallActive, Is.True);
+            feedback.UpdatePersistent();
+
+            var second = feedback.HornCallAreaInstance;
+            Assert.That(second, Is.Not.Null);
+            Assert.That(second, Is.Not.SameAs(first));
+            Assert.That(Vector3.Distance(second.transform.position, new Vector3(-5f, 0f, 1f)), Is.LessThan(1e-4f));
+
+            // 그 뒤로는 다시 띄우지 않는다.
+            feedback.UpdatePersistent();
+            Assert.That(feedback.HornCallAreaInstance, Is.SameAs(second));
+            Assert.That(FeedbackTestObjects.InstancesOf(areaPrefab), Has.Count.EqualTo(1));
+        }
+
+        [Test]
         public void HornCall_SecondUseWhileAreaShowing_ReplacesWithOneAtNewPosition()
         {
             var areaPrefab = objects.NewPrefab("HornArea");
@@ -336,12 +378,12 @@ namespace Game.Runtime.Tests
             return KitDefinition(new AbilityDefinition(10f, 4f));
         }
 
-        private static EmberKitDefinition KitDefinition(AbilityDefinition hornCall)
+        private static EmberKitDefinition KitDefinition(AbilityDefinition hornCall, float hornCallWindUp = 0f)
         {
             return new EmberKitDefinition(100, 0f,
                 new AbilityDefinition(5f, 0.5f), 10f, 1f, 2f, 0.2f, 0,
                 new AbilityDefinition(30f, 5f), 1.5f, 1.5f, false,
-                hornCall, 1.3f, 1.3f, HornCallRadius);
+                hornCall, 1.3f, 1.3f, HornCallRadius, hornCallWindUp: hornCallWindUp);
         }
     }
 }

@@ -61,6 +61,7 @@ namespace Game.Runtime.Feedback
         private FeedbackSlot chargeBody;
         private GameObject hornCallArea;
         private bool hornCallWasActive;
+        private int hornCallSeenCount;
         private FeedbackSlot hornCallBuff;
         private FeedbackSlot frenzy;
 
@@ -162,12 +163,15 @@ namespace Game.Runtime.Feedback
             }
 
             // 꺼져 있던 동안에도 켜짐을 따라가 두므로, 다시 켜졌을 때 이미 켜져 있던 호령은 띄우지 않는다.
-            if (hornCallOn && !hornCallWasActive)
+            // 앞 효과가 남아 있는 채로 다시 걸리면 켜짐이 끊기지 않으므로 걸린 횟수도 함께 본다(#234).
+            var hornCallCount = kit != null ? kit.HornCallApplyCount : 0;
+            if (hornCallOn && (!hornCallWasActive || hornCallCount != hornCallSeenCount))
             {
                 ShowHornCallArea();
             }
 
             hornCallWasActive = hornCallNow;
+            hornCallSeenCount = hornCallCount;
 
             if (instances.Toggle(ref hornCallBuff, hornCallOnSelf))
             {
@@ -192,6 +196,7 @@ namespace Game.Runtime.Feedback
 
             // 붙기 전에 이미 켜져 있던 호령은 누른 순간을 못 봤으므로 범위를 띄우지 않는다.
             hornCallWasActive = kit != null && kit.IsHornCallActive;
+            hornCallSeenCount = kit != null ? kit.HornCallApplyCount : 0;
 
             UpdatePersistent();
         }
