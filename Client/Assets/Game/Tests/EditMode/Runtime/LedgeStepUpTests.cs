@@ -13,8 +13,11 @@ namespace Game.Runtime.Tests
     /// </summary>
     public class LedgeStepUpTests
     {
-        // 바닥(y=0) 위에 서 있을 때 유닛의 높이. 컨트롤러가 접촉 여유(skinWidth 0.08)만큼 떠 있다.
-        private const float RestY = 0.08f;
+        // 컨트롤러의 접촉 여유. 캡슐은 바닥에서 이만큼 떠서 멈추고, 드라이버가 캡슐을 이만큼 올려 두어 원점은 바닥에 선다(#224).
+        private const float Skin = 0.08f;
+
+        // 바닥(y=0) 위에 서 있을 때 유닛(원점)의 높이.
+        private const float RestY = 0f;
 
         // 턱 앞면의 z. 유닛은 원점에서 +Z 쪽의 턱으로 간다.
         private const float LedgeFrontZ = 1f;
@@ -135,8 +138,8 @@ namespace Game.Runtime.Tests
             CreateFloor();
             CreateLedge(-10f, 10f, height);
 
-            // 캡슐 중심이 턱 앞면보다 0.3m 앞, 발은 턱 윗면보다 조금 위. 떨어지면 반구가 윗모서리에 얹힌다.
-            var motor = CreateUnit(new Vector3(0f, height + 0.2f, LedgeFrontZ - 0.3f), false);
+            // 캡슐 중심이 턱 앞면보다 0.3m 앞, 캡슐 바닥은 턱 윗면보다 조금 위. 떨어지면 반구가 윗모서리에 얹힌다.
+            var motor = CreateUnit(new Vector3(0f, height + 0.2f - Skin, LedgeFrontZ - 0.3f), false);
             Walk(motor, Forward, fps, 1f);
             var position = motor.transform.position;
             var info = "edge " + fps + "fps: " + position.ToString("F3");
@@ -193,7 +196,8 @@ namespace Game.Runtime.Tests
 
         private UnitMotorDriver CreateUnit()
         {
-            return CreateUnit(new Vector3(0f, 0.05f, 0f), true);
+            // 캡슐 바닥이 땅보다 조금 위(0.05)에 오게 둔다.
+            return CreateUnit(new Vector3(0f, 0.05f - Skin, 0f), true);
         }
 
         // settle이면 몇 스텝 돌려 땅에 붙인다.
@@ -206,7 +210,7 @@ namespace Game.Runtime.Tests
             controller.height = 1.8f;
             controller.center = new Vector3(0f, 0.9f, 0f);
             controller.stepOffset = 0.3f;
-            controller.skinWidth = 0.08f;
+            controller.skinWidth = Skin;
             controller.slopeLimit = 45f;
             var motor = gameObject.AddComponent<UnitMotorDriver>();
             motor.Initialize(MotorSettings.Default);

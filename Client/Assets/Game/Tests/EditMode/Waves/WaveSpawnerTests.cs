@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Game.Core;
 using Game.Data;
@@ -1348,7 +1349,7 @@ namespace Game.Waves.Tests
             Assert.That(rounds.Section, Is.EqualTo(RoundSection.Boss));
             Assert.That(rounds.BossCount, Is.EqualTo(1));
             var bossUnit = spawned[1].Unit;
-            Assert.That(bossUnit.MaxHealth, Is.EqualTo(6000));
+            Assert.That(bossUnit.MaxHealth, Is.EqualTo(3000)); // MatchRunner는 혼자 하는 판이라 인원별 보정 0.5(#197)
             Assert.That(bossUnit.Definition.ImmuneToStun, Is.True);
             Assert.That(bossUnit.Definition.ImmuneToPush, Is.True);
 
@@ -1361,6 +1362,33 @@ namespace Game.Waves.Tests
             spawner.Tick(0.1f);
 
             Assert.That(rounds.Section, Is.EqualTo(RoundSection.Transition));
+        }
+
+        // 인원별 보정(#197) 완료 조건: 같은 구성표로 1명과 3명일 때 나오는 일반 적 수와 보스 체력이 보정 값대로 다르다.
+        [TestCase(1, 2, 3000)]
+        [TestCase(3, 4, 6000)]
+        public void Plan_PlayerCount_ScalesNormalEnemyCountAndBossHealth(int playerCount, int expectedNormal, int expectedBossHealth)
+        {
+            SetWave((enemy, 0, 4, 0f));
+            var boss = AssetDatabase.LoadAssetAtPath<EnemyTypeAsset>("Assets/Game/Data/Enemies/ToySoldierType.asset");
+            Assert.That(boss, Is.Not.Null);
+            SetPlan(round, boss, roundCount: 1);
+            var runnerData = new SerializedObject(matchRunner);
+            runnerData.FindProperty("playerCountOverride").intValue = playerCount;
+            runnerData.ApplyModifiedPropertiesWithoutUndo();
+            var types = new List<EnemyTypeAsset>();
+            spawner.EnemySpawned += (_, _, type) => types.Add(type);
+
+            StartMatch();
+            spawner.Tick(0.1f);
+
+            Assert.That(matchRunner.StartingPlayerCount, Is.EqualTo(playerCount));
+            Assert.That(matchRunner.Rounds.PlayerCount, Is.EqualTo(playerCount));
+            Assert.That(matchRunner.Rounds.Section, Is.EqualTo(RoundSection.Boss));
+            Assert.That(types.Count(type => type == enemy), Is.EqualTo(expectedNormal));
+            Assert.That(types.Last(), Is.SameAs(boss));
+            Assert.That(spawned.Last().Unit.MaxHealth, Is.EqualTo(expectedBossHealth));
+            Assert.That(spawned.Last().Unit.CurrentHealth, Is.EqualTo(expectedBossHealth));
         }
 
         private void SetPlan(RoundWavesAsset waves, EnemyTypeAsset boss, int roundCount)

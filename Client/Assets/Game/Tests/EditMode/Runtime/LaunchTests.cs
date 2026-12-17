@@ -480,8 +480,8 @@ namespace Game.Runtime.Tests
         private Body Spawn(Vector3 position)
         {
             var gameObject = objects.NewGameObject("Unit" + bodies.Count);
-            // 컨트롤러가 서는 높이(접촉 여유 0.08)에 둔다.
-            gameObject.transform.position = position + Vector3.up * 0.08f;
+            // 땅 위에 서 있는 자리에 둔다. 드라이버가 캡슐을 접촉 여유(0.08)만큼 올려 두므로 원점이 땅에 선다(#224).
+            gameObject.transform.position = position;
             var motor = gameObject.AddComponent<UnitMotorDriver>();
             var controller = gameObject.GetComponent<CharacterController>();
             controller.radius = 0.4f;

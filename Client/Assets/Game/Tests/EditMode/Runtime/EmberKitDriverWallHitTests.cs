@@ -8,7 +8,8 @@ using UnityEngine.Rendering.Universal;
 namespace Game.Runtime.Tests
 {
     // 벽에 부딪힌 자리 알림(#170, EmberKitDriver.ChargeWallHit): 돌진으로 실제로 벽에 닿은 몸마다 한 번, 지점과 면 법선과 함께.
-    // 값은 CreateRealEmber: 속도 20m/s, 0.4초(8m), 몸 반지름 0.4m, 캡슐 높이 1.8m(발 약 0.08m). 지점 높이는 발 + 1.8 × 0.89 = 약 1.68m(머리 높이).
+    // 값은 CreateRealEmber: 속도 20m/s, 0.4초(8m), 몸 반지름 0.4m, 프리팹 높이 1.8m. 캡슐은 발 0.08m에서 꼭대기 1.8m까지(높이 1.72m, #233).
+    // 지점 높이는 캡슐 바닥 + 캡슐 높이 × 0.89 = 0.08 + 1.72 × 0.89 = 약 1.61m(머리 높이).
     public partial class EmberKitDriverTests
     {
         private static List<(Unit Unit, Vector3 Point, Vector3 Normal)> ListenWallHits(EmberKitDriver driver)
@@ -23,7 +24,7 @@ namespace Game.Runtime.Tests
         {
             Assert.That(hit.Point.z, Is.EqualTo(wallFaceZ).Within(0.01f), "지점은 벽 면 위. " + info);
             Assert.That(hit.Point.x, Is.EqualTo(x).Within(0.1f), "지점은 그 몸 앞. " + info);
-            Assert.That(hit.Point.y, Is.EqualTo(0.08f + 1.8f * 0.89f).Within(0.05f), "지점은 머리 높이. " + info);
+            Assert.That(hit.Point.y, Is.EqualTo(0.08f + (1.8f - 0.08f) * 0.89f).Within(0.05f), "지점은 머리 높이. " + info);
             Assert.That(Vector3.Dot(hit.Normal, Vector3.back), Is.GreaterThan(0.99f), "법선은 벽에서 바깥쪽. " + info);
         }
 

@@ -19,6 +19,12 @@ namespace Game.Core
     /// 판이 끝났는지는 보지 않는다. 진행 중일 때만 Tick을 부르는 것은 부르는 쪽이 한다.
     /// 재시작은 새 RoundFlow를 만드는 것이다(새 판마다 1라운드부터).
     /// </para>
+    /// <para>
+    /// 인원별 보정(#197): 만들 때 받은 판 시작 인원수로 보정(PlayerScale)을 한 번 정한다. 중간에 인원이 줄어도 다시 계산하지 않는다.
+    /// 각 라운드의 WaveRunner는 보정한 웨이브 구성(PlayerCountScaling.ScaleWaves)으로 만들고, 끝 시각은 보정 전 구성표 기준으로 잡는다
+    /// (인원과 관계없이 보스가 같은 시각에 나온다). CurrentPlan은 보정 전의 계획이다.
+    /// 보스 체력은 보스를 만드는 쪽이 PlayerScale로 줄인다(PlayerCountScaling.ScaleBoss). 보스의 체력 값은 적 종류 데이터에 있기 때문이다.
+    /// </para>
     /// </summary>
     public sealed class RoundFlow : IVictoryCondition
     {
@@ -32,6 +38,12 @@ namespace Game.Core
 
         /// <summary>라운드 수. 마지막 라운드가 최종전이다.</summary>
         public int RoundCount => rounds.Length;
+
+        /// <summary>판을 시작할 때의 인원수(1~3). 보정을 정한 값이며 판 중간에 바뀌지 않는다.</summary>
+        public int PlayerCount { get; }
+
+        /// <summary>인원별 보정. 적 수와 보스 체력에 곱한다(3명 1.0, 싱글 0.5).</summary>
+        public float PlayerScale { get; }
 
         /// <summary>지금 라운드 번호. 1부터.</summary>
         public int Round { get; private set; }
@@ -82,7 +94,8 @@ namespace Game.Core
         public event Action<RoundFlow, BossSpawn> BossSpawnRequested;
 
         /// <param name="rounds">라운드 순서대로의 계획. 비어 있거나 null이 있으면 예외.</param>
-        public RoundFlow(IReadOnlyList<RoundPlan> rounds)
+        /// <param name="playerCount">판을 시작할 때의 인원수(1~3). 생략하면 기획서 기준인 3명(보정 1.0). 범위를 벗어나면 예외.</param>
+        public RoundFlow(IReadOnlyList<RoundPlan> rounds, int playerCount = PlayerCountScaling.FullPlayerCount)
         {
             var copy = rounds?.ToArray();
             if (copy == null || copy.Length == 0 || Array.Exists(copy, round => round == null))
@@ -90,10 +103,12 @@ namespace Game.Core
                 throw new ArgumentOutOfRangeException(nameof(rounds));
             }
 
+            PlayerScale = PlayerCountScaling.GetScale(playerCount);
+            PlayerCount = playerCount;
             this.rounds = copy;
             Round = 1;
             Section = RoundSection.Normal;
-            Waves = new WaveRunner(copy[0].Waves);
+            Waves = CreateWaves(copy[0]);
         }
 
         public void Tick(float deltaTime)
@@ -229,8 +244,14 @@ namespace Game.Core
             Round = round;
             Section = RoundSection.Normal;
             transitionElapsed = 0d;
-            Waves = new WaveRunner(rounds[round - 1].Waves);
+            Waves = CreateWaves(rounds[round - 1]);
             SectionChanged?.Invoke(this);
+        }
+
+        private WaveRunner CreateWaves(RoundPlan plan)
+        {
+            // 보정으로 적이 줄어도 일반 구간이 끝나는 시각(보스 등장)은 보정 전 구성표와 같게 한다.
+            return new WaveRunner(PlayerCountScaling.ScaleWaves(plan.Waves, PlayerScale), WaveRunner.GetEndTime(plan.Waves));
         }
 
         private static bool IsAlive(Unit unit)
