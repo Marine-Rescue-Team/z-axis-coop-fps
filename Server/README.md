@@ -29,6 +29,22 @@ flowchart LR
 | 개발 실행 | `powershell -File Server/scripts/run-dev.ps1` → http://localhost:5270/health |
 | 배포용 빌드 | `powershell -File Server/scripts/publish.ps1 -Runtime win-x64` (배포 때만 `linux-x64`). 결과 `Server/publish/`는 커밋하지 않음 |
 
+### 방 서버까지 붙여서 확인
+
+1. Unity 메뉴 **Game → Build → Room Server (Windows)**로 방 서버를 빌드한다. 결과는 `Client/Builds/RoomServer-Windows/RoomServer.exe`(커밋하지 않음).
+2. 빌드 경로를 환경 변수로 넘겨 로비 서버를 실행한다(PowerShell, 리포지토리 루트).
+
+   ```powershell
+   $env:GameServer__ExecutablePath = "$PWD\Client\Builds\RoomServer-Windows\RoomServer.exe"
+   # 방 서버 로그를 남기려면(선택)
+   $env:GameServer__ExtraArguments__0 = "-logFile"
+   $env:GameServer__ExtraArguments__1 = "$PWD\Client\Builds\roomserver.log"
+   powershell -File Server/scripts/run-dev.ps1
+   ```
+
+3. Unity에서 `Assets/Game/Scenes/Dev/Lobby/Lobby.unity`를 Play하고 방 만들기, 코드로 입장, 빠른 참가를 누른다. "방 서버 접속: 연결됨"이 나오면 된다.
+4. 인원은 `curl "http://127.0.0.1:5270/rooms/<코드>?protocolVersion=1"`의 `PlayerCount`로 확인한다.
+
 ## 구조
 
 ```
