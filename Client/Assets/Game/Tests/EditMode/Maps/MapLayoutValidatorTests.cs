@@ -87,8 +87,9 @@ namespace Game.Maps.Tests
             var straddle = Changed(data => Prop(data, "Gift Box 5").area = new MapRectData(27f, 22.75f, 30.4f, 24.65f));
             AssertReported(MapLayoutValidator.CheckPropsOnSingleFloor(straddle), "Gift Box 5", "층 경계");
 
-            // 2F 끝(x 21, 계단 시작)에 붙은 폭 5mm 물체: 안쪽으로 들인 표본점이 물체 밖(계단)으로 나가지 않는다.
-            var thin = Changed(data => Prop(data, "Wooden Crate 3").area = new MapRectData(20.995f, 13.4f, 21f, 15.8f));
+            // 2F 끝(x 21, 계단 시작)에 붙은 가장 얇은 물체(MinPropSize): 계단과 맞닿기만 해서 걸친 것이 아니다.
+            var thin = Changed(data => Prop(data, "Wooden Crate 3").area =
+                new MapRectData(21f - MapLayoutValidator.MinPropSize, 13.4f, 21f, 15.8f));
             Assert.That(MapLayoutValidator.CheckPropsOnSingleFloor(thin).Where(problem => problem.Contains("Wooden Crate 3")),
                 Is.Empty);
         }

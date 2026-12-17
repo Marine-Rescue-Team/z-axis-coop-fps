@@ -172,6 +172,8 @@ namespace Game.Maps.Tests
             Assert.That(session.RotateProp("Gantry Pillar A North", 90f), Is.False);
             Assert.That(Get(session, "Ice Pillar 1").Rotation, Is.EqualTo(0f));
             Assert.That(session.Revision, Is.EqualTo(revision));
+            Assert.That(session.RotateProp(Crate2, -1e-8f), Is.True);
+            Assert.That(Get(session, Crate2).Rotation, Is.EqualTo(0f));
         }
 
         [Test]
@@ -223,19 +225,42 @@ namespace Game.Maps.Tests
             Assert.That(session.Problems, Is.Empty);
         }
 
+        /// <summary>
+        /// 문제의 오브젝트 이름은 검증기가 문제를 만들 때 붙인다. 이름이 메시지 글자("x", "틈")와 같아도 상관없는 문제에 붙지 않는다.
+        /// </summary>
         [Test]
-        public void FindObjectNames_PrefersLongerNames_AndRespectsWordEdges()
+        public void Problems_DoNotAttachNamesThatOnlyAppearAsWordsInTheMessage()
         {
-            var names = new[] { "Wooden Crate 1", "Wooden Crate 1 (Large)", "Gift Box 1", "Gift Box 10", "1.5F" };
+            var session = NewSession();
+            Assert.That(session.RenameProp("Wooden Crate 7", "x", out var error), Is.True, error);
+            Assert.That(session.RenameProp("Gift Box 1", "틈", out error), Is.True, error);
 
-            Assert.That(MapLayoutValidator.FindObjectNames("Wooden Crate 1 (Large) (x 1~2)와 Wooden Crate 1 (x 3~4)가 겹친다.", names),
-                Is.EqualTo(new[] { "Wooden Crate 1 (Large)", "Wooden Crate 1" }));
-            Assert.That(MapLayoutValidator.FindObjectNames("Wooden Crate 1 (Large)의 높이", names),
-                Is.EqualTo(new[] { "Wooden Crate 1 (Large)" }));
-            Assert.That(MapLayoutValidator.FindObjectNames("Gift Box 10이 1.5F 경계에 걸친다.", names),
-                Is.EqualTo(new[] { "Gift Box 10", "1.5F" }));
-            Assert.That(MapLayoutValidator.FindObjectNames("Gift Box 1의 높이", names), Is.EqualTo(new[] { "Gift Box 1" }));
-            Assert.That(MapLayoutValidator.FindObjectNames("입구 번호가 틀렸다.", names), Is.Empty);
+            // Gift Box 6(x 41.1~43.6)의 오른쪽에 1.2m 띄워 놓는다: 배불뚝이가 못 지나가는 틈.
+            Assert.That(session.MoveProp("Gift Box 2", 45.95f, 26.4f), Is.True);
+
+            var gap = session.Problems.FirstOrDefault(issue => issue.Message.Contains("틈 1.20m"));
+            Assert.That(gap, Is.Not.Null, string.Join("\n", session.Problems));
+            Assert.That(gap.Message, Does.Contain("(x "));
+            Assert.That(gap.ObjectNames, Is.EquivalentTo(new[] { "Gift Box 2", "Gift Box 6" }));
+            Assert.That(session.ProblemsOf("x"), Is.Empty);
+            Assert.That(session.ProblemsOf("틈"), Is.Empty);
+        }
+
+        [Test]
+        public void Problems_NameFloorsAndRampsToo_ButNotUnnamedThings()
+        {
+            var session = NewSession();
+            Assert.That(session.MoveProp("Gift Box 2", 26f, 17f), Is.True);
+
+            var onRamp = session.Problems.First(issue => issue.Message.Contains("Gift Box 2") && issue.Message.Contains("계단"));
+            Assert.That(onRamp.ObjectNames, Does.Contain("Center Stairs 2F-1F"));
+
+            // 거점은 파일에 이름이 없어 물체 이름만 붙는다.
+            var gate = session.Layout.Gate;
+            Assert.That(session.MoveProp("Gift Box 2", gate.CenterX, gate.CenterY), Is.True);
+            var onGate = session.Problems.First(issue => issue.Message.Contains("Gift Box 2")
+                && issue.Message.Contains("거점") && issue.Message.Contains("겹친다"));
+            Assert.That(onGate.ObjectNames, Is.EqualTo(new[] { "Gift Box 2" }));
         }
 
         [Test]
@@ -438,6 +463,315 @@ namespace Game.Maps.Tests
 
             Assert.That(raised, Is.EqualTo(3));
             Assert.That(session.Revision, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void Undo_InsideAGroup_UndoesTheGroup_ClosesIt_AndLaterCommandsAreTheirOwnSteps()
+        {
+            var session = NewSession();
+            var original = Get(session, Crate2);
+
+            session.BeginGroup("상자 끌기");
+            session.MoveProp(Crate2, 30f, 5f);
+            Assert.That(session.IsGroupOpen, Is.True);
+            Assert.That(session.UndoLabel, Is.EqualTo("상자 끌기"));
+
+            Assert.That(session.Undo(), Is.True);
+            Assert.That(session.IsGroupOpen, Is.False);
+            Assert.That(Get(session, Crate2), Is.EqualTo(original));
+            Assert.That(session.RedoLabel, Is.EqualTo("상자 끌기"));
+
+            // 묶음이 닫혔으므로 이어지는 명령은 각각 한 단위이고, 새 묶음도 열 수 있다.
+            session.MoveProp(Crate2, 31f, 5f);
+            session.SetPropHeight(Crate2, 3f);
+            Assert.That(session.UndoLabel, Is.EqualTo("Wooden Crate 2 높이 바꾸기"));
+            Assert.That(session.Undo(), Is.True);
+            Assert.That(session.UndoLabel, Is.EqualTo("Wooden Crate 2 옮기기"));
+            Assert.DoesNotThrow(() => session.BeginGroup("다음 끌기"));
+        }
+
+        [Test]
+        public void Undo_InsideAGroupThatReturnedToItsStart_UndoesThePreviousCommand()
+        {
+            var session = NewSession();
+            session.SetPropHeight(Crate2, 3f);
+
+            session.BeginGroup("상자 끌기");
+            session.MoveProp(Crate2, 30f, 5f);
+            session.MoveProp(Crate2, 21.65f, 5f);
+
+            // 묶음이 제자리로 돌아왔으니 되돌릴 것은 그 앞의 높이 바꾸기다. 표시와 동작이 같아야 한다.
+            Assert.That(session.CanUndo, Is.True);
+            Assert.That(session.UndoLabel, Is.EqualTo("Wooden Crate 2 높이 바꾸기"));
+            Assert.That(session.Undo(), Is.True);
+            Assert.That(Get(session, Crate2).Height, Is.EqualTo(2.5f));
+            Assert.That(session.IsGroupOpen, Is.False);
+            Assert.That(session.RedoLabel, Is.EqualTo("Wooden Crate 2 높이 바꾸기"));
+        }
+
+        [Test]
+        public void Undo_OfAnEmptyGroup_ClosesIt_AndUndoesThePreviousCommandIfAny()
+        {
+            var session = NewSession();
+
+            session.BeginGroup("빈 묶음");
+            Assert.That(session.CanUndo, Is.False);
+            Assert.That(session.UndoLabel, Is.Null);
+            Assert.That(session.Undo(), Is.False);
+            Assert.That(session.IsGroupOpen, Is.False);
+
+            session.SetPropHeight(Crate2, 3f);
+            session.BeginGroup("빈 묶음");
+            Assert.That(session.UndoLabel, Is.EqualTo("Wooden Crate 2 높이 바꾸기"));
+            Assert.That(session.Undo(), Is.True);
+            Assert.That(Get(session, Crate2).Height, Is.EqualTo(2.5f));
+            Assert.That(session.IsGroupOpen, Is.False);
+        }
+
+        [Test]
+        public void StateChanged_IsRaisedForSaveAndGroups_WithoutChangingTheLayout()
+        {
+            var session = NewSession();
+            session.MoveProp(Crate2, 21.15f, 5f);
+            var state = 0;
+            var layout = 0;
+            session.StateChanged += () => state++;
+            session.Changed += () => layout++;
+
+            session.MarkSaved(session.CreateSaveText().Json);
+            Assert.That(session.IsDirty, Is.False);
+            Assert.That(state, Is.EqualTo(1));
+
+            session.BeginGroup("묶음");
+            Assert.That(session.CanRedo, Is.False);
+            session.EndGroup();
+            session.BeginGroup("묶음");
+            session.CancelGroup();
+            Assert.That(state, Is.EqualTo(5));
+            Assert.That(layout, Is.EqualTo(0));
+
+            // 배치가 바뀌면 둘 다 울린다.
+            session.SetPropHeight(Crate2, 3f);
+            Assert.That(layout, Is.EqualTo(1));
+            Assert.That(state, Is.EqualTo(6));
+        }
+
+        [Test]
+        public void Constructor_UpgradesVersion1_ChecksTheSource_AndDoesNotLaunderNaN()
+        {
+            var old = LoadingDockLayoutFile.LoadData();
+            old.version = 1;
+            Prop(old, Crate2).rotation = 30f;
+            var session = new MapLayoutEditSession(old);
+            Assert.That(Get(session, Crate2).Rotation, Is.EqualTo(0f));
+            Assert.That(Prop(old, Crate2).rotation, Is.EqualTo(30f));
+            Assert.That(MapLayoutJson.Parse(session.CreateSaveText().Json).version, Is.EqualTo(MapLayoutJson.CurrentVersion));
+
+            var future = LoadingDockLayoutFile.LoadData();
+            future.version = MapLayoutJson.CurrentVersion + 1;
+            Assert.Throws<ArgumentException>(() => new MapLayoutEditSession(future));
+
+            foreach (var change in new Action<MapPropData>[]
+                     {
+                         prop => prop.rotation = float.NaN, prop => prop.height = float.NaN,
+                         prop => prop.area.maxX = float.PositiveInfinity, prop => prop.rotation = 40000f,
+                     })
+            {
+                var data = LoadingDockLayoutFile.LoadData();
+                change(Prop(data, Crate2));
+                Assert.Throws<ArgumentException>(() => new MapLayoutEditSession(data));
+            }
+
+            var turned = LoadingDockLayoutFile.LoadData();
+            Prop(turned, Crate2).rotation = -90f;
+            Assert.That(Get(new MapLayoutEditSession(turned), Crate2).Rotation, Is.EqualTo(270f));
+        }
+
+        [Test]
+        public void Commands_RefuseTooThinPropsAndFarCoordinates()
+        {
+            var session = NewSession();
+            var min = MapLayoutValidator.MinPropSize;
+
+            Assert.That(session.AddProp(PropKind.WoodenCrate, 37f, 22f, min * 0.8f, 2f, 2f), Is.Null);
+            Assert.That(session.AddProp(PropKind.WoodenCrate, 37f, 22f, 2f, 2f, min * 0.8f), Is.Null);
+            Assert.That(session.AddProp(PropKind.WoodenCrate, 37f, 22f, 2f, 2f, 2f, float.NaN), Is.Null);
+            Assert.That(session.ResizeProp(Crate2, min * 0.8f, 2f), Is.False);
+            Assert.That(session.SetPropHeight(Crate2, min * 0.8f), Is.False);
+            Assert.That(session.MoveProp(Crate2, MapLayoutValidator.MaxCoordinate * 2f, 5f), Is.False);
+            Assert.That(session.MoveProp(Crate2, 1e30f, 5f, 0.5f), Is.False);
+            Assert.That(session.RotateProp(Crate2, 1e10f), Is.False);
+            Assert.That(session.Revision, Is.EqualTo(0));
+
+            // 하한 크기는 된다.
+            Assert.That(session.AddProp(PropKind.GiftCrate, 37f, 22f, min, min, min), Is.Not.Null);
+        }
+
+        [Test]
+        public void Snap_IgnoresTinyStepsAndHugeValues()
+        {
+            Assert.That(MapLayoutEditSession.Snap(2.26f, 1e-5f), Is.EqualTo(2.26f));
+            Assert.That(MapLayoutEditSession.Snap(1e30f, 0.1f), Is.EqualTo(1e30f));
+            Assert.That(MapLayoutEditSession.Snap(5f, float.PositiveInfinity), Is.EqualTo(5f));
+            Assert.That(MapLayoutEditSession.Snap(-1e-8f, 15f), Is.EqualTo(0f));
+
+            var session = NewSession();
+            var name = session.AddProp(PropKind.WoodenCrate, 37.13f, 22.26f, 2.12f, 1.93f, 2f, 1e-5f);
+            Assert.That(Get(session, name).Area.SizeX, Is.EqualTo(2.12f).Within(Tolerance));
+        }
+
+        [Test]
+        public void Resize_SnapsOnlyTheAxesThatChange()
+        {
+            var session = NewSession();
+            var before = Get(session, Crate2).Area;
+
+            // 가로만 끈다. 세로(2.6)는 0.5 격자에 맞지 않지만 그대로 남는다. 화면이 float 뺄셈으로 구한 크기를 넘겨도 같다.
+            Assert.That(session.ResizeProp(Crate2, 3.26f, before.SizeY, MapResizeAnchor.Min, MapResizeAnchor.Center, 0.5f), Is.True);
+            var after = Get(session, Crate2).Area;
+            Assert.That(after.MinX, Is.EqualTo(before.MinX));
+            Assert.That(after.SizeX, Is.EqualTo(3.5f).Within(Tolerance));
+            Assert.That(after.MinY, Is.EqualTo(before.MinY));
+            Assert.That(after.MaxY, Is.EqualTo(before.MaxY));
+
+            // 아무 축도 바뀌지 않으면 되돌리기에 남지 않는다.
+            var label = session.UndoLabel;
+            var revision = session.Revision;
+            Assert.That(session.ResizeProp(Crate2, after.SizeX, after.SizeY, snap: 0.5f), Is.True);
+            Assert.That(session.Revision, Is.EqualTo(revision));
+            Assert.That(session.UndoLabel, Is.EqualTo(label));
+        }
+
+        [Test]
+        public void Resize_OfATurnedProp_KeepsTheAnchoredSide_At30And180Degrees()
+        {
+            foreach (var (rotation, anchorX, anchorY) in new[]
+                     {
+                         (30f, MapResizeAnchor.Center, MapResizeAnchor.Max), (30f, MapResizeAnchor.Min, MapResizeAnchor.Min),
+                         (180f, MapResizeAnchor.Min, MapResizeAnchor.Center), (180f, MapResizeAnchor.Center, MapResizeAnchor.Max),
+                         (270f, MapResizeAnchor.Max, MapResizeAnchor.Min),
+                     })
+            {
+                var session = NewSession();
+                Assert.That(session.RotateProp(Crate2, rotation), Is.True);
+                var before = Get(session, Crate2).Footprint;
+                var fixedBefore = before.ToPlan((int)anchorX * before.HalfX, (int)anchorY * before.HalfY);
+
+                Assert.That(session.ResizeProp(Crate2, before.Area.SizeX + 1f, before.Area.SizeY + 0.6f, anchorX, anchorY), Is.True);
+
+                var after = Get(session, Crate2).Footprint;
+                var fixedAfter = after.ToPlan((int)anchorX * after.HalfX, (int)anchorY * after.HalfY);
+                var label = $"{rotation}도, {anchorX}, {anchorY}";
+                Assert.That(fixedAfter.x, Is.EqualTo(fixedBefore.x).Within(Tolerance), label);
+                Assert.That(fixedAfter.y, Is.EqualTo(fixedBefore.y).Within(Tolerance), label);
+                Assert.That(after.Rotation, Is.EqualTo(rotation), label);
+
+                // 가운데는 물체 축을 따라 (anchor × 늘어난 반 크기)의 반대쪽으로 간다.
+                var expected = before.ToPlan(-(int)anchorX * 0.5f, -(int)anchorY * 0.3f);
+                Assert.That(after.CenterX, Is.EqualTo(expected.x).Within(Tolerance), label);
+                Assert.That(after.CenterY, Is.EqualTo(expected.y).Within(Tolerance), label);
+            }
+        }
+
+        [Test]
+        public void Rotate_ToZero_IsAllowedForEveryKind_SoAWrongTurnCanBeFixed()
+        {
+            var data = LoadingDockLayoutFile.LoadData();
+            Prop(data, "Ice Pillar 1").rotation = 30f;
+            var session = new MapLayoutEditSession(data);
+            Assert.That(session.ProblemsOf("Ice Pillar 1"), Is.Not.Empty);
+
+            Assert.That(session.RotateProp("Ice Pillar 1", 45f), Is.False);
+            Assert.That(session.RotateProp("Ice Pillar 1", 360f), Is.True);
+            Assert.That(Get(session, "Ice Pillar 1").Rotation, Is.EqualTo(0f));
+            Assert.That(session.Problems, Is.Empty);
+            Assert.That(session.RotateProp("Gantry Pillar A North", 0f), Is.True);
+        }
+
+        [Test]
+        public void Rename_RefusesControlCharacters()
+        {
+            var session = NewSession();
+
+            Assert.That(session.RenameProp(Crate2, "Crate\n2", out var error), Is.False);
+            Assert.That(error, Does.Contain("제어 문자"));
+            Assert.That(session.RenameProp(Crate2, "Crate\t2", out _), Is.False);
+            Assert.That(session.Revision, Is.EqualTo(0));
+            Assert.That(session.TryGetProp(Crate2, out _), Is.True);
+        }
+
+        [Test]
+        public void NewNames_AreAlwaysPositive_EvenWithNegativeOrHugeNumbersInUse()
+        {
+            var session = NewSession();
+            Assert.That(session.RenameProp("Wooden Crate 7", "Wooden Crate -5", out var error), Is.True, error);
+            Assert.That(session.AddProp(PropKind.WoodenCrate, 37f, 22f, 2f, 2f, 2f), Is.EqualTo("Wooden Crate 7"));
+
+            Assert.That(session.RenameProp("Wooden Crate 6", $"Wooden Crate {int.MaxValue}", out error), Is.True, error);
+            var name = session.AddProp(PropKind.WoodenCrate, 37f, 26f, 1f, 1f, 1f);
+            Assert.That(name, Does.Match(@"^Wooden Crate [1-9][0-9]*$"));
+            Assert.That(name, Is.Not.EqualTo($"Wooden Crate {int.MaxValue}"));
+            Assert.That(session.Layout.Props.Count(prop => prop.Name == name), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Duplicate_CopiesKindSizeHeightAndRotation_UnderANewName()
+        {
+            var session = NewSession();
+            session.RotateProp(Crate2, 30f);
+            session.SetPropHeight(Crate2, 3f);
+            var source = Get(session, Crate2);
+
+            var copy = session.DuplicateProp(Crate2, 38f, 21f);
+
+            Assert.That(copy, Is.EqualTo("Wooden Crate 8"));
+            var made = Get(session, copy);
+            Assert.That(made.Kind, Is.EqualTo(source.Kind));
+            Assert.That(made.Rotation, Is.EqualTo(30f));
+            Assert.That(made.Height, Is.EqualTo(3f));
+            Assert.That(made.Area.SizeX, Is.EqualTo(source.Area.SizeX).Within(Tolerance));
+            Assert.That(made.Area.SizeY, Is.EqualTo(source.Area.SizeY).Within(Tolerance));
+            Assert.That(made.Area.CenterX, Is.EqualTo(38f).Within(Tolerance));
+            Assert.That(made.Area.CenterY, Is.EqualTo(21f).Within(Tolerance));
+            Assert.That(Get(session, Crate2), Is.EqualTo(source));
+            Assert.That(session.UndoLabel, Does.Contain("복제"));
+
+            Assert.That(session.DuplicateProp("No Such Crate", 1f, 1f), Is.Null);
+            session.Undo();
+            Assert.That(session.TryGetProp(copy, out _), Is.False);
+        }
+
+        [Test]
+        public void SameResult_IsFilteredBeforeAnythingIsRecorded()
+        {
+            var session = NewSession();
+            session.BeginGroup("격자 끌기");
+            var changed = 0;
+            session.Changed += () => changed++;
+
+            // 0.5 격자에서 한 칸 안의 움직임은 결과가 같다.
+            session.MoveProp(Crate2, 21.65f, 5f, 0.5f);
+            var first = changed;
+            session.MoveProp(Crate2, 21.7f, 4.9f, 0.5f);
+            session.MoveProp(Crate2, 21.6f, 4.85f, 0.5f);
+
+            Assert.That(changed, Is.EqualTo(first));
+            session.EndGroup();
+        }
+
+        [Test]
+        public void Layout_ToPlan_IsTheInverseOfToUnity()
+        {
+            var layout = NewSession().Layout;
+            var plan = layout.ToPlan(layout.ToUnity(12.5f, 7.25f, 6.3f));
+
+            Assert.That(plan.x, Is.EqualTo(12.5f).Within(Tolerance));
+            Assert.That(plan.y, Is.EqualTo(7.25f).Within(Tolerance));
+
+            var footprint = new MapFootprint(new MapRect(10f, 20f, 14f, 21f), 30f);
+            var local = footprint.ToLocal(footprint.ToPlan(1.5f, -0.25f).x, footprint.ToPlan(1.5f, -0.25f).y);
+            Assert.That(local.x, Is.EqualTo(1.5f).Within(Tolerance));
+            Assert.That(local.y, Is.EqualTo(-0.25f).Within(Tolerance));
         }
 
         private static MapLayoutEditSession NewSession() => new MapLayoutEditSession(LoadingDockLayoutFile.LoadData());

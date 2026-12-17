@@ -63,20 +63,35 @@ namespace Game.Maps
                 throw new FormatException($"맵 배치 파일을 JSON으로 읽지 못했다. {exception.Message}", exception);
             }
 
-            if (version < 2)
+            Upgrade(data, version);
+            return data;
+        }
+
+        /// <summary>
+        /// 읽은 데이터를 지금 버전으로 올린다(Parse와 편집 세션이 같은 규칙을 쓴다). 버전 1에는 회전이 없었으므로
+        /// 키가 잘못 들어 있어도 쓰지 않고 0으로 둔다. 회전은 0 이상 360 미만으로 접는다(구조 검사의 범위를 넘는 값은 그대로 두어
+        /// MapLayoutValidator.CheckStructure가 알린다).
+        /// </summary>
+        internal static void Upgrade(MapLayoutData data, int version)
+        {
+            foreach (var prop in data.props ?? Array.Empty<MapPropData>())
             {
-                // 버전 1에는 회전이 없었다. 키가 잘못 들어 있어도 쓰지 않고 돌리지 않은 것으로 읽는다.
-                foreach (var prop in data.props ?? Array.Empty<MapPropData>())
+                if (prop == null)
                 {
-                    if (prop != null)
-                    {
-                        prop.rotation = 0f;
-                    }
+                    continue;
+                }
+
+                if (version < 2)
+                {
+                    prop.rotation = 0f;
+                }
+                else if (Mathf.Abs(prop.rotation) <= MapLayoutValidator.MaxRotation)
+                {
+                    prop.rotation = MapFootprint.NormalizeRotation(prop.rotation);
                 }
             }
 
             data.version = CurrentVersion;
-            return data;
         }
 
         /// <summary>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using UnityEngine;
 
@@ -24,21 +25,6 @@ namespace Game.Maps
         Max = 1,
     }
 
-    /// <summary>검사 문제 하나와 그 메시지에 나온 배치 오브젝트 이름들(MapLayoutValidator.FindObjectNames).</summary>
-    public sealed class MapLayoutIssue
-    {
-        public MapLayoutIssue(string message, IReadOnlyList<string> objectNames)
-        {
-            Message = message;
-            ObjectNames = objectNames;
-        }
-
-        public string Message { get; }
-        public IReadOnlyList<string> ObjectNames { get; }
-
-        public override string ToString() => Message;
-    }
-
     /// <summary>저장할 글(배치 파일 JSON)과 그 배치의 검사 문제. 문제가 있어도 글은 만들어진다(MapLayoutEditSession.CreateSaveText).</summary>
     public sealed class MapLayoutSaveText
     {
@@ -52,24 +38,36 @@ namespace Game.Maps
         public IReadOnlyList<MapLayoutIssue> Problems { get; }
     }
 
+
     /// <summary>
     /// 맵 배치 편집(#205)의 화면 없는 핵심. 배치 데이터의 작업 사본을 들고 물체 고르기, 편집 명령, 검사, 되돌리기, 저장할 글을 맡는다.
     /// 화면(게임 안 편집 모드든 에디터 창이든)은 평면도 좌표로 이것을 부르고 Layout·Problems를 그린다.
     /// 편집 대상은 물체(props)뿐이고, 층·계단·난간·입구·거점은 Layout으로 읽기만 한다.
     /// <para>
-    /// 명령은 바꾸지 못하면(이름이 없음, 크기가 0 이하, 돌릴 수 없는 종류, 수가 아님) 아무것도 바꾸지 않고 false(추가는 null)를 돌려준다.
+    /// 명령은 바꾸지 못하면(이름이 없음, 크기가 MinPropSize 미만, 좌표가 MaxCoordinate 밖, 돌릴 수 없는 종류, 수가 아님) 아무것도 바꾸지 않고
+    /// false(추가·복제는 null)를 돌려준다. 새 상태(데이터, Layout, 글)를 모두 만든 뒤에 한 번에 바꿔 끼우므로, 만드는 도중 실패해도 세션은 그대로다.
     /// 그래서 명령 뒤에도 배치는 늘 MapLayout으로 만들 수 있다(구조 문제가 생기지 않는다). 겹침·틈 같은 배치 규칙 위반은 막지 않고
     /// Problems로 알린다: 편집 중에는 잠깐 규칙을 어기는 상태(옮기는 길에 다른 물체를 지나감)가 흔하기 때문이다.
+    /// 결과가 지금과 같은 명령(격자 한 칸 안에서 움직인 드래그 등)은 글을 만들기 전에 걸러 아무 일도 하지 않고 true를 돌려준다.
     /// </para>
     /// <para>
     /// 되돌리기는 명령마다 배치 전체를 글(MapLayoutJson.ToJson)로 남긴다. 배치 파일은 작고(물체 수십 개), 글은 읽고 써도 값이 비트 단위로
     /// 같으므로(MapLayoutJson) 되돌린 배치가 정확히 그 전과 같다. 드래그처럼 이어진 변경은 BeginGroup·EndGroup으로 한 단위로 묶는다.
     /// </para>
+    /// <para>
+    /// 알림은 둘이다. Changed는 배치(Layout)가 바뀔 때 울린다(Revision이 는다). StateChanged는 IsDirty·CanUndo·CanRedo·UndoLabel·RedoLabel·
+    /// IsGroupOpen이 바뀌었을 수 있을 때 울린다: 배치가 바뀔 때(Changed 다음)와, 배치는 그대로인 MarkSaved·BeginGroup·EndGroup·CancelGroup 뒤.
+    /// 화면은 Changed로 맵을 다시 그리고 StateChanged로 버튼과 저장 표시를 고친다.
+    /// </para>
     /// </summary>
     public sealed class MapLayoutEditSession
     {
-        // 수를 decimal로 다룰 때 넘치지 않을 만큼(맵은 수십 m다).
-        private const float MaxCoordinate = 1e6f;
+        // 이보다 잘게 격자에 맞추는 것은 맞추지 않는 것으로 본다(decimal 셈이 넘치지 않게도 한다).
+        private const float MinSnapStep = 1e-4f;
+
+        // 크기 손잡이가 한 축만 끌 때, 다른 축에 넘겨받은 크기가 지금 크기와 이만큼 안이면 그 축은 바꾸지 않은 것으로 본다
+        // (화면이 Area.SizeX처럼 float 뺄셈으로 구한 값을 넘기면 decimal 크기와 1e-6쯤 다를 수 있다).
+        private const float SameSizeTolerance = 1e-4f;
 
         private readonly List<Step> undo = new List<Step>();
         private readonly List<Step> redo = new List<Step>();
@@ -82,7 +80,9 @@ namespace Game.Maps
 
         /// <summary>
         /// source의 사본으로 시작한다(source는 바꾸지 않는다). 시작한 상태를 저장된 상태로 본다.
-        /// MapLayout으로 만들 수 없는 배치(빈 영역, 모르는 종류, 이름 중복 등 CheckStructure 문제)면 ArgumentException.
+        /// 읽을 수 있는 버전(MapLayoutJson.OldestReadableVersion~CurrentVersion)의 데이터를 Parse와 같은 규칙으로 지금 버전으로 올린다
+        /// (버전 1의 회전은 0, 회전은 0 이상 360 미만으로 접는다). 글로 바꿨다 읽지 않고 값을 그대로 옮겨 검사하므로 NaN이 0으로 바뀌어 통과하지 않는다.
+        /// 읽을 수 없는 버전이거나 MapLayout으로 만들 수 없는 배치(CheckStructure 문제)면 ArgumentException.
         /// </summary>
         public MapLayoutEditSession(MapLayoutData source)
         {
@@ -91,21 +91,32 @@ namespace Game.Maps
                 throw new ArgumentNullException(nameof(source));
             }
 
-            // 지금 버전의 글로 바꿔 시작한다(옛 버전 데이터도 지금 형식으로 올라온다).
-            var json = MapLayoutJson.ToJson(source);
-            var problems = MapLayoutValidator.CheckStructure(MapLayoutJson.Parse(json));
+            if (source.version < MapLayoutJson.OldestReadableVersion || source.version > MapLayoutJson.CurrentVersion)
+            {
+                throw new ArgumentException($"버전 {source.version}은 편집할 수 없다. 읽는 버전은 "
+                    + $"{MapLayoutJson.OldestReadableVersion}~{MapLayoutJson.CurrentVersion}이다.", nameof(source));
+            }
+
+            var copy = source.DeepCopy();
+            MapLayoutJson.Upgrade(copy, source.version);
+            var problems = MapLayoutValidator.CheckStructure(copy);
             if (problems.Count > 0)
             {
                 throw new ArgumentException("편집할 수 없는 배치다. 먼저 파일을 고친다.\n" + string.Join("\n", problems),
                     nameof(source));
             }
 
-            Load(json);
+            data = copy;
+            current = MapLayoutJson.ToJson(copy);
+            Layout = new MapLayout(copy);
             saved = current;
         }
 
         /// <summary>배치가 바뀔 때마다(명령, 되돌리기, 다시 하기, 묶음 취소) 알린다.</summary>
         public event Action Changed;
+
+        /// <summary>되돌리기·다시 하기·저장 표시·묶음 상태가 바뀌었을 수 있을 때 알린다(배치가 바뀔 때도 Changed 다음에 울린다).</summary>
+        public event Action StateChanged;
 
         /// <summary>지금 배치(읽기 전용). 바뀔 때마다 새로 만든다.</summary>
         public MapLayout Layout { get; private set; }
@@ -116,35 +127,24 @@ namespace Game.Maps
         /// <summary>마지막으로 저장한(MarkSaved) 배치와 지금 배치가 다르다. 되돌려서 같아지면 다시 false다.</summary>
         public bool IsDirty => current != saved;
 
-        public bool CanUndo => undo.Count > 0 || (group != null && group.Changed);
+        /// <summary>BeginGroup으로 연 묶음이 있다.</summary>
+        public bool IsGroupOpen => group != null;
+
+        public bool CanUndo => undo.Count > 0 || GroupMoved;
         public bool CanRedo => redo.Count > 0 && group == null;
 
-        /// <summary>되돌릴 명령의 이름(예: "Wooden Crate 2 옮기기"). 없으면 null.</summary>
-        public string UndoLabel => group != null && group.Changed ? group.Label : undo.LastOrDefault()?.Label;
+        /// <summary>되돌릴 명령의 이름(예: "Wooden Crate 2 옮기기"). 없으면 null. 열린 묶음이 시작 상태와 다르면 그 묶음 이름이다.</summary>
+        public string UndoLabel => GroupMoved ? group.Label : undo.LastOrDefault()?.Label;
 
         public string RedoLabel => group == null ? redo.LastOrDefault()?.Label : null;
 
         /// <summary>
-        /// 지금 배치의 검사 문제(MapLayoutValidator.Validate)와 문제마다 나온 오브젝트 이름. 바뀐 뒤 처음 물을 때 한 번 검사한다.
-        /// 빌더만 보는 조건(맵 루트 이름, 개발 라운드의 입구)은 빌더가 빌드할 때 따로 본다.
+        /// 지금 배치의 검사 문제(MapLayoutValidator.ValidateIssues)와 문제마다 걸린 오브젝트 이름. 바뀐 뒤 처음 물을 때 한 번 검사한다.
+        /// 이미 만든 Layout으로 검사한다. 빌더만 보는 조건(맵 루트 이름, 개발 라운드의 입구)은 빌더가 빌드할 때 따로 본다.
         /// </summary>
-        public IReadOnlyList<MapLayoutIssue> Problems
-        {
-            get
-            {
-                if (issues == null)
-                {
-                    var names = MapLayoutValidator.ObjectNames(data).ToArray();
-                    issues = MapLayoutValidator.Validate(data)
-                        .Select(message => new MapLayoutIssue(message, MapLayoutValidator.FindObjectNames(message, names)))
-                        .ToList();
-                }
+        public IReadOnlyList<MapLayoutIssue> Problems => issues ?? (issues = MapLayoutValidator.ValidateIssues(Layout));
 
-                return issues;
-            }
-        }
-
-        /// <summary>그 물체 이름이 나온 문제들.</summary>
+        /// <summary>그 물체가 걸린 문제들.</summary>
         public IReadOnlyList<MapLayoutIssue> ProblemsOf(string name)
         {
             return Problems.Where(issue => issue.ObjectNames.Contains(name)).ToList();
@@ -153,8 +153,11 @@ namespace Game.Maps
         /// <summary>지금 배치의 사본. 고쳐도 세션에는 반영되지 않는다.</summary>
         public MapLayoutData CopyData()
         {
-            return MapLayoutJson.Parse(current);
+            return data.DeepCopy();
         }
+
+        // 열린 묶음이 시작 상태와 다르다(되돌릴 것이 있다).
+        private bool GroupMoved => group != null && current != group.Before;
 
         // ---- 고르기 ----
 
@@ -231,20 +234,33 @@ namespace Game.Maps
             float snap = 0f)
         {
             if (!Enum.IsDefined(typeof(PropKind), kind) || !Usable(centerX) || !Usable(centerY) || !Positive(sizeX)
-                || !Positive(sizeY) || !Positive(height) || !Usable(snap)
+                || !Positive(sizeY) || !UsableHeight(height) || !UsableStep(snap)
                 || !TryPlace(centerX, centerY, (decimal)SnapSize(sizeX, snap), (decimal)SnapSize(sizeY, snap), snap,
                     out var area))
             {
                 return null;
             }
 
-            var name = NewName(kind);
-            Apply($"{name} 더하기", target =>
+            return Insert(new MapPropData { kind = kind.ToString(), area = area, height = height }, name => $"{name} 더하기");
+        }
+
+        /// <summary>
+        /// 물체를 복제해 가운데 (centerX, centerY)에 놓는다. 종류·크기·높이·회전을 그대로 옮기고 이름은 AddProp처럼 새로 짓는다.
+        /// snap은 MoveProp과 같다. 새 이름을 돌려주고, 이름이 없거나 값이 잘못되면 null.
+        /// </summary>
+        public string DuplicateProp(string name, float centerX, float centerY, float snap = 0f)
+        {
+            var prop = Find(name);
+            if (prop == null || !Usable(centerX) || !Usable(centerY) || !UsableStep(snap)
+                || !TryPlace(centerX, centerY, Size(prop.area.minX, prop.area.maxX), Size(prop.area.minY, prop.area.maxY),
+                    snap, out var area))
             {
-                var prop = new MapPropData { name = name, kind = kind.ToString(), area = area, height = height };
-                target.props = (target.props ?? Array.Empty<MapPropData>()).Append(prop).ToArray();
-            });
-            return name;
+                return null;
+            }
+
+            var copy = prop.Copy();
+            copy.area = area;
+            return Insert(copy, newName => $"{name} 복제({newName})");
         }
 
         public bool RemoveProp(string name)
@@ -254,8 +270,7 @@ namespace Game.Maps
                 return false;
             }
 
-            Apply($"{name} 지우기", target => target.props = target.props.Where(prop => prop.name != name).ToArray());
-            return true;
+            return Apply($"{name} 지우기", target => target.props = target.props.Where(prop => prop?.name != name).ToArray());
         }
 
         /// <summary>
@@ -265,99 +280,119 @@ namespace Game.Maps
         public bool MoveProp(string name, float centerX, float centerY, float snap = 0f)
         {
             var prop = Find(name);
-            if (prop == null || !Usable(centerX) || !Usable(centerY) || !Usable(snap)
+            if (prop == null || !Usable(centerX) || !Usable(centerY) || !UsableStep(snap)
                 || !TryPlace(centerX, centerY, Size(prop.area.minX, prop.area.maxX), Size(prop.area.minY, prop.area.maxY),
                     snap, out var area))
             {
                 return false;
             }
 
-            Apply($"{name} 옮기기", target => Find(target, name).area = area);
-            return true;
+            return SameArea(prop.area, area) || Apply($"{name} 옮기기", target => Find(target, name).area = area);
         }
 
         /// <summary>
         /// 돌리기 전 크기를 sizeX × sizeY로 바꾼다. anchorX·anchorY 쪽 변(물체의 돌리기 전 축 기준)이 제자리에 남는다:
         /// Center면 가운데 고정, Min이면 작은 쪽 변 고정(손잡이로 반대쪽 변을 끌 때). 돌린 물체도 물체 축을 따라 늘고 준다.
-        /// snap이 0보다 크면 크기를 격자 간격의 배수(최소 한 칸)로 맞춘다.
+        /// snap이 0보다 크면 바뀐 축의 크기만 격자 간격의 배수(최소 한 칸)로 맞춘다. 지금 크기와 같은 축(SameSizeTolerance 안)은
+        /// 그대로 둔다: 한 변만 끄는데 격자에 안 맞던 다른 축이 함께 바뀌면 안 되기 때문이다.
         /// </summary>
         public bool ResizeProp(string name, float sizeX, float sizeY, MapResizeAnchor anchorX = MapResizeAnchor.Center,
             MapResizeAnchor anchorY = MapResizeAnchor.Center, float snap = 0f)
         {
             var prop = Find(name);
-            if (prop == null || !Positive(sizeX) || !Positive(sizeY) || !Usable(snap))
+            if (prop == null || !Positive(sizeX) || !Positive(sizeY) || !UsableStep(snap))
             {
                 return false;
             }
 
-            var newX = (decimal)SnapSize(sizeX, snap);
-            var newY = (decimal)SnapSize(sizeY, snap);
             var oldX = Size(prop.area.minX, prop.area.maxX);
             var oldY = Size(prop.area.minY, prop.area.maxY);
+            var newX = Mathf.Abs(sizeX - (float)oldX) <= SameSizeTolerance ? oldX : (decimal)SnapSize(sizeX, snap);
+            var newY = Mathf.Abs(sizeY - (float)oldY) <= SameSizeTolerance ? oldY : (decimal)SnapSize(sizeY, snap);
+            if (newX == oldX && newY == oldY)
+            {
+                return true;
+            }
 
             // 고정점(로컬 anchor × 반 크기)이 그대로이려면 가운데가 로컬로 anchor × (옛 반 크기 − 새 반 크기)만큼 움직인다.
             var shiftX = (int)anchorX * (oldX - newX) / 2m;
             var shiftY = (int)anchorY * (oldY - newY) / 2m;
             var centerX = ((decimal)prop.area.minX + (decimal)prop.area.maxX) / 2m;
             var centerY = ((decimal)prop.area.minY + (decimal)prop.area.maxY) / 2m;
-            if (Mathf.Repeat(prop.rotation, 360f) == 0f)
+            var rotation = MapFootprint.NormalizeRotation(prop.rotation);
+
+            // 90도의 배수는 decimal로 셈해 고정한 변이 소수 오차 없이(유효숫자 7자리) 제자리에 남는다.
+            // 로컬 (a, b)는 0도 (a, b), 90도 (−b, a), 180도 (−a, −b), 270도 (b, −a)로 평면도에 놓인다(MapFootprint.ToPlan).
+            if (rotation == 0f)
             {
-                // 돌리지 않은 물체는 decimal로 셈해 고정한 변이 소수 오차 없이(유효숫자 7자리) 제자리에 남는다.
                 centerX += shiftX;
                 centerY += shiftY;
+            }
+            else if (rotation == 90f)
+            {
+                centerX -= shiftY;
+                centerY += shiftX;
+            }
+            else if (rotation == 180f)
+            {
+                centerX -= shiftX;
+                centerY -= shiftY;
+            }
+            else if (rotation == 270f)
+            {
+                centerX += shiftY;
+                centerY -= shiftX;
             }
             else
             {
                 var footprint = new MapFootprint(new MapRect(prop.area.minX, prop.area.minY, prop.area.maxX, prop.area.maxY),
-                    prop.rotation);
+                    rotation);
                 var moved = footprint.ToPlan((float)shiftX, (float)shiftY);
                 centerX = (decimal)moved.x;
                 centerY = (decimal)moved.y;
             }
 
             var area = Rect(centerX, centerY, newX, newY);
-            if (area == null)
-            {
-                return false;
-            }
-
-            Apply($"{name} 크기 바꾸기", target => Find(target, name).area = area);
-            return true;
+            return area != null && Apply($"{name} 크기 바꾸기", target => Find(target, name).area = area);
         }
 
         /// <summary>
-        /// 회전을 degrees(도, Unity Y축 회전 방향)로 정한다. 0 이상 360 미만으로 맞춰 적는다.
-        /// snapDegrees가 0보다 크면 그 배수로 맞춘다. 돌릴 수 없는 종류(MapLayoutValidator.CanRotate)면 false.
+        /// 회전을 degrees(도, Unity Y축 회전 방향)로 정한다. 0 이상 360 미만으로 접어 적는다.
+        /// snapDegrees가 0보다 크면 그 배수로 맞춘다. 돌릴 수 없는 종류(MapLayoutValidator.CanRotate)는 0(360의 배수)으로만 정할 수 있다:
+        /// 잘못 돌아 있는 얼음 기둥·갠트리 기둥을 바로 놓을 수 있어야 하기 때문이다.
         /// </summary>
         public bool RotateProp(string name, float degrees, float snapDegrees = 0f)
         {
             var prop = Find(name);
-            if (prop == null || !Usable(degrees) || !Usable(snapDegrees)
-                || !MapLayoutValidator.CanRotate((PropKind)Enum.Parse(typeof(PropKind), prop.kind)))
+            if (prop == null || !Finite(degrees) || Mathf.Abs(degrees) > MapLayoutValidator.MaxRotation
+                || !UsableStep(snapDegrees))
             {
                 return false;
             }
 
-            // + 0f는 −0을 0으로 바꾼다(파일에 "-0"이 적히지 않게).
-            var rotation = Mathf.Repeat(Snap(degrees, snapDegrees), 360f) + 0f;
-            Apply($"{name} 돌리기", target => Find(target, name).rotation = rotation);
-            return true;
+            var rotation = MapFootprint.NormalizeRotation(Snap(degrees, snapDegrees));
+            if (rotation != 0f && !MapLayoutValidator.CanRotate((PropKind)Enum.Parse(typeof(PropKind), prop.kind)))
+            {
+                return false;
+            }
+
+            return prop.rotation == rotation || Apply($"{name} 돌리기", target => Find(target, name).rotation = rotation);
         }
 
         public bool SetPropHeight(string name, float height)
         {
-            if (Find(name) == null || !Positive(height))
+            var prop = Find(name);
+            if (prop == null || !UsableHeight(height))
             {
                 return false;
             }
 
-            Apply($"{name} 높이 바꾸기", target => Find(target, name).height = height);
-            return true;
+            return prop.height == height || Apply($"{name} 높이 바꾸기", target => Find(target, name).height = height);
         }
 
         /// <summary>
-        /// 이름을 바꾼다. 비었거나, 다른 오브젝트(층·계단·난간·물체)가 쓰거나, 빌더가 짓는 이름과 겹치면(MapObjectNames.FindClash)
-        /// 바꾸지 않고 error에 이유를 담는다. 맵 루트 이름과의 충돌은 빌더가 빌드할 때 본다.
+        /// 이름을 바꾼다. 비었거나, 제어 문자(줄바꿈, 탭 등)가 들었거나, 다른 오브젝트(층·계단·난간·물체)가 쓰거나,
+        /// 빌더가 짓는 이름과 겹치면(MapObjectNames.FindClash) 바꾸지 않고 error에 이유를 담는다. 맵 루트 이름과의 충돌은 빌더가 빌드할 때 본다.
         /// </summary>
         public bool RenameProp(string name, string newName, out string error)
         {
@@ -379,6 +414,12 @@ namespace Game.Maps
                 return false;
             }
 
+            if (newName.Any(char.IsControl))
+            {
+                error = "이름에 제어 문자(줄바꿈, 탭 등)를 쓸 수 없다. 프리팹 오브젝트 이름과 검사 메시지가 깨진다.";
+                return false;
+            }
+
             if (MapLayoutValidator.ObjectNames(data).Contains(newName))
             {
                 error = $"'{newName}'은 이미 다른 오브젝트의 이름이다.";
@@ -392,17 +433,23 @@ namespace Game.Maps
                 return false;
             }
 
-            Apply($"{name} 이름 바꾸기", target => Find(target, name).name = newName);
-            return true;
+            if (Apply($"{name} 이름 바꾸기", target => Find(target, name).name = newName))
+            {
+                return true;
+            }
+
+            error = "이 이름으로는 배치를 만들 수 없다.";
+            return false;
         }
 
         /// <summary>
-        /// 격자 맞춤: value를 step의 가장 가까운 배수로. step이 0 이하면 그대로.
-        /// decimal로 셈해 0.1 격자에서 2.3000002 같은 값이 파일에 적히지 않게 한다.
+        /// 격자 맞춤: value를 step의 가장 가까운 배수로. step이 MinSnapStep(1e-4)보다 작거나 수가 아니면 그대로.
+        /// decimal로 셈해 0.1 격자에서 2.3000002 같은 값이 파일에 적히지 않게 한다. decimal이 넘칠 만큼 큰 값도 그대로 둔다.
         /// </summary>
         public static float Snap(float value, float step)
         {
-            if (!(step > 0f) || !Usable(value) || !Usable(step))
+            if (!(step >= MinSnapStep) || !Finite(value) || !Finite(step) || !(Mathf.Abs(value) < 1e20f)
+                || !(step < 1e20f))
             {
                 return value;
             }
@@ -415,7 +462,7 @@ namespace Game.Maps
 
         /// <summary>
         /// 이어진 변경(드래그로 옮기기·크기 바꾸기·돌리기)을 되돌리기 한 단위로 묶기 시작한다. EndGroup까지의 명령이 한 번에 되돌려진다.
-        /// 묶음 안에서는 다시 하기 목록을 쓰지 않는다. 이미 묶는 중이면 InvalidOperationException.
+        /// 묶음 안에서는 다시 하기를 쓰지 않는다. 이미 묶는 중이면(IsGroupOpen) InvalidOperationException.
         /// </summary>
         public void BeginGroup(string label)
         {
@@ -425,28 +472,16 @@ namespace Game.Maps
             }
 
             group = new Group(label, current, redo.ToArray());
+            NotifyState();
         }
 
         /// <summary>묶음을 닫는다. 묶음 안에서 배치가 바뀌었으면 되돌리기 한 단위로 남긴다. 열린 묶음이 없으면 아무것도 하지 않는다.</summary>
         public void EndGroup()
         {
-            if (group == null)
+            if (CloseGroup())
             {
-                return;
+                NotifyState();
             }
-
-            if (current != group.Before)
-            {
-                undo.Add(new Step(group.Label, group.Before));
-            }
-            else if (group.Changed)
-            {
-                // 바꿨다가 제자리로 돌아온 드래그: 남길 것이 없고, 지웠던 다시 하기 목록을 되살린다.
-                redo.Clear();
-                redo.AddRange(group.Redo);
-            }
-
-            group = null;
         }
 
         /// <summary>묶음을 닫고 묶음을 열기 전 배치로 돌아간다(드래그 중 취소). 다시 하기 목록도 되살린다.</summary>
@@ -467,14 +502,27 @@ namespace Game.Maps
                 Load(before);
                 Notify();
             }
+            else
+            {
+                NotifyState();
+            }
         }
 
-        /// <summary>마지막 명령(또는 묶음)을 되돌린다. 열린 묶음이 있으면 먼저 닫는다. 되돌릴 것이 없으면 false.</summary>
+        /// <summary>
+        /// 마지막 명령(또는 묶음)을 되돌린다. 되돌릴 것이 없으면 false.
+        /// 열린 묶음이 시작 상태와 다르면 그 묶음을 되돌린다: 묶음을 닫아 시작 상태로 돌아가고, 다시 하기로 되살릴 수 있다.
+        /// 열린 묶음이 비었거나 시작 상태로 돌아와 있으면 묶음을 닫고 그 앞의 명령을 되돌린다. 어느 쪽이든 Undo 뒤에는 묶음이 닫혀 있다.
+        /// </summary>
         public bool Undo()
         {
-            EndGroup();
+            var closed = CloseGroup();
             if (undo.Count == 0)
             {
+                if (closed)
+                {
+                    NotifyState();
+                }
+
                 return false;
             }
 
@@ -516,12 +564,13 @@ namespace Game.Maps
         }
 
         /// <summary>
-        /// json을 파일에 썼다고 알린다. 그 글과 지금 배치가 같으면 IsDirty가 false가 된다.
+        /// json을 파일에 썼다고 알린다. 그 글과 지금 배치가 같으면 IsDirty가 false가 된다(StateChanged가 울린다).
         /// CreateSaveText 뒤 파일을 쓰는 사이에 편집이 있었으면 그 편집은 저장되지 않은 것으로 남는다.
         /// </summary>
         public void MarkSaved(string json)
         {
             saved = json ?? throw new ArgumentNullException(nameof(json));
+            NotifyState();
         }
 
         // ---- 안쪽 ----
@@ -543,7 +592,6 @@ namespace Game.Maps
             public readonly string Label;
             public readonly string Before;
             public readonly Step[] Redo;
-            public bool Changed;
 
             public Group(string label, string before, Step[] redo)
             {
@@ -553,31 +601,83 @@ namespace Game.Maps
             }
         }
 
-        /// <summary>배치를 바꾸고 되돌리기를 남긴다. 실제로 바뀐 것이 없으면 아무것도 남기지 않는다.</summary>
-        private void Apply(string label, Action<MapLayoutData> change)
+        /// <summary>
+        /// 열린 묶음을 닫는다. 시작 상태와 다르면 되돌리기 한 단위로 남기고, 같으면(비었거나 제자리로 돌아온 드래그) 남길 것이 없으니
+        /// 묶음이 지웠을 수 있는 다시 하기 목록을 되살린다. 닫았으면 true.
+        /// </summary>
+        private bool CloseGroup()
         {
-            var before = current;
-            change(data);
-            var after = MapLayoutJson.ToJson(data);
-            if (after == before)
+            if (group == null)
             {
-                return;
+                return false;
+            }
+
+            if (current != group.Before)
+            {
+                undo.Add(new Step(group.Label, group.Before));
+            }
+            else
+            {
+                redo.Clear();
+                redo.AddRange(group.Redo);
+            }
+
+            group = null;
+            return true;
+        }
+
+        /// <summary>
+        /// 배치를 바꾸고 되돌리기를 남긴다. 사본에 change를 하고 새 Layout과 글까지 모두 만든 뒤에 한 번에 바꿔 끼운다.
+        /// 만드는 도중 실패하면(구조 문제 등) 아무것도 바꾸지 않고 false. 글이 지금과 같으면 아무것도 남기지 않고 true.
+        /// </summary>
+        private bool Apply(string label, Action<MapLayoutData> change)
+        {
+            MapLayoutData next;
+            MapLayout layout;
+            string after;
+            try
+            {
+                next = data.DeepCopy();
+                change(next);
+                layout = new MapLayout(next);
+                after = MapLayoutJson.ToJson(next);
+            }
+            catch (Exception exception) when (exception is ArgumentException || exception is FormatException
+                || exception is OverflowException || exception is InvalidOperationException)
+            {
+                return false;
+            }
+
+            if (after == current)
+            {
+                return true;
             }
 
             if (group == null)
             {
-                undo.Add(new Step(label, before));
-            }
-            else
-            {
-                group.Changed = true;
+                undo.Add(new Step(label, current));
             }
 
             redo.Clear();
-            Load(after);
+            data = next;
+            current = after;
+            Layout = layout;
+            issues = null;
             Notify();
+            return true;
         }
 
+        /// <summary>물체를 끝에 더한다. 이름은 NewName으로 짓는다. 더한 이름, 실패하면 null.</summary>
+        private string Insert(MapPropData prop, Func<string, string> label)
+        {
+            var name = NewName((PropKind)Enum.Parse(typeof(PropKind), prop.kind));
+            prop.name = name;
+            return Apply(label(name), target => target.props = (target.props ?? Array.Empty<MapPropData>()).Append(prop).ToArray())
+                ? name
+                : null;
+        }
+
+        /// <summary>되돌리기·다시 하기의 글을 지금 배치로 읽는다. 세션이 쓴 글이라 늘 읽힌다.</summary>
         private void Load(string json)
         {
             data = MapLayoutJson.Parse(json);
@@ -590,6 +690,12 @@ namespace Game.Maps
         {
             Revision++;
             Changed?.Invoke();
+            NotifyState();
+        }
+
+        private void NotifyState()
+        {
+            StateChanged?.Invoke();
         }
 
         private MapPropData Find(string name)
@@ -608,13 +714,19 @@ namespace Game.Maps
                 .ToArray();
         }
 
+        /// <summary>
+        /// 기본 이름 + 번호. 번호는 그 기본 이름으로 쓰인 가장 큰 양의 번호 + 1이다. 부호나 기호가 붙은 것("Wooden Crate -5")과
+        /// int로 읽히지 않는 것은 번호로 보지 않고, 가장 큰 번호가 int.MaxValue면 1부터 빈 번호를 찾는다(늘 양수가 나온다).
+        /// </summary>
         private string NewName(PropKind kind)
         {
             var stem = BaseName(kind) + " ";
             var names = new HashSet<string>(MapLayoutValidator.ObjectNames(data));
-            var number = 1 + names.Where(name => name.StartsWith(stem, StringComparison.Ordinal))
-                .Select(name => int.TryParse(name.Substring(stem.Length), out var value) ? value : 0)
+            var largest = names.Where(name => name.StartsWith(stem, StringComparison.Ordinal))
+                .Select(name => int.TryParse(name.Substring(stem.Length), NumberStyles.None, CultureInfo.InvariantCulture,
+                    out var value) ? value : 0)
                 .DefaultIfEmpty(0).Max();
+            var number = largest < int.MaxValue ? largest + 1 : 1;
             var ramps = RampNames();
             while (names.Contains(stem + number) || MapObjectNames.FindClash(stem + number, ramps) != null)
             {
@@ -650,7 +762,7 @@ namespace Game.Maps
         {
             var cx = (decimal)centerX;
             var cy = (decimal)centerY;
-            if (snap > 0f)
+            if (snap >= MinSnapStep)
             {
                 cx = (decimal)Snap((float)(cx - sizeX / 2m), snap) + sizeX / 2m;
                 cy = (decimal)Snap((float)(cy - sizeY / 2m), snap) + sizeY / 2m;
@@ -662,7 +774,8 @@ namespace Game.Maps
 
         /// <summary>
         /// 가운데와 크기로 사각형. 변은 decimal로 셈한다: float는 decimal로 바꿀 때 유효숫자 7자리로 맞춰지므로
-        /// 21.65 − 1.35가 20.3으로 깔끔하게 떨어져 파일에 적히는 수가 흔들리지 않는다. 빈 사각형이 되면 null.
+        /// 21.65 − 1.35가 20.3으로 깔끔하게 떨어져 파일에 적히는 수가 흔들리지 않는다.
+        /// 구조 검사를 통과하지 못할 사각형(가로·세로가 MinPropSize 미만, 좌표가 MaxCoordinate 밖)이면 null.
         /// </summary>
         private static MapRectData Rect(decimal centerX, decimal centerY, decimal sizeX, decimal sizeY)
         {
@@ -670,7 +783,16 @@ namespace Game.Maps
             var maxX = (float)(centerX + sizeX / 2m);
             var minY = (float)(centerY - sizeY / 2m);
             var maxY = (float)(centerY + sizeY / 2m);
-            return maxX > minX && maxY > minY ? new MapRectData(minX, minY, maxX, maxY) : null;
+            var inRange = new[] { minX, minY, maxX, maxY }.All(value => Mathf.Abs(value) <= MapLayoutValidator.MaxCoordinate);
+            var minSize = (decimal)MapLayoutValidator.MinPropSize;
+            return inRange && sizeX >= minSize && sizeY >= minSize && maxX > minX && maxY > minY
+                ? new MapRectData(minX, minY, maxX, maxY)
+                : null;
+        }
+
+        private static bool SameArea(MapRectData a, MapRectData b)
+        {
+            return a.minX == b.minX && a.minY == b.minY && a.maxX == b.maxX && a.maxY == b.maxY;
         }
 
         private static decimal Size(float min, float max)
@@ -681,17 +803,34 @@ namespace Game.Maps
         // 격자에 맞춘 크기는 적어도 한 칸이다(0이 되면 빈 사각형).
         private static float SnapSize(float size, float snap)
         {
-            return snap > 0f ? Mathf.Max(Snap(size, snap), snap) : size;
+            return snap >= MinSnapStep ? Mathf.Max(Snap(size, snap), snap) : size;
         }
 
+        private static bool Finite(float value)
+        {
+            return !float.IsNaN(value) && !float.IsInfinity(value);
+        }
+
+        // 좌표로 쓸 수 있는 수: 유한하고 절댓값이 MaxCoordinate 이하.
         private static bool Usable(float value)
         {
-            return !float.IsNaN(value) && Mathf.Abs(value) < MaxCoordinate;
+            return Finite(value) && Mathf.Abs(value) <= MapLayoutValidator.MaxCoordinate;
         }
 
         private static bool Positive(float value)
         {
             return Usable(value) && value > 0f;
+        }
+
+        private static bool UsableHeight(float value)
+        {
+            return Positive(value) && value >= MapLayoutValidator.MinPropSize;
+        }
+
+        // 격자 간격: MinSnapStep보다 작은 수(0, 음수)는 맞추지 않는 것으로 받는다. NaN·무한대·좌표 범위를 넘는 간격은 받지 않는다.
+        private static bool UsableStep(float value)
+        {
+            return Usable(value);
         }
     }
 }

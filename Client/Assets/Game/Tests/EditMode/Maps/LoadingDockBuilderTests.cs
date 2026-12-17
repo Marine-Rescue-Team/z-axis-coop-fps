@@ -167,6 +167,39 @@ namespace Game.Maps.Tests
         }
 
         /// <summary>
+        /// 돌리지 않은 물체(0도, 360도는 읽을 때 0으로 접힌다)는 회전을 건드리지 않는다: localRotation이 정확히 단위 회전이고,
+        /// 상자 프리팹 인스턴스에는 단위 회전이 아닌 회전 오버라이드가 생기지 않는다. 회전을 넣기 전 프리팹과 바이트 단위로 같게 빌드되는 근거다.
+        /// </summary>
+        [Test]
+        public void UnturnedProps_GetNoRotationOverride()
+        {
+            var data = LoadingDockLayoutFile.LoadData();
+            Prop(data, "Wooden Crate 3").rotation = 360f;
+            Prop(data, "Gift Box 3").rotation = -720f;
+            var layout = new MapLayout(data);
+            changed = Create(layout);
+
+            var names = layout.Props.Select(prop => prop.Name).ToList();
+            var built = changed.GetComponentsInChildren<Transform>(true).Where(t => names.Contains(t.name)).ToList();
+            Assert.That(built.Select(t => t.name), Is.EquivalentTo(names));
+            foreach (var prop in built)
+            {
+                var rotation = prop.localRotation;
+                Assert.That((rotation.x, rotation.y, rotation.z, rotation.w), Is.EqualTo((0f, 0f, 0f, 1f)), prop.name);
+                foreach (var modification in PrefabUtility.GetPropertyModifications(prop.gameObject)
+                             ?? Array.Empty<PropertyModification>())
+                {
+                    if (modification.propertyPath.StartsWith("m_LocalRotation", StringComparison.Ordinal)
+                        || modification.propertyPath.StartsWith("m_LocalEulerAnglesHint", StringComparison.Ordinal))
+                    {
+                        var expected = modification.propertyPath == "m_LocalRotation.w" ? "1" : "0";
+                        Assert.That(modification.value, Is.EqualTo(expected), $"{prop.name} {modification.propertyPath}");
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// 커밋된 맵 프리팹이 지금 파일로 만든 것이다: 파일로 맵을 새로 만들어(저장하지 않음) 모든 오브젝트의 경로, 위치, 회전, 크기를 비교한다.
         /// 실패하면 빌더(Game/Dev/Build Loading Dock Scene)를 다시 돌린다.
         /// </summary>
