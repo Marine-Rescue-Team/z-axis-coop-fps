@@ -69,6 +69,7 @@ namespace Game.Maps
             problems.AddRange(CheckIcicleMarks(layout));
             problems.AddRange(CheckPropsOnSingleFloor(layout));
             problems.AddRange(CheckIcePillarsAreRound(layout));
+            problems.AddRange(CheckPropRotations(layout));
             problems.AddRange(CheckRamps(layout));
             return problems;
         }
@@ -216,6 +217,10 @@ namespace Game.Maps
 
                 RequireRect(problems, label, prop.area);
                 RequirePositive(problems, $"{label}의 height", prop.height);
+                if (!Finite(prop.rotation))
+                {
+                    problems.Add($"{label}의 rotation이 {prop.rotation}이다. 유한한 수(도)여야 한다.");
+                }
             });
 
             return problems;
@@ -275,8 +280,9 @@ namespace Game.Maps
         {
             var problems = new List<string>();
             var zone = layout.RespawnZone;
-            CheckOnSingleFloor(problems, layout, "거점", layout.Gate, layout.FloorAt(layout.Gate.CenterX, layout.Gate.CenterY));
-            CheckOnSingleFloor(problems, layout, "부활 구역", zone, layout.FloorAt(zone.CenterX, zone.CenterY));
+            CheckOnSingleFloor(problems, layout, "거점", new MapFootprint(layout.Gate, 0f),
+                layout.FloorAt(layout.Gate.CenterX, layout.Gate.CenterY));
+            CheckOnSingleFloor(problems, layout, "부활 구역", new MapFootprint(zone, 0f), layout.FloorAt(zone.CenterX, zone.CenterY));
             if (zone.Overlaps(layout.Gate))
             {
                 problems.Add($"부활 구역 {zone}이 거점 {layout.Gate}과 겹친다.");
@@ -294,18 +300,21 @@ namespace Game.Maps
                 problems.Add($"트리 줄기 {trunk}가 거점 {layout.Gate}과 겹친다.");
             }
 
-            foreach (var (name, area) in Obstacles(layout))
+            foreach (var (name, footprint) in Obstacles(layout))
             {
-                if (area.Overlaps(zone))
+                if (footprint.Overlaps(zone))
                 {
-                    problems.Add($"{name} {area}이 부활 구역 {zone}과 겹친다.");
+                    problems.Add($"{name} {footprint}이 부활 구역 {zone}과 겹친다.");
                 }
             }
 
             return problems;
         }
 
-        /// <summary>물체끼리, 물체와 난간·계단·거점·트리가 겹치지 않는다. 난간끼리는 모서리에서 맞물리므로 보지 않는다.</summary>
+        /// <summary>
+        /// 물체끼리, 물체와 난간·계단·거점·트리가 겹치지 않는다. 난간끼리는 모서리에서 맞물리므로 보지 않는다.
+        /// 물체는 돌린 발자국으로 본다(분리축 판정, MapFootprint.Overlaps).
+        /// </summary>
         public static List<string> CheckPropOverlaps(MapLayout layout)
         {
             var problems = new List<string>();
@@ -314,44 +323,45 @@ namespace Game.Maps
             {
                 for (var j = i + 1; j < props.Count; j++)
                 {
-                    if (props[i].Area.Overlaps(props[j].Area))
+                    if (props[i].Footprint.Overlaps(props[j].Footprint))
                     {
-                        problems.Add($"{props[i].Name} {props[i].Area}와 {props[j].Name} {props[j].Area}가 겹친다.");
+                        problems.Add($"{props[i].Name} {props[i].Footprint}와 {props[j].Name} {props[j].Footprint}가 겹친다.");
                     }
                 }
             }
 
             foreach (var prop in props)
             {
+                var footprint = prop.Footprint;
                 foreach (var railing in layout.Railings)
                 {
-                    if (prop.Area.Overlaps(railing.Area))
+                    if (footprint.Overlaps(railing.Area))
                     {
-                        problems.Add($"{prop.Name} {prop.Area}와 {railing.Name} {railing.Area}가 겹친다.");
+                        problems.Add($"{prop.Name} {footprint}와 {railing.Name} {railing.Area}가 겹친다.");
                     }
                 }
 
                 foreach (var ramp in layout.Ramps)
                 {
-                    if (prop.Area.Overlaps(ramp.Area))
+                    if (footprint.Overlaps(ramp.Area))
                     {
-                        problems.Add($"{prop.Name} {prop.Area}이 {ramp.Name} {ramp.Area} 위에 있다.");
+                        problems.Add($"{prop.Name} {footprint}이 {ramp.Name} {ramp.Area} 위에 있다.");
                     }
                 }
 
-                if (prop.Area.Overlaps(layout.Gate))
+                if (footprint.Overlaps(layout.Gate))
                 {
-                    problems.Add($"{prop.Name} {prop.Area}이 거점 {layout.Gate}과 겹친다.");
+                    problems.Add($"{prop.Name} {footprint}이 거점 {layout.Gate}과 겹친다.");
                 }
 
-                if (prop.Area.Overlaps(layout.TreeFoliage))
+                if (footprint.Overlaps(layout.TreeFoliage))
                 {
-                    problems.Add($"{prop.Name} {prop.Area}이 트리 {layout.TreeFoliage}와 겹친다.");
+                    problems.Add($"{prop.Name} {footprint}이 트리 {layout.TreeFoliage}와 겹친다.");
                 }
 
-                if (prop.Area.Overlaps(layout.TreeTrunk))
+                if (footprint.Overlaps(layout.TreeTrunk))
                 {
-                    problems.Add($"{prop.Name} {prop.Area}이 트리 줄기 {layout.TreeTrunk}와 겹친다.");
+                    problems.Add($"{prop.Name} {footprint}이 트리 줄기 {layout.TreeTrunk}와 겹친다.");
                 }
             }
 
@@ -405,6 +415,7 @@ namespace Game.Maps
         /// <summary>
         /// 길을 막는 것끼리, 그리고 그 층의 벽 노릇을 하는 것과의 틈이 NarrowGapMin 이하이거나 NarrowGapMax 이상이다.
         /// NavMesh는 열리는데 배불뚝이는 못 지나가는 틈을 막는다. 같은 층끼리만 본다.
+        /// 돌린 물체는 돌린 사각형 그대로 잰다(감싸는 축 정렬 사각형으로 재면 틈이 작게 재져 0.8m 이하로 잘못 통과할 수 있다).
         /// </summary>
         public static List<string> CheckBlockerGaps(MapLayout layout)
         {
@@ -444,7 +455,7 @@ namespace Game.Maps
                     problems.Add($"{railing.Name}의 bottom {railing.Bottom}m가 선 자리 바닥 {floor}m와 다르다. 떠 있거나 바닥에 묻힌다.");
                 }
 
-                CheckOnSingleFloor(problems, layout, railing.Name, railing.Area, floor);
+                CheckOnSingleFloor(problems, layout, railing.Name, new MapFootprint(railing.Area, 0f), floor);
             }
 
             return problems;
@@ -467,9 +478,9 @@ namespace Game.Maps
                     problems.Add($"{prop.Name}의 꼭대기가 {top}m다. 갠트리 상단 {layout.GantryTop}m(보)에 닿아야 한다.");
                 }
 
-                if (!layout.GantryBeams.Any(beam => beam.Overlaps(prop.Area)))
+                if (!layout.GantryBeams.Any(beam => prop.Footprint.Overlaps(beam)))
                 {
-                    problems.Add($"{prop.Name} {prop.Area} 위에 갠트리 보가 없다.");
+                    problems.Add($"{prop.Name} {prop.Footprint} 위에 갠트리 보가 없다.");
                 }
             }
 
@@ -484,7 +495,8 @@ namespace Game.Maps
             var conveyors = layout.Props.Where(prop => prop.Kind == PropKind.Conveyor).ToArray();
             if (conveyors.Length > 0)
             {
-                var conveyorEnd = conveyors.Max(prop => prop.Area.MaxX);
+                // 돌린 컨베이어는 가장 오른쪽 꼭짓점이 끝이다.
+                var conveyorEnd = conveyors.Max(prop => prop.Footprint.Bounds.MaxX);
                 if (!(layout.EntranceSpawnX - reach > conveyorEnd))
                 {
                     problems.Add($"적이 나오는 원(x {layout.EntranceSpawnX} ± {reach})이 컨베이어 끝(x {conveyorEnd})에 닿는다.");
@@ -526,16 +538,111 @@ namespace Game.Maps
             return problems;
         }
 
-        /// <summary>물체는 계단이나 층 경계에 걸치지 않는다.</summary>
+        /// <summary>물체는 계단이나 층 경계에 걸치지 않는다. 돌린 물체는 돌린 사각형의 꼭짓점·변 가운데·가운데를 본다.</summary>
         public static List<string> CheckPropsOnSingleFloor(MapLayout layout)
         {
             var problems = new List<string>();
             foreach (var prop in layout.Props)
             {
-                CheckOnSingleFloor(problems, layout, prop.Name, prop.Area, layout.FloorAt(prop.Area.CenterX, prop.Area.CenterY));
+                CheckOnSingleFloor(problems, layout, prop.Name, prop.Footprint,
+                    layout.FloorAt(prop.Area.CenterX, prop.Area.CenterY));
             }
 
             return problems;
+        }
+
+        /// <summary>
+        /// 얼음 기둥과 갠트리 기둥은 돌리지 않는다(rotation이 0 또는 360의 배수).
+        /// 얼음 기둥은 원기둥이라 돌려도 모양이 같다. 값만 다른 같은 배치가 생기지 않게, 빌더도 돌리지 않는다.
+        /// 갠트리 기둥은 축에 맞춘 레일 보(이번에는 돌릴 수 없다)를 받치므로 돌리면 보 밖으로 삐져나온다.
+        /// 상자와 컨베이어 판은 돌릴 수 있다.
+        /// </summary>
+        public static List<string> CheckPropRotations(MapLayout layout)
+        {
+            var problems = new List<string>();
+            foreach (var prop in layout.Props)
+            {
+                if (!CanRotate(prop.Kind) && Mathf.Repeat(prop.Rotation, 360f) != 0f)
+                {
+                    problems.Add($"{prop.Name}의 회전이 {prop.Rotation}도다. {prop.Kind}는 돌릴 수 없어 0이어야 한다.");
+                }
+            }
+
+            return problems;
+        }
+
+        /// <summary>그 종류의 물체를 돌릴 수 있는지(CheckPropRotations).</summary>
+        public static bool CanRotate(PropKind kind)
+        {
+            return kind != PropKind.IcePillar && kind != PropKind.GantryPillar;
+        }
+
+        /// <summary>
+        /// 문제 메시지에 나오는 배치 오브젝트 이름을 메시지에 나온 차례로 돌려준다. 화면이 문제를 일으킨 오브젝트를 표시하는 데 쓴다.
+        /// names는 찾을 이름들(보통 ObjectNames(data)). 긴 이름부터 찾고 찾은 자리는 다시 쓰지 않아
+        /// "Wooden Crate 1 (Large)" 안의 "Wooden Crate 1"을 따로 세지 않는다. 이름 앞뒤에 영문자나 숫자가 붙어 있으면
+        /// 더 긴 다른 낱말의 일부로 보고 건너뛴다("Gift Box 1"은 "Gift Box 10" 안에서 찾지 않는다).
+        /// 검사 메시지는 이름을 그대로 적으므로 메시지 문자열 API를 바꾸지 않고 이름을 뽑을 수 있다.
+        /// </summary>
+        public static List<string> FindObjectNames(string problem, IEnumerable<string> names)
+        {
+            var found = new List<(int Index, string Name)>();
+            if (string.IsNullOrEmpty(problem) || names == null)
+            {
+                return new List<string>();
+            }
+
+            var taken = new bool[problem.Length];
+            foreach (var name in names.Where(name => !string.IsNullOrEmpty(name)).Distinct()
+                         .OrderByDescending(name => name.Length))
+            {
+                for (var at = problem.IndexOf(name, StringComparison.Ordinal);
+                     at >= 0;
+                     at = problem.IndexOf(name, at + 1, StringComparison.Ordinal))
+                {
+                    var end = at + name.Length;
+                    if ((at > 0 && IsWordChar(problem[at - 1])) || (end < problem.Length && IsWordChar(problem[end])))
+                    {
+                        continue;
+                    }
+
+                    var free = true;
+                    for (var i = at; i < end && free; i++)
+                    {
+                        free = !taken[i];
+                    }
+
+                    if (!free)
+                    {
+                        continue;
+                    }
+
+                    for (var i = at; i < end; i++)
+                    {
+                        taken[i] = true;
+                    }
+
+                    found.Add((at, name));
+                }
+            }
+
+            return found.OrderBy(item => item.Index).Select(item => item.Name).Distinct().ToList();
+        }
+
+        /// <summary>배치 파일에서 이름이 있는 오브젝트(층 덩어리, 계단, 난간, 물체)의 이름. 빈 이름은 뺀다.</summary>
+        public static IEnumerable<string> ObjectNames(MapLayoutData data)
+        {
+            var floors = (data?.floors ?? Array.Empty<MapFloorData>()).Where(item => item != null).Select(item => item.name);
+            var ramps = (data?.ramps ?? Array.Empty<MapRampData>()).Where(item => item != null).Select(item => item.name);
+            var railings = (data?.railings ?? Array.Empty<MapRailingData>()).Where(item => item != null)
+                .Select(item => item.name);
+            var props = (data?.props ?? Array.Empty<MapPropData>()).Where(item => item != null).Select(item => item.name);
+            return floors.Concat(ramps).Concat(railings).Concat(props).Where(name => !string.IsNullOrEmpty(name));
+        }
+
+        private static bool IsWordChar(char c)
+        {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
         }
 
         /// <summary>얼음 기둥은 원기둥이라 영역이 정사각형(한 변 = 지름)이다.</summary>
@@ -584,20 +691,20 @@ namespace Game.Maps
             return problems;
         }
 
-        /// <summary>바닥에 놓여 길을 막는 것: 물체와 난간, 트리.</summary>
-        private static IEnumerable<(string Name, MapRect Area)> Obstacles(MapLayout layout)
+        /// <summary>바닥에 놓여 길을 막는 것: 물체(돌린 발자국)와 난간, 트리.</summary>
+        private static IEnumerable<(string Name, MapFootprint Footprint)> Obstacles(MapLayout layout)
         {
             foreach (var prop in layout.Props)
             {
-                yield return (prop.Name, prop.Area);
+                yield return (prop.Name, prop.Footprint);
             }
 
             foreach (var railing in layout.Railings)
             {
-                yield return (railing.Name, railing.Area);
+                yield return (railing.Name, new MapFootprint(railing.Area, 0f));
             }
 
-            yield return ("Tree", layout.TreeFoliage);
+            yield return ("Tree", new MapFootprint(layout.TreeFoliage, 0f));
         }
 
         /// <summary>바닥에 서서 길을 막는 물체: 상자, 얼음 기둥, 갠트리 기둥, 트리 줄기(컨베이어 판은 올라설 수 있어 뺀다).</summary>
@@ -610,7 +717,7 @@ namespace Game.Maps
                     continue;
                 }
 
-                var shape = prop.Kind == PropKind.IcePillar ? Shape.Circle(prop.Area) : Shape.Of(prop.Area);
+                var shape = prop.Kind == PropKind.IcePillar ? Shape.Circle(prop.Area) : Shape.Of(prop.Footprint);
                 yield return (prop.Name, layout.FloorAt(prop.Area.CenterX, prop.Area.CenterY), shape);
             }
 
@@ -658,32 +765,62 @@ namespace Game.Maps
             var gap = Shape.Gap(a, b);
             if (!(gap <= NarrowGapMin + GapTolerance || gap >= NarrowGapMax - GapTolerance))
             {
-                problems.Add($"{nameA} {a.Area}와 {nameB} {b.Area}의 틈 {gap:0.00}m: NavMesh는 열리고 배불뚝이는 못 지나간다. "
+                problems.Add($"{nameA} {a}와 {nameB} {b}의 틈 {gap:0.00}m: NavMesh는 열리고 배불뚝이는 못 지나간다. "
                     + $"{NarrowGapMin}m 이하로 붙이거나 {NarrowGapMax}m 이상 띄운다.");
             }
         }
 
-        private static void CheckOnSingleFloor(List<string> problems, MapLayout layout, string name, MapRect area, float expected)
+        private static void CheckOnSingleFloor(List<string> problems, MapLayout layout, string name, MapFootprint footprint,
+            float expected)
         {
-            // 아주 얇은 사각형에서 안쪽으로 들인 점이 사각형 밖으로 나가지 않게 가운데를 넘지 않는다.
-            var xs = new[] { Mathf.Min(area.MinX + EdgeInset, area.CenterX), area.CenterX, Mathf.Max(area.MaxX - EdgeInset, area.CenterX) };
-            var ys = new[] { Mathf.Min(area.MinY + EdgeInset, area.CenterY), area.CenterY, Mathf.Max(area.MaxY - EdgeInset, area.CenterY) };
-            foreach (var x in xs)
+            foreach (var (x, y) in FloorSamples(footprint))
             {
-                foreach (var y in ys)
+                var floor = layout.FloorAt(x, y, out var onRamp);
+                if (onRamp)
                 {
-                    var floor = layout.FloorAt(x, y, out var onRamp);
-                    if (onRamp)
-                    {
-                        problems.Add($"{name} {area}이 계단 위에 있다. ({x}, {y})");
-                        return;
-                    }
+                    problems.Add($"{name} {footprint}이 계단 위에 있다. ({x}, {y})");
+                    return;
+                }
 
-                    if (floor != expected)
+                if (floor != expected)
+                {
+                    problems.Add($"{name} {footprint}이 층 경계에 걸친다. ({x}, {y})의 바닥 {floor}m, 가운데 바닥 {expected}m");
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 바닥 높이를 볼 아홉 점: 모서리에서 EdgeInset만큼 안쪽으로 들인 꼭짓점, 변 가운데, 가운데.
+        /// 아주 얇은 사각형에서 안쪽으로 들인 점이 사각형 밖으로 나가지 않게 가운데를 넘지 않는다.
+        /// 돌리지 않은 것은 Area 좌표로 바로 구해 회전을 넣기 전과 같은 점을 같은 차례로 본다.
+        /// </summary>
+        private static IEnumerable<(float X, float Y)> FloorSamples(MapFootprint footprint)
+        {
+            if (footprint.IsAxisAligned)
+            {
+                var area = footprint.Area;
+                var xs = new[] { Mathf.Min(area.MinX + EdgeInset, area.CenterX), area.CenterX, Mathf.Max(area.MaxX - EdgeInset, area.CenterX) };
+                var ys = new[] { Mathf.Min(area.MinY + EdgeInset, area.CenterY), area.CenterY, Mathf.Max(area.MaxY - EdgeInset, area.CenterY) };
+                foreach (var x in xs)
+                {
+                    foreach (var y in ys)
                     {
-                        problems.Add($"{name} {area}이 층 경계에 걸친다. ({x}, {y})의 바닥 {floor}m, 가운데 바닥 {expected}m");
-                        return;
+                        yield return (x, y);
                     }
+                }
+
+                yield break;
+            }
+
+            var ax = Mathf.Max(footprint.HalfX - EdgeInset, 0f);
+            var ay = Mathf.Max(footprint.HalfY - EdgeInset, 0f);
+            foreach (var a in new[] { -ax, 0f, ax })
+            {
+                foreach (var b in new[] { -ay, 0f, ay })
+                {
+                    var point = footprint.ToPlan(a, b);
+                    yield return (point.x, point.y);
                 }
             }
         }
@@ -765,24 +902,34 @@ namespace Game.Maps
             }
         }
 
-        /// <summary>바닥에서 보는 길 막는 모양. 사각형이거나 원(얼음 기둥, 트리 줄기).</summary>
+        /// <summary>바닥에서 보는 길 막는 모양. 사각형(돌릴 수 있다)이거나 원(얼음 기둥, 트리 줄기).</summary>
         private readonly struct Shape
         {
-            public readonly MapRect Area;
+            public readonly MapFootprint Footprint;
             public readonly bool IsCircle;
 
-            private Shape(MapRect area, bool isCircle)
+            private Shape(MapFootprint footprint, bool isCircle)
             {
-                Area = area;
+                Footprint = footprint;
                 IsCircle = isCircle;
             }
 
+            public MapRect Area => Footprint.Area;
+
             private float Radius => Area.SizeX * 0.5f;
 
-            public static Shape Of(MapRect area) => new Shape(area, false);
+            public static Shape Of(MapRect area) => new Shape(new MapFootprint(area, 0f), false);
 
-            public static Shape Circle(MapRect area) => new Shape(area, true);
+            public static Shape Of(MapFootprint footprint) => new Shape(footprint, false);
 
+            public static Shape Circle(MapRect area) => new Shape(new MapFootprint(area, 0f), true);
+
+            public override string ToString() => IsCircle ? Area.ToString() : Footprint.ToString();
+
+            /// <summary>
+            /// 두 모양 사이의 가장 짧은 거리(겹치면 0). 돌리지 않은 것끼리는 회전을 넣기 전의 식을 그대로 쓰고,
+            /// 돌린 사각형이 끼면 볼록 다각형 사이 거리(꼭짓점과 변 사이 거리의 최솟값)로 정확히 잰다.
+            /// </summary>
             public static float Gap(Shape a, Shape b)
             {
                 if (a.IsCircle && b.IsCircle)
@@ -794,16 +941,54 @@ namespace Game.Maps
                 if (a.IsCircle || b.IsCircle)
                 {
                     var circle = a.IsCircle ? a : b;
-                    var rect = a.IsCircle ? b.Area : a.Area;
+                    var other = a.IsCircle ? b.Footprint : a.Footprint;
+                    var center = new Vector2(circle.Area.CenterX, circle.Area.CenterY);
+                    if (!other.IsAxisAligned)
+                    {
+                        return other.Contains(center.x, center.y)
+                            ? 0f
+                            : Mathf.Max(0f, DistanceToEdges(center, other.Corners()) - circle.Radius);
+                    }
+
+                    var rect = other.Area;
                     var x = Mathf.Clamp(circle.Area.CenterX, rect.MinX, rect.MaxX);
                     var y = Mathf.Clamp(circle.Area.CenterY, rect.MinY, rect.MaxY);
                     var distance = Mathf.Sqrt(Square(circle.Area.CenterX - x) + Square(circle.Area.CenterY - y));
                     return Mathf.Max(0f, distance - circle.Radius);
                 }
 
+                if (!a.Footprint.IsAxisAligned || !b.Footprint.IsAxisAligned)
+                {
+                    if (a.Footprint.Overlaps(b.Footprint, 0f))
+                    {
+                        return 0f;
+                    }
+
+                    var cornersA = a.Footprint.Corners();
+                    var cornersB = b.Footprint.Corners();
+                    return Mathf.Min(cornersA.Min(corner => DistanceToEdges(corner, cornersB)),
+                        cornersB.Min(corner => DistanceToEdges(corner, cornersA)));
+                }
+
                 var dx = Mathf.Max(0f, Mathf.Max(a.Area.MinX - b.Area.MaxX, b.Area.MinX - a.Area.MaxX));
                 var dy = Mathf.Max(0f, Mathf.Max(a.Area.MinY - b.Area.MaxY, b.Area.MinY - a.Area.MaxY));
                 return Mathf.Sqrt(dx * dx + dy * dy);
+            }
+
+            /// <summary>점에서 다각형 둘레(변들)까지의 가장 짧은 거리.</summary>
+            private static float DistanceToEdges(Vector2 point, Vector2[] corners)
+            {
+                var best = float.PositiveInfinity;
+                for (var i = 0; i < corners.Length; i++)
+                {
+                    var from = corners[i];
+                    var to = corners[(i + 1) % corners.Length];
+                    var edge = to - from;
+                    var t = Mathf.Clamp01(Vector2.Dot(point - from, edge) / edge.sqrMagnitude);
+                    best = Mathf.Min(best, Vector2.Distance(point, from + edge * t));
+                }
+
+                return best;
             }
 
             private static float Square(float value) => value * value;

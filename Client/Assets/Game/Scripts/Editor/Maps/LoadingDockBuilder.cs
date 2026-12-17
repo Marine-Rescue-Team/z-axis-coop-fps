@@ -396,15 +396,17 @@ namespace Game.Maps.Editor
                         PlaceCrate(layout, giftBoxes, giftCrate, GiftCrateSize, prop, floor);
                         break;
                     case PropKind.IcePillar:
+                        // 원기둥이라 돌리지 않는다(검증기가 rotation 0만 받는다, CheckPropRotations).
                         PlaceCylinder(layout, icePillars, prop.Name, prop.Area.CenterX, prop.Area.CenterY,
                             prop.Area.SizeX, floor, floor + prop.Height, materials.Ice, true);
                         break;
                     case PropKind.GantryPillar:
-                        PlaceBox(layout, rails, prop.Name, prop.Area, floor, floor + prop.Height, materials.Gantry);
+                        Rotate(PlaceBox(layout, rails, prop.Name, prop.Area, floor, floor + prop.Height, materials.Gantry)
+                            .transform, prop);
                         break;
                     case PropKind.Conveyor:
-                        PlaceBox(layout, conveyors, prop.Name, prop.Area, floor, floor + prop.Height,
-                            materials.Conveyor);
+                        Rotate(PlaceBox(layout, conveyors, prop.Name, prop.Area, floor, floor + prop.Height,
+                            materials.Conveyor).transform, prop);
                         break;
                     default:
                         throw new ArgumentOutOfRangeException(nameof(prop), prop.Kind, prop.Name);
@@ -452,6 +454,19 @@ namespace Game.Maps.Editor
             crate.transform.localPosition = layout.ToUnity(prop.Area.CenterX, prop.Area.CenterY,
                 floor + prop.Height * 0.5f);
             crate.transform.localScale = new Vector3(prop.Area.SizeX, prop.Height, prop.Area.SizeY) / prefabSize;
+            Rotate(crate.transform, prop);
+        }
+
+        /// <summary>
+        /// 물체를 Area 가운데(오브젝트의 기준점)를 축으로 Y축 회전한다. 평면도 회전 방향은 MapFootprint와 같다.
+        /// 돌리지 않은 물체는 손대지 않는다: 회전 값을 쓰지 않아야 회전을 넣기 전과 같은 프리팹(바이트 단위)이 나온다.
+        /// </summary>
+        private static void Rotate(Transform target, Prop prop)
+        {
+            if (prop.Rotation != 0f)
+            {
+                target.localRotation = Quaternion.Euler(0f, prop.Rotation, 0f);
+            }
         }
 
         /// <summary>
