@@ -241,15 +241,18 @@ namespace Game.Runtime.Tests
             Assert.That(nearest, Is.Null);
         }
 
-        // ---- 빌더가 만드는 적(배불뚝이, 키다리)의 머리(#144) ----
-        // 사격의 몸 판정은 CharacterController에 선언된 캡슐이다(#237). 그래서 머리 구는 선언된 캡슐 안에 통째로 들면 된다.
-        // (예전에는 물리 모양 기준으로 위아래 0.8배, 반지름 0.7배 캡슐 안을 요구했다.)
+        // ---- 빌더가 만드는 적(배불뚝이, 키다리, 보스 3종)의 머리(#144, #237) ----
+        // 사격의 몸 판정은 CharacterController에 선언된 캡슐이다(#237). 머리 구는 빌더 공식(HeadSphere)대로 보이는 머리(몸 꼭대기 바로 아래)에 두고,
+        // 보이는 몸(Visual, 늘린 캡슐 메시)과 선언된 캡슐 안에 통째로 든다.
 
         [TestCase("Assets/Game/Prefabs/Enemies/Potbelly.prefab")]
         [TestCase("Assets/Game/Prefabs/Enemies/Lanky.prefab")]
-        public void EnemyPrefab_HasOneHead_InsideDeclaredBodyCapsule(string path)
+        [TestCase("Assets/Game/Prefabs/Enemies/ToySoldier.prefab")]
+        [TestCase("Assets/Game/Prefabs/Enemies/FakeSanta.prefab")]
+        [TestCase("Assets/Game/Prefabs/Enemies/TreeMan.prefab")]
+        public void EnemyPrefab_HasOneHead_AtBuilderValue_InsideVisualAndDeclaredBody(string path)
         {
-            // 빌더를 다시 돌리지 않아 프리팹이 낡았으면 여기서 실패한다.
+            // 빌더 공식(HeadSphere)을 바꾸고 프리팹을 맞추지 않았으면 여기서 실패한다.
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             Assert.That(prefab, Is.Not.Null, path);
             var root = prefab.transform;
@@ -285,10 +288,51 @@ namespace Game.Runtime.Tests
                 $"머리 구(중심 {headCenter.y:F3}, 반경 {headRadius:F3})가 선언된 몸 캡슐" +
                 $"(꼭대기 {bodyCenter.y + halfHeight:F3}, 반지름 {controller.radius:F3}) 안");
             Assert.That(headCenter.y - headRadius, Is.GreaterThan(bodyCenter.y), "머리 아랫면이 몸 중심보다 위");
+
+            EnemyWaveSceneBuilder.HeadSphere(controller.radius, controller.height, out var expectedHeight,
+                out var expectedRadius);
+            Assert.That(headCenter.x, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(headCenter.z, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(headCenter.y, Is.EqualTo(expectedHeight).Within(1e-4f), "머리 구 높이가 빌더 공식 값");
+            Assert.That(headRadius, Is.EqualTo(expectedRadius).Within(1e-4f), "머리 구 반경이 빌더 공식 값");
+
+            var visual = root.Find("Visual");
+            Assert.That(visual, Is.Not.Null);
+            Assert.That(SphereInsideStretchedCapsuleMesh(headCenter, headRadius, visual), Is.True,
+                $"머리 구(중심 {headCenter.y:F3}, 반경 {headRadius:F3})가 보이는 몸 안");
+        }
+
+        /// <summary>
+        /// 축 위의 구(중심 center, 반경 radius, 맨 위 오브젝트 기준)가 visual(기본 캡슐 메시: 반지름 0.5, 높이 2를 축마다 늘린 것) 안에 드는지.
+        /// 구 겉면의 점들을 메시 기준으로 옮겨 기본 캡슐 안인지 본다.
+        /// </summary>
+        private static bool SphereInsideStretchedCapsuleMesh(Vector3 center, float radius, Transform visual)
+        {
+            var scale = visual.localScale;
+            for (var i = 0; i <= 180; i++)
+            {
+                var angle = i * Mathf.PI / 180f;
+                foreach (var side in new[] { Vector3.right, Vector3.forward })
+                {
+                    var point = center + side * (Mathf.Sin(angle) * radius) + Vector3.up * (Mathf.Cos(angle) * radius);
+                    var local = point - visual.localPosition;
+                    local = new Vector3(local.x / scale.x, local.y / scale.y, local.z / scale.z);
+                    var axis = new Vector3(0f, Mathf.Clamp(local.y, -0.5f, 0.5f), 0f);
+                    if ((local - axis).magnitude > 0.5f + 1e-4f)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
         }
 
         [TestCase(EnemyWaveSceneBuilder.PotbellyRadius, EnemyWaveSceneBuilder.PotbellyHeight)]
         [TestCase(EnemyWaveSceneBuilder.LankyRadius, EnemyWaveSceneBuilder.LankyHeight)]
+        [TestCase(BossAssetBuilder.BossRadius, BossAssetBuilder.ToySoldierHeight)]
+        [TestCase(BossAssetBuilder.BossRadius, BossAssetBuilder.FakeSantaHeight)]
+        [TestCase(BossAssetBuilder.BossRadius, BossAssetBuilder.TreeManHeight)]
         public void BuiltEnemy_HeadUpToTopIsHead_ChestIsBody_AboveTopMisses(float radius, float height)
         {
             EnemyWaveSceneBuilder.HeadSphere(radius, height, out var centerHeight, out var headRadius);

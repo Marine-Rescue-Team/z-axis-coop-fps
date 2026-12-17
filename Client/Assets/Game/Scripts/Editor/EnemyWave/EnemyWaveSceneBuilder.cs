@@ -300,22 +300,28 @@ namespace Game.EnemyWave.Editor
         /// 몸 캡슐(발이 원점, 중심 높이 bodyHeight / 2, 반지름 bodyRadius, 높이 bodyHeight)에 맞춘 머리 구.
         /// centerHeight는 Head 오브젝트의 높이(발 기준), headRadius는 HeadHitbox의 Radius다.
         /// 머리는 몸에 맞은 레이만 본다(HeadHitbox). 사격의 몸 판정은 CharacterController에 선언된 캡슐 그대로다
-        /// (PlayerWeapon.FindHit, BodyHitShape, #237: 물리 모양은 약 0.8배로 작아 쓰지 않는다). 그래서 머리 구 전체를 몸 캡슐 안에 넣으면
-        /// 머리 구를 지나는 레이는 어디든 몸에 먼저 맞아 머리로 판정된다.
-        /// - 반경: min(MaxHeadRadius, 몸 반지름). 축 위에 두므로 몸 반지름 이하면 위쪽 반구 안에서도 옆으로 삐져나오지 않는다.
-        /// - 높이: 머리 꼭대기를 몸 캡슐 꼭대기에서 HeadTopClearance만큼 아래에 둔다(보이는 몸의 꼭대기가 머리다).
-        /// 결과: 배불뚝이 반경 0.25, 중심 1.63(1.38~1.88). 키다리 반경 0.25, 중심 2.53(2.28~2.78).
-        /// 머리 아랫면이 몸 중심 아래로 내려가면(몸이 작으면) 거부한다.
+        /// (PlayerWeapon.FindHit, BodyHitShape, #237). 보이는 몸(Visual)은 기본 캡슐 메시(반지름 0.5, 높이 2)를
+        /// 가로 2 × 반지름, 세로 높이 / 2로 늘린 것이라, 위쪽 끝은 반구가 아니라 세로 반축 높이 / 4, 가로 반축 반지름인 타원이다.
+        /// 머리 구는 보이는 몸 안과 선언된 캡슐 안에 함께 넣는다. 선언된 캡슐 안이라 머리를 지나는 레이는 늘 몸에 먼저 맞는다.
+        /// - 높이: 머리 꼭대기를 몸 꼭대기(보이는 머리)에서 HeadTopClearance만큼 아래에 둔다.
+        /// - 반경: min(MaxHeadRadius, a, b² / a) (a = 높이 / 4, b = 반지름). 꼭대기에 안쪽으로 닿는 원이 타원
+        ///   (세로 반축 a, 가로 반축 b) 안에 드는 가장 큰 반경이다. 거기서 아래로 내려도 타원(그 아래는 원기둥) 안에 남는다.
+        ///   이 값은 늘 b 이하라, 축 위의 구는 선언된 캡슐(위 반구 반지름 b)에도 든다.
+        /// 결과: 배불뚝이(0.65, 1.6) 반경 0.25, 중심 1.33(1.08~1.58). 키다리(0.3, 2.0) 반경 0.18, 중심 1.80(1.62~1.98).
+        /// 보스(0.8; 3.0, 3.2, 3.4) 반경 0.25, 중심 2.73, 2.93, 3.13.
+        /// 반경이 MinHeadRadius보다 작아지거나 머리 아랫면이 몸 중심 아래로 내려가면(몸이 작으면) 거부한다.
         /// </summary>
         internal static void HeadSphere(float bodyRadius, float bodyHeight, out float centerHeight, out float headRadius)
         {
-            headRadius = Mathf.Max(MinHeadRadius, Mathf.Min(MaxHeadRadius, bodyRadius));
+            var capHalfHeight = bodyHeight * 0.25f;
+            var fit = Mathf.Min(capHalfHeight, bodyRadius * bodyRadius / capHalfHeight);
+            headRadius = Mathf.Min(MaxHeadRadius, fit);
             var bodyCenterHeight = bodyHeight * 0.5f;
             centerHeight = bodyHeight - HeadTopClearance - headRadius;
-            if (headRadius > bodyRadius || centerHeight - headRadius < bodyCenterHeight)
+            if (headRadius < MinHeadRadius || centerHeight - headRadius < bodyCenterHeight)
             {
                 throw new ArgumentOutOfRangeException(nameof(bodyRadius),
-                    $"몸(반지름 {bodyRadius}, 높이 {bodyHeight})이 작아 머리 구가 몸 캡슐에 들어가지 않는다.");
+                    $"몸(반지름 {bodyRadius}, 높이 {bodyHeight})이 작아 머리 구가 보이는 몸에 들어가지 않는다.");
             }
         }
 

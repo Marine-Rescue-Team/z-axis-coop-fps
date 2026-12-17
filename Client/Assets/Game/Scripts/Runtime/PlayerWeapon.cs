@@ -244,8 +244,9 @@ namespace Game.Runtime
         /// 겹친 적은 가까운 쪽이 맞으며, 쓰러진 적(몸 콜라이더가 꺼짐, DownedBodyColliders)은 지금처럼 맞지 않는다.
         /// 몸 후보는 연결된 유닛 전체(UnitLink.Linked)와 레이가 물리로 맞힌 몸이다. 맞은 지점은 캡슐에 들어간 곳이고,
         /// 원점이 캡슐 안이면(붙어서 쏠 때) 거리 0이다. hits는 물리 결과를 담을 버퍼다(가득 차면 넘친 것은 보지 않는다).
+        /// 무기 밖에서 같은 판정으로 쏘는 곳(시험 씬)도 이걸 부른다.
         /// </summary>
-        internal static bool FindHit(Ray ray, float maxDistance, LayerMask layers, Transform owner, RaycastHit[] hits,
+        public static bool FindHit(Ray ray, float maxDistance, LayerMask layers, Transform owner, RaycastHit[] hits,
             out Collider collider, out Vector3 point, out float distance)
         {
             collider = null;
