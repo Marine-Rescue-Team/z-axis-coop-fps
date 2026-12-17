@@ -9,8 +9,8 @@
 /Client/   @AnsirH @lhwsam
 # 서버
 /Server/   @tnsgud9
-# 클라와 서버가 함께 쓰는 형식: 클라 1, 서버
-/Shared/   @AnsirH @tnsgud9
+# 클라와 서버가 함께 쓰는 형식: 클라 1, 클라 2, 서버
+/Shared/   @AnsirH @lhwsam @tnsgud9
 # 기획, 그래픽
 /Planning/ @pyc6269
 # 마일스톤 정본과 작업 방식 안내: 클라 1, 기획

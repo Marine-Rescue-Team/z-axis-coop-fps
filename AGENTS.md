@@ -76,7 +76,7 @@ gh pr create --base dev --title "[#12] 플레이어 이동" --body "Refs #12"
 |---|---|
 | `Client/` | 클라 1, 클라 2 |
 | `Server/` | 서버 |
-| `Shared/` | 클라 1, 서버 |
+| `Shared/` | 클라 1, 클라 2, 서버 |
 | `Planning/` | 기획 |
 
 - 예외: `Planning/milestones.yml`과 `Planning/workflow/`는 일정과 작업 규칙이라 클라 1과 기획이 함께 담당합니다. `Planning/`의 나머지는 기획만 담당합니다.
