@@ -1,5 +1,6 @@
 using Game.Runtime;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace Game.Hud
 {
@@ -7,16 +8,22 @@ namespace Game.Hud
     /// 승리·패배 화면(#202). 판이 끝나면(MatchViews.Match가 Won이나 Lost) 화면을 어둡게 덮고 가운데에 결과와 버튼을 OnGUI로 그린다.
     /// 패배: "패배"와 [재시작] [메인으로]. 승리: "승리"와 [메인으로]. 요청 쪽(MatchViews.Requests)이 할 수 없다고 답한 버튼은 그리지 않는다.
     /// 버튼은 요청만 보낸다(IMatchRequests). 지금은 MatchRunner가 바로 실행하고, 멀티플레이에서는 네트워크 쪽이 서버에 요청한다.
+    /// 같은 버튼은 판 상태가 바뀌거나 1초가 지날 때까지 다시 보내지 않는다(MatchResultPressGuard).
     /// 그릴 때마다 MatchViews의 지금 값을 읽으므로(MatchHud와 같다) 어느 씬에 놓아도 참조를 이을 필요가 없다. MatchHud 프리팹에 함께 붙는다.
     /// <para>
-    /// 커서: 화면이 떠 있는 동안 매 프레임(LateUpdate) 커서를 풀어 버튼을 누를 수 있게 한다. 커서 잠금은 플레이어의 PlayerLook이 맡는데,
-    /// 풀린 상태에서 마우스 버튼을 떼면 다시 잠그므로 여기서 매 프레임 다시 푼다(모든 Update 뒤라 그 프레임 안에 풀린다).
-    /// 버튼은 누르는 순간(MouseDown) 요청한다. 떼는 순간에는 PlayerLook이 커서를 잠가 위치가 화면 가운데로 옮겨질 수 있기 때문이다.
-    /// 새 판이 시작되면(판이 다시 끝나지 않은 상태가 되면) 화면이 뜨기 전의 잠금 상태로 되돌린다. 판이 없어지면(메인으로 등) 되돌리지 않는다.
+    /// 클릭: 이 프로젝트는 새 Input System만 쓰므로(Active Input Handling) 빌드에서 OnGUI는 마우스 이벤트를 받지 않는다.
+    /// 그래서 Update에서 Input System의 마우스(Mouse.current)를 읽어 누른 순간의 위치를 버튼 사각형(Arrange)에 맞춰 본다(HitTest).
+    /// OnGUI는 그리기만 한다. 키보드: 패배 화면의 재시작은 Enter(MatchRestartInput)가 같은 요청 경로로 한다.
+    /// </para>
+    /// <para>
+    /// 커서: 화면이 뜨기 시작하면 CursorClaims를 쥐고 커서를 푼다. 쥐고 있는 동안 PlayerLook은 클릭으로 커서를 다시 잠그지 않는다.
+    /// 새 판이 시작돼 화면이 사라지면 쥠을 놓고 뜨기 전의 커서로 되돌린다. 자세한 전이는 ResultCursorHold.
+    /// 판의 승패가 정해지는 MatchRunner.LateUpdate(실행 순서 0) 뒤에 같은 프레임 안에 커서를 바꾸도록 실행 순서를 늦춘다.
     /// </para>
     /// 모양과 배치는 임시다. 크기는 MatchHud와 같이 1920×1080 화면 기준 픽셀 값이고 MatchHud.Scale로 함께 늘리고 줄인다.
     /// </summary>
     [DisallowMultipleComponent]
+    [DefaultExecutionOrder(100)]
     public sealed class MatchResultScreen : MonoBehaviour
     {
         [Header("배치 (1920×1080 기준 픽셀, 임시 값)")]
@@ -57,14 +64,14 @@ namespace Game.Hud
         private readonly GUIContent titleContent = new GUIContent();
         private readonly GUIContent restartContent = new GUIContent(RestartText);
         private readonly GUIContent leaveToMainContent = new GUIContent(LeaveToMainText);
+        private readonly ResultCursorHold cursorHold = new ResultCursorHold();
+        private readonly MatchResultPressGuard pressGuard = new MatchResultPressGuard();
 
         private GUIStyle textStyle;
         private GUIStyle shadowStyle;
 
-        // 화면 때문에 커서를 풀었는지와 풀기 전의 상태.
-        private bool cursorReleased;
-        private CursorLockMode savedLockState;
-        private bool savedCursorVisible;
+        // 마지막으로 읽은 마우스 위치(GUI 좌표). 버튼 강조에 쓴다. 마우스가 없으면 화면 밖.
+        private Vector2 pointer = new Vector2(-1f, -1f);
 
         private void Awake()
         {
@@ -138,55 +145,103 @@ namespace Game.Hud
             return new Layout(panel, title, restart, leaveToMain);
         }
 
+        /// <summary>지금 화면 크기와 인스펙터 값으로 놓은 배치.</summary>
+        internal Layout ArrangeOnScreen(MatchResultReadout readout)
+        {
+            return Arrange(Screen.width, Screen.height, panelSize, buttonSize, buttonGap, readout.ShowRestart,
+                readout.ShowLeaveToMain);
+        }
+
+        /// <summary>Input System의 화면 좌표(왼쪽 아래가 0)를 GUI 좌표(왼쪽 위가 0)로 바꾼다.</summary>
+        internal static Vector2 ToGuiPoint(Vector2 screenPoint, float screenHeight)
+        {
+            return new Vector2(screenPoint.x, screenHeight - screenPoint.y);
+        }
+
+        /// <summary>GUI 좌표의 점이 보이는 버튼 위에 있으면 그 버튼. 아니면 null.</summary>
+        internal static MatchResultButton? HitTest(Layout layout, MatchResultReadout readout, Vector2 guiPoint)
+        {
+            if (readout.ShowRestart && layout.Restart.Contains(guiPoint))
+            {
+                return MatchResultButton.Restart;
+            }
+
+            if (readout.ShowLeaveToMain && layout.LeaveToMain.Contains(guiPoint))
+            {
+                return MatchResultButton.LeaveToMain;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 버튼 하나를 누른다. 같은 버튼을 막 보냈으면(MatchResultPressGuard) 보내지 않는다. 보냈으면 true.
+        /// </summary>
+        internal bool Press(MatchResultButton button, MatchResultReadout readout, float now)
+        {
+            var match = MatchViews.Match;
+            if (match == null || !pressGuard.CanSend(button, match.State, now))
+            {
+                return false;
+            }
+
+            if (!MatchResultReadout.Press(button, readout, MatchViews.Requests))
+            {
+                return false;
+            }
+
+            pressGuard.Sent(button, match.State, now);
+            return true;
+        }
+
+        private void Update()
+        {
+            var readout = Read();
+            var mouse = Mouse.current;
+            pointer = mouse != null ? ToGuiPoint(mouse.position.ReadValue(), Screen.height) : new Vector2(-1f, -1f);
+            if (!readout.Visible)
+            {
+                pressGuard.Reset();
+                return;
+            }
+
+            if (mouse == null || !mouse.leftButton.wasPressedThisFrame)
+            {
+                return;
+            }
+
+            var hit = HitTest(ArrangeOnScreen(readout), readout, pointer);
+            if (hit.HasValue)
+            {
+                Press(hit.Value, readout, Time.unscaledTime);
+            }
+        }
+
         private void LateUpdate()
         {
-            UpdateCursor(Read().Visible, MatchViews.Match != null);
+            var cursor = CursorState.Current;
+            if (cursorHold.Update(Read().Visible, MatchViews.Match != null, ref cursor))
+            {
+                Cursor.lockState = cursor.LockState;
+                Cursor.visible = cursor.Visible;
+            }
         }
 
         private void OnDisable()
         {
-            // 꺼진 뒤에는 커서를 맡지 않는다. 판이 남아 있으면 PlayerLook이 클릭으로 다시 잠근다.
-            cursorReleased = false;
+            // 꺼진 동안은 커서를 쥐지 않는다. 뜨기 전의 커서는 기억해 두었다가 다시 켜질 때 쓴다(ResultCursorHold).
+            cursorHold.Suspend();
         }
 
-        // 화면이 떠 있으면 커서를 풀고(처음 풀 때 이전 상태를 기억), 판이 다시 끝나지 않은 상태가 되면 기억한 상태로 되돌린다.
-        private void UpdateCursor(bool shown, bool hasMatch)
+        private void OnDestroy()
         {
-            if (shown)
-            {
-                if (!cursorReleased)
-                {
-                    cursorReleased = true;
-                    savedLockState = Cursor.lockState;
-                    savedCursorVisible = Cursor.visible;
-                }
-
-                if (Cursor.lockState != CursorLockMode.None)
-                {
-                    Cursor.lockState = CursorLockMode.None;
-                }
-
-                if (!Cursor.visible)
-                {
-                    Cursor.visible = true;
-                }
-
-                return;
-            }
-
-            if (cursorReleased && hasMatch)
-            {
-                cursorReleased = false;
-                Cursor.lockState = savedLockState;
-                Cursor.visible = savedCursorVisible;
-            }
+            cursorHold.Dispose();
         }
 
         private void OnGUI()
         {
             GUI.depth = GuiDepth;
-            var current = Event.current;
-            if (current.type != EventType.Repaint && current.type != EventType.MouseDown)
+            if (Event.current.type != EventType.Repaint)
             {
                 return;
             }
@@ -199,20 +254,7 @@ namespace Game.Hud
 
             float screenWidth = Screen.width;
             float screenHeight = Screen.height;
-            var layout = Arrange(screenWidth, screenHeight, panelSize, buttonSize, buttonGap, readout.ShowRestart,
-                readout.ShowLeaveToMain);
-
-            if (current.type == EventType.MouseDown)
-            {
-                if (current.button == 0)
-                {
-                    HandleClick(current.mousePosition, readout, layout);
-                    current.Use();
-                }
-
-                return;
-            }
-
+            var layout = ArrangeOnScreen(readout);
             EnsureStyles();
             var scale = MatchHud.Scale(screenWidth, screenHeight);
             var previousColor = GUI.color;
@@ -229,35 +271,22 @@ namespace Game.Hud
 
             textStyle.normal.textColor = Color.white;
             SetFontSize(MatchHud.ScaledFontSize(buttonFontSize, screenWidth, screenHeight));
-            var mouse = current.mousePosition;
             if (readout.ShowRestart)
             {
-                DrawButton(layout.Restart, restartContent, mouse, scale);
+                DrawButton(layout.Restart, restartContent, scale);
             }
 
             if (readout.ShowLeaveToMain)
             {
-                DrawButton(layout.LeaveToMain, leaveToMainContent, mouse, scale);
+                DrawButton(layout.LeaveToMain, leaveToMainContent, scale);
             }
 
             GUI.color = previousColor;
         }
 
-        private static void HandleClick(Vector2 position, MatchResultReadout readout, Layout layout)
+        private void DrawButton(Rect rect, GUIContent content, float scale)
         {
-            if (readout.ShowRestart && layout.Restart.Contains(position))
-            {
-                MatchResultReadout.Press(MatchResultButton.Restart, readout, MatchViews.Requests);
-            }
-            else if (readout.ShowLeaveToMain && layout.LeaveToMain.Contains(position))
-            {
-                MatchResultReadout.Press(MatchResultButton.LeaveToMain, readout, MatchViews.Requests);
-            }
-        }
-
-        private void DrawButton(Rect rect, GUIContent content, Vector2 mouse, float scale)
-        {
-            GUI.color = rect.Contains(mouse) ? buttonHoverColor : buttonColor;
+            GUI.color = rect.Contains(pointer) ? buttonHoverColor : buttonColor;
             GUI.DrawTexture(rect, Texture2D.whiteTexture);
             DrawLabel(rect, content, scale);
         }

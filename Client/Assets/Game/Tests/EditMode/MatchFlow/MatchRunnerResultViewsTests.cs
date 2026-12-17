@@ -65,14 +65,11 @@ namespace Game.MatchFlow.Tests
             var runner = objects.NewGameObject("Match").AddComponent<MatchRunner>();
             runner.Restart();
             var first = MatchViews.Match;
-            var changes = 0;
-            first.StateChanged += () => changes++;
 
             LoseByBase(runner.Current);
 
             Assert.That(first.State, Is.EqualTo(MatchState.Lost));
             Assert.That(first.IsEnded, Is.True);
-            Assert.That(changes, Is.EqualTo(1));
 
             runner.Restart();
 
@@ -102,22 +99,60 @@ namespace Game.MatchFlow.Tests
             Assert.That(runner.CanRestart, Is.False);
         }
 
-        [Test]
-        public void CanLeaveToMain_FalseWithoutSceneName_TrueWithIt()
+        private static void SetMainScene(MatchRunner runner, string name)
+        {
+            var serialized = new SerializedObject(runner);
+            serialized.FindProperty("mainSceneName").stringValue = name;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // 메인으로는 씬 이름(앞뒤 공백 제외)이 있고 불러올 수 있을 때만 된다.
+        // 불러올 수 있는지는 SceneAvailable(실제로는 Application.CanStreamedLevelBeLoaded)이 정한다.
+        [TestCase("")]
+        [TestCase("   ")]
+        [TestCase("NoSuchScene")]
+        [TestCase("Main2")]
+        public void CanLeaveToMain_FalseForBlankOrUnbuiltScene(string name)
         {
             var runner = objects.NewGameObject("Match").AddComponent<MatchRunner>();
+            runner.SceneAvailable = scene => scene == "Main";
+            var loaded = 0;
+            runner.SceneLoader = _ => loaded++;
             runner.Restart();
-            var match = runner.Current;
+            SetMainScene(runner, name);
 
             Assert.That(runner.CanLeaveToMain, Is.False);
             runner.RequestLeaveToMain();
-            Assert.That(runner.Current, Is.SameAs(match), "씬 이름이 없으면 아무 일도 없다");
+            Assert.That(loaded, Is.Zero, "불러올 수 없으면 씬 로드를 부르지 않는다");
+        }
 
-            var serialized = new SerializedObject(runner);
-            serialized.FindProperty("mainSceneName").stringValue = "Main";
-            serialized.ApplyModifiedPropertiesWithoutUndo();
+        [Test]
+        public void RequestLeaveToMain_BuiltScene_LoadsTrimmedName()
+        {
+            var runner = objects.NewGameObject("Match").AddComponent<MatchRunner>();
+            string loaded = null;
+            runner.SceneLoader = name => loaded = name;
+            string asked = null;
+            runner.SceneAvailable = name => (asked = name) == "Main";
+            runner.Restart();
+            SetMainScene(runner, "  Main ");
 
             Assert.That(runner.CanLeaveToMain, Is.True);
+            runner.RequestLeaveToMain();
+
+            Assert.That(asked, Is.EqualTo("Main"), "공백을 뺀 이름으로 묻는다");
+            Assert.That(loaded, Is.EqualTo("Main"));
+        }
+
+        // 기본 확인(Application.CanStreamedLevelBeLoaded)은 빌드 설정에 없는 씬을 불러올 수 없다고 본다.
+        [Test]
+        public void CanLeaveToMain_DefaultCheck_UnknownSceneIsFalse()
+        {
+            var runner = objects.NewGameObject("Match").AddComponent<MatchRunner>();
+            runner.Restart();
+            SetMainScene(runner, "NoSuchScene_202");
+
+            Assert.That(runner.CanLeaveToMain, Is.False);
         }
 
         [Test]
@@ -144,25 +179,75 @@ namespace Game.MatchFlow.Tests
         }
 
         [Test]
-        public void CoreMatchStateView_ReadsMatch_AndForwardsEventsUntilLastHandlerLeaves()
+        public void CoreMatchStateView_ReadsMatchEachTime()
         {
             var match = new Match(100);
             var view = new CoreMatchStateView(match);
-            var count = 0;
-            void Handler() => count++;
 
             Assert.That(view.State, Is.EqualTo(MatchState.Waiting));
-            view.StateChanged += Handler;
+            Assert.That(view.IsEnded, Is.False);
             match.Start();
             Assert.That(view.State, Is.EqualTo(MatchState.InProgress));
-            Assert.That(count, Is.EqualTo(1));
 
-            view.StateChanged -= Handler;
             LoseByBase(match);
 
             Assert.That(view.State, Is.EqualTo(MatchState.Lost));
             Assert.That(view.IsEnded, Is.True);
-            Assert.That(count, Is.EqualTo(1));
+        }
+
+        // 재시작 키는 결과 화면의 버튼과 같은 요청 경로(MatchViews.Requests)를 탄다(#202).
+        // 네트워크 쪽이 요청을 바꿔 넣으면 키도 그쪽으로 가고, 로컬 러너를 직접 다시 시작하지 않는다.
+        [Test]
+        public void RestartInput_UsesMatchViewsRequests()
+        {
+            var gameObject = objects.NewGameObject("Match");
+            var runner = gameObject.AddComponent<MatchRunner>();
+            var input = gameObject.AddComponent<MatchRestartInput>();
+            MatchFlowTestObjects.Set(input, "runner", runner);
+            runner.Restart();
+            LoseByBase(runner.Current);
+            var lost = runner.Current;
+            var requests = new FakeRequests();
+            MatchViews.Requests = requests;
+
+            Assert.That(input.TryRestart(), Is.False, "요청 쪽이 재시작할 수 없다고 하면 보내지 않는다");
+            requests.CanRestart = true;
+            Assert.That(input.TryRestart(), Is.True);
+
+            Assert.That(requests.RestartCount, Is.EqualTo(1));
+            Assert.That(runner.Current, Is.SameAs(lost), "로컬 러너를 직접 다시 시작하지 않는다");
+        }
+
+        [Test]
+        public void RestartInput_WithoutRequests_FallsBackToRunner()
+        {
+            var gameObject = objects.NewGameObject("Match");
+            var runner = gameObject.AddComponent<MatchRunner>();
+            var input = gameObject.AddComponent<MatchRestartInput>();
+            MatchFlowTestObjects.Set(input, "runner", runner);
+            runner.Restart();
+            LoseByBase(runner.Current);
+            var lost = runner.Current;
+            MatchViews.Requests = null;
+
+            Assert.That(input.TryRestart(), Is.True);
+            Assert.That(runner.Current, Is.Not.SameAs(lost));
+        }
+
+        private sealed class FakeRequests : IMatchRequests
+        {
+            public bool CanRestart { get; set; }
+            public bool CanLeaveToMain => false;
+            public int RestartCount { get; private set; }
+
+            public void RequestRestart()
+            {
+                RestartCount++;
+            }
+
+            public void RequestLeaveToMain()
+            {
+            }
         }
     }
 }

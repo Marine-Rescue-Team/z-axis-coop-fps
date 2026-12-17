@@ -161,17 +161,29 @@ namespace Game.MatchFlow
             }
         }
 
-        /// <summary>메인 화면 씬 이름(mainSceneName)이 있는지.</summary>
-        public bool CanLeaveToMain => !string.IsNullOrEmpty(mainSceneName);
+        /// <summary>메인 화면 씬 이름(mainSceneName, 앞뒤 공백 제외)이 있고 빌드 설정에 있어 불러올 수 있는지.</summary>
+        public bool CanLeaveToMain =>
+            MainSceneName.Length > 0 && (SceneAvailable ?? Application.CanStreamedLevelBeLoaded)(MainSceneName);
 
-        /// <summary>메인 화면 씬을 불러온다. 씬 이름이 비어 있으면 아무 일도 하지 않는다.</summary>
+        /// <summary>메인 화면 씬을 불러온다. 불러올 수 없으면(CanLeaveToMain false) 아무 일도 하지 않는다.</summary>
         public void RequestLeaveToMain()
         {
             if (CanLeaveToMain)
             {
-                SceneManager.LoadScene(mainSceneName);
+                (SceneLoader ?? SceneManager.LoadScene)(MainSceneName);
             }
         }
+
+        /// <summary>씬을 불러오는 곳. null이면 SceneManager.LoadScene. 테스트가 실제로 씬을 바꾸지 않고 부른 것을 보려고 바꿔 넣는다.</summary>
+        internal Action<string> SceneLoader { get; set; }
+
+        /// <summary>
+        /// 씬을 불러올 수 있는지 보는 곳. null이면 Application.CanStreamedLevelBeLoaded.
+        /// 에디터의 플레이 밖(EditMode 테스트)에서는 빌드 설정의 씬도 false라 테스트가 바꿔 넣는다.
+        /// </summary>
+        internal Func<string, bool> SceneAvailable { get; set; }
+
+        private string MainSceneName => mainSceneName == null ? string.Empty : mainSceneName.Trim();
 
         private void StartNewMatch()
         {

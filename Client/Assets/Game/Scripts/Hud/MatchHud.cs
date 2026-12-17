@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Game.Runtime;
 using UnityEngine;
@@ -504,6 +505,7 @@ namespace Game.Hud
         }
 
         // 팀원 줄 하나의 글자 캐시. 이름, 체력, 쓰러짐이 바뀔 때만 다시 만든다(다른 항목과 같은 이유).
+        // 이름은 내용으로 비교한다. 네트워크 뷰가 같은 이름을 매번 새 문자열로 줘도 다시 만들지 않는다.
         private sealed class TeammateLabel
         {
             public readonly GUIContent Content = new GUIContent();
@@ -515,8 +517,8 @@ namespace Game.Hud
 
             public string Get(HudTeammate teammate)
             {
-                if (text == null || !ReferenceEquals(teammate.Name, name) || teammate.Health.Current != current
-                    || teammate.Health.Max != max || teammate.Downed != downed)
+                if (text == null || !string.Equals(teammate.Name, name, StringComparison.Ordinal)
+                    || teammate.Health.Current != current || teammate.Health.Max != max || teammate.Downed != downed)
                 {
                     name = teammate.Name;
                     current = teammate.Health.Current;

@@ -496,13 +496,216 @@ namespace Game.Hud.Tests
             Assert.That(AbilityHud.Read().Skill1.Phase, Is.EqualTo(AbilityHudPhase.Blocked));
         }
 
+        // ---- 클릭: Input System 좌표 → GUI 좌표 → 버튼 ----
+
+        [Test]
+        public void ToGuiPoint_FlipsY()
+        {
+            Assert.That(MatchResultScreen.ToGuiPoint(new Vector2(100f, 0f), 1080f), Is.EqualTo(new Vector2(100f, 1080f)));
+            Assert.That(MatchResultScreen.ToGuiPoint(new Vector2(960f, 1080f), 1080f), Is.EqualTo(new Vector2(960f, 0f)));
+            Assert.That(MatchResultScreen.ToGuiPoint(new Vector2(5f, 400f), 1080f), Is.EqualTo(new Vector2(5f, 680f)));
+        }
+
+        [Test]
+        public void HitTest_FindsVisibleButtonUnderPoint()
+        {
+            var requests = new FakeRequests { CanRestart = true, CanLeaveToMain = true };
+            var lost = MatchResultReadout.From(new FakeMatchView { State = MatchState.Lost }, requests);
+            var layout = MatchResultScreen.Arrange(1920f, 1080f, PanelSize, ButtonSize, ButtonGap, true, true);
+
+            Assert.That(MatchResultScreen.HitTest(layout, lost, layout.Restart.center), Is.EqualTo(MatchResultButton.Restart));
+            Assert.That(MatchResultScreen.HitTest(layout, lost, layout.LeaveToMain.center),
+                Is.EqualTo(MatchResultButton.LeaveToMain));
+            Assert.That(MatchResultScreen.HitTest(layout, lost, layout.Title.center), Is.Null, "제목");
+            Assert.That(MatchResultScreen.HitTest(layout, lost, new Vector2(10f, 10f)), Is.Null, "판 바깥");
+
+            // Input System 좌표(아래가 0)로 버튼 가운데를 누르면 GUI 좌표로 바꿔 맞춘다.
+            var screenPoint = new Vector2(layout.Restart.center.x, 1080f - layout.Restart.center.y);
+            Assert.That(MatchResultScreen.HitTest(layout, lost, MatchResultScreen.ToGuiPoint(screenPoint, 1080f)),
+                Is.EqualTo(MatchResultButton.Restart));
+        }
+
+        [Test]
+        public void HitTest_HiddenButtonIsNotHit()
+        {
+            var requests = new FakeRequests { CanRestart = true, CanLeaveToMain = true };
+            var both = MatchResultScreen.Arrange(1920f, 1080f, PanelSize, ButtonSize, ButtonGap, true, true);
+            requests.CanRestart = false;
+            var leaveOnly = MatchResultReadout.From(new FakeMatchView { State = MatchState.Lost }, requests);
+
+            // 그린 배치에 재시작 칸이 있어도 지금 값에 재시작이 없으면 맞추지 않는다.
+            Assert.That(MatchResultScreen.HitTest(both, leaveOnly, both.Restart.center), Is.Null);
+        }
+
+        // ---- 같은 버튼 연타 막기 ----
+
+        [Test]
+        public void PressGuard_BlocksSameButtonUntilStateChangesOrCooldown()
+        {
+            var guard = new MatchResultPressGuard();
+
+            Assert.That(guard.CanSend(MatchResultButton.Restart, MatchState.Lost, 10f), Is.True);
+            guard.Sent(MatchResultButton.Restart, MatchState.Lost, 10f);
+
+            Assert.That(guard.CanSend(MatchResultButton.Restart, MatchState.Lost, 10.5f), Is.False, "같은 버튼, 같은 상태, 1초 안");
+            Assert.That(guard.CanSend(MatchResultButton.LeaveToMain, MatchState.Lost, 10.5f), Is.True, "다른 버튼");
+            Assert.That(guard.CanSend(MatchResultButton.Restart, MatchState.InProgress, 10.5f), Is.True, "판 상태가 바뀜");
+            Assert.That(guard.CanSend(MatchResultButton.Restart, MatchState.Lost, 10f + MatchResultPressGuard.Cooldown), Is.True,
+                "1초가 지남");
+
+            guard.Reset();
+            Assert.That(guard.CanSend(MatchResultButton.Restart, MatchState.Lost, 10.1f), Is.True, "화면이 사라지면 지운다");
+        }
+
+        // 요청이 비동기라 답이 오기 전까지 CanRestart가 그대로여도 연타가 한 번만 간다.
+        [Test]
+        public void ScreenPress_RepeatedClicks_SendOncePerCooldown()
+        {
+            var screen = NewComponent<MatchResultScreen>("Result");
+            var requests = new FakeRequests { CanRestart = true, CanLeaveToMain = true };
+            var match = new FakeMatchView { State = MatchState.Lost };
+            MatchViews.Match = match;
+            MatchViews.Requests = requests;
+            var readout = MatchResultScreen.Read();
+
+            Assert.That(screen.Press(MatchResultButton.Restart, readout, 1f), Is.True);
+            Assert.That(screen.Press(MatchResultButton.Restart, readout, 1.2f), Is.False);
+            Assert.That(screen.Press(MatchResultButton.Restart, readout, 1.9f), Is.False);
+            Assert.That(screen.Press(MatchResultButton.LeaveToMain, readout, 1.9f), Is.True);
+            Assert.That(screen.Press(MatchResultButton.Restart, readout, 2.1f), Is.True);
+
+            Assert.That(requests.RestartCount, Is.EqualTo(2));
+            Assert.That(requests.LeaveCount, Is.EqualTo(1));
+        }
+
+        // ---- 커서 상태 기계 ----
+
+        private static readonly CursorState Locked = new CursorState(CursorLockMode.Locked, false);
+
+        [Test]
+        public void CursorHold_ShownThenNewMatch_ClaimsFreesAndRestores()
+        {
+            var hold = new ResultCursorHold();
+            var cursor = Locked;
+
+            Assert.That(hold.Update(false, true, ref cursor), Is.False, "진행 중에는 만지지 않는다");
+            Assert.That(CursorClaims.IsClaimed, Is.False);
+
+            Assert.That(hold.Update(true, true, ref cursor), Is.True);
+            Assert.That(cursor.LockState, Is.EqualTo(CursorLockMode.None));
+            Assert.That(cursor.Visible, Is.True);
+            Assert.That(CursorClaims.IsHeldBy(hold), Is.True, "떠 있는 동안 PlayerLook이 다시 잠그지 않게 쥔다");
+            Assert.That(hold.Update(true, true, ref cursor), Is.False, "이미 풀려 있으면 다시 쓰지 않는다");
+
+            Assert.That(hold.Update(false, true, ref cursor), Is.True);
+            Assert.That(cursor.LockState, Is.EqualTo(CursorLockMode.Locked));
+            Assert.That(cursor.Visible, Is.False);
+            Assert.That(CursorClaims.IsClaimed, Is.False);
+            Assert.That(hold.Holding, Is.False);
+        }
+
+        [Test]
+        public void CursorHold_ShownWhileAlreadyFree_RestoresFree()
+        {
+            var hold = new ResultCursorHold();
+            var cursor = CursorState.Free;
+
+            hold.Update(true, true, ref cursor);
+            hold.Update(false, true, ref cursor);
+
+            Assert.That(cursor.LockState, Is.EqualTo(CursorLockMode.None), "Esc로 풀어 둔 상태였으면 풀린 채로 둔다");
+        }
+
+        [Test]
+        public void CursorHold_DisableEnable_KeepsOriginalCursor()
+        {
+            var hold = new ResultCursorHold();
+            var cursor = Locked;
+            hold.Update(true, true, ref cursor);
+
+            hold.Suspend();
+            Assert.That(CursorClaims.IsClaimed, Is.False, "꺼진 동안은 쥐지 않는다");
+
+            // 꺼진 동안 다른 쪽이 커서를 다시 잠갔다가, 다시 켜졌을 때 화면이 그대로면 다시 쥐고 푼다.
+            cursor = Locked;
+            Assert.That(hold.Update(true, true, ref cursor), Is.True);
+            Assert.That(cursor.LockState, Is.EqualTo(CursorLockMode.None));
+            Assert.That(CursorClaims.IsHeldBy(hold), Is.True);
+
+            // 처음 기억한 커서(잠김)로 되돌린다. 풀린 커서를 다시 기억하지 않는다.
+            hold.Update(false, true, ref cursor);
+            Assert.That(cursor.LockState, Is.EqualTo(CursorLockMode.Locked));
+        }
+
+        [Test]
+        public void CursorHold_DisabledThroughNewMatch_RestoresOnEnable()
+        {
+            var hold = new ResultCursorHold();
+            var cursor = Locked;
+            hold.Update(true, true, ref cursor);
+            hold.Suspend();
+
+            // 꺼진 사이 새 판이 시작됐다. 다시 켜진 첫 프레임에 기억한 커서로 되돌린다.
+            Assert.That(hold.Update(false, true, ref cursor), Is.True);
+            Assert.That(cursor.LockState, Is.EqualTo(CursorLockMode.Locked));
+            Assert.That(hold.Holding, Is.False);
+        }
+
+        [Test]
+        public void CursorHold_MatchGone_ForgetsWithoutTouchingCursor_ThenNewMatchIsUntouched()
+        {
+            var hold = new ResultCursorHold();
+            var cursor = Locked;
+            hold.Update(true, true, ref cursor);
+
+            // 판이 없어졌다(메인으로, 연결 끊김). 커서는 다음 화면의 것이라 그대로 두고 기억을 버린다.
+            Assert.That(hold.Update(false, false, ref cursor), Is.False);
+            Assert.That(cursor.LockState, Is.EqualTo(CursorLockMode.None));
+            Assert.That(CursorClaims.IsClaimed, Is.False);
+            Assert.That(hold.Holding, Is.False);
+
+            // 나중에 다른 판이 붙어도 낡은 잠금 상태를 적용하지 않는다.
+            Assert.That(hold.Update(false, true, ref cursor), Is.False);
+            Assert.That(cursor.LockState, Is.EqualTo(CursorLockMode.None));
+        }
+
+        [Test]
+        public void CursorHold_DestroyedWhileShown_ReleasesClaim()
+        {
+            var hold = new ResultCursorHold();
+            var cursor = Locked;
+            hold.Update(true, true, ref cursor);
+
+            hold.Dispose();
+
+            Assert.That(CursorClaims.IsClaimed, Is.False);
+            Assert.That(hold.Holding, Is.False);
+        }
+
+        [Test]
+        public void CursorClaims_SameOwnerCountsOnce()
+        {
+            var owner = new object();
+            var other = new object();
+
+            CursorClaims.Acquire(owner);
+            CursorClaims.Acquire(owner);
+            CursorClaims.Acquire(other);
+            CursorClaims.Release(owner);
+            Assert.That(CursorClaims.IsClaimed, Is.True, "다른 쪽이 아직 쥐고 있다");
+
+            CursorClaims.Release(other);
+            Assert.That(CursorClaims.IsClaimed, Is.False);
+            CursorClaims.Release(other);
+            Assert.That(CursorClaims.IsClaimed, Is.False);
+        }
+
         // ---- 가짜 뷰 ----
 
         private sealed class FakeMatchView : IMatchStateView
         {
             public MatchState State { get; set; }
             public bool IsEnded => State == MatchState.Won || State == MatchState.Lost;
-            public event Action StateChanged { add { } remove { } }
         }
 
         private sealed class FakeRequests : IMatchRequests
