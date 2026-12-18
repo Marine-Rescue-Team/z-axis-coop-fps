@@ -176,6 +176,53 @@ namespace Game.MatchFlow.Tests
             Assert.That(runner.Current.State, Is.EqualTo(MatchState.InProgress));
         }
 
+        // 보스 구간의 일반 적(#254): 새 칸(bossWaves)이 없던 기존 계획 에셋도 그대로 읽히고, 보스 구간에는 보스만 나온다.
+        [Test]
+        public void ExistingPlaceholderPlan_ReadsWithoutBossWaves()
+        {
+            var plan = AssetDatabase.LoadAssetAtPath<MatchPlanAsset>("Assets/Game/Data/Waves/MatchPlanPlaceholder.asset");
+            Assert.That(plan, Is.Not.Null);
+
+            var rounds = plan.ToRounds();
+
+            Assert.That(rounds, Has.Count.EqualTo(3));
+            Assert.That(rounds.All(round => round.BossWaves == null && !round.HasBossWaves), Is.True);
+            Assert.That(Enumerable.Range(0, plan.RoundCount).All(index => plan.GetBossWaves(index) == null), Is.True);
+        }
+
+        // 보스 구간 구성을 넣으면 그 라운드의 계획에 들어가고, 그 구성에만 있는 적 종류도 계획에서 찾는다.
+        [Test]
+        public void PlanWithBossWaves_PutsThemInRoundPlanAndFindsTheirEnemy()
+        {
+            var runner = CreateRunner(out _);
+            var guard = objects.Add(ScriptableObject.CreateInstance<EnemyTypeAsset>());
+            var guardData = new SerializedObject(guard);
+            guardData.FindProperty("id").stringValue = "guard";
+            guardData.ApplyModifiedPropertiesWithoutUndo();
+            var bossWaves = objects.Add(ScriptableObject.CreateInstance<RoundWavesAsset>());
+            var wavesData = new SerializedObject(bossWaves);
+            var waves = wavesData.FindProperty("waves");
+            waves.arraySize = 1;
+            var entries = waves.GetArrayElementAtIndex(0).FindPropertyRelative("entries");
+            entries.arraySize = 1;
+            entries.GetArrayElementAtIndex(0).FindPropertyRelative("enemy").objectReferenceValue = guard;
+            entries.GetArrayElementAtIndex(0).FindPropertyRelative("count").intValue = 2;
+            wavesData.ApplyModifiedPropertiesWithoutUndo();
+            var planData = new SerializedObject(runner.Plan);
+            planData.FindProperty("rounds").GetArrayElementAtIndex(1).FindPropertyRelative("bossWaves").objectReferenceValue = bossWaves;
+            planData.ApplyModifiedPropertiesWithoutUndo();
+
+            var rounds = runner.Plan.ToRounds();
+
+            Assert.That(rounds[0].HasBossWaves, Is.False);
+            Assert.That(rounds[1].HasBossWaves, Is.True);
+            Assert.That(rounds[1].BossWaves.Waves[0].Entries[0].EnemyId, Is.EqualTo("guard"));
+            Assert.That(rounds[2].HasBossWaves, Is.False);
+            Assert.That(runner.Plan.GetBossWaves(1), Is.SameAs(bossWaves));
+            Assert.That(runner.Plan.TryFindEnemy("guard", out var found), Is.True);
+            Assert.That(found, Is.SameAs(guard));
+        }
+
         /// <summary>세 라운드(보스 1, 1, 3)의 판 계획을 가진 MatchRunner와 건너뛰기 입력. 웨이브 구성은 비어 있다.</summary>
         private MatchRunner CreateRunner(out RoundSkipInput input)
         {
