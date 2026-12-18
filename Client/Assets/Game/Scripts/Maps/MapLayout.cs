@@ -88,7 +88,9 @@ namespace Game.Maps
             GantryBeams = ReadOnly(data.gantryBeams, ToRect);
             IcicleMarks = ReadOnly(data.icicleMarks, ToRect);
             Props = ReadOnly(data.props,
-                prop => new Prop(prop.name, (PropKind)Enum.Parse(typeof(PropKind), prop.kind), ToRect(prop.area), prop.height));
+                // 회전은 0 이상 360 미만으로 접어 둔다. 검증기(발자국)와 빌더(Quaternion)가 같은 각도를 쓴다.
+                prop => new Prop(prop.name, (PropKind)Enum.Parse(typeof(PropKind), prop.kind), ToRect(prop.area), prop.height,
+                    MapFootprint.NormalizeRotation(prop.rotation)));
 
             // 입구의 표시 칸과 바닥 높이는 층과 계단이 정해진 뒤에 구한다. 바닥은 벽 바로 안쪽(0.5m)에서 잰다.
             Entrances = ReadOnly(data.entrances, entrance =>
@@ -109,6 +111,12 @@ namespace Game.Maps
         public Vector3 ToUnity(float x, float y, float height)
         {
             return new Vector3(x, height, Depth - y);
+        }
+
+        /// <summary>Unity 좌표(맵 루트 기준)를 평면도 좌표로 바꾼다. ToUnity의 거꾸로이고 높이는 버린다.</summary>
+        public Vector2 ToPlan(Vector3 unity)
+        {
+            return new Vector2(unity.x, Depth - unity.z);
         }
 
         /// <summary>그 자리의 바닥 높이. 계단 위면 경사면 높이.</summary>
@@ -141,7 +149,10 @@ namespace Game.Maps
             return height;
         }
 
-        /// <summary>맵 안(0~Width × 0~Depth)에 있어야 하는 모든 사각형. 바깥 벽과 입구 밖 공간은 뺀다.</summary>
+        /// <summary>
+        /// 맵 안(0~Width × 0~Depth)에 있어야 하는 모든 사각형. 바깥 벽과 입구 밖 공간은 뺀다.
+        /// 물체는 돌린 발자국을 감싸는 사각형이다(그것이 맵 안이면 네 꼭짓점이 모두 맵 안이다).
+        /// </summary>
         public IEnumerable<(string Name, MapRect Area)> InteriorRects()
         {
             yield return ("Gate", Gate);
@@ -181,7 +192,7 @@ namespace Game.Maps
 
             foreach (var prop in Props)
             {
-                yield return (prop.Name, prop.Area);
+                yield return (prop.Name, prop.Footprint.Bounds);
             }
         }
 

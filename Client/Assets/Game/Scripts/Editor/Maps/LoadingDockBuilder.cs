@@ -25,6 +25,32 @@ namespace Game.Maps.Editor
     /// NavMesh는 굽지 않는다. 맵 프리팹의 LevelNavMeshBaker가 플레이를 시작할 때 굽는다(구운 데이터를 커밋하지 않기 위해).
     /// 다시 빌드할 때 프리팹 안의 오브젝트는 이름으로 짝지어지므로, 모든 오브젝트 이름을 프리팹 전체에서 고유하게 짓는다.
     /// </summary>
+    internal enum MapBuildStatus
+    {
+        Built,
+        Problems,
+        Cancelled,
+        Failed,
+    }
+
+    /// <summary>LoadingDockBuilder.BuildForEditor의 결과: 상태, 창에 보일 한 줄, 배치 문제(Problems일 때).</summary>
+    internal sealed class MapBuildResult
+    {
+        public MapBuildResult(MapBuildStatus status, string message, IReadOnlyList<string> problems)
+        {
+            Status = status;
+            Message = message;
+            Problems = problems;
+        }
+
+        public MapBuildStatus Status { get; }
+        public string Message { get; }
+        public IReadOnlyList<string> Problems { get; }
+
+        public static MapBuildResult Of(MapBuildStatus status, string message) =>
+            new MapBuildResult(status, message, Array.Empty<string>());
+    }
+
     public static class LoadingDockBuilder
     {
         private const string GameFolder = "Assets/Game";
@@ -84,10 +110,112 @@ namespace Game.Maps.Editor
                 return;
             }
 
+            Write(layout);
+        }
+
+        /// <summary>
+        /// 맵 편집 창의 "맵 다시 만들기". layoutPath의 파일로 BuildFrom과 같은 일을 하되, 멈춘 이유를 예외나 오류 로그가 아니라 결과로 돌려준다:
+        /// 파일을 읽지 못함·배치 문제(에셋을 쓰기 전에 멈춤)·사용자가 열린 씬 저장을 취소함·빌드 중 실패(어디까지 바뀌었는지 함께).
+        /// 열려 있던 씬은 닫히고, 끝나면 개발 씬(LoadingDockDev)이 열려 있다.
+        /// 적 길(NavMesh)은 따로 굽지 않는다: 맵 프리팹의 LevelNavMeshBaker가 플레이를 시작할 때 새 지오메트리로 굽는다.
+        /// </summary>
+        internal static MapBuildResult BuildForEditor(string layoutPath)
+        {
+            var stopped = CheckForEditor(layoutPath, out var layout);
+            if (stopped != null)
+            {
+                return stopped;
+            }
+
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                return MapBuildResult.Of(MapBuildStatus.Cancelled, "열린 씬 저장을 취소해 맵을 다시 만들지 않았습니다.");
+            }
+
+            var progress = new WriteProgress();
+            try
+            {
+                Write(layout, progress);
+            }
+            catch (Exception exception)
+            {
+                // 어느 단계의 실패든 창에 결과로 알린다(창이 예외로 멈추면 결과 상자에 이전 성공 메시지가 남는다).
+                Debug.LogException(exception);
+                return MapBuildResult.Of(MapBuildStatus.Failed, FailureMessage(progress, exception));
+            }
+
+            return MapBuildResult.Of(MapBuildStatus.Built, $"맵 프리팹과 개발 씬을 다시 만들었습니다. ({DateTime.Now:HH:mm:ss})");
+        }
+
+        /// <summary>
+        /// BuildForEditor의 에셋을 쓰기 전 단계(파일 읽기, 배치 검사, 필요한 에셋 확인). 멈출 이유가 있으면 그 결과를, 없으면 null을 돌려준다.
+        /// 아무것도 쓰지 않으므로 테스트가 실패 경로를 실제 프리팹·씬을 건드릴 걱정 없이 확인할 수 있다.
+        /// </summary>
+        internal static MapBuildResult CheckForEditor(string layoutPath, out MapLayout layout)
+        {
+            layout = null;
+            try
+            {
+                layout = LoadingDockLayoutFile.Load(layoutPath);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException || exception is IOException
+                || exception is UnauthorizedAccessException)
+            {
+                return MapBuildResult.Of(MapBuildStatus.Failed, $"배치 파일을 읽지 못해 멈췄습니다. 맵은 바뀌지 않았습니다.\n{exception.Message}");
+            }
+
+            var problems = CheckBuildable(layout);
+            if (problems.Count > 0)
+            {
+                layout = null;
+                return new MapBuildResult(MapBuildStatus.Problems, $"배치 문제 {problems.Count}개로 멈췄습니다. 맵은 바뀌지 않았습니다.", problems);
+            }
+
+            var missing = RequiredAssetPaths.Where(path => string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path, AssetPathToGUIDOptions.OnlyExistingAssets))).ToList();
+            if (missing.Count > 0)
+            {
+                layout = null;
+                return MapBuildResult.Of(MapBuildStatus.Failed, "필요한 에셋이 없어 멈췄습니다. 맵과 열린 씬은 바뀌지 않았습니다.\n" + string.Join("\n", missing));
+            }
+
+            return null;
+        }
+
+        private static string FailureMessage(WriteProgress progress, Exception exception)
+        {
+            if (progress.PrefabSaved)
+            {
+                return $"맵 프리팹은 새로 만들었지만 확인용 씬(LoadingDockDev)과 라운드는 예전 것일 수 있습니다. 문제를 고친 뒤 다시 만드세요.\n{exception.Message}";
+            }
+
+            return progress.SceneClosed
+                ? $"맵을 만들다 멈췄습니다. 맵 프리팹과 확인용 씬은 바뀌지 않았지만 열려 있던 씬은 닫혔습니다.\n{exception.Message}"
+                : $"맵을 만들기 전에 멈췄습니다. 맵은 바뀌지 않았습니다.\n{exception.Message}";
+        }
+
+        // Write가 읽는 에셋. 씬을 닫기 전에 있는지만 확인한다(읽는 것은 새 씬을 연 뒤: Write의 설명).
+        private static readonly string[] RequiredAssetPaths =
+        {
+            WoodenCratePath, GiftCratePath, EmberPrefabPath, HudPrefabPath, EmberUnitPath, PotbellyTypePath, LankyTypePath,
+            GateDamagedPath, GateDestroyedPath,
+        };
+
+        /// <summary>Write가 어디까지 했는지. 중간에 실패했을 때 무엇이 바뀌었는지 알리는 데 쓴다.</summary>
+        private sealed class WriteProgress
+        {
+            public bool SceneClosed;
+            public bool PrefabSaved;
+        }
+
+        private static void Write(MapLayout layout, WriteProgress progress = null)
+        {
+            progress = progress ?? new WriteProgress();
+
             // 엠버 프리팹에 카메라와 AudioListener가 있으므로 빈 씬에서 시작한다.
             // 에셋은 새 씬을 연 뒤에 읽는다. 먼저 읽으면 씬을 바꿀 때 안 쓰는 에셋으로 내려가(ScriptableObject)
             // 참조가 null로 저장된다(라운드의 적 종류, MatchRunner의 플레이어 정의).
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            progress.SceneClosed = true;
             var woodenCrate = LoadRequired<GameObject>(WoodenCratePath);
             var giftCrate = LoadRequired<GameObject>(GiftCratePath);
             var emberPrefab = LoadRequired<GameObject>(EmberPrefabPath);
@@ -103,6 +231,7 @@ namespace Game.Maps.Editor
 
             var materials = new MapMaterials(WriteMaterial);
             var mapPrefab = BuildMapPrefab(layout, materials, woodenCrate, giftCrate, gateDamaged, gateDestroyed);
+            progress.PrefabSaved = true;
             var round = BuildRound(layout, potbelly, lanky);
 
             var light = new GameObject("Directional Light").AddComponent<Light>();
@@ -396,15 +525,17 @@ namespace Game.Maps.Editor
                         PlaceCrate(layout, giftBoxes, giftCrate, GiftCrateSize, prop, floor);
                         break;
                     case PropKind.IcePillar:
+                        // 원기둥이라 돌리지 않는다(검증기가 rotation 0만 받는다, CheckPropRotations).
                         PlaceCylinder(layout, icePillars, prop.Name, prop.Area.CenterX, prop.Area.CenterY,
                             prop.Area.SizeX, floor, floor + prop.Height, materials.Ice, true);
                         break;
                     case PropKind.GantryPillar:
-                        PlaceBox(layout, rails, prop.Name, prop.Area, floor, floor + prop.Height, materials.Gantry);
+                        Rotate(PlaceBox(layout, rails, prop.Name, prop.Area, floor, floor + prop.Height, materials.Gantry)
+                            .transform, prop);
                         break;
                     case PropKind.Conveyor:
-                        PlaceBox(layout, conveyors, prop.Name, prop.Area, floor, floor + prop.Height,
-                            materials.Conveyor);
+                        Rotate(PlaceBox(layout, conveyors, prop.Name, prop.Area, floor, floor + prop.Height,
+                            materials.Conveyor).transform, prop);
                         break;
                     default:
                         throw new ArgumentOutOfRangeException(nameof(prop), prop.Kind, prop.Name);
@@ -452,6 +583,19 @@ namespace Game.Maps.Editor
             crate.transform.localPosition = layout.ToUnity(prop.Area.CenterX, prop.Area.CenterY,
                 floor + prop.Height * 0.5f);
             crate.transform.localScale = new Vector3(prop.Area.SizeX, prop.Height, prop.Area.SizeY) / prefabSize;
+            Rotate(crate.transform, prop);
+        }
+
+        /// <summary>
+        /// 물체를 Area 가운데(오브젝트의 기준점)를 축으로 Y축 회전한다. 평면도 회전 방향은 MapFootprint와 같다.
+        /// 돌리지 않은 물체는 손대지 않는다: 회전 값을 쓰지 않아야 회전을 넣기 전과 같은 프리팹(바이트 단위)이 나온다.
+        /// </summary>
+        private static void Rotate(Transform target, Prop prop)
+        {
+            if (prop.Rotation != 0f)
+            {
+                target.localRotation = Quaternion.Euler(0f, prop.Rotation, 0f);
+            }
         }
 
         /// <summary>
@@ -797,7 +941,10 @@ namespace Game.Maps.Editor
             return box;
         }
 
-        /// <summary>단색 머티리얼을 만들거나 색만 덮어쓴다(guid 유지).</summary>
+        /// <summary>
+        /// 단색 머티리얼을 만들거나 색만 덮어쓴다(guid 유지). 셰이더와 두 색이 이미 같으면(1e-4 안) 건드리지 않는다:
+        /// Unity가 _Color를 저장할 때 0.24를 0.23999995로 적는 식이라, 같은 값으로 다시 써도 파일이 바뀌어 커밋에 잡음이 생기기 때문이다.
+        /// </summary>
         private static Material WriteMaterial(string name, Color color)
         {
             var path = $"{MaterialFolder}/{name}.mat";
@@ -813,6 +960,10 @@ namespace Game.Maps.Editor
                 material = new Material(shader);
                 AssetDatabase.CreateAsset(material, path);
             }
+            else if (material.shader == shader && SameColor(material, "_BaseColor", color) && SameColor(material, "_Color", color))
+            {
+                return material;
+            }
             else
             {
                 material.shader = shader;
@@ -822,6 +973,31 @@ namespace Game.Maps.Editor
             material.SetColor("_Color", color);
             EditorUtility.SetDirty(material);
             return material;
+        }
+
+        /// <summary>
+        /// 저장된 색을 SerializedObject로 읽는다. Material.GetColor는 처음 읽을 때 머티리얼을 더럽혀(EditorUtility.IsDirty) 씬·프리팹을
+        /// 저장할 때 같은 값이 0.29999998처럼 다시 쓰이므로 쓰지 않는다.
+        /// </summary>
+        private static bool SameColor(Material material, string property, Color color)
+        {
+            using var serialized = new SerializedObject(material);
+            var colors = serialized.FindProperty("m_SavedProperties.m_Colors");
+            for (var i = 0; colors != null && i < colors.arraySize; i++)
+            {
+                var entry = colors.GetArrayElementAtIndex(i);
+                if (entry.FindPropertyRelative("first").stringValue != property)
+                {
+                    continue;
+                }
+
+                var current = entry.FindPropertyRelative("second").colorValue;
+                const float tolerance = 1e-4f;
+                return Mathf.Abs(current.r - color.r) <= tolerance && Mathf.Abs(current.g - color.g) <= tolerance
+                    && Mathf.Abs(current.b - color.b) <= tolerance && Mathf.Abs(current.a - color.a) <= tolerance;
+            }
+
+            return false;
         }
 
         private static void EnsureFolder(string parent, string name)

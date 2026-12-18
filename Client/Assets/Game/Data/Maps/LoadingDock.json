@@ -1,5 +1,5 @@
 {
-    "version": 1,
+    "version": 2,
     "width": 60,
     "depth": 35,
     "floor1": 0,
@@ -264,7 +264,8 @@
                 "maxX": 17.3,
                 "maxY": 7.05
             },
-            "height": 5.1
+            "height": 5.1,
+            "rotation": 0
         },
         {
             "name": "Wooden Crate 2",
@@ -275,7 +276,8 @@
                 "maxX": 23,
                 "maxY": 6.3
             },
-            "height": 2.5
+            "height": 2.5,
+            "rotation": 0
         },
         {
             "name": "Wooden Crate 3",
@@ -286,7 +288,8 @@
                 "maxX": 19.7,
                 "maxY": 15.8
             },
-            "height": 2.5
+            "height": 2.5,
+            "rotation": 0
         },
         {
             "name": "Wooden Crate 4",
@@ -297,7 +300,8 @@
                 "maxX": 11.9,
                 "maxY": 24
             },
-            "height": 2.5
+            "height": 2.5,
+            "rotation": 0
         },
         {
             "name": "Wooden Crate 5",
@@ -308,7 +312,8 @@
                 "maxX": 16.65,
                 "maxY": 24
             },
-            "height": 2.5
+            "height": 2.5,
+            "rotation": 0
         },
         {
             "name": "Wooden Crate 6",
@@ -319,7 +324,8 @@
                 "maxX": 15.2,
                 "maxY": 31.9
             },
-            "height": 2.5
+            "height": 2.5,
+            "rotation": 0
         },
         {
             "name": "Wooden Crate 7",
@@ -330,7 +336,8 @@
                 "maxX": 57.2,
                 "maxY": 24.1
             },
-            "height": 2.5
+            "height": 2.5,
+            "rotation": 0
         },
         {
             "name": "Gift Box 1",
@@ -341,7 +348,8 @@
                 "maxX": 36.7,
                 "maxY": 11.9
             },
-            "height": 2
+            "height": 2,
+            "rotation": 0
         },
         {
             "name": "Gift Box 2",
@@ -352,7 +360,8 @@
                 "maxX": 46,
                 "maxY": 10
             },
-            "height": 1.2
+            "height": 1.2,
+            "rotation": 0
         },
         {
             "name": "Gift Box 3",
@@ -363,7 +372,8 @@
                 "maxX": 34.8,
                 "maxY": 17.1
             },
-            "height": 1.5
+            "height": 1.5,
+            "rotation": 0
         },
         {
             "name": "Gift Box 4",
@@ -374,7 +384,8 @@
                 "maxX": 47,
                 "maxY": 23.3
             },
-            "height": 2.7
+            "height": 2.7,
+            "rotation": 0
         },
         {
             "name": "Gift Box 5",
@@ -385,7 +396,8 @@
                 "maxX": 28.3,
                 "maxY": 24.65
             },
-            "height": 1
+            "height": 1,
+            "rotation": 0
         },
         {
             "name": "Gift Box 6",
@@ -396,7 +408,8 @@
                 "maxX": 43.6,
                 "maxY": 27.6
             },
-            "height": 1.5
+            "height": 1.5,
+            "rotation": 0
         },
         {
             "name": "Gift Box 7",
@@ -407,7 +420,8 @@
                 "maxX": 20.8,
                 "maxY": 35
             },
-            "height": 1.2
+            "height": 1.2,
+            "rotation": 0
         },
         {
             "name": "Ice Pillar 1",
@@ -418,7 +432,8 @@
                 "maxX": 25.0500011,
                 "maxY": 8.55
             },
-            "height": 4.4
+            "height": 4.4,
+            "rotation": 0
         },
         {
             "name": "Ice Pillar 2",
@@ -429,7 +444,8 @@
                 "maxX": 56.45,
                 "maxY": 11.75
             },
-            "height": 4.6
+            "height": 4.6,
+            "rotation": 0
         },
         {
             "name": "Ice Pillar 3",
@@ -440,7 +456,8 @@
                 "maxX": 47.45,
                 "maxY": 14.75
             },
-            "height": 4.2
+            "height": 4.2,
+            "rotation": 0
         },
         {
             "name": "Ice Pillar 4",
@@ -451,7 +468,8 @@
                 "maxX": 32.35,
                 "maxY": 27.95
             },
-            "height": 4.5
+            "height": 4.5,
+            "rotation": 0
         },
         {
             "name": "Gantry Pillar A North",
@@ -462,7 +480,8 @@
                 "maxX": 39.2,
                 "maxY": 15
             },
-            "height": 15.8
+            "height": 15.8,
+            "rotation": 0
         },
         {
             "name": "Gantry Pillar A South",
@@ -473,7 +492,8 @@
                 "maxX": 39.2,
                 "maxY": 34.8
             },
-            "height": 15.8
+            "height": 15.8,
+            "rotation": 0
         },
         {
             "name": "Gantry Pillar B North",
@@ -484,7 +504,8 @@
                 "maxX": 52.75,
                 "maxY": 15
             },
-            "height": 15.8
+            "height": 15.8,
+            "rotation": 0
         },
         {
             "name": "Gantry Pillar B South",
@@ -495,7 +516,8 @@
                 "maxX": 52.75,
                 "maxY": 34.8
             },
-            "height": 15.8
+            "height": 15.8,
+            "rotation": 0
         },
         {
             "name": "Conveyor A",
@@ -506,7 +528,8 @@
                 "maxX": 56.5,
                 "maxY": 6.2
             },
-            "height": 0.15
+            "height": 0.15,
+            "rotation": 0
         },
         {
             "name": "Conveyor B",
@@ -517,7 +540,8 @@
                 "maxX": 56.5,
                 "maxY": 32.1
             },
-            "height": 0.15
+            "height": 0.15,
+            "rotation": 0
         }
     ]
 }

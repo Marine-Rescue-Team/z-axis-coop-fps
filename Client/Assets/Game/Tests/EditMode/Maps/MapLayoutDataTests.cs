@@ -15,6 +15,9 @@ namespace Game.Maps.Tests
     /// </summary>
     public class MapLayoutDataTests
     {
+        // 지금 파일(버전 2)의 version 줄.
+        private const string VersionLine = "\"version\": 2,";
+
         [Test]
         public void File_IsWrittenInTheSameFormItIsSavedIn()
         {
@@ -52,16 +55,16 @@ namespace Game.Maps.Tests
         [Test]
         public void Parse_RejectsOtherVersion()
         {
-            var text = FileText().Replace("\"version\": 1,", "\"version\": 2,");
+            var text = Versioned("\"version\": 3,");
 
             var error = Assert.Throws<FormatException>(() => MapLayoutJson.Parse(text));
-            Assert.That(error.Message, Does.Contain("버전 2"));
+            Assert.That(error.Message, Does.Contain("버전 3"));
         }
 
         [Test]
         public void Parse_RejectsMissingVersion()
         {
-            var text = FileText().Replace("\"version\": 1,", "");
+            var text = Versioned("");
 
             var error = Assert.Throws<FormatException>(() => MapLayoutJson.Parse(text));
             Assert.That(error.Message, Does.Contain("version이 없다"));
@@ -77,13 +80,74 @@ namespace Game.Maps.Tests
         [Test]
         public void Parse_RejectsVersionZeroOrNotInteger_WithTheValue()
         {
-            var zero = Assert.Throws<FormatException>(() =>
-                MapLayoutJson.Parse(FileText().Replace("\"version\": 1,", "\"version\": 0,")));
+            var zero = Assert.Throws<FormatException>(() => MapLayoutJson.Parse(Versioned("\"version\": 0,")));
             Assert.That(zero.Message, Does.Contain("버전 0"));
 
-            var text = Assert.Throws<FormatException>(() =>
-                MapLayoutJson.Parse(FileText().Replace("\"version\": 1,", "\"version\": \"1\",")));
-            Assert.That(text.Message, Does.Contain("version").And.Contain("\"1\"").And.Contain("정수가 아니다"));
+            var text = Assert.Throws<FormatException>(() => MapLayoutJson.Parse(Versioned("\"version\": \"2\",")));
+            Assert.That(text.Message, Does.Contain("version").And.Contain("\"2\"").And.Contain("정수가 아니다"));
+        }
+
+        /// <summary>버전 1 파일(회전 없음)은 모든 물체를 돌리지 않은 것으로 올려 읽고, 쓰면 지금 파일과 글자 하나 다르지 않다.</summary>
+        [Test]
+        public void Version1File_IsReadWithZeroRotation_AndWrittenAsCurrentVersion()
+        {
+            var current = FileText();
+            var old = RemoveRotations(Versioned("\"version\": 1,"));
+            Assert.That(old, Does.Not.Contain("rotation"));
+
+            var data = MapLayoutJson.Parse(old);
+
+            Assert.That(data.version, Is.EqualTo(MapLayoutJson.CurrentVersion));
+            Assert.That(data.props.Select(prop => prop.rotation), Is.All.EqualTo(0f));
+            Assert.That(MapLayoutJson.ToJson(data), Is.EqualTo(current));
+        }
+
+        [Test]
+        public void Version1File_DoesNotUseARotationKey()
+        {
+            var text = Versioned("\"version\": 1,");
+            var first = FirstRotation(text);
+            text = text.Remove(first.Index, first.Length).Insert(first.Index, ",\n            \"rotation\": 45\n");
+
+            Assert.That(MapLayoutJson.Parse(text).props[0].rotation, Is.EqualTo(0f));
+            // 같은 글이 버전 2면 45도로 읽힌다(위 검사가 키를 못 찾아 그냥 통과한 것이 아니다).
+            Assert.That(MapLayoutJson.Parse(text.Replace("\"version\": 1,", VersionLine)).props[0].rotation, Is.EqualTo(45f));
+        }
+
+        [Test]
+        public void Version2File_RequiresRotation()
+        {
+            var text = FileText();
+            var first = FirstRotation(text);
+            text = text.Remove(first.Index, first.Length).Insert(first.Index, "\n");
+
+            var error = Assert.Throws<FormatException>(() => MapLayoutJson.Parse(text));
+            Assert.That(error.Message, Does.Contain("props[0].rotation가 없다"));
+        }
+
+        [Test]
+        public void ToJson_AlwaysWritesCurrentVersion_WithoutChangingTheData()
+        {
+            var data = LoadingDockLayoutFile.LoadData();
+            data.version = 1;
+
+            var json = MapLayoutJson.ToJson(data);
+
+            Assert.That(json, Does.Contain(VersionLine));
+            Assert.That(data.version, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Rotation_SurvivesRoundTrip()
+        {
+            var data = LoadingDockLayoutFile.LoadData();
+            Prop(data, "Wooden Crate 2").rotation = 33.3f;
+            Prop(data, "Conveyor A").rotation = 1f / 3f;
+
+            var read = MapLayoutJson.Parse(MapLayoutJson.ToJson(data));
+
+            AssertSameValues(data, read, "data");
+            Assert.That(Prop(read, "Wooden Crate 2").rotation, Is.EqualTo(33.3f));
         }
 
         /// <summary>0이 정당한 값이라도 키가 빠지면 0으로 읽지 않고 빠진 키를 경로로 알려 준다.</summary>
@@ -209,6 +273,27 @@ namespace Game.Maps.Tests
         private static string FileText()
         {
             return File.ReadAllText(LoadingDockLayoutFile.AssetPath).Replace("\r\n", "\n");
+        }
+
+        /// <summary>파일의 version 줄을 line으로 바꾼 글. 파일에 version 줄이 없으면 실패한다.</summary>
+        private static string Versioned(string line)
+        {
+            var text = FileText();
+            Assert.That(text, Does.Contain(VersionLine));
+            return text.Replace(VersionLine, line);
+        }
+
+        /// <summary>물체의 rotation 줄(앞 줄 끝의 쉼표 포함)을 모두 지운다.</summary>
+        private static string RemoveRotations(string text)
+        {
+            return Regex.Replace(text, ",\n            \"rotation\": [^\n]*\n", "\n");
+        }
+
+        private static Match FirstRotation(string text)
+        {
+            var match = Regex.Match(text, ",\n            \"rotation\": [^\n]*\n");
+            Assert.That(match.Success, Is.True);
+            return match;
         }
 
         private static MapPropData Prop(MapLayoutData data, string name)

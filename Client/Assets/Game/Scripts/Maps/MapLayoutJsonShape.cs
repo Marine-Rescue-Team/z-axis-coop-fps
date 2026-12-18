@@ -6,6 +6,18 @@ using System.Text;
 
 namespace Game.Maps
 {
+    /// <summary>배치 파일 필드가 생긴 파일 형식 버전. 그보다 앞 버전 파일에는 키가 없어도 되고, 읽으면 기본값이 된다.</summary>
+    [AttributeUsage(AttributeTargets.Field)]
+    internal sealed class MapLayoutSinceVersionAttribute : Attribute
+    {
+        public MapLayoutSinceVersionAttribute(int version)
+        {
+            Version = version;
+        }
+
+        public int Version { get; }
+    }
+
     /// <summary>
     /// JSON 원문의 모양 검사. JsonUtility는 빠진 키를 0이나 빈 값으로 채우고 형이 틀려도 알려 주지 않으므로,
     /// 읽기 전에 원문을 직접 훑어 DTO의 필드마다 키가 있고 형(수, 정수, 참거짓, 문자열, 객체, 배열)이 맞는지 본다.
@@ -72,15 +84,18 @@ namespace Game.Maps
             return version;
         }
 
-        /// <summary>type의 공개 필드마다 키가 있고 형이 맞는지 본다. 문제마다 경로(예: floors[2].area.maxY)를 담는다.</summary>
-        public static List<string> Check(object root, Type type)
+        /// <summary>
+        /// type의 공개 필드마다 키가 있고 형이 맞는지 본다. 문제마다 경로(예: floors[2].area.maxY)를 담는다.
+        /// version은 파일의 버전이다. 그보다 뒤 버전에 생긴 필드(MapLayoutSinceVersion)는 없어도 된다(기본값으로 읽는다).
+        /// </summary>
+        public static List<string> Check(object root, Type type, int version)
         {
             var problems = new List<string>();
-            Check(root, type, "", problems);
+            Check(root, type, "", version, problems);
             return problems;
         }
 
-        private static void Check(object node, Type type, string path, List<string> problems)
+        private static void Check(object node, Type type, string path, int version, List<string> problems)
         {
             var label = path.Length == 0 ? "최상위" : path;
             if (type == typeof(float) || type == typeof(int))
@@ -129,7 +144,7 @@ namespace Game.Maps
 
                 for (var i = 0; i < items.Count; i++)
                 {
-                    Check(items[i], type.GetElementType(), $"{path}[{i}]", problems);
+                    Check(items[i], type.GetElementType(), $"{path}[{i}]", version, problems);
                 }
 
                 return;
@@ -143,6 +158,13 @@ namespace Game.Maps
 
             foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
             {
+                var since = field.GetCustomAttribute<MapLayoutSinceVersionAttribute>();
+                if (since != null && since.Version > version)
+                {
+                    // 이 버전의 파일에는 아직 없던 필드라 키가 없어도 된다. 값을 어떻게 올려 읽을지는 MapLayoutJson.Parse가 정한다.
+                    continue;
+                }
+
                 var child = path.Length == 0 ? field.Name : $"{path}.{field.Name}";
                 if (!fields.TryGetValue(field.Name, out var value))
                 {
@@ -150,7 +172,7 @@ namespace Game.Maps
                     continue;
                 }
 
-                Check(value, field.FieldType, child, problems);
+                Check(value, field.FieldType, child, version, problems);
             }
         }
 

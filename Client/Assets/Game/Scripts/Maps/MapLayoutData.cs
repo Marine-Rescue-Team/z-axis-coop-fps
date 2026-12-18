@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 namespace Game.Maps
 {
@@ -10,7 +11,7 @@ namespace Game.Maps
     [Serializable]
     public sealed class MapLayoutData
     {
-        /// <summary>파일 형식 버전. MapLayoutJson.CurrentVersion과 같아야 읽는다.</summary>
+        /// <summary>파일 형식 버전. 읽으면 MapLayoutJson.CurrentVersion으로 올라오고, 쓸 때도 그 버전으로 쓴다.</summary>
         public int version;
 
         // 맵 크기.
@@ -58,6 +59,26 @@ namespace Game.Maps
         public MapRectData[] gantryBeams = Array.Empty<MapRectData>();
         public MapRectData[] icicleMarks = Array.Empty<MapRectData>();
         public MapPropData[] props = Array.Empty<MapPropData>();
+
+        /// <summary>
+        /// 깊은 사본(글로 바꿨다 읽지 않고 값을 그대로 옮긴다). NaN 같은 잘못된 값도 그대로 옮겨 검사가 볼 수 있다.
+        /// 값 필드는 MemberwiseClone이 옮기고, 참조 필드(영역, 목록)만 따로 복사한다. 빈 항목(null)은 null로 둔다.
+        /// </summary>
+        internal MapLayoutData DeepCopy()
+        {
+            var copy = (MapLayoutData)MemberwiseClone();
+            copy.gate = gate?.Copy();
+            copy.respawnZone = respawnZone?.Copy();
+            copy.treeFoliage = treeFoliage?.Copy();
+            copy.floors = floors?.Select(item => item?.Copy()).ToArray();
+            copy.ramps = ramps?.Select(item => item?.Copy()).ToArray();
+            copy.railings = railings?.Select(item => item?.Copy()).ToArray();
+            copy.entrances = entrances?.Select(item => item?.Copy()).ToArray();
+            copy.gantryBeams = gantryBeams?.Select(item => item?.Copy()).ToArray();
+            copy.icicleMarks = icicleMarks?.Select(item => item?.Copy()).ToArray();
+            copy.props = props?.Select(item => item?.Copy()).ToArray();
+            return copy;
+        }
     }
 
     /// <summary>평면도 사각형. min이 max보다 작아야 한다.</summary>
@@ -81,6 +102,8 @@ namespace Game.Maps
             this.maxY = maxY;
         }
 
+        internal MapRectData Copy() => (MapRectData)MemberwiseClone();
+
         public MapRectData(MapRect rect) : this(rect.MinX, rect.MinY, rect.MaxX, rect.MaxY)
         {
         }
@@ -90,6 +113,13 @@ namespace Game.Maps
     [Serializable]
     public sealed class MapGateData
     {
+        internal MapGateData Copy()
+        {
+            var copy = (MapGateData)MemberwiseClone();
+            copy.area = area?.Copy();
+            return copy;
+        }
+
         public MapRectData area = new MapRectData();
         public float height;
     }
@@ -98,6 +128,13 @@ namespace Game.Maps
     [Serializable]
     public sealed class MapFloorData
     {
+        internal MapFloorData Copy()
+        {
+            var copy = (MapFloorData)MemberwiseClone();
+            copy.area = area?.Copy();
+            return copy;
+        }
+
         public string name;
         public MapRectData area = new MapRectData();
         public float top;
@@ -107,6 +144,13 @@ namespace Game.Maps
     [Serializable]
     public sealed class MapRampData
     {
+        internal MapRampData Copy()
+        {
+            var copy = (MapRampData)MemberwiseClone();
+            copy.area = area?.Copy();
+            return copy;
+        }
+
         public string name;
         public MapRectData area = new MapRectData();
         public float high;
@@ -120,6 +164,13 @@ namespace Game.Maps
     [Serializable]
     public sealed class MapRailingData
     {
+        internal MapRailingData Copy()
+        {
+            var copy = (MapRailingData)MemberwiseClone();
+            copy.area = area?.Copy();
+            return copy;
+        }
+
         public string name;
         public MapRectData area = new MapRectData();
         public float bottom;
@@ -130,18 +181,34 @@ namespace Game.Maps
     [Serializable]
     public sealed class MapEntranceData
     {
+        internal MapEntranceData Copy() => (MapEntranceData)MemberwiseClone();
+
         public int number;
         public float minY;
         public float maxY;
     }
 
-    /// <summary>층 위에 놓인 물체. kind는 PropKind의 이름(예: "WoodenCrate"). 놓인 자리의 층 높이에서 height만큼 솟는다.</summary>
+    /// <summary>
+    /// 층 위에 놓인 물체. kind는 PropKind의 이름(예: "WoodenCrate"). 놓인 자리의 층 높이에서 height만큼 솟는다.
+    /// area는 돌리기 전의 사각형(가운데와 가로·세로 크기)이고, rotation은 area 가운데를 축으로 돈 각도(도)다(MapFootprint).
+    /// </summary>
     [Serializable]
     public sealed class MapPropData
     {
+        internal MapPropData Copy()
+        {
+            var copy = (MapPropData)MemberwiseClone();
+            copy.area = area?.Copy();
+            return copy;
+        }
+
         public string name;
         public string kind;
         public MapRectData area = new MapRectData();
         public float height;
+
+        /// <summary>수직축 회전(도). Unity의 Y축 회전과 같은 방향(위에서 보면 시계 방향). 버전 1 파일에는 없고 0으로 읽는다.</summary>
+        [MapLayoutSinceVersion(2)]
+        public float rotation;
     }
 }
