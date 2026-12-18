@@ -715,10 +715,6 @@ PrefabInstance:
       propertyPath: m_Name
       value: Ember_Rifle
       objectReference: {fileID: 0}
-    - target: {fileID: 1206626086037987646, guid: 83fd02bff1711c64f9a13683f7ec1ab8, type: 3}
-      propertyPath: m_Layer
-      value: 8
-      objectReference: {fileID: 0}
     - target: {fileID: 1582105645172786737, guid: 83fd02bff1711c64f9a13683f7ec1ab8, type: 3}
       propertyPath: m_LocalScale.x
       value: 0.82304525
@@ -770,14 +766,6 @@ PrefabInstance:
     - target: {fileID: 1582105645172786737, guid: 83fd02bff1711c64f9a13683f7ec1ab8, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5530678530452088628, guid: 83fd02bff1711c64f9a13683f7ec1ab8, type: 3}
-      propertyPath: m_Layer
-      value: 8
-      objectReference: {fileID: 0}
-    - target: {fileID: 7123367614091626080, guid: 83fd02bff1711c64f9a13683f7ec1ab8, type: 3}
-      propertyPath: m_Layer
-      value: 8
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

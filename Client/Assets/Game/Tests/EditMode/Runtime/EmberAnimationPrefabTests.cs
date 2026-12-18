@@ -179,18 +179,18 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void WeaponSocket_IsAChildOfTheRightHand_HoldingTheRifleOnTheLocalBodyLayer()
+        public void WeaponSocket_IsAChildOfTheRightHand_HoldingTheRifleOnTheBodyLayer()
         {
             var animator = Prefab.GetComponent<CharacterAnimationDriver>().Animator;
             var socket = animator.GetComponentsInChildren<Transform>(true).Single(t => t.name == "WeaponSocket");
             Assert.That(socket.parent.name, Is.EqualTo("CC_Base_R_Hand"));
 
-            // 소켓 아래의 무기(#236): 렌더러가 있고, 무기의 모든 오브젝트가 내 카메라가 그리지 않는 LocalBody 레이어다.
-            var layer = LayerMask.NameToLayer(BodyLayerName);
+            // 소켓 아래의 무기(#236): 렌더러가 있고, 몸과 같이 프리팹에서는 누구의 것도 아니다(Default).
+            // 내 캐릭터의 것만 실행 중에 PlayerLocality가 몸과 함께 LocalBody로 옮긴다(PlayerLocalityTests).
             Assert.That(socket.GetComponentsInChildren<MeshRenderer>(true), Is.Not.Empty);
             foreach (var t in socket.GetComponentsInChildren<Transform>(true))
             {
-                Assert.That(t.gameObject.layer, Is.EqualTo(layer), t.name);
+                Assert.That(t.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), t.name);
             }
         }
 

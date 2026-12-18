@@ -173,6 +173,81 @@ namespace Game.Runtime.Tests
             Assert.That(CountBodyPixels(camera), Is.GreaterThan(200), "Default 레이어의 몸은 이 자리에서 보인다");
         }
 
+        // 3인칭 손의 소총(#236, WeaponSocket 아래): 몸과 같이 내 것만 내 카메라에서 빠지고, 남의 엠버가 든 소총은 보인다.
+        private static Renderer[] RifleRenderers(GameObject player)
+        {
+            var socket = player.GetComponent<CharacterAnimationDriver>().Animator.GetComponentsInChildren<Transform>(true)
+                .Single(t => t.name == "WeaponSocket");
+            return socket.GetComponentsInChildren<Renderer>(true);
+        }
+
+        [Test]
+        public void TwoEmbers_ThirdPersonRifle_OnlyTheLocalOneIsOnTheLocalBodyLayer()
+        {
+            var mine = Spawn("Mine", Vector3.zero, 0f, true);
+            var other = Spawn("Other", new Vector3(0f, 0f, 3f), 180f, false);
+            var camera = mine.GetComponentInChildren<Camera>(true);
+
+            Assert.That(RifleRenderers(mine), Is.Not.Empty);
+            foreach (var renderer in RifleRenderers(mine))
+            {
+                Assert.That(renderer.gameObject.layer, Is.EqualTo(LocalBodyLayer), renderer.name);
+                Assert.That(camera.cullingMask & (1 << renderer.gameObject.layer), Is.EqualTo(0), "내 3인칭 소총은 내 카메라에 그리지 않는다");
+            }
+
+            Assert.That(RifleRenderers(other), Is.Not.Empty);
+            foreach (var renderer in RifleRenderers(other))
+            {
+                Assert.That(renderer.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), renderer.name);
+                Assert.That(camera.cullingMask & (1 << renderer.gameObject.layer), Is.Not.EqualTo(0), "남의 엠버가 든 소총은 내 카메라에 그린다");
+            }
+        }
+
+        [Test]
+        public void TwoEmbers_LocalCameraRendersTheOthersRifle_NotItsOwn()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+            {
+                Assert.Ignore("그래픽 장치가 없어 그릴 수 없다(-nographics).");
+            }
+
+            var mine = Spawn("Mine", new Vector3(0f, 500f, 0f), 0f, true);
+            var other = Spawn("Other", new Vector3(0f, 500f, 3f), 180f, false);
+            var camera = mine.GetComponentInChildren<Camera>(true);
+
+            // 소총만 남기고 두 몸(스킨)은 끈다. 카메라는 그 소총 쪽을 본다.
+            foreach (var renderer in BodyRenderers(mine).Concat(BodyRenderers(other)).OfType<SkinnedMeshRenderer>())
+            {
+                renderer.enabled = false;
+            }
+
+            camera.transform.LookAt(Bounds(RifleRenderers(other)).center);
+            Assert.That(CountBodyPixels(camera), Is.GreaterThan(20), "남의 엠버가 든 소총이 내 카메라에 보인다");
+
+            other.SetActive(false);
+            camera.transform.LookAt(Bounds(RifleRenderers(mine)).center);
+            Assert.That(CountBodyPixels(camera), Is.EqualTo(0), "내 손의 3인칭 소총은 내 카메라에 보이지 않는다");
+
+            // Default 레이어였다면(프리팹에 굳은 레이어로 두었을 때의 남의 소총) 이 자리에서 보인다. 위의 0이 그리지 못해서가 아님을 확인한다.
+            foreach (var renderer in RifleRenderers(mine))
+            {
+                renderer.gameObject.layer = PlayerLocality.OtherBodyLayer;
+            }
+
+            Assert.That(CountBodyPixels(camera), Is.GreaterThan(20), "Default 레이어의 소총은 이 자리에서 보인다");
+        }
+
+        private static Bounds Bounds(Renderer[] renderers)
+        {
+            var bounds = renderers[0].bounds;
+            foreach (var renderer in renderers)
+            {
+                bounds.Encapsulate(renderer.bounds);
+            }
+
+            return bounds;
+        }
+
         // 카메라를 배경색(자홍) 위에 그려 배경이 아닌 픽셀 수를 센다. 이 높이(500m)에는 두 엠버 말고 그릴 것이 없다.
         // 1인칭 무기(카메라 아래)는 몸이 아니므로 그리는 동안 끈다.
         private static int CountBodyPixels(Camera camera)
