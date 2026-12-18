@@ -1416,13 +1416,14 @@ namespace Game.Waves.Tests
             StartMatch();
             var rounds = matchRunner.Rounds;
             var normalRunner = spawner.Runner;
+            var changesBefore = runnerChanges;
             spawner.Tick(0.1f);
 
             Assert.That(types, Is.EqualTo(new[] { enemy, boss }));
             Assert.That(rounds.Section, Is.EqualTo(RoundSection.Boss));
             Assert.That(spawner.Runner, Is.SameAs(rounds.Waves));
             Assert.That(spawner.Runner, Is.Not.SameAs(normalRunner));
-            Assert.That(runnerChanges, Is.EqualTo(1));
+            Assert.That(runnerChanges, Is.EqualTo(changesBefore + 1));
             Assert.That(MatchViews.Waves.WaveCount, Is.EqualTo(1));
             Assert.That(MatchViews.Waves.CurrentWave, Is.Zero);
 
