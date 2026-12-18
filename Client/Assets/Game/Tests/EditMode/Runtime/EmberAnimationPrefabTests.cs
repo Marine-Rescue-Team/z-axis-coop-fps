@@ -338,28 +338,21 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void ChargeThirdPersonView_UsesTheRig_AndSwapsOutsideTheHead()
+        public void ChargeThirdPersonView_UsesTheZoomView_WhichUsesTheRigAndTheDitherShader()
         {
-            var view = Prefab.GetComponent<ChargeThirdPersonView>();
-            Assert.That(view, Is.Not.Null);
-            var serialized = new SerializedObject(view);
+            var charge = Prefab.GetComponent<ChargeThirdPersonView>();
+            var zoom = Prefab.GetComponent<ThirdPersonZoomView>();
+            Assert.That(charge, Is.Not.Null);
+            Assert.That(zoom, Is.Not.Null);
+            Assert.That(new SerializedObject(charge).FindProperty("zoom").objectReferenceValue, Is.SameAs(zoom));
+            var serialized = new SerializedObject(zoom);
             Assert.That(serialized.FindProperty("rig").objectReferenceValue, Is.SameAs(Prefab.GetComponent<ThirdPersonViewRig>()));
-            // 바꾸는 자리는 머리 밖이고 끝 자리보다 가깝다.
-            Assert.That(view.Settings.swapDistance, Is.GreaterThan(0.3f));
-            Assert.That(view.Settings.swapDistance, Is.LessThan(view.Settings.Offset.magnitude));
-        }
-
-        [Test]
-        public void ChargeThirdPersonView_DefaultsToZoomFade_WithTheDitherShader()
-        {
-            var view = Prefab.GetComponent<ChargeThirdPersonView>();
-            Assert.That(view.Settings.mode, Is.EqualTo(ChargeViewMode.ZoomFade));
-            var shader = new SerializedObject(view).FindProperty("ditherShader").objectReferenceValue as Shader;
+            var shader = serialized.FindProperty("ditherShader").objectReferenceValue as Shader;
             Assert.That(shader, Is.Not.Null, "referenced so it ships in builds");
             Assert.That(shader.name, Is.EqualTo("Hidden/Game/LitDitherFade"));
             Assert.That(shader.isSupported, Is.True);
+            Assert.That(charge.Settings.bodyFadeEnd, Is.LessThan(charge.Settings.Offset.magnitude));
             // 몸(내 몸 층)과 1인칭 팔·무기는 URP Lit이라 화면 점으로 섞을 수 있다.
-            var camera = Prefab.GetComponentInChildren<Camera>(true);
             foreach (var renderer in Prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
                 foreach (var material in renderer.sharedMaterials)
@@ -367,8 +360,13 @@ namespace Game.Runtime.Tests
                     Assert.That(material.shader.name, Is.EqualTo("Universal Render Pipeline/Lit"), renderer.name);
                 }
             }
+        }
 
-            Assert.That(camera, Is.Not.Null);
+        [Test]
+        public void ChargeBodyEffect_IsShownInMyOwnThirdPerson()
+        {
+            var feedback = Prefab.GetComponent<EmberKitFeedback>();
+            Assert.That(new SerializedObject(feedback).FindProperty("chargeBodyShownInOwnThirdPerson").boolValue, Is.True);
         }
     }
 }

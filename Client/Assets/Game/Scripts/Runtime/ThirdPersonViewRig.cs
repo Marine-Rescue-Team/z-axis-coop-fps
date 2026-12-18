@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Game.Runtime
 {
     /// <summary>
-    /// 내 화면을 1인칭과 3인칭(내 몸이 보이는 카메라) 사이에서 바꾸는 곳(#246). 돌진 중 3인칭(ChargeThirdPersonView)과
+    /// 내 화면을 1인칭과 3인칭(내 몸이 보이는 카메라) 사이에서 바로 바꾸는 곳(#246). 줌아웃 3인칭(ThirdPersonZoomView)과
     /// 개발용 3인칭(DevThirdPersonView)이 함께 쓴다.
     /// <para>
     /// 요청 방식: 3인칭으로 보고 싶은 쪽이 매 프레임 이 컴포넌트의 LateUpdate보다 먼저 Request(카메라 자리, 방향)를 부른다.
@@ -68,6 +68,12 @@ namespace Game.Runtime
             requestPosition = position;
             requestRotation = rotation;
             requestKeepVisible = keepVisible;
+        }
+
+        /// <summary>이번 프레임에 priority보다 높은 요청이 이미 와 있는지.</summary>
+        public bool HasRequestAbove(int priority)
+        {
+            return requested && requestPriority > priority;
         }
 
         /// <summary>테스트와 에디터 코드에서 1인칭 카메라를 넣는다.</summary>
