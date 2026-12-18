@@ -34,4 +34,8 @@ exit /b 1
 
 :failed
 echo [빌드] 실패. 로그를 확인한다: %LOGS%\build-room-server.log
+findstr /c:"Dedicated Server support for" "%LOGS%\build-room-server.log" >nul 2>nul
+if errorlevel 1 exit /b 1
+echo        Dedicated Server 빌드 모듈이 없다. Unity Hub에서 %UNITY_VERSION%에
+echo        Windows Dedicated Server Build Support 모듈을 설치한다.
 exit /b 1

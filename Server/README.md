@@ -19,6 +19,8 @@ flowchart LR
 ## 준비
 
 - .NET SDK 10.0.201 이상 (`global.json`)
+- Unity Hub에서 이 프로젝트의 Unity 버전에 **Windows Dedicated Server Build Support** 모듈 설치. 없으면 `build-room-server.bat`과 이를 부르는 `start-local.bat`이 `Dedicated Server support for Win is not installed`로 실패한다. 로비 서버만 띄우는 `start-local.bat lobby`는 모듈 없이 된다.
+- 배포용 Linux 방 서버를 빌드할 때는 **Linux Dedicated Server Build Support** 모듈도 설치
 
 ## 실행과 확인
 
