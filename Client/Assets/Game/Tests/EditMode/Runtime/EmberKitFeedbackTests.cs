@@ -266,6 +266,47 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void HornCall_AppliedAgainWhileComponentDisabled_IsNotShownLateOnReEnable_ButTheNextOneIs()
+        {
+            // 앞 효과가 남아 있는 채로(켜짐이 끊기지 않고) 꺼져 있는 동안 다시 걸리면, 걸린 횟수만 는다(#234).
+            // 다시 켤 때 횟수도 맞춰 두지 않으면 다시 켠 프레임에 그 자리로 늦게 띄운다(#220과 #234를 합친 경우).
+            var areaPrefab = objects.NewPrefab("HornArea");
+            FeedbackTestObjects.Set(feedback, "hornCallAreaPrefab", areaPrefab);
+            var kit = BindNewKit(KitDefinition(new AbilityDefinition(0f, 1f), hornCallWindUp: 0.5f));
+            var onEnable = typeof(EmberKitFeedback).GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.NonPublic);
+            var onDisable = typeof(EmberKitFeedback).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            Assert.That(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2), Is.True);
+            kit.Tick(0.5f);
+            feedback.UpdatePersistent();
+            Assert.That(feedback.HornCallAreaInstance, Is.Not.Null);
+            kit.Tick(0.6f);
+            feedback.UpdatePersistent();
+
+            feedback.enabled = false;
+            onDisable.Invoke(feedback, null);
+            Assert.That(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2), Is.True);
+            kit.Tick(0.5f);
+            Assert.That(kit.IsHornCallActive, Is.True, "앞뒤로 켜짐이 이어진다");
+
+            driver.transform.position = new Vector3(6f, 0f, 6f);
+            feedback.enabled = true;
+            onEnable.Invoke(feedback, null);
+            feedback.UpdatePersistent();
+            Assert.That(feedback.HornCallAreaInstance, Is.Null, "꺼져 있는 동안 걸린 호령은 다시 켠 프레임에 띄우지 않는다");
+            Assert.That(FeedbackTestObjects.InstancesOf(areaPrefab), Is.Empty);
+
+            // 켜진 뒤에 다시 걸린 것은 띄운다.
+            kit.Tick(0.6f);
+            Assert.That(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2), Is.True);
+            kit.Tick(0.5f);
+            Assert.That(kit.IsHornCallActive, Is.True);
+            feedback.UpdatePersistent();
+            Assert.That(feedback.HornCallAreaInstance, Is.Not.Null);
+            Assert.That(Vector3.Distance(feedback.HornCallAreaInstance.transform.position, new Vector3(6f, 0f, 6f)), Is.LessThan(1e-4f));
+        }
+
+        [Test]
         public void HornCall_RealAreaPrefab_RemovesItselfShortly_AndBuffStaysPersistent()
         {
             var area = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Game/Prefabs/Feedback/FB_HornCall_Area.prefab");

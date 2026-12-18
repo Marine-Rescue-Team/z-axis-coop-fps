@@ -132,8 +132,9 @@ namespace Game.Runtime.Feedback
         private void OnEnable()
         {
             // 꺼져 있는 동안에는 LateUpdate가 돌지 않아 켜짐을 따라가지 못했다. 그 사이 걸린 호령은 걸린 순간을 못 봤으므로
-            // 다시 켠 프레임에 그 자리에서 늦게 띄우지 않게 지금 값으로 맞춘다.
+            // 다시 켠 프레임에 그 자리에서 늦게 띄우지 않게 지금 값으로 맞춘다. 걸린 횟수(#234)도 함께 맞춘다.
             hornCallWasActive = kit != null && kit.IsHornCallActive;
+            hornCallSeenCount = kit != null ? kit.HornCallApplyCount : 0;
         }
 
         private void OnDisable()
