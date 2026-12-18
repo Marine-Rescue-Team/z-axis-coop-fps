@@ -121,11 +121,9 @@ namespace Game.PlayMode.Tests
             yield return ChargeUpStairs(30f, rise, run);
         }
 
-        // 조건(30fps)보다 낮은 15fps(한 프레임 1.33m)에서는 계단을 오르기는 하지만 돌진이 한 프레임 일찍 끝나 6.67m만 간다(평지 15fps는 8m).
-        // 그 프레임에 벽 부딪힘 알림(ChargeWallHit)이 한 번 올라, 몇 칸 앞의 계단 앞면을 정면 벽으로 본 것(ChargeSweep)으로 보인다.
-        // 30·20fps에서는 8m를 다 간다. 15fps를 지켜야 할지 정해지면 Ignore를 뗀다.
+        // #216: 15fps(한 프레임 1.33m)에서는 네 칸 앞 계단의 앞면까지 살피는데, 캡슐이 그 앞면 중 앞 칸에 가려진 부분에 닿아
+        // 그 자리를 벽으로 보고 돌진이 6.67m에서 끝났다(ChargeSweep.IsClimbableStep이 가려진 면은 앞 칸 윗면 높이에서 보게 고침).
         [UnityTest]
-        [Ignore("#175에서 발견: 15fps 돌진이 계단에서 6.67m에 끝남(기대 8m, 벽으로 판정되어 끝남). 지킬지 정할 티켓 필요")]
         public IEnumerator Charge_UpStairsAt15Fps_ClimbsFullDistance()
         {
             yield return ChargeUpStairs(15f, 0.2f, 0.35f);
