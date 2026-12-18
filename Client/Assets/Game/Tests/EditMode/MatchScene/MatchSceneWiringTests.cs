@@ -63,14 +63,15 @@ namespace Game.MatchScene.Tests
         }
 
         // 한 판 전체의 흐름(#196): MatchRunner의 판 계획이 라운드를 정하고, 스포너의 단일 웨이브 구성과 반복(#129)은 쓰지 않는다.
+        // 어느 계획을 쓰는지는 기획자가 웨이브 툴(#203)로 바꾸므로 경로는 보지 않고, 지정돼 있고 게임이 읽을 수 있는지만 본다.
         [Test]
-        public void MatchRunner_UsesPlaceholderPlan_AndSpawnerDoesNotRepeatOneRound()
+        public void MatchRunner_UsesReadablePlan_AndSpawnerDoesNotRepeatOneRound()
         {
             var plan = Single<MatchRunner>().Plan;
             var spawnerData = new SerializedObject(Single<WaveSpawner>());
 
             Assert.That(plan, Is.Not.Null);
-            Assert.That(AssetDatabase.GetAssetPath(plan), Is.EqualTo(MatchPlanPath));
+            Assert.That(plan.ToRounds(), Is.Not.Empty);
             Assert.That(spawnerData.FindProperty("repeatRound").boolValue, Is.False);
             Assert.That(spawnerData.FindProperty("round").objectReferenceValue, Is.Null);
         }
