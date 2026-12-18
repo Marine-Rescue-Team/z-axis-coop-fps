@@ -313,6 +313,29 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void HigherRigRequestEnding_HandsTheFadedOutArmsBackHidden()
+        {
+            // 개발용 3인칭이 켜진 동안 rig가 팔을 숨겼다가, 꺼진 프레임에 줌아웃이 팔(보이는 비율 0)을 넘겨받는다.
+            var setup = NewPlayer();
+            setup.Frame(1f, true);
+            Assert.IsTrue(setup.Arms.forceRenderingOff, "arms gone at the end pose");
+            setup.Rig.Request(Vector3.one, Quaternion.identity, 100);
+            setup.Frame(1f / 60f, true);
+            Assert.IsTrue(setup.Arms.forceRenderingOff, "the dev view hides first-person renderers");
+
+            setup.Frame(1f / 60f, true);
+            Assert.AreEqual(0f, setup.View.ArmsFadeValue);
+            Assert.IsTrue(setup.Arms.forceRenderingOff, "no frame of solid arms in the third-person view");
+
+            for (var i = 0; i < 600 && setup.View.Progress > 0f; i++)
+            {
+                setup.Frame(1f / 60f, false);
+            }
+
+            Assert.IsFalse(setup.Arms.forceRenderingOff, "back to normal in first person");
+        }
+
+        [Test]
         public void DisabledMidFade_RestoresAtOnce()
         {
             var setup = NewPlayer();
@@ -390,6 +413,36 @@ namespace Game.Runtime.Tests
 
             setup.Frame(dt, true);
             Assert.IsTrue(setup.Rig.IsThirdPerson, "a new request goes out again");
+        }
+
+        [Test]
+        public void NewRequestAfterABlockedZoom_StartsFromWhereTheCameraIs()
+        {
+            var setup = NewPlayer();
+            const float dt = 1f / 60f;
+            var wall = NewWall(-0.6f);
+            for (var i = 0; i < 30; i++)
+            {
+                setup.Frame(dt, true);
+            }
+
+            Assert.IsFalse(setup.Rig.IsThirdPerson, "blocked: back at the eye");
+            Assert.Greater(setup.View.Progress, 0.9f);
+
+            // 벽이 없어지고, 돌아오는 시간 안에 요청이 끊겼다 다시 온다.
+            Object.DestroyImmediate(wall.gameObject);
+            Physics.SyncTransforms();
+            setup.Frame(dt, false);
+            var previous = 0f;
+            for (var i = 0; i < 30; i++)
+            {
+                setup.Frame(dt, true);
+                Assert.LessOrEqual(setup.View.LastDistance - previous, Zoom.Offset.magnitude * 1.6f * dt / Zoom.outTime + 1e-4f,
+                    "moves out continuously from the eye, frame " + i);
+                previous = setup.View.LastDistance;
+            }
+
+            Assert.AreEqual(Zoom.Offset.magnitude, setup.View.LastDistance, Tolerance, "reaches the end pose");
         }
 
         [Test]

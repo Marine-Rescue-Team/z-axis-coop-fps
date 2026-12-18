@@ -231,10 +231,13 @@ namespace Game.Runtime
             {
                 settings = requestSettings;
                 priority = requestPriority;
-                // 요청이 새로 시작되면 막혀 있던 것을 잊는다.
-                if (!wasRequested)
+                // 요청이 새로 시작되면 막혀 있던 것을 잊는다. 막혀 되돌아온 카메라는 진행보다 눈에 가까우므로,
+                // 진행을 지금 카메라 거리에 맞춰 그 자리에서 다시 물러나게 한다(끝 자리로 튀지 않게).
+                if (!wasRequested && blocked)
                 {
                     blocked = false;
+                    var end = settings.Offset.magnitude;
+                    Progress = end > 0f ? InverseSmoothStep(distance / end) : 0f;
                 }
             }
 
@@ -330,6 +333,27 @@ namespace Game.Runtime
             {
                 Progress = settings.inTime > 0f ? Mathf.Max(0f, Progress - returning / settings.inTime) : 0f;
             }
+        }
+
+        // SmoothStep(0, 1, p) = value인 p(0~1). 이분법으로 찾는다(진행을 카메라 거리에 맞출 때만 쓴다).
+        private static float InverseSmoothStep(float value)
+        {
+            value = Mathf.Clamp01(value);
+            float low = 0f, high = 1f;
+            for (var i = 0; i < 24; i++)
+            {
+                var mid = (low + high) * 0.5f;
+                if (Mathf.SmoothStep(0f, 1f, mid) < value)
+                {
+                    low = mid;
+                }
+                else
+                {
+                    high = mid;
+                }
+            }
+
+            return (low + high) * 0.5f;
         }
 
         /// <summary>눈에서 끝 자리 쪽으로 가는 방향(길이 1). 끝 자리는 eyeRotation의 수평 방향(좌우) 기준이다.</summary>

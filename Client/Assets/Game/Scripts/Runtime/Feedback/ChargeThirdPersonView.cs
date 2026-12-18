@@ -43,6 +43,7 @@ namespace Game.Runtime.Feedback
             }
 
             var kit = driver != null && driver.enabled && driver.gameObject.activeInHierarchy ? driver.View : null;
+            // 지금은 플레이어가 나 하나다. 다른 사람의 엠버가 같은 씬에 생기면 내 플레이어일 때만 요청하게 막아야 한다.
             if (kit != null && kit.IsCharging && Zoom != null)
             {
                 Zoom.Request(settings, Priority);

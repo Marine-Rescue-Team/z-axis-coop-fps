@@ -55,7 +55,7 @@ namespace Game.Runtime
         /// <param name="position">3인칭 카메라 자리(월드).</param>
         /// <param name="rotation">3인칭 카메라 방향(월드).</param>
         /// <param name="priority">한 프레임에 요청이 여럿이면 큰 쪽을 쓴다.</param>
-        /// <param name="keepVisible">숨기지 않고 둘 1인칭 렌더러(요청한 쪽이 직접 보이고 감춘다). null이면 모두 숨긴다.</param>
+        /// <param name="keepVisible">숨기지 않고 둘 1인칭 렌더러(요청한 쪽이 이 호출 뒤에 직접 보이고 감춘다). null이면 모두 숨긴다.</param>
         public void Request(Vector3 position, Quaternion rotation, int priority = 0, ICollection<Renderer> keepVisible = null)
         {
             if (requested && priority < requestPriority)
@@ -68,6 +68,20 @@ namespace Game.Runtime
             requestPosition = position;
             requestRotation = rotation;
             requestKeepVisible = keepVisible;
+            // 남겨 둘 렌더러를 이전에 숨겼으면 지금 돌려준다. 요청한 쪽이 이어서 직접 보이고 감추므로(Apply보다 먼저),
+            // Apply에서 돌려주면 그 프레임에 요청한 쪽이 감춘 것을 덮어쓴다.
+            if (keepVisible != null)
+            {
+                for (var i = hiddenRenderers.Count - 1; i >= 0; i--)
+                {
+                    var hidden = hiddenRenderers[i];
+                    if (hidden != null && keepVisible.Contains(hidden))
+                    {
+                        hidden.forceRenderingOff = false;
+                        hiddenRenderers.RemoveAt(i);
+                    }
+                }
+            }
         }
 
         /// <summary>이번 프레임에 priority보다 높은 요청이 이미 와 있는지.</summary>
@@ -147,20 +161,6 @@ namespace Game.Runtime
                 {
                     firstPersonCamera.enabled = false;
                     firstPersonCameraOff = true;
-                }
-
-                // 이번에 남겨 둘 렌더러를 이전에 숨겼으면 되돌린다.
-                if (keep != null)
-                {
-                    for (var i = hiddenRenderers.Count - 1; i >= 0; i--)
-                    {
-                        var hidden = hiddenRenderers[i];
-                        if (hidden != null && keep.Contains(hidden))
-                        {
-                            hidden.forceRenderingOff = false;
-                            hiddenRenderers.RemoveAt(i);
-                        }
-                    }
                 }
 
                 firstPersonCamera.GetComponentsInChildren(true, scan);
