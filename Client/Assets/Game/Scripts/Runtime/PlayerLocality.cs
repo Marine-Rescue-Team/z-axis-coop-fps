@@ -7,7 +7,10 @@ namespace Game.Runtime
     /// <summary>
     /// 이 플레이어 오브젝트가 이 PC의 플레이어(내 캐릭터)인지. 프리팹은 누구의 것도 아니다(기본 false). 오브젝트마다 실행 중에 정한다.
     /// 지금은 씬에 놓인 플레이어(씬 인스턴스에서 켠다)와 그걸 만드는 에디터 도구·테스트가 켜고, 나중에 네트워크가 내 캐릭터에만 켠다.
-    /// 엠버를 여럿 두어도(시험에서는 세 명 모두 엠버일 수 있다) 오브젝트마다 따로 정해지므로, "내 캐릭터는 하나뿐"을 가정하지 않는다.
+    /// 엠버를 여럿 두어도(시험에서는 세 명 모두 엠버일 수 있다) 오브젝트마다 따로 정해지므로, 캐릭터 종류가 하나뿐이라고 가정하지 않는다.
+    /// 규칙: 한 PC의 내 캐릭터는 하나다(Local). 다른 오브젝트가 내 캐릭터인 동안 내 캐릭터가 되려 하면(설정, 또는 씬에 켠 채 놓인 둘째 오브젝트의 Awake)
+    /// 거부하고 남의 캐릭터로 남긴 채 두 오브젝트 이름을 적어 오류를 남긴다. 둘이 같이 입력 컴포넌트를 켜면 하나를 내려놓거나 없앨 때
+    /// 공유 입력 액션이 꺼지고 커서가 풀려 남은 내 캐릭터가 조작되지 않기 때문이다. 바꾸려면 먼저 지금 내 캐릭터를 내려놓는다(false).
     /// <list type="bullet">
     /// <item>내 캐릭터: 1인칭 보기(firstPersonView: 카메라, 오디오 리스너, 1인칭 무기)를 켜고, 입력·화면 전용 컴포넌트(localOnly)를 켠다.
     /// 3인칭 몸(body)의 렌더러는 LocalBody 레이어로 옮긴다. 1인칭 카메라가 이 레이어를 그리지 않으므로 내 몸은 내 화면에 보이지 않는다.
@@ -47,7 +50,16 @@ namespace Game.Runtime
         [Tooltip("내 캐릭터에서만 켜는 컴포넌트(시점, 이동·스킬 입력, 무기, 조준점, 개발용 3인칭 보기 등).")]
         [SerializeField] private Behaviour[] localOnly = Array.Empty<Behaviour>();
 
-        /// <summary>이 PC의 플레이어인지. 바뀌면 바로 보기·입력·몸 레이어·머리 위 표시를 맞추고 Changed를 알린다. 같은 값이면 아무 일도 하지 않는다.</summary>
+        // 지금 내 캐릭터. 없어진 오브젝트는 Unity의 null 비교로 없는 것이 된다.
+        private static PlayerLocality local;
+
+        /// <summary>지금 이 PC의 플레이어(내 캐릭터). 없으면 null. 읽기 전용이다(정하는 것은 IsLocalPlayer).</summary>
+        public static PlayerLocality Local => local != null ? local : null;
+
+        /// <summary>
+        /// 이 PC의 플레이어인지. 바뀌면 바로 보기·입력·몸 레이어·머리 위 표시를 맞추고 Changed를 알린다. 같은 값이면 아무 일도 하지 않는다.
+        /// 다른 오브젝트가 내 캐릭터인 동안 true로 하면 거부하고(false로 남는다) 오류를 남긴다.
+        /// </summary>
         public bool IsLocalPlayer
         {
             get => isLocalPlayer;
@@ -56,6 +68,16 @@ namespace Game.Runtime
                 if (isLocalPlayer == value)
                 {
                     return;
+                }
+
+                if (value && !TryClaimLocal())
+                {
+                    return;
+                }
+
+                if (!value && ReferenceEquals(local, this))
+                {
+                    local = null;
                 }
 
                 isLocalPlayer = value;
@@ -75,7 +97,43 @@ namespace Game.Runtime
 
         private void Awake()
         {
+            // 씬에 켠 채 놓인 둘째 내 캐릭터는 입력 컴포넌트가 켜지기 전(실행 순서 -1000)에 남의 캐릭터로 돌린다.
+            if (isLocalPlayer && !TryClaimLocal())
+            {
+                isLocalPlayer = false;
+            }
+
             Apply();
+        }
+
+        private void OnDestroy()
+        {
+            if (ReferenceEquals(local, this))
+            {
+                local = null;
+            }
+        }
+
+        // 도메인 리로드를 끈 채 플레이를 다시 시작해도 이전 플레이의 내 캐릭터가 남지 않게 비운다.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            local = null;
+        }
+
+        // 내 캐릭터 자리를 차지한다. 다른 오브젝트가 이미 내 캐릭터면 오류를 남기고 false.
+        private bool TryClaimLocal()
+        {
+            var current = Local;
+            if (current != null && current != this)
+            {
+                Debug.LogError("PlayerLocality: 한 PC의 내 캐릭터는 하나다. '" + current.name + "'이(가) 이미 내 캐릭터라 '" + name +
+                               "'은(는) 남의 캐릭터로 둔다. 바꾸려면 먼저 '" + current.name + "'의 IsLocalPlayer를 false로 한다.", this);
+                return false;
+            }
+
+            local = this;
+            return true;
         }
 
         // 지금 IsLocalPlayer에 맞춰 1인칭 보기, localOnly, 몸 렌더러의 레이어, 머리 위 표시를 맞춘다.
