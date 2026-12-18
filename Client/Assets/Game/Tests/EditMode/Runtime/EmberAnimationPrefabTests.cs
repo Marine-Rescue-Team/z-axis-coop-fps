@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace Game.Runtime.Tests
 {
-    // 엠버 플레이어 프리팹의 몸 애니메이션 연결(#219): 모델, 애니메이터, 층과 마스크, 내 카메라가 그리지 않는 몸 레이어, 무기 자리, 개발용 3인칭 보기.
+    // 엠버 플레이어 프리팹의 몸 애니메이션 연결(#219): 모델, 애니메이터, 층과 마스크, 내 카메라가 그리지 않는 몸 레이어(몸은 Default, 내 몸만 실행 중에 LocalBody), 무기 자리, 개발용 3인칭 보기.
     public class EmberAnimationPrefabTests
     {
         private const string PrefabPath = "Assets/Game/Prefabs/EmberPlayer.prefab";
@@ -138,8 +138,9 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void Body_IsOnLocalBodyLayer_ThatOwnCameraCulls()
+        public void Body_IsNotBakedAsLocal_AndOwnCameraCullsTheLocalBodyLayer()
         {
+            // 몸은 프리팹에서 누구의 것도 아니다(Default). 내 캐릭터의 몸만 실행 중에 LocalBody로 옮긴다(PlayerLocality, PlayerLocalityTests).
             var layer = LayerMask.NameToLayer(BodyLayerName);
             Assert.That(layer, Is.GreaterThanOrEqualTo(0));
             var animator = Prefab.GetComponent<CharacterAnimationDriver>().Animator;
@@ -147,7 +148,7 @@ namespace Game.Runtime.Tests
             Assert.That(renderers, Is.Not.Empty);
             foreach (var renderer in renderers)
             {
-                Assert.That(renderer.gameObject.layer, Is.EqualTo(layer), renderer.name);
+                Assert.That(renderer.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), renderer.name);
             }
 
             // 3인칭 몸에는 총 모델이 없다(소총은 나중에 WeaponSocket에 붙인다).
@@ -155,6 +156,7 @@ namespace Game.Runtime.Tests
 
             var camera = Prefab.GetComponentInChildren<Camera>(true);
             Assert.That(camera.cullingMask & (1 << layer), Is.EqualTo(0));
+            Assert.That(camera.cullingMask & (1 << PlayerLocality.OtherBodyLayer), Is.Not.EqualTo(0), "남의 몸은 내 카메라에 보인다");
             // 1인칭 무기 상자는 그대로 내 카메라에 보인다.
             foreach (var renderer in camera.GetComponentsInChildren<Renderer>(true))
             {
@@ -191,6 +193,8 @@ namespace Game.Runtime.Tests
             var events = clip.events.Where(e => e.functionName == EmberAnimationEvents.HornCallReleaseEvent).ToArray();
             Assert.That(events, Has.Length.EqualTo(1));
             Assert.That(events[0].time, Is.GreaterThan(0f).And.LessThan(clip.length));
+            // 효과가 걸리는 시각(팔이 내려오는 순간). PR(#225) 본문에서 기획 확인을 요청한 값이라 옮기면 이 테스트와 기획 확인을 함께 고친다.
+            Assert.That(events[0].time, Is.EqualTo(0.77f).Within(0.01f));
 
             var animator = Prefab.GetComponent<CharacterAnimationDriver>().Animator;
             var receivers = animator.GetComponents<MonoBehaviour>()

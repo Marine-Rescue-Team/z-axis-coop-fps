@@ -365,6 +365,41 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void HornCall_CastCancelled_CutsGesture()
+        {
+            // 시전 중 쓰러지면 효과 없이 시전이 꺼진다. 팔 동작도 끝(1.3초)까지 두지 않고 내린다.
+            var settings = Settings;
+            var state = new CharacterAnimationState(settings);
+            state.Step(Dt, Input(kitChanged: true));
+            state.Step(Dt, Input(casting: true));
+            Run(state, 0.3f, Input(casting: true));
+            Assert.That(state.HornCallGesturePlaying, Is.True);
+            Assert.That(state.HornCallWeight, Is.GreaterThan(0.9f));
+
+            state.Step(Dt, Input());
+            Assert.That(state.HornCallGesturePlaying, Is.False);
+            Run(state, settings.hornCallBlendOutTime + 2f * Dt, Input());
+            Assert.That(state.HornCallWeight, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void HornCall_KitChanged_CutsGestureOfThePreviousKit()
+        {
+            // 호령 직후 재시작: 앞 판의 동작은 새 판의 것이 아니다.
+            var settings = Settings;
+            var state = new CharacterAnimationState(settings);
+            state.Step(Dt, Input(kitChanged: true));
+            state.Step(Dt, Input(casting: true));
+            Run(state, 0.3f, Input(casting: true));
+            Assert.That(state.HornCallGesturePlaying, Is.True);
+
+            state.Step(Dt, Input(kitChanged: true));
+            Assert.That(state.HornCallGesturePlaying, Is.False);
+            Run(state, settings.hornCallBlendOutTime + 2f * Dt, Input());
+            Assert.That(state.HornCallWeight, Is.EqualTo(0f));
+        }
+
+        [Test]
         public void Step_IgnoresNonPositiveDeltaTime()
         {
             var state = new CharacterAnimationState(Settings);
