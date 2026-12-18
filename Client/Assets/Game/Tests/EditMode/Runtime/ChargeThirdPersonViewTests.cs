@@ -219,6 +219,41 @@ namespace Game.Runtime.Tests
             setup.Dispose();
         }
 
+        [Test]
+        public void Charge_OtherPlayersEmber_DoesNotChangeMyView()
+        {
+            // 시험에서는 엠버가 여럿일 수 있다. 남의 엠버가 돌진해도 내 화면(내 rig)은 1인칭 그대로이고, 남의 줌아웃도 움직이지 않는다.
+            var mine = NewPlayer();
+            var other = NewPlayer(local: false);
+            mine.BindKit();
+            var otherKit = other.BindKit();
+            const float dt = 1f / 60f;
+
+            Assert.IsTrue(other.Driver.UseSkill1(Vector3.forward));
+            for (var i = 0; i < 10; i++)
+            {
+                Frame(other, dt);
+                Frame(mine, dt);
+            }
+
+            Assert.IsTrue(otherKit.IsCharging);
+            Assert.AreEqual(0f, other.Zoom.Progress);
+            Assert.IsFalse(other.Zoom.IsRequesting);
+            Assert.IsFalse(other.Rig.IsThirdPerson);
+            Assert.AreEqual(0f, mine.Zoom.Progress);
+            Assert.IsFalse(mine.Rig.IsThirdPerson);
+            Assert.IsTrue(mine.Camera.enabled);
+
+            // 켜져 있는 줌아웃에 직접 요청해도 남의 캐릭터면 받지 않는다.
+            other.Zoom.Request(ThirdPersonZoomSettings.Default);
+            other.Zoom.Step(dt);
+            other.Rig.Apply();
+            Assert.AreEqual(0f, other.Zoom.Progress);
+            Assert.IsFalse(other.Rig.IsThirdPerson);
+            mine.Dispose();
+            other.Dispose();
+        }
+
         // ---- 도우미 ----
 
         private (ThirdPersonViewRig rig, Camera camera, Renderer arms) NewRig()
@@ -234,7 +269,7 @@ namespace Game.Runtime.Tests
             return (rig, camera, arms);
         }
 
-        private PlayerSetup NewPlayer()
+        private PlayerSetup NewPlayer(bool local = true)
         {
             var (rig, camera, _) = NewRig();
             var player = rig.gameObject;
@@ -249,6 +284,8 @@ namespace Game.Runtime.Tests
             };
             setup.Zoom.Setup(rig, Shader.Find("Hidden/Game/LitDitherFade"));
             setup.Charge = player.AddComponent<ChargeThirdPersonView>();
+            // 이 PC의 플레이어인지(RequireComponent로 붙는 PlayerLocality는 기본이 남의 캐릭터다).
+            player.GetComponent<PlayerLocality>().IsLocalPlayer = local;
             return setup;
         }
 

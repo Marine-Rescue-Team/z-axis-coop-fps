@@ -104,7 +104,7 @@ namespace Game.Runtime
     /// 방향에서 tilt × (거리 / 끝 자리 거리)만큼 더 내려다본다. 1인칭 카메라를 따르므로 돌아온 프레임의 방향이 그 프레임의 1인칭 시점과 같다.
     /// </para>
     /// <para>
-    /// 섞기: 카메라 거리에 따라 3인칭 몸(이 오브젝트 아래에서 1인칭 카메라가 그리지 않는 층 = LocalBody의 렌더러: 몸, 손에 든 소총, 붙은 것)은
+    /// 섞기: 카메라 거리에 따라 3인칭 몸(같은 오브젝트 PlayerLocality.Body 아래의 렌더러: 몸, 손에 든 소총)은
     /// bodyFadeStart~bodyFadeEnd에서 화면 점(디더, RendererDitherFade + Hidden/Game/LitDitherFade)으로 나타나고, 1인칭 팔·무기(1인칭 카메라 아래 URP Lit
     /// 렌더러)는 armsFadeStart~armsFadeEnd에서 같은 방식으로 사라진다. 몸의 그림자도 같은 디더로 몸과 함께 나타난다. 그 밖의 1인칭 렌더러(총구 불꽃 등)는
     /// rig가 숨긴다.
@@ -115,9 +115,15 @@ namespace Game.Runtime
     /// 카메라를 그 자리에서 돌아오는 속도(끝 자리 거리 / inTime)로 눈까지 되돌린다. 반쯤 보이는 몸·팔에 머물거나 카메라가 튀지 않는다.
     /// </para>
     /// 1인칭이 되거나, 더 높은 rig 요청이 화면을 쓰거나, 꺼지면 재질·렌더러를 원래대로 돌린다. 디더 재질은 처음 쓸 때 만들고 파괴될 때 지운다.
+    /// <para>
+    /// 내 캐릭터(PlayerLocality.IsLocalPlayer)에서만 동작한다(프리팹에서는 PlayerLocality의 localOnly라 남의 캐릭터에서는 꺼져 있다).
+    /// 켜져 있어도 내 캐릭터가 아니면 요청을 받지 않고 원래대로 둔다. 바꾸는 것은 모두 이 플레이어 오브젝트 아래(내 몸, 내 1인칭 팔, 내게 붙은 표시)뿐이라,
+    /// 같은 씬의 다른 엠버의 몸과 표시는 내 줌아웃과 상관없이 그대로 보인다.
+    /// </para>
     /// </summary>
     [DefaultExecutionOrder(950)]
     [DisallowMultipleComponent]
+    [RequireComponent(typeof(PlayerLocality))]
     public sealed class ThirdPersonZoomView : MonoBehaviour
     {
         private const string LitShader = "Universal Render Pipeline/Lit";
@@ -137,6 +143,7 @@ namespace Game.Runtime
         private readonly List<Renderer> hiddenMarked = new List<Renderer>();
         private readonly List<OwnZoomVisibility> markers = new List<OwnZoomVisibility>();
         private readonly List<Renderer> scan = new List<Renderer>();
+        private PlayerLocality locality;
         private RendererDitherFade bodyFade;
         private RendererDitherFade armsFade;
         private ThirdPersonZoomSettings settings = ThirdPersonZoomSettings.Default;
@@ -179,6 +186,20 @@ namespace Game.Runtime
             requested = true;
             requestSettings = zoom;
             requestPriority = zoomPriority;
+        }
+
+        // 이 PC의 플레이어인지. PlayerLocality가 없으면(RequireComponent 이전에 만든 오브젝트) 아니다.
+        private bool IsLocalPlayer
+        {
+            get
+            {
+                if (locality == null)
+                {
+                    locality = GetComponent<PlayerLocality>();
+                }
+
+                return locality != null && locality.IsLocalPlayer;
+            }
         }
 
         /// <summary>테스트에서 rig와 디더 셰이더를 넣는다.</summary>
@@ -227,6 +248,13 @@ namespace Game.Runtime
 
             var want = requested;
             requested = false;
+            if (!IsLocalPlayer)
+            {
+                // 남의 캐릭터: 내 화면을 바꾸지 않고, 그 몸과 표시도 건드리지 않는다.
+                want = false;
+                Progress = 0f;
+            }
+
             if (want)
             {
                 settings = requestSettings;
@@ -375,7 +403,7 @@ namespace Game.Runtime
             return offset.sqrMagnitude > 1e-8f ? yaw * offset.normalized : yaw * Vector3.back;
         }
 
-        // 처음 쓸 때 몸과 팔 렌더러를 모은다. 몸은 1인칭 카메라가 그리지 않는 층(LocalBody)의 렌더러, 팔은 1인칭 카메라 아래 URP Lit 렌더러다.
+        // 처음 쓸 때 몸과 팔 렌더러를 모은다. 몸은 PlayerLocality.Body 아래 렌더러(레이어로 찾지 않는다), 팔은 1인칭 카메라 아래 URP Lit 렌더러다.
         private void EnsureFades()
         {
             if (bodyFade != null)
@@ -386,17 +414,24 @@ namespace Game.Runtime
             bodyFade = new RendererDitherFade(ditherShader);
             armsFade = new RendererDitherFade(ditherShader);
             var camera = rig.FirstPersonCamera;
-            foreach (var renderer in GetComponentsInChildren<Renderer>(true))
+            foreach (var renderer in camera.GetComponentsInChildren<Renderer>(true))
             {
-                if (renderer.transform.IsChildOf(camera.transform))
+                if (IsLitOnly(renderer))
                 {
-                    if (IsLitOnly(renderer))
-                    {
-                        armsFade.Add(renderer);
-                        armsRenderers.Add(renderer);
-                    }
+                    armsFade.Add(renderer);
+                    armsRenderers.Add(renderer);
                 }
-                else if ((camera.cullingMask & (1 << renderer.gameObject.layer)) == 0)
+            }
+
+            var body = locality != null ? locality.Body : null;
+            if (body == null)
+            {
+                return;
+            }
+
+            foreach (var renderer in body.GetComponentsInChildren<Renderer>(true))
+            {
+                if (!renderer.transform.IsChildOf(camera.transform))
                 {
                     bodyFade.Add(renderer);
                 }

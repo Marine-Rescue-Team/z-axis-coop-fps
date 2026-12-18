@@ -505,13 +505,23 @@ namespace Game.Runtime.Tests
             rig.SetFirstPersonCamera(camera);
             var view = player.AddComponent<ThirdPersonZoomView>();
             view.Setup(rig, Shader.Find(DitherShader));
+            // 몸은 PlayerLocality.Body 아래의 렌더러다. 내 캐릭터로 정하면 몸 렌더러가 LocalBody로 옮겨진다.
+            var bodyRoot = objects.NewGameObject("BodyRoot").transform;
+            bodyRoot.SetParent(player.transform, false);
+            var body = NewRenderer("Body", NewLit(Color.gray), bodyRoot);
+            var locality = player.GetComponent<PlayerLocality>();
+            var serialized = new UnityEditor.SerializedObject(locality);
+            serialized.FindProperty("body").objectReferenceValue = bodyRoot;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            locality.IsLocalPlayer = true;
+            Assert.AreEqual(LocalBodyLayer, body.gameObject.layer);
             return new Setup
             {
                 Root = player.transform,
                 Rig = rig,
                 Camera = camera,
                 View = view,
-                Body = NewRenderer("Body", NewLit(Color.gray), player.transform, LocalBodyLayer),
+                Body = body,
                 Arms = NewRenderer("Arms", NewLit(Color.white), camera.transform),
                 Muzzle = NewRenderer("Muzzle", null, camera.transform),
             };
