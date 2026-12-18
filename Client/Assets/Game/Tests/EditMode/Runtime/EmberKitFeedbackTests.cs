@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using Game.Core;
 using Game.Runtime.Feedback;
 using NUnit.Framework;
@@ -243,6 +244,28 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void HornCall_AppliedWhileComponentDisabled_IsNotShownLateOnReEnable()
+        {
+            // 꺼져 있는 동안에는 LateUpdate가 돌지 않는다. 그 사이 걸린 호령의 범위를 다시 켠 프레임에 그때 자리로 띄우지 않는다.
+            var areaPrefab = objects.NewPrefab("HornArea");
+            FeedbackTestObjects.Set(feedback, "hornCallAreaPrefab", areaPrefab);
+            var kit = BindNewKit();
+
+            feedback.enabled = false;
+            typeof(EmberKitFeedback).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(feedback, null);
+            Assert.That(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2), Is.True);
+            Assert.That(driver.View.IsHornCallActive, Is.True);
+
+            driver.transform.position = new Vector3(6f, 0f, 6f);
+            feedback.enabled = true;
+            typeof(EmberKitFeedback).GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(feedback, null);
+            feedback.UpdatePersistent();
+
+            Assert.That(feedback.HornCallAreaInstance, Is.Null);
+            Assert.That(FeedbackTestObjects.InstancesOf(areaPrefab), Is.Empty);
+        }
+
+        [Test]
         public void HornCall_RealAreaPrefab_RemovesItselfShortly_AndBuffStaysPersistent()
         {
             var area = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Game/Prefabs/Feedback/FB_HornCall_Area.prefab");
@@ -252,7 +275,9 @@ namespace Game.Runtime.Tests
 
             Assert.That(area.TryGetComponent<FeedbackLifetime>(out var areaLifetime), Is.True);
             Assert.That(areaLifetime.Lifetime, Is.GreaterThan(0f), "범위는 1회 표시: 스스로 사라진다");
-            Assert.That(areaLifetime.Lifetime, Is.LessThan(2f), "누른 순간에만 잠깐 보인다");
+            Assert.That(areaLifetime.Lifetime, Is.LessThan(2f), "걸린 순간에만 잠깐 보인다");
+            // PR(#226) 본문에서 기획 확인을 요청한 값(기획서에 없음). 옮기면 이 테스트와 기획 확인을 함께 고친다.
+            Assert.That(areaLifetime.Lifetime, Is.EqualTo(0.6f).Within(1e-4f));
             Assert.That(area.GetComponentsInChildren<IFeedbackRadius>(true), Is.Not.Empty);
 
             var buffLifetime = buff.GetComponent<FeedbackLifetime>();
