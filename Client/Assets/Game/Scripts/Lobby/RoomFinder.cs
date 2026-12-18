@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using Game.Shared;
 using Game.Shared.Rooms;
 using UnityEngine;
 
@@ -65,7 +66,7 @@ namespace Game.Lobby
         /// </summary>
         public bool UseServerUrl(string url)
         {
-            if (!LobbyServerAddress.TryNormalize(url, out var normalized))
+            if (!LobbyAddress.TryNormalize(url, out var normalized))
             {
                 return false;
             }

@@ -1,5 +1,5 @@
 using System;
-using Game.Lobby;
+using Game.Shared;
 using Game.Shared.GameServer;
 using Game.Shared.Rooms;
 
@@ -87,7 +87,7 @@ namespace Game.Server
             {
                 error = $"{GameServerArgs.Room} 값이 틀렸다: {room}";
             }
-            else if (!LobbyServerAddress.TryNormalize(url, out var lobbyUrl))
+            else if (!LobbyAddress.TryNormalize(url, out var lobbyUrl))
             {
                 error = $"{GameServerArgs.LobbyUrl} 값이 틀렸다: {url}";
             }

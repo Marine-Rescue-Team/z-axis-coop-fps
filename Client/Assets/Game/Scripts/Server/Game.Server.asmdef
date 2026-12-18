@@ -3,7 +3,6 @@
     "rootNamespace": "Game.Server",
     "references": [
         "Game.Net",
-        "Game.Lobby",
         "Game.Shared",
         "Mirror"
     ],
