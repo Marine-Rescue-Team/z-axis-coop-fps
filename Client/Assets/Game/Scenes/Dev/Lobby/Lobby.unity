@@ -395,7 +395,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 89aaa39eda1b97641b65aa1e3da3a6fd, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Game.Net::Game.Net.RoomJoiner
+  m_EditorClassIdentifier: Game.Dev.Lobby::Game.Dev.Lobby.RoomJoiner
   lobby: {fileID: 1923071763}
   network: {fileID: 123477483}
 --- !u!1660057539 &9223372036854775807
