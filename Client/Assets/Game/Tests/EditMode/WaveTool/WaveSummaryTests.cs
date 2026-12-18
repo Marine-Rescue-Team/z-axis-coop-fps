@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Game.Core;
 using Game.WaveTool.Editor;
@@ -73,8 +74,65 @@ namespace Game.WaveTool.Tests
             Assert.AreEqual(4, WaveSummary.ForPlayers(round, 1, 30f).Total);
             Assert.AreEqual(6, WaveSummary.ForPlayers(round, 2, 30f).Total);
             Assert.AreEqual(7, WaveSummary.ForPlayers(round, 3, 30f).Total);
-            var expected = WaveSchedule.Build(PlayerCountScaling.ScaleWaves(round, PlayerCountScaling.SingleScale));
-            Assert.AreEqual(expected.Last().Time, WaveSummary.ForPlayers(round, 1, 30f).LastSpawnTime);
+            // 1명: 근접 3마리가 첫 적(0초)과 마지막 적(5초)을 지키도록 간격 2.5초로 늘어난다.
+            Assert.AreEqual(5f, WaveSummary.ForPlayers(round, 1, 30f).LastSpawnTime);
+            Assert.AreEqual(5f, WaveSummary.ForPlayers(round, 3, 30f).LastSpawnTime);
+        }
+
+        [Test]
+        public void BossTime_IsLastWaveStartOrLastSpawnNotDuration()
+        {
+            // 길이 240초여도 보스는 마지막 스폰(60 + 2 × 2 = 64초) 직후에 나온다.
+            var round = new RoundWaveDefinition(240f, 3, new[]
+            {
+                new WaveDefinition(10f, new[] { new WaveSpawnEntry("melee", 0, 2, 0f, 0f) }),
+                new WaveDefinition(60f, new[] { new WaveSpawnEntry("melee", 1, 3, 2f, 0f) }),
+            });
+            Assert.AreEqual(64f, WaveSummary.BossTime(round));
+
+            // 항목 없이 늦게 시작하는 웨이브가 있으면 그 시작 시각까지 기다린다(게임의 WaveRunner와 같다).
+            var withEmptyWave = new RoundWaveDefinition(240f, 3, new[]
+            {
+                new WaveDefinition(10f, new[] { new WaveSpawnEntry("melee", 0, 1, 0f, 0f) }),
+                new WaveDefinition(90f, new WaveSpawnEntry[0]),
+            });
+            Assert.AreEqual(90f, WaveSummary.BossTime(withEmptyWave));
+        }
+
+        [Test]
+        public void Build_CountsSpawnsBeyondSceneEntrancesAsDropped()
+        {
+            // 라운드 입구 4, Match 씬 입구 3: 돌아가며 4마리 중 4번 입구(3)의 한 마리는 게임에서 나오지 않는다.
+            var round = new RoundWaveDefinition(60f, 4, new[]
+            {
+                new WaveDefinition(0f, new[] { new WaveSpawnEntry("melee", WaveSpawnEntry.AllEntrances, 4, 1f, 0f) }),
+            });
+
+            var summary = WaveSummary.Build(round, 30f, 3);
+
+            Assert.AreEqual(3, summary.Total);
+            Assert.AreEqual(1, summary.Dropped);
+            Assert.AreEqual(2f, summary.LastSpawnTime);
+            CollectionAssert.AreEqual(new[] { ("melee", 3) }, summary.CountsByEnemy.ToArray());
+            CollectionAssert.AreEqual(new[] { 1, 1, 1, 1 }, summary.CountsByEntrance.ToArray());
+            Assert.AreEqual(4, WaveSummary.Build(round, 30f).Total);
+        }
+
+        [Test]
+        public void CheckSize_RefusesHugeRoundsBeforeExpanding()
+        {
+            var many = new RoundWaveDefinition(60f, 3, new[]
+            {
+                new WaveDefinition(0f, new[] { new WaveSpawnEntry("melee", 0, 1000000, 0f, 0f) }),
+            });
+            var longRound = new RoundWaveDefinition(1e8f, 3, new[]
+            {
+                new WaveDefinition(0f, new[] { new WaveSpawnEntry("melee", 0, 1, 0f, 0f) }),
+            });
+
+            Assert.IsNotNull(WaveSummary.CheckSize(many, 30f));
+            Assert.IsNotNull(WaveSummary.CheckSize(longRound, 30f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => WaveSummary.Build(many, 30f));
         }
 
         [TestCase(0f, "0:00")]

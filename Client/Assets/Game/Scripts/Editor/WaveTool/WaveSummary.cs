@@ -10,15 +10,29 @@ namespace Game.WaveTool.Editor
     /// 한 라운드 일반 구간의 요약. 기획자가 난이도를 가늠하도록 적 종류별 수, 마지막 스폰 시각, 시간 구간별 스폰 수, 입구별 수를 센다.
     /// 게임과 같은 계산(WaveSchedule.Build: 시각, 입구 돌림)으로 펼친 스폰 목록을 세므로 게임에서 나오는 것과 같다.
     /// 인원별 보정은 PlayerCountScaling.ScaleWaves로 줄인 구성을 넘기면 된다(ForPlayers).
+    /// <para>
+    /// Match 씬 입구 수(spawnableEntrances)를 주면 그 수를 넘는 입구의 스폰은 게임(WaveSpawner)처럼 나오지 않는 것으로 보고
+    /// 합계·종류별·시간 구간·마지막 스폰에서 빼고 Dropped로 따로 센다. 입구별 수에는 그대로 둔다(어느 입구 때문인지 보이게).
+    /// </para>
     /// </summary>
     internal sealed class WaveSummary
     {
+        /// <summary>요약을 만드는 스폰 수 상한. 넘으면 만들지 않는다(적 한 마리당 한 항목을 펼치므로 에디터가 멈추지 않게).</summary>
+        internal const int MaxSpawns = 20000;
+
+        /// <summary>시간 구간 칸 수 상한.</summary>
+        internal const int MaxBuckets = 600;
+
         /// <summary>적 종류 ID와 수. 처음 나오는 순서(스폰 시각순)다.</summary>
         public IReadOnlyList<(string EnemyId, int Count)> CountsByEnemy { get; }
 
+        /// <summary>게임에서 실제로 나오는 수.</summary>
         public int Total { get; }
 
-        /// <summary>마지막 스폰 시각, 초. 스폰이 없으면 null.</summary>
+        /// <summary>Match 씬 입구 수를 넘는 입구로 정해져 나오지 않는 수.</summary>
+        public int Dropped { get; }
+
+        /// <summary>마지막 스폰 시각, 초. 나오는 스폰이 없으면 null.</summary>
         public float? LastSpawnTime { get; }
 
         /// <summary>입구 번호(0부터)별 수. 길이는 라운드 입구 수 이상이다(범위를 넘는 입구 번호가 있으면 그만큼 길다).</summary>
@@ -31,18 +45,51 @@ namespace Game.WaveTool.Editor
         /// </summary>
         public IReadOnlyList<int> CountsByBucket { get; }
 
-        private WaveSummary(IReadOnlyList<(string, int)> countsByEnemy, int total, float? lastSpawnTime,
+        private WaveSummary(IReadOnlyList<(string, int)> countsByEnemy, int total, int dropped, float? lastSpawnTime,
             IReadOnlyList<int> countsByEntrance, float bucketSeconds, IReadOnlyList<int> countsByBucket)
         {
             CountsByEnemy = countsByEnemy;
             Total = total;
+            Dropped = dropped;
             LastSpawnTime = lastSpawnTime;
             CountsByEntrance = countsByEntrance;
             BucketSeconds = bucketSeconds;
             CountsByBucket = countsByBucket;
         }
 
-        public static WaveSummary Build(RoundWaveDefinition round, float bucketSeconds)
+        /// <summary>요약을 만들 수 있는 크기인지. 아니면 이유를 돌려준다(펼치기 전에 수와 시각만으로 판단한다).</summary>
+        public static string CheckSize(RoundWaveDefinition round, float bucketSeconds)
+        {
+            if (round == null)
+            {
+                throw new ArgumentNullException(nameof(round));
+            }
+
+            var spawns = 0L;
+            var span = (double)round.Duration;
+            foreach (var wave in round.Waves)
+            {
+                foreach (var entry in wave.Entries)
+                {
+                    spawns += entry.Count;
+                    span = Math.Max(span, (double)wave.StartTime + entry.StartDelay + (double)entry.Interval * (entry.Count - 1));
+                }
+            }
+
+            if (spawns > MaxSpawns)
+            {
+                return $"스폰이 {spawns}마리라 요약을 만들지 않습니다(최대 {MaxSpawns}).";
+            }
+
+            if (double.IsInfinity(span) || span / bucketSeconds > MaxBuckets)
+            {
+                return $"시각이 너무 커서 요약을 만들지 않습니다(구간 {MaxBuckets}칸 초과).";
+            }
+
+            return null;
+        }
+
+        public static WaveSummary Build(RoundWaveDefinition round, float bucketSeconds, int? spawnableEntrances = null)
         {
             if (round == null)
             {
@@ -54,7 +101,23 @@ namespace Game.WaveTool.Editor
                 throw new ArgumentOutOfRangeException(nameof(bucketSeconds));
             }
 
-            var spawns = WaveSchedule.Build(round);
+            var sizeProblem = CheckSize(round, bucketSeconds);
+            if (sizeProblem != null)
+            {
+                throw new ArgumentOutOfRangeException(nameof(round), sizeProblem);
+            }
+
+            var all = WaveSchedule.Build(round);
+            var entranceLength = Math.Max(round.EntranceCount, all.Count == 0 ? 0 : all.Max(spawn => spawn.Entrance) + 1);
+            var byEntrance = new int[entranceLength];
+            foreach (var spawn in all)
+            {
+                byEntrance[spawn.Entrance]++;
+            }
+
+            var spawns = spawnableEntrances.HasValue
+                ? all.Where(spawn => spawn.Entrance < spawnableEntrances.Value).ToList()
+                : all;
             var byEnemy = new List<(string EnemyId, int Count)>();
             foreach (var spawn in spawns)
             {
@@ -67,13 +130,6 @@ namespace Game.WaveTool.Editor
                 {
                     byEnemy[index] = (spawn.EnemyId, byEnemy[index].Count + 1);
                 }
-            }
-
-            var entranceLength = Math.Max(round.EntranceCount, spawns.Count == 0 ? 0 : spawns.Max(spawn => spawn.Entrance) + 1);
-            var byEntrance = new int[entranceLength];
-            foreach (var spawn in spawns)
-            {
-                byEntrance[spawn.Entrance]++;
             }
 
             float? last = spawns.Count == 0 ? (float?)null : spawns[spawns.Count - 1].Time;
@@ -91,13 +147,40 @@ namespace Game.WaveTool.Editor
                 byBucket[(int)Math.Floor(spawn.Time / bucketSeconds)]++;
             }
 
-            return new WaveSummary(byEnemy, spawns.Count, last, byEntrance, bucketSeconds, byBucket);
+            return new WaveSummary(byEnemy, spawns.Count, all.Count - spawns.Count, last, byEntrance, bucketSeconds, byBucket);
         }
 
         /// <summary>판 시작 인원수(1~3)의 보정을 적용한 요약. 게임의 RoundFlow와 같은 보정(PlayerCountScaling.ScaleWaves)이다.</summary>
-        public static WaveSummary ForPlayers(RoundWaveDefinition round, int playerCount, float bucketSeconds)
+        public static WaveSummary ForPlayers(RoundWaveDefinition round, int playerCount, float bucketSeconds,
+            int? spawnableEntrances = null)
         {
-            return Build(PlayerCountScaling.ScaleWaves(round, PlayerCountScaling.GetScale(playerCount)), bucketSeconds);
+            return Build(PlayerCountScaling.ScaleWaves(round, PlayerCountScaling.GetScale(playerCount)), bucketSeconds,
+                spawnableEntrances);
+        }
+
+        /// <summary>
+        /// 보스가 나오는 시각(라운드 시작부터, 초). 게임은 라운드 길이가 아니라 보정 전 구성표의
+        /// 마지막 웨이브 시작과 마지막 스폰 가운데 늦은 시각에 일반 구간을 끝내고 바로 보스를 내보낸다
+        /// (RoundFlow가 WaveRunner.GetEndTime으로 정한다. 인원 보정으로 적이 줄어도 이 시각은 그대로다).
+        /// </summary>
+        public static float BossTime(RoundWaveDefinition round)
+        {
+            if (round == null)
+            {
+                throw new ArgumentNullException(nameof(round));
+            }
+
+            var end = 0d;
+            foreach (var wave in round.Waves)
+            {
+                end = Math.Max(end, wave.StartTime);
+                foreach (var entry in wave.Entries)
+                {
+                    end = Math.Max(end, (double)wave.StartTime + entry.StartDelay + (double)entry.Interval * (entry.Count - 1));
+                }
+            }
+
+            return (float)end;
         }
     }
 

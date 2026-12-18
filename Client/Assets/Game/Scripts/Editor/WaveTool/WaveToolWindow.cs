@@ -5,6 +5,8 @@ using Game.Core;
 using Game.Data;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
 
 namespace Game.WaveTool.Editor
 {
@@ -15,12 +17,19 @@ namespace Game.WaveTool.Editor
     /// UXML·USS 파일 없이 코드 한 곳에 모인다. 프로젝트에 UI Toolkit 에디터 코드가 없어 새 방식을 들이지 않는다.
     /// </para>
     /// <para>
+    /// IMGUI는 한 번의 그리기에서 Layout 이벤트와 입력 이벤트의 컨트롤 수가 같아야 한다. 그래서
+    /// <list type="bullet">
+    /// <item>컨트롤 수나 대상이 바뀌는 일(행 추가·삭제·이동, 라운드·계획 전환, 접기, 구성 파일 교체, 요약 기준 바꾸기)은
+    /// Later로 미뤄 그리기가 끝난 뒤 한 번 실행하고, 그 전에 키보드 포커스를 풀어 입력 중이던 글이 다른 행에 들어가지 않게 한다.</item>
+    /// <item>문제 목록·요약·공유 정보는 그리기 전에 한 번 계산해 두고(내용이 바뀔 때만 다시 계산), 그리는 동안 바꾸지 않는다.</item>
+    /// <item>그리다 예외가 나면 미뤄 둔 일을 버리고 이번 그리기를 끝낸 뒤, 다음 그리기에서 오류 내용을 보여 준다.</item>
+    /// </list>
     /// 값은 모두 WavePlanEditing(SerializedObject)으로 고친다. 그래서 실행 취소(Ctrl+Z)가 되고, 저장은 저장 버튼이나 Ctrl+S다.
-    /// 행 추가·삭제처럼 배열 길이가 바뀌는 연산은 그리기가 끝난 뒤에 실행한다(그리는 도중 번호가 밀리지 않게).
     /// </para>
     /// </summary>
     internal sealed class WaveToolWindow : EditorWindow
     {
+        private const string Title = "웨이브 편성";
         private static readonly float[] BucketChoices = { 10f, 15f, 30f, 60f };
         private static readonly string[] BucketLabels = { "10초", "15초", "30초", "60초" };
         private static readonly string[] PlayerLabels = { "1명", "2명", "3명" };
@@ -37,150 +46,378 @@ namespace Game.WaveTool.Editor
         [SerializeField] private int bucketChoice = 2;
         [SerializeField] private int summaryPlayers = PlayerCountScaling.FullPlayerCount;
         [SerializeField] private bool showProblems = true;
+        [SerializeField] private Vector2 editScroll;
+        [SerializeField] private Vector2 summaryScroll;
+        [SerializeField] private Vector2 problemScroll;
 
-        private Vector2 editScroll;
-        private Vector2 summaryScroll;
-        private Vector2 problemScroll;
         private EnemyTypeAsset[] enemies = Array.Empty<EnemyTypeAsset>();
         private string[] enemyOptions = Array.Empty<string>();
         private MatchPlanAsset matchScenePlan;
+        private int? sceneEntranceCount;
+
+        // 접은 웨이브 번호. 웨이브 구조가 바뀌거나 라운드·계획이 바뀌면 모두 펼친다(번호가 다른 웨이브를 가리키지 않게).
         private readonly HashSet<int> collapsedWaves = new HashSet<int>();
 
-        // 배열 길이를 바꾸는 연산. 그리기가 끝난 뒤 한 번 실행한다.
+        // 이 창에서 고친 에셋. 지금 계획에서 빠진 웨이브 구성도 저장되도록 모아 둔다.
+        private readonly HashSet<Object> touched = new HashSet<Object>();
+
+        // 그리기가 끝난 뒤 실행할 일과, 그 일이 웨이브 구조를 바꾸는지.
         private Action pending;
+        private bool pendingStructural;
+        private bool clearFocus;
+        private string lastError;
+
+        // 그리기 전에 계산해 두는 값(내용이 같으면 다시 계산하지 않는다).
+        private string problemsKey;
+        private List<PlanProblem> problems = new List<PlanProblem>();
+        private readonly Dictionary<RoundWavesAsset, List<(MatchPlanAsset Plan, int Round)>> usersCache =
+            new Dictionary<RoundWavesAsset, List<(MatchPlanAsset Plan, int Round)>>();
+        private readonly Dictionary<string, SummaryView> summaryCache = new Dictionary<string, SummaryView>();
+        private readonly Dictionary<RoundWavesAsset, SummaryView> frameSummaries = new Dictionary<RoundWavesAsset, SummaryView>();
+
+        private sealed class SummaryView
+        {
+            public string Error;
+            public WaveSummary[] ByPlayers;
+            public float Duration;
+            public int EntranceCount;
+            public float BossTime;
+        }
 
         [MenuItem("Game/Tools/웨이브 편성")]
         private static void Open()
         {
-            GetWindow<WaveToolWindow>("웨이브 편성").Show();
+            GetWindow<WaveToolWindow>(Title).Show();
         }
 
         private void OnEnable()
         {
             minSize = new Vector2(900f, 400f);
+            saveChangesMessage = "웨이브 편성에 저장하지 않은 변경이 있습니다. 저장할까요?";
             RefreshEnemies();
-            RefreshMatchScenePlan();
-            Undo.undoRedoPerformed += Repaint;
+            RefreshMatchScene();
+            Undo.undoRedoPerformed += OnUndoRedo;
+            EditorApplication.playModeStateChanged += OnPlayModeChanged;
         }
 
         private void OnDisable()
         {
-            Undo.undoRedoPerformed -= Repaint;
+            Undo.undoRedoPerformed -= OnUndoRedo;
+            EditorApplication.playModeStateChanged -= OnPlayModeChanged;
         }
 
         private void OnFocus()
         {
-            RefreshMatchScenePlan();
+            RefreshMatchScene();
+            InvalidateCaches();
         }
 
         private void OnProjectChange()
         {
             RefreshEnemies();
-            RefreshMatchScenePlan();
+            RefreshMatchScene();
+            InvalidateCaches();
             Repaint();
         }
 
         private void OnHierarchyChange()
         {
-            RefreshMatchScenePlan();
+            RefreshMatchScene();
             Repaint();
+        }
+
+        private void OnUndoRedo()
+        {
+            // 되돌린 뒤의 행·라운드 수가 다를 수 있어 포커스를 풀고, 접힘과 계산해 둔 값을 버린다.
+            clearFocus = true;
+            collapsedWaves.Clear();
+            RefreshMatchScene();
+            InvalidateCaches();
+            Repaint();
+        }
+
+        private void OnPlayModeChanged(PlayModeStateChange change)
+        {
+            RefreshMatchScene();
+            Repaint();
+        }
+
+        public override void SaveChanges()
+        {
+            SaveAll();
+            base.SaveChanges();
         }
 
         private void OnGUI()
         {
-            DrawPlanBar();
-            if (plan == null)
+            if (clearFocus)
             {
-                EditorGUILayout.HelpBox(
-                    "편성할 한 판 계획을 위에서 고르거나 새로 만드세요.\n" +
-                    "새 계획은 Data/Waves 폴더에 계획 파일과 라운드별 웨이브 구성 파일(이름_Round1…3)로 만들어집니다.",
-                    MessageType.Info);
-                RunPending();
-                return;
+                GUI.FocusControl(null);
+                EditorGUIUtility.editingTextField = false;
+                clearFocus = false;
             }
 
-            var problems = WavePlanEditing.CollectProblems(plan, WavePlanEditing.MapEntranceCount);
-            DrawProblemList(problems);
-            DrawRoundTabs();
-            if (plan.RoundCount > 0)
+            try
             {
-                roundIndex = Mathf.Clamp(roundIndex, 0, plan.RoundCount - 1);
-                EditorGUILayout.BeginHorizontal();
-                editScroll = EditorGUILayout.BeginScrollView(editScroll);
-                DrawRound(problems.Where(problem => problem.Round == roundIndex).ToList());
-                EditorGUILayout.EndScrollView();
-                summaryScroll = EditorGUILayout.BeginScrollView(summaryScroll, GUILayout.Width(SummaryWidth));
-                DrawSummary();
-                EditorGUILayout.EndScrollView();
-                EditorGUILayout.EndHorizontal();
+                PrepareViews();
+                DrawWindow();
+            }
+            catch (ExitGUIException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                // 레이아웃 그룹이 열린 채 끝나지 않게 이번 그리기를 끊고, 미뤄 둔 일은 버린다.
+                pending = null;
+                if (lastError != exception.Message)
+                {
+                    Debug.LogException(exception);
+                }
+
+                lastError = exception.Message;
+                GUIUtility.ExitGUI();
             }
 
             RunPending();
+            UpdateDirtyState();
+        }
+
+        // ---------- 계산해 두기 ----------
+
+        private void PrepareViews()
+        {
+            if (plan == null)
+            {
+                return;
+            }
+
+            if (plan.RoundCount > 0)
+            {
+                roundIndex = Mathf.Clamp(roundIndex, 0, plan.RoundCount - 1);
+            }
+
+            var key = PlanKey();
+            if (key != problemsKey)
+            {
+                problems = WavePlanEditing.CollectProblems(plan, sceneEntranceCount);
+                problemsKey = key;
+                usersCache.Clear();
+            }
+
+            // 요약도 그리기 전에 정해 둔다. 그리는 도중 값을 고쳐도 이번 그리기의 막대 수가 바뀌지 않게.
+            frameSummaries.Clear();
+            for (var index = 0; index < plan.RoundCount; index++)
+            {
+                var waves = plan.GetWaves(index);
+                if (waves != null && !frameSummaries.ContainsKey(waves))
+                {
+                    frameSummaries[waves] = Summary(waves);
+                }
+            }
+        }
+
+        // 계획과 라운드 구성의 직렬화 내용. 바뀌었을 때만 문제와 요약을 다시 계산한다.
+        private string PlanKey()
+        {
+            var parts = new List<string> { EditorJsonUtility.ToJson(plan), sceneEntranceCount?.ToString() ?? "?" };
+            for (var index = 0; index < plan.RoundCount; index++)
+            {
+                var waves = plan.GetWaves(index);
+                parts.Add(waves != null ? EditorJsonUtility.ToJson(waves) : "-");
+            }
+
+            return string.Join("\n", parts);
+        }
+
+        private void InvalidateCaches()
+        {
+            problemsKey = null;
+            usersCache.Clear();
+            summaryCache.Clear();
+        }
+
+        private List<(MatchPlanAsset Plan, int Round)> Users(RoundWavesAsset waves)
+        {
+            if (!usersCache.TryGetValue(waves, out var users))
+            {
+                users = WavePlanEditing.FindUsers(waves);
+                usersCache[waves] = users;
+            }
+
+            return users;
+        }
+
+        private SummaryView Summary(RoundWavesAsset waves)
+        {
+            var bucket = BucketChoices[Mathf.Clamp(bucketChoice, 0, BucketChoices.Length - 1)];
+            var key = $"{waves.GetInstanceID()}|{bucket}|{sceneEntranceCount}|{EditorJsonUtility.ToJson(waves)}";
+            if (summaryCache.TryGetValue(key, out var view))
+            {
+                return view;
+            }
+
+            view = new SummaryView();
+            try
+            {
+                var definition = waves.ToDefinition();
+                view.Duration = definition.Duration;
+                view.EntranceCount = definition.EntranceCount;
+                view.Error = WaveSummary.CheckSize(definition, bucket);
+                if (view.Error == null)
+                {
+                    view.BossTime = WaveSummary.BossTime(definition);
+                    view.ByPlayers = Enumerable.Range(1, PlayerCountScaling.FullPlayerCount)
+                        .Select(players => WaveSummary.ForPlayers(definition, players, bucket, sceneEntranceCount))
+                        .ToArray();
+                }
+            }
+            catch (ArgumentException exception)
+            {
+                view.Error = $"요약을 만들 수 없습니다. 위의 문제를 먼저 고치세요.\n{exception.Message}";
+            }
+
+            // 편집할 때마다 새 키가 생기므로 오래된 것은 버린다.
+            if (summaryCache.Count > 64)
+            {
+                summaryCache.Clear();
+            }
+
+            summaryCache[key] = view;
+            return view;
+        }
+
+        // ---------- 그리기 ----------
+
+        private void DrawWindow()
+        {
+            if (lastError != null)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.HelpBox($"창을 그리다 오류가 났습니다(콘솔 참고): {lastError}", MessageType.Error);
+                    if (GUILayout.Button("닫기", GUILayout.Width(44f), GUILayout.Height(38f)))
+                    {
+                        Later(() => lastError = null, false);
+                    }
+                }
+            }
+
+            if (EditorApplication.isPlaying)
+            {
+                EditorGUILayout.HelpBox("플레이 중입니다. 여기서 고친 값은 지금 진행 중인 판에는 반영되지 않고, 다음 판(재시작)부터 적용됩니다.",
+                    MessageType.Info);
+            }
+
+            var busy = EditorApplication.isCompiling || EditorApplication.isUpdating;
+            if (busy)
+            {
+                EditorGUILayout.HelpBox("스크립트 컴파일이나 에셋 가져오기가 끝날 때까지 기다려 주세요.", MessageType.Info);
+            }
+
+            using (new EditorGUI.DisabledScope(busy))
+            {
+                DrawPlanBar();
+                if (plan == null)
+                {
+                    EditorGUILayout.HelpBox(
+                        "편성할 한 판 계획을 위에서 고르거나 새로 만드세요.\n" +
+                        "새 계획은 Data/Waves 폴더에 계획 파일과 라운드별 웨이브 구성 파일(이름_Round1…3)로 만들어집니다.",
+                        MessageType.Info);
+                    return;
+                }
+
+                DrawProblemList();
+                DrawRoundTabs();
+                if (plan.RoundCount == 0)
+                {
+                    return;
+                }
+
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    using (var scroll = new EditorGUILayout.ScrollViewScope(editScroll))
+                    {
+                        editScroll = scroll.scrollPosition;
+                        DrawRound(problems.Where(problem => problem.Round == roundIndex).ToList());
+                    }
+
+                    using (var scroll = new EditorGUILayout.ScrollViewScope(summaryScroll, GUILayout.Width(SummaryWidth)))
+                    {
+                        summaryScroll = scroll.scrollPosition;
+                        DrawSummary();
+                    }
+                }
+            }
         }
 
         // ---------- 계획 고르기·만들기·Match 씬 ----------
 
         private void DrawPlanBar()
         {
-            EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-            EditorGUILayout.LabelField("한 판 계획", GUILayout.Width(70f));
-            var picked = (MatchPlanAsset)EditorGUILayout.ObjectField(plan, typeof(MatchPlanAsset), false, GUILayout.Width(260f));
-            if (picked != plan)
+            using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
-                plan = picked;
-                roundIndex = 0;
-                collapsedWaves.Clear();
-            }
-
-            using (new EditorGUI.DisabledScope(plan == null))
-            {
-                if (GUILayout.Button("저장", EditorStyles.toolbarButton, GUILayout.Width(50f)))
+                EditorGUILayout.LabelField("한 판 계획", GUILayout.Width(70f));
+                var picked = (MatchPlanAsset)EditorGUILayout.ObjectField(plan, typeof(MatchPlanAsset), false, GUILayout.Width(260f));
+                if (picked != plan)
                 {
-                    SavePlan();
+                    Later(() => SelectPlan(picked), true);
                 }
-            }
 
-            GUILayout.Space(16f);
-            newPlanName = EditorGUILayout.TextField(newPlanName, GUILayout.Width(160f));
-            if (GUILayout.Button($"새 계획 만들기 ({WavePlanEditing.DefaultRoundCount}라운드)", EditorStyles.toolbarButton,
-                    GUILayout.Width(170f)))
-            {
-                var name = newPlanName;
-                pending = () =>
+                using (new EditorGUI.DisabledScope(plan == null))
                 {
-                    plan = WavePlanEditing.CreatePlan(WavePlanEditing.WavesFolder, name);
-                    roundIndex = 0;
-                    collapsedWaves.Clear();
-                    EditorGUIUtility.PingObject(plan);
-                };
-            }
-
-            GUILayout.FlexibleSpace();
-            EditorGUILayout.EndHorizontal();
-
-            EditorGUILayout.BeginHorizontal();
-            var sceneLabel = matchScenePlan != null ? matchScenePlan.name : "(지정 안 됨)";
-            EditorGUILayout.LabelField($"Match 씬이 쓰는 계획: {sceneLabel}", EditorStyles.boldLabel, GUILayout.Width(360f));
-            using (new EditorGUI.DisabledScope(plan == null || plan == matchScenePlan || EditorApplication.isPlayingOrWillChangePlaymode))
-            {
-                if (GUILayout.Button("이 계획을 Match 씬에 지정", GUILayout.Width(180f)))
-                {
-                    pending = AssignToMatchScene;
+                    var dirty = HasUnsavedChanges();
+                    if (GUILayout.Button(dirty ? "저장 *" : "저장", EditorStyles.toolbarButton, GUILayout.Width(56f)))
+                    {
+                        Later(SaveAll, false);
+                    }
                 }
+
+                GUILayout.Space(16f);
+                newPlanName = EditorGUILayout.TextField(newPlanName, GUILayout.Width(160f));
+                var nameProblem = WavePlanEditing.ValidatePlanName(newPlanName);
+                using (new EditorGUI.DisabledScope(nameProblem != null || EditorApplication.isPlayingOrWillChangePlaymode))
+                {
+                    if (GUILayout.Button($"새 계획 만들기 ({WavePlanEditing.DefaultRoundCount}라운드)", EditorStyles.toolbarButton,
+                            GUILayout.Width(170f)))
+                    {
+                        var name = newPlanName;
+                        Later(() => CreatePlan(name), true);
+                    }
+                }
+
+                if (nameProblem != null)
+                {
+                    EditorGUILayout.LabelField(nameProblem, EditorStyles.miniBoldLabel);
+                }
+
+                GUILayout.FlexibleSpace();
             }
 
-            if (plan != null && plan == matchScenePlan)
+            using (new EditorGUILayout.HorizontalScope())
             {
-                EditorGUILayout.LabelField("게임에서 이 계획을 씁니다.", EditorStyles.miniLabel);
-            }
+                var sceneLabel = matchScenePlan != null ? matchScenePlan.name : "(지정 안 됨)";
+                EditorGUILayout.LabelField($"Match 씬이 쓰는 계획: {sceneLabel}", EditorStyles.boldLabel, GUILayout.Width(360f));
+                using (new EditorGUI.DisabledScope(plan == null || plan == matchScenePlan || EditorApplication.isPlayingOrWillChangePlaymode))
+                {
+                    if (GUILayout.Button("이 계획을 Match 씬에 지정", GUILayout.Width(180f)))
+                    {
+                        Later(AssignToMatchScene, false);
+                    }
+                }
 
-            GUILayout.FlexibleSpace();
-            EditorGUILayout.EndHorizontal();
+                if (plan != null && plan == matchScenePlan)
+                {
+                    EditorGUILayout.LabelField("게임에서 이 계획을 씁니다.", EditorStyles.miniLabel);
+                }
+
+                GUILayout.FlexibleSpace();
+            }
 
             if (plan != null)
             {
-                EditorGUI.BeginChangeCheck();
                 EditorGUILayout.LabelField("메모 (게임에는 쓰지 않음)", EditorStyles.miniLabel);
+                EditorGUI.BeginChangeCheck();
                 var note = EditorGUILayout.TextArea(WavePlanEditing.GetNote(plan), GUILayout.MinHeight(32f));
                 if (EditorGUI.EndChangeCheck())
                 {
@@ -189,36 +426,109 @@ namespace Game.WaveTool.Editor
             }
         }
 
-        private void AssignToMatchScene()
+        private void SelectPlan(MatchPlanAsset picked)
         {
-            if (!EditorUtility.DisplayDialog("Match 씬에 지정",
-                    $"Match 씬의 계획을 '{plan.name}'(으)로 바꾸고 씬 파일을 저장합니다.\n" +
-                    "Match 씬이 열려 있고 저장하지 않은 다른 변경이 있으면 함께 저장됩니다.", "지정", "취소"))
+            plan = picked;
+            roundIndex = 0;
+            if (plan != null)
+            {
+                touched.Add(plan);
+            }
+
+            InvalidateCaches();
+        }
+
+        private void CreatePlan(string name)
+        {
+            var files = string.Join("\n", WavePlanEditing.PlannedFileNames(name).Select(file => $"  {file}"));
+            if (!EditorUtility.DisplayDialog("새 계획 만들기",
+                    $"{WavePlanEditing.WavesFolder} 폴더에 파일 {WavePlanEditing.DefaultRoundCount + 1}개를 만듭니다.\n{files}\n" +
+                    "같은 이름의 파일이 있으면 이름 뒤에 번호가 붙습니다. 새 계획은 실행 취소(Ctrl+Z)로 지워지지 않습니다.",
+                    "만들기", "취소"))
             {
                 return;
             }
 
-            SavePlan();
-            WavePlanEditing.AssignToMatchScene(plan);
-            RefreshMatchScenePlan();
+            SelectPlan(WavePlanEditing.CreatePlan(WavePlanEditing.WavesFolder, name, WavePlanEditing.DefaultRoundCount,
+                sceneEntranceCount ?? WavePlanEditing.FallbackEntranceCount));
+            EditorGUIUtility.PingObject(plan);
         }
 
-        private void SavePlan()
+        private void AssignToMatchScene()
         {
-            AssetDatabase.SaveAssetIfDirty(plan);
-            for (var index = 0; index < plan.RoundCount; index++)
+            var scene = SceneManager.GetSceneByPath(WavePlanEditing.MatchScenePath);
+            var message = $"Match 씬의 계획을 '{plan.name}'(으)로 바꾸고 씬 파일을 저장합니다.";
+            if (scene.IsValid() && scene.isLoaded && scene.isDirty)
             {
-                var waves = plan.GetWaves(index);
-                if (waves != null)
+                message += "\n\n주의: 열려 있는 Match 씬에 저장하지 않은 다른 변경이 있습니다. 함께 저장됩니다.";
+            }
+
+            var errors = problems.Count(problem => problem.IsError);
+            if (errors > 0)
+            {
+                message += $"\n\n이 계획에는 문제가 {errors}개 있습니다. 게임에서 편성과 다르게 나오거나 라운드 진행 없이 시작할 수 있습니다.";
+            }
+
+            if (!EditorUtility.DisplayDialog("Match 씬에 지정", message, "지정", "취소"))
+            {
+                return;
+            }
+
+            SaveAll();
+            if (!WavePlanEditing.AssignToMatchScene(plan))
+            {
+                EditorUtility.DisplayDialog("Match 씬에 지정", "Match 씬을 저장하지 못했습니다. 지정을 되돌렸습니다.", "확인");
+            }
+
+            RefreshMatchScene();
+        }
+
+        private void SaveAll()
+        {
+            foreach (var asset in SaveTargets())
+            {
+                AssetDatabase.SaveAssetIfDirty(asset);
+            }
+        }
+
+        private IEnumerable<Object> SaveTargets()
+        {
+            var targets = new HashSet<Object>(touched.Where(asset => asset != null));
+            if (plan != null)
+            {
+                targets.Add(plan);
+                for (var index = 0; index < plan.RoundCount; index++)
                 {
-                    AssetDatabase.SaveAssetIfDirty(waves);
+                    var waves = plan.GetWaves(index);
+                    if (waves != null)
+                    {
+                        targets.Add(waves);
+                    }
                 }
+            }
+
+            return targets;
+        }
+
+        private bool HasUnsavedChanges()
+        {
+            return SaveTargets().Any(EditorUtility.IsDirty);
+        }
+
+        private void UpdateDirtyState()
+        {
+            var dirty = HasUnsavedChanges();
+            hasUnsavedChanges = dirty;
+            var title = dirty ? $"{Title} *" : Title;
+            if (titleContent.text != title)
+            {
+                titleContent = new GUIContent(title);
             }
         }
 
         // ---------- 문제 목록 ----------
 
-        private void DrawProblemList(List<PlanProblem> problems)
+        private void DrawProblemList()
         {
             var errors = problems.Count(problem => problem.IsError);
             var warnings = problems.Count - errors;
@@ -228,28 +538,34 @@ namespace Game.WaveTool.Editor
                 return;
             }
 
-            showProblems = EditorGUILayout.Foldout(showProblems, $"문제 {errors}개, 경고 {warnings}개 (문제가 있어도 저장은 됩니다)", true);
+            var expanded = EditorGUILayout.Foldout(showProblems, $"문제 {errors}개, 경고 {warnings}개 (문제가 있어도 저장은 됩니다)", true);
+            if (expanded != showProblems)
+            {
+                Later(() => showProblems = expanded, false);
+            }
+
             if (!showProblems)
             {
                 return;
             }
 
             // 문제가 많아도 편집 화면을 밀어내지 않게 높이를 묶는다.
-            problemScroll = EditorGUILayout.BeginScrollView(problemScroll, GUILayout.MaxHeight(140f));
-            foreach (var problem in problems)
+            using (var scroll = new EditorGUILayout.ScrollViewScope(problemScroll, GUILayout.MaxHeight(140f)))
             {
-                EditorGUILayout.BeginHorizontal();
-                EditorGUILayout.HelpBox($"{Where(problem)} {problem.Message}", problem.IsError ? MessageType.Error : MessageType.Warning);
-                if (problem.Round >= 0 && GUILayout.Button("보기", GUILayout.Width(44f), GUILayout.Height(38f)))
+                problemScroll = scroll.scrollPosition;
+                foreach (var problem in problems)
                 {
-                    roundIndex = problem.Round;
-                    collapsedWaves.Remove(problem.Wave);
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        EditorGUILayout.HelpBox($"{Where(problem)} {problem.Message}", problem.IsError ? MessageType.Error : MessageType.Warning);
+                        if (problem.Round >= 0 && GUILayout.Button("보기", GUILayout.Width(44f), GUILayout.Height(38f)))
+                        {
+                            var round = problem.Round;
+                            Later(() => roundIndex = round, true);
+                        }
+                    }
                 }
-
-                EditorGUILayout.EndHorizontal();
             }
-
-            EditorGUILayout.EndScrollView();
         }
 
         private string Where(PlanProblem problem)
@@ -294,201 +610,232 @@ namespace Game.WaveTool.Editor
         private void DrawRoundTabs()
         {
             EditorGUILayout.Space(4f);
-            EditorGUILayout.BeginHorizontal();
-            var count = plan.RoundCount;
-            if (count > 0)
+            using (new EditorGUILayout.HorizontalScope())
             {
-                var labels = Enumerable.Range(0, count).Select(index => WaveToolText.RoundLabel(index, count)).ToArray();
-                var selected = GUILayout.Toolbar(Mathf.Clamp(roundIndex, 0, count - 1), labels, GUILayout.Height(24f));
-                if (selected != roundIndex)
+                var count = plan.RoundCount;
+                if (count > 0)
                 {
-                    roundIndex = selected;
-                    collapsedWaves.Clear();
+                    var labels = Enumerable.Range(0, count).Select(index => WaveToolText.RoundLabel(index, count)).ToArray();
+                    var selected = GUILayout.Toolbar(roundIndex, labels, GUILayout.Height(24f));
+                    if (selected != roundIndex)
+                    {
+                        Later(() => roundIndex = selected, true);
+                    }
                 }
-            }
-            else
-            {
-                EditorGUILayout.LabelField("라운드가 없습니다. 라운드를 추가하세요.");
-            }
-
-            if (GUILayout.Button("라운드 추가", GUILayout.Width(80f), GUILayout.Height(24f)))
-            {
-                pending = () =>
+                else
                 {
-                    WavePlanEditing.AddRound(plan);
-                    roundIndex = plan.RoundCount - 1;
-                };
-            }
+                    EditorGUILayout.LabelField("라운드가 없습니다. 라운드를 추가하세요.");
+                }
 
-            using (new EditorGUI.DisabledScope(count == 0))
-            {
-                if (GUILayout.Button("◀", GUILayout.Width(28f), GUILayout.Height(24f)))
+                if (GUILayout.Button("라운드 추가", GUILayout.Width(80f), GUILayout.Height(24f)))
+                {
+                    Later(() =>
+                    {
+                        Undo.SetCurrentGroupName("라운드 추가");
+                        WavePlanEditing.AddRound(plan, sceneEntranceCount ?? WavePlanEditing.FallbackEntranceCount);
+                        roundIndex = plan.RoundCount - 1;
+                    }, true);
+                }
+
+                using (new EditorGUI.DisabledScope(count == 0))
                 {
                     var index = roundIndex;
-                    pending = () =>
+                    if (GUILayout.Button("◀", GUILayout.Width(28f), GUILayout.Height(24f)))
                     {
-                        if (WavePlanEditing.MoveRound(plan, index, -1))
+                        Later(() =>
                         {
-                            roundIndex = index - 1;
-                        }
-                    };
-                }
+                            if (WavePlanEditing.MoveRound(plan, index, -1))
+                            {
+                                roundIndex = index - 1;
+                            }
+                        }, true);
+                    }
 
-                if (GUILayout.Button("▶", GUILayout.Width(28f), GUILayout.Height(24f)))
-                {
-                    var index = roundIndex;
-                    pending = () =>
+                    if (GUILayout.Button("▶", GUILayout.Width(28f), GUILayout.Height(24f)))
                     {
-                        if (WavePlanEditing.MoveRound(plan, index, 1))
+                        Later(() =>
                         {
-                            roundIndex = index + 1;
-                        }
-                    };
-                }
+                            if (WavePlanEditing.MoveRound(plan, index, 1))
+                            {
+                                roundIndex = index + 1;
+                            }
+                        }, true);
+                    }
 
-                if (GUILayout.Button("라운드 삭제", GUILayout.Width(80f), GUILayout.Height(24f)))
-                {
-                    var index = roundIndex;
-                    pending = () =>
+                    if (GUILayout.Button("라운드 삭제", GUILayout.Width(80f), GUILayout.Height(24f)))
                     {
-                        if (EditorUtility.DisplayDialog("라운드 삭제",
-                                $"{index + 1}라운드를 계획에서 뺍니다. 웨이브 구성 파일은 지우지 않고 남겨 둡니다(Ctrl+Z로 되돌릴 수 있음).",
-                                "삭제", "취소"))
+                        Later(() =>
                         {
-                            WavePlanEditing.RemoveRound(plan, index);
-                            roundIndex = Mathf.Max(0, index - 1);
-                        }
-                    };
+                            if (EditorUtility.DisplayDialog("라운드 삭제",
+                                    $"{index + 1}라운드를 계획에서 뺍니다. 웨이브 구성 파일은 지우지 않고 남겨 둡니다(Ctrl+Z로 되돌릴 수 있음).",
+                                    "삭제", "취소"))
+                            {
+                                var removed = WavePlanEditing.RemoveRound(plan, index);
+                                if (removed != null)
+                                {
+                                    touched.Add(removed);
+                                }
+
+                                roundIndex = Mathf.Max(0, index - 1);
+                            }
+                        }, true);
+                    }
                 }
             }
 
-            EditorGUILayout.EndHorizontal();
             EditorGUILayout.LabelField("마지막 라운드의 보스 구간이 최종전입니다. 라운드는 일반 구간(웨이브) → 보스 구간 순서로 진행됩니다.",
                 EditorStyles.miniLabel);
         }
 
         // ---------- 라운드 편집 ----------
 
-        private void DrawRound(List<PlanProblem> problems)
+        private void DrawRound(List<PlanProblem> roundProblems)
         {
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("웨이브 구성 파일", GUILayout.Width(100f));
             var waves = plan.GetWaves(roundIndex);
-            var pickedWaves = (RoundWavesAsset)EditorGUILayout.ObjectField(waves, typeof(RoundWavesAsset), false);
-            if (pickedWaves != waves)
-            {
-                WavePlanEditing.SetRoundWaves(plan, roundIndex, pickedWaves);
-                waves = pickedWaves;
-            }
-
-            if (waves == null && GUILayout.Button("새로 만들기", GUILayout.Width(80f)))
-            {
-                var index = roundIndex;
-                pending = () => WavePlanEditing.CreateRoundWavesFor(plan, index);
-            }
-
-            EditorGUILayout.EndHorizontal();
-
             if (waves != null)
             {
-                var sharing = WavePlanEditing.RoundsUsing(plan, waves);
-                if (sharing.Count > 1)
-                {
-                    EditorGUILayout.BeginHorizontal();
-                    EditorGUILayout.HelpBox(
-                        $"이 웨이브 구성은 {string.Join(", ", sharing.Select(index => $"{index + 1}라운드"))}가 함께 씁니다. " +
-                        "고치면 모두 바뀝니다.", MessageType.Warning);
-                    if (GUILayout.Button("이 라운드 전용\n복사본 만들기", GUILayout.Width(110f), GUILayout.Height(38f)))
-                    {
-                        var index = roundIndex;
-                        pending = () => WavePlanEditing.MakeRoundWavesUnique(plan, index);
-                    }
+                touched.Add(waves);
+            }
 
-                    EditorGUILayout.EndHorizontal();
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField("웨이브 구성 파일", GUILayout.Width(100f));
+                var pickedWaves = (RoundWavesAsset)EditorGUILayout.ObjectField(waves, typeof(RoundWavesAsset), false);
+                if (pickedWaves != waves)
+                {
+                    var index = roundIndex;
+                    Later(() => WavePlanEditing.SetRoundWaves(plan, index, pickedWaves), true);
+                }
+
+                if (waves == null && GUILayout.Button("새로 만들기", GUILayout.Width(80f)))
+                {
+                    var index = roundIndex;
+                    Later(() => WavePlanEditing.CreateRoundWavesFor(plan, index,
+                        sceneEntranceCount ?? WavePlanEditing.FallbackEntranceCount), true);
                 }
             }
 
-            foreach (var problem in problems.Where(problem => problem.Wave < 0 && problem.Boss < 0))
+            if (waves != null)
+            {
+                var users = Users(waves);
+                if (users.Count > 1)
+                {
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        var names = users.Select(user => user.Plan == plan
+                            ? $"이 계획 {user.Round + 1}라운드"
+                            : $"'{user.Plan.name}' {user.Round + 1}라운드");
+                        EditorGUILayout.HelpBox($"이 웨이브 구성을 {string.Join(", ", names)}가 함께 씁니다. 고치면 모두 바뀝니다.",
+                            MessageType.Warning);
+                        if (GUILayout.Button("이 라운드 전용\n복사본 만들기", GUILayout.Width(110f), GUILayout.Height(38f)))
+                        {
+                            var index = roundIndex;
+                            Later(() => WavePlanEditing.MakeRoundWavesUnique(plan, index), true);
+                        }
+                    }
+                }
+            }
+
+            foreach (var problem in roundProblems.Where(problem => problem.Wave < 0 && problem.Boss < 0))
             {
                 EditorGUILayout.HelpBox(problem.Message, problem.IsError ? MessageType.Error : MessageType.Warning);
             }
 
-            var entranceCount = waves != null ? waves.EntranceCount : WavePlanEditing.MapEntranceCount;
+            var entranceCount = waves != null ? waves.EntranceCount : sceneEntranceCount ?? WavePlanEditing.FallbackEntranceCount;
             if (waves != null)
             {
                 DrawRoundSettings(waves);
             }
 
             EditorGUILayout.Space(6f);
-            DrawBosses(entranceCount, problems);
+            DrawBosses(entranceCount, roundProblems);
             if (waves == null)
             {
                 return;
             }
 
             EditorGUILayout.Space(6f);
-            DrawWaves(waves, problems);
+            DrawWaves(waves, roundProblems);
         }
 
-        private static void DrawRoundSettings(RoundWavesAsset waves)
+        private void DrawRoundSettings(RoundWavesAsset waves)
         {
-            EditorGUILayout.BeginHorizontal();
-            EditorGUI.BeginChangeCheck();
-            EditorGUILayout.LabelField("일반 구간 길이(초)", GUILayout.Width(110f));
-            var duration = EditorGUILayout.FloatField(WavePlanEditing.GetDuration(waves), GUILayout.Width(NumberWidth));
-            EditorGUILayout.LabelField(WaveToolText.FormatTime(duration), GUILayout.Width(56f));
-            GUILayout.Space(16f);
-            EditorGUILayout.LabelField("입구 수", GUILayout.Width(44f));
-            var entrances = EditorGUILayout.IntField(waves.EntranceCount, GUILayout.Width(36f));
-            var map = WavePlanEditing.MapEntranceCount;
-            EditorGUILayout.LabelField(entrances == map ? $"(하역장 맵: {map})" : $"(하역장 맵은 {map}개입니다)",
-                entrances == map ? EditorStyles.miniLabel : EditorStyles.boldLabel);
-            if (EditorGUI.EndChangeCheck())
+            using (new EditorGUILayout.HorizontalScope())
             {
-                WavePlanEditing.SetRoundSettings(waves, Mathf.Max(0.01f, duration), Mathf.Max(1, entrances));
+                EditorGUILayout.LabelField("일반 구간 길이(초)", GUILayout.Width(110f));
+                EditorGUI.BeginChangeCheck();
+                var duration = EditorGUILayout.FloatField(WavePlanEditing.GetDuration(waves), GUILayout.Width(NumberWidth));
+                if (EditorGUI.EndChangeCheck())
+                {
+                    WavePlanEditing.SetDuration(waves, duration);
+                }
+
+                EditorGUILayout.LabelField(WaveToolText.FormatTime(WavePlanEditing.GetDuration(waves)), GUILayout.Width(56f));
+                GUILayout.Space(16f);
+                EditorGUILayout.LabelField("입구 수", GUILayout.Width(44f));
+                EditorGUI.BeginChangeCheck();
+                var entrances = EditorGUILayout.IntField(waves.EntranceCount, GUILayout.Width(36f));
+                if (EditorGUI.EndChangeCheck())
+                {
+                    WavePlanEditing.SetEntranceCount(waves, entrances);
+                }
+
+                var same = sceneEntranceCount == waves.EntranceCount;
+                var sceneText = sceneEntranceCount.HasValue ? sceneEntranceCount.Value.ToString() : "알 수 없음";
+                EditorGUILayout.LabelField($"(Match 씬 입구 수: {sceneText})",
+                    same || !sceneEntranceCount.HasValue ? EditorStyles.miniLabel : EditorStyles.boldLabel);
             }
 
-            EditorGUILayout.EndHorizontal();
+            EditorGUILayout.LabelField("길이 뒤에 나오는 스폰은 문제로 표시합니다. 보스는 이 길이가 아니라 마지막 스폰 직후에 나옵니다(오른쪽 요약의 보스 등장).",
+                EditorStyles.miniLabel);
         }
 
-        private void DrawBosses(int entranceCount, List<PlanProblem> problems)
+        private void DrawBosses(int entranceCount, List<PlanProblem> roundProblems)
         {
             EditorGUILayout.LabelField(roundIndex == plan.RoundCount - 1 ? "보스 (최종전, 위에서부터 나옴)" : "보스 (일반 적이 다 나온 뒤, 위에서부터 나옴)",
                 EditorStyles.boldLabel);
             var count = WavePlanEditing.GetBossCount(plan, roundIndex);
+            var round = roundIndex;
             for (var bossIndex = 0; bossIndex < count; bossIndex++)
             {
                 var boss = WavePlanEditing.GetBoss(plan, roundIndex, bossIndex);
-                EditorGUILayout.BeginHorizontal();
-                EditorGUILayout.LabelField($"{bossIndex + 1}", GUILayout.Width(20f));
-                EditorGUI.BeginChangeCheck();
-                var enemy = EnemyPopup(boss.Enemy);
-                var entrance = EntrancePopup(boss.Entrance, entranceCount, false);
-                if (EditorGUI.EndChangeCheck())
-                {
-                    WavePlanEditing.SetBoss(plan, roundIndex, bossIndex, enemy, entrance);
-                }
-
                 var index = bossIndex;
-                var round = roundIndex;
-                if (SmallButton("▲", "위로"))
+                using (new EditorGUILayout.HorizontalScope())
                 {
-                    pending = () => WavePlanEditing.MoveBoss(plan, round, index, -1);
+                    EditorGUILayout.LabelField($"{bossIndex + 1}", GUILayout.Width(20f));
+                    EditorGUI.BeginChangeCheck();
+                    var enemy = EnemyPopup(boss.Enemy, false);
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        WavePlanEditing.SetBossEnemy(plan, round, index, enemy);
+                    }
+
+                    EditorGUI.BeginChangeCheck();
+                    var entrance = EntrancePopup(boss.Entrance, entranceCount, false);
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        WavePlanEditing.SetBossEntrance(plan, round, index, entrance);
+                    }
+
+                    if (SmallButton("▲", "위로"))
+                    {
+                        Later(() => WavePlanEditing.MoveBoss(plan, round, index, -1), true);
+                    }
+
+                    if (SmallButton("▼", "아래로"))
+                    {
+                        Later(() => WavePlanEditing.MoveBoss(plan, round, index, 1), true);
+                    }
+
+                    if (SmallButton("×", "삭제(Ctrl+Z로 되돌림)"))
+                    {
+                        Later(() => WavePlanEditing.RemoveBoss(plan, round, index), true);
+                    }
+
+                    GUILayout.FlexibleSpace();
                 }
 
-                if (SmallButton("▼", "아래로"))
-                {
-                    pending = () => WavePlanEditing.MoveBoss(plan, round, index, 1);
-                }
-
-                if (SmallButton("×", "삭제"))
-                {
-                    pending = () => WavePlanEditing.RemoveBoss(plan, round, index);
-                }
-
-                GUILayout.FlexibleSpace();
-                EditorGUILayout.EndHorizontal();
-                foreach (var problem in problems.Where(problem => problem.Boss == bossIndex))
+                foreach (var problem in roundProblems.Where(problem => problem.Boss == bossIndex))
                 {
                     EditorGUILayout.HelpBox(problem.Message, problem.IsError ? MessageType.Error : MessageType.Warning);
                 }
@@ -496,185 +843,221 @@ namespace Game.WaveTool.Editor
 
             if (GUILayout.Button("보스 추가", GUILayout.Width(80f)))
             {
-                var round = roundIndex;
-                pending = () => WavePlanEditing.AddBoss(plan, round, null, 0);
+                Later(() => WavePlanEditing.AddBoss(plan, round, null, 0), true);
             }
         }
 
-        private void DrawWaves(RoundWavesAsset waves, List<PlanProblem> problems)
+        private void DrawWaves(RoundWavesAsset waves, List<PlanProblem> roundProblems)
         {
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("웨이브", EditorStyles.boldLabel, GUILayout.Width(60f));
-            if (GUILayout.Button("웨이브 추가", GUILayout.Width(80f)))
+            using (new EditorGUILayout.HorizontalScope())
             {
-                pending = () => WavePlanEditing.AddWave(waves);
-            }
-
-            if (GUILayout.Button("시작 시각순 정렬", GUILayout.Width(110f)))
-            {
-                pending = () =>
+                EditorGUILayout.LabelField("웨이브", EditorStyles.boldLabel, GUILayout.Width(60f));
+                if (GUILayout.Button("웨이브 추가", GUILayout.Width(80f)))
                 {
-                    WavePlanEditing.SortWavesByStartTime(waves);
-                    collapsedWaves.Clear();
-                };
+                    Later(() => WavePlanEditing.AddWave(waves), true);
+                }
+
+                if (GUILayout.Button("시작 시각순 정렬", GUILayout.Width(110f)))
+                {
+                    Later(() => WavePlanEditing.SortWavesByStartTime(waves), true);
+                }
+
+                GUILayout.FlexibleSpace();
             }
 
-            GUILayout.FlexibleSpace();
-            EditorGUILayout.EndHorizontal();
-            EditorGUILayout.LabelField("시각은 초로 입력합니다(옆에 분:초). 입구 \"돌아가며\"는 그 행의 적을 1번 → 2번 → 3번 입구 순서로 나눕니다.",
+            EditorGUILayout.LabelField(
+                $"시각은 초로 입력합니다(옆에 분:초, 최대 {WavePlanEditing.MaxSeconds:0}초). 한 행의 수는 최대 {WavePlanEditing.MaxCount}. " +
+                "입구 \"돌아가며\"는 그 행의 적을 1번 → 2번 → 3번 입구 순서로 나눕니다.",
                 EditorStyles.miniLabel);
 
             var waveCount = WavePlanEditing.GetWaveCount(waves);
             for (var waveIndex = 0; waveIndex < waveCount; waveIndex++)
             {
-                DrawWave(waves, waveIndex, problems);
+                DrawWave(waves, waveIndex, roundProblems);
             }
         }
 
-        private void DrawWave(RoundWavesAsset waves, int waveIndex, List<PlanProblem> problems)
+        private void DrawWave(RoundWavesAsset waves, int waveIndex, List<PlanProblem> roundProblems)
         {
             var wave = WavePlanEditing.GetWave(waves, waveIndex);
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.BeginHorizontal();
-            var expanded = !collapsedWaves.Contains(waveIndex);
-            var nowExpanded = EditorGUILayout.Foldout(expanded, $"{waveIndex + 1}", true);
-            if (nowExpanded != expanded)
-            {
-                if (nowExpanded)
-                {
-                    collapsedWaves.Remove(waveIndex);
-                }
-                else
-                {
-                    collapsedWaves.Add(waveIndex);
-                }
-            }
-
-            EditorGUI.BeginChangeCheck();
-            var name = EditorGUILayout.TextField(wave.Name, GUILayout.Width(180f));
-            EditorGUILayout.LabelField("시작(초)", GUILayout.Width(50f));
-            var startTime = EditorGUILayout.FloatField(wave.StartTime, GUILayout.Width(NumberWidth));
-            if (EditorGUI.EndChangeCheck())
-            {
-                WavePlanEditing.SetWave(waves, waveIndex, name, Mathf.Max(0f, startTime));
-            }
-
-            EditorGUILayout.LabelField(WaveToolText.FormatTime(startTime), GUILayout.Width(52f));
-            GUILayout.FlexibleSpace();
             var index = waveIndex;
-            if (GUILayout.Button("웨이브 복제", GUILayout.Width(76f)))
+            var expanded = !collapsedWaves.Contains(waveIndex);
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
-                pending = () => WavePlanEditing.DuplicateWave(waves, index);
-            }
-
-            if (SmallButton("▲", "웨이브를 위로"))
-            {
-                pending = () => WavePlanEditing.MoveWave(waves, index, -1);
-            }
-
-            if (SmallButton("▼", "웨이브를 아래로"))
-            {
-                pending = () => WavePlanEditing.MoveWave(waves, index, 1);
-            }
-
-            if (SmallButton("×", "웨이브 삭제(Ctrl+Z로 되돌림)"))
-            {
-                pending = () =>
+                using (new EditorGUILayout.HorizontalScope())
                 {
-                    WavePlanEditing.RemoveWave(waves, index);
-                    collapsedWaves.Clear();
-                };
-            }
+                    var nowExpanded = EditorGUILayout.Foldout(expanded, $"{waveIndex + 1}", true);
+                    if (nowExpanded != expanded)
+                    {
+                        Later(() =>
+                        {
+                            if (nowExpanded)
+                            {
+                                collapsedWaves.Remove(index);
+                            }
+                            else
+                            {
+                                collapsedWaves.Add(index);
+                            }
+                        }, false);
+                    }
 
-            EditorGUILayout.EndHorizontal();
+                    EditorGUI.BeginChangeCheck();
+                    var name = EditorGUILayout.TextField(wave.Name, GUILayout.Width(180f));
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        WavePlanEditing.SetWaveName(waves, waveIndex, name);
+                    }
 
-            foreach (var problem in problems.Where(problem => problem.Wave == waveIndex && problem.Entry < 0))
-            {
-                EditorGUILayout.HelpBox(problem.Message, problem.IsError ? MessageType.Error : MessageType.Warning);
-            }
+                    EditorGUILayout.LabelField("시작(초)", GUILayout.Width(50f));
+                    EditorGUI.BeginChangeCheck();
+                    var startTime = EditorGUILayout.FloatField(wave.StartTime, GUILayout.Width(NumberWidth));
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        WavePlanEditing.SetWaveStartTime(waves, waveIndex, startTime);
+                    }
 
-            if (nowExpanded)
-            {
+                    EditorGUILayout.LabelField(WaveToolText.FormatTime(WavePlanEditing.GetWave(waves, waveIndex).StartTime), GUILayout.Width(52f));
+                    GUILayout.FlexibleSpace();
+                    if (GUILayout.Button("웨이브 복제", GUILayout.Width(76f)))
+                    {
+                        Later(() => WavePlanEditing.DuplicateWave(waves, index), true);
+                    }
+
+                    if (SmallButton("▲", "웨이브를 위로"))
+                    {
+                        Later(() => WavePlanEditing.MoveWave(waves, index, -1), true);
+                    }
+
+                    if (SmallButton("▼", "웨이브를 아래로"))
+                    {
+                        Later(() => WavePlanEditing.MoveWave(waves, index, 1), true);
+                    }
+
+                    if (SmallButton("×", "웨이브 삭제(Ctrl+Z로 되돌림)"))
+                    {
+                        Later(() => WavePlanEditing.RemoveWave(waves, index), true);
+                    }
+                }
+
+                foreach (var problem in roundProblems.Where(problem => problem.Wave == waveIndex && problem.Entry < 0))
+                {
+                    EditorGUILayout.HelpBox(problem.Message, problem.IsError ? MessageType.Error : MessageType.Warning);
+                }
+
+                if (!expanded)
+                {
+                    return;
+                }
+
                 DrawEntryHeader();
                 var entryCount = WavePlanEditing.GetEntryCount(waves, waveIndex);
                 for (var entryIndex = 0; entryIndex < entryCount; entryIndex++)
                 {
-                    DrawEntry(waves, waveIndex, entryIndex, wave.StartTime, problems);
+                    DrawEntry(waves, waveIndex, entryIndex, roundProblems);
                 }
 
                 if (GUILayout.Button("행 추가", GUILayout.Width(60f)))
                 {
-                    pending = () => WavePlanEditing.AddEntry(waves, index);
+                    Later(() => WavePlanEditing.AddEntry(waves, index), true);
                 }
             }
-
-            EditorGUILayout.EndVertical();
         }
 
         private static void DrawEntryHeader()
         {
-            EditorGUILayout.BeginHorizontal();
-            GUILayout.Space(24f);
-            EditorGUILayout.LabelField("적 종류", EditorStyles.miniBoldLabel, GUILayout.Width(EnemyWidth));
-            EditorGUILayout.LabelField("입구", EditorStyles.miniBoldLabel, GUILayout.Width(EntranceWidth));
-            EditorGUILayout.LabelField("수", EditorStyles.miniBoldLabel, GUILayout.Width(NumberWidth));
-            EditorGUILayout.LabelField("간격(초)", EditorStyles.miniBoldLabel, GUILayout.Width(NumberWidth));
-            EditorGUILayout.LabelField("첫 지연(초)", EditorStyles.miniBoldLabel, GUILayout.Width(NumberWidth + 8f));
-            EditorGUILayout.LabelField("나오는 시각", EditorStyles.miniBoldLabel, GUILayout.Width(100f));
-            EditorGUILayout.EndHorizontal();
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Space(24f);
+                EditorGUILayout.LabelField("적 종류", EditorStyles.miniBoldLabel, GUILayout.Width(EnemyWidth));
+                EditorGUILayout.LabelField("입구", EditorStyles.miniBoldLabel, GUILayout.Width(EntranceWidth));
+                EditorGUILayout.LabelField("수", EditorStyles.miniBoldLabel, GUILayout.Width(NumberWidth));
+                EditorGUILayout.LabelField("간격(초)", EditorStyles.miniBoldLabel, GUILayout.Width(NumberWidth));
+                EditorGUILayout.LabelField("첫 지연(초)", EditorStyles.miniBoldLabel, GUILayout.Width(NumberWidth + 8f));
+                EditorGUILayout.LabelField("나오는 시각", EditorStyles.miniBoldLabel, GUILayout.Width(100f));
+            }
         }
 
-        private void DrawEntry(RoundWavesAsset waves, int waveIndex, int entryIndex, float waveStart,
-            List<PlanProblem> problems)
+        private void DrawEntry(RoundWavesAsset waves, int waveIndex, int entryIndex, List<PlanProblem> roundProblems)
         {
             var entry = WavePlanEditing.GetEntry(waves, waveIndex, entryIndex);
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField($"{entryIndex + 1}", GUILayout.Width(20f));
-            EditorGUI.BeginChangeCheck();
-            var enemy = EnemyPopup(entry.Enemy);
-            var entrance = EntrancePopup(entry.Entrance, waves.EntranceCount, true);
-            var count = Mathf.Max(1, EditorGUILayout.IntField(entry.Count, GUILayout.Width(NumberWidth)));
-            var interval = Mathf.Max(0f, EditorGUILayout.FloatField(entry.Interval, GUILayout.Width(NumberWidth)));
-            var startDelay = Mathf.Max(0f, EditorGUILayout.FloatField(entry.StartDelay, GUILayout.Width(NumberWidth + 8f)));
-            if (EditorGUI.EndChangeCheck())
-            {
-                WavePlanEditing.SetEntry(waves, waveIndex, entryIndex, enemy, entrance, count, interval, startDelay);
-            }
-
-            // 게임과 같은 계산: 첫 적 = 웨이브 시작 + 첫 지연, 마지막 적 = 첫 적 + 간격 × (수 - 1).
-            var first = waveStart + startDelay;
-            var last = first + interval * (count - 1);
-            EditorGUILayout.LabelField(count > 1 && interval > 0f
-                    ? $"{WaveToolText.FormatTime(first)} ~ {WaveToolText.FormatTime(last)}"
-                    : WaveToolText.FormatTime(first),
-                GUILayout.Width(100f));
-
+            var missing = WavePlanEditing.IsEntryEnemyMissing(waves, waveIndex, entryIndex);
             var wave = waveIndex;
             var index = entryIndex;
-            if (SmallButton("▲", "행을 위로(같은 시각이면 위 행부터 나옴)"))
+            using (new EditorGUILayout.HorizontalScope())
             {
-                pending = () => WavePlanEditing.MoveEntry(waves, wave, index, -1);
+                EditorGUILayout.LabelField($"{entryIndex + 1}", GUILayout.Width(20f));
+
+                // 칸마다 따로 쓴다. 한 칸을 고칠 때 다른 칸(예: 없어진 에셋 참조)을 덮어쓰지 않게.
+                EditorGUI.BeginChangeCheck();
+                var enemy = EnemyPopup(entry.Enemy, missing);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    WavePlanEditing.SetEntryEnemy(waves, wave, index, enemy);
+                }
+
+                EditorGUI.BeginChangeCheck();
+                var entrance = EntrancePopup(entry.Entrance, waves.EntranceCount, true);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    WavePlanEditing.SetEntryEntrance(waves, wave, index, entrance);
+                }
+
+                EditorGUI.BeginChangeCheck();
+                var count = EditorGUILayout.IntField(entry.Count, GUILayout.Width(NumberWidth));
+                if (EditorGUI.EndChangeCheck())
+                {
+                    WavePlanEditing.SetEntryCount(waves, wave, index, count);
+                }
+
+                EditorGUI.BeginChangeCheck();
+                var interval = EditorGUILayout.FloatField(entry.Interval, GUILayout.Width(NumberWidth));
+                if (EditorGUI.EndChangeCheck())
+                {
+                    WavePlanEditing.SetEntryInterval(waves, wave, index, interval);
+                }
+
+                EditorGUI.BeginChangeCheck();
+                var startDelay = EditorGUILayout.FloatField(entry.StartDelay, GUILayout.Width(NumberWidth + 8f));
+                if (EditorGUI.EndChangeCheck())
+                {
+                    WavePlanEditing.SetEntryStartDelay(waves, wave, index, startDelay);
+                }
+
+                // 게임과 같은 계산: 첫 적 = 웨이브 시작 + 첫 지연, 마지막 적 = 첫 적 + 간격 × (수 - 1).
+                var now = WavePlanEditing.GetEntry(waves, waveIndex, entryIndex);
+                var first = WavePlanEditing.GetWave(waves, waveIndex).StartTime + now.StartDelay;
+                var last = first + now.Interval * Mathf.Max(0, now.Count - 1);
+                EditorGUILayout.LabelField(now.Count > 1 && now.Interval > 0f
+                        ? $"{WaveToolText.FormatTime(first)} ~ {WaveToolText.FormatTime(last)}"
+                        : WaveToolText.FormatTime(first),
+                    GUILayout.Width(100f));
+
+                if (SmallButton("▲", "행을 위로(같은 시각이면 위 행부터 나옴)"))
+                {
+                    Later(() => WavePlanEditing.MoveEntry(waves, wave, index, -1), true);
+                }
+
+                if (SmallButton("▼", "행을 아래로"))
+                {
+                    Later(() => WavePlanEditing.MoveEntry(waves, wave, index, 1), true);
+                }
+
+                // 에디터 글꼴에 복제 기호(⧉)가 없어 글자로 적는다.
+                if (GUILayout.Button(new GUIContent("복제", "행 복제"), GUILayout.Width(40f)))
+                {
+                    Later(() => WavePlanEditing.DuplicateEntry(waves, wave, index), true);
+                }
+
+                if (SmallButton("×", "행 삭제(Ctrl+Z로 되돌림)"))
+                {
+                    Later(() => WavePlanEditing.RemoveEntry(waves, wave, index), true);
+                }
+
+                GUILayout.FlexibleSpace();
             }
 
-            if (SmallButton("▼", "행을 아래로"))
-            {
-                pending = () => WavePlanEditing.MoveEntry(waves, wave, index, 1);
-            }
-
-            // 에디터 글꼴에 복제 기호(⧉)가 없어 글자로 적는다.
-            if (GUILayout.Button(new GUIContent("복제", "행 복제"), GUILayout.Width(40f)))
-            {
-                pending = () => WavePlanEditing.DuplicateEntry(waves, wave, index);
-            }
-
-            if (SmallButton("×", "행 삭제(Ctrl+Z로 되돌림)"))
-            {
-                pending = () => WavePlanEditing.RemoveEntry(waves, wave, index);
-            }
-
-            GUILayout.FlexibleSpace();
-            EditorGUILayout.EndHorizontal();
-            foreach (var problem in problems.Where(problem => problem.Wave == waveIndex && problem.Entry == entryIndex))
+            foreach (var problem in roundProblems.Where(problem => problem.Wave == waveIndex && problem.Entry == entryIndex))
             {
                 EditorGUILayout.HelpBox(problem.Message, problem.IsError ? MessageType.Error : MessageType.Warning);
             }
@@ -692,80 +1075,102 @@ namespace Game.WaveTool.Editor
                 return;
             }
 
-            RoundWaveDefinition definition;
-            try
+            var view = frameSummaries[waves];
+            if (view.Error != null)
             {
-                definition = waves.ToDefinition();
-            }
-            catch (ArgumentException exception)
-            {
-                EditorGUILayout.HelpBox($"요약을 만들 수 없습니다. 위의 문제를 먼저 고치세요.\n{exception.Message}", MessageType.Warning);
+                EditorGUILayout.HelpBox(view.Error, MessageType.Warning);
                 return;
             }
 
-            var bucket = BucketChoices[Mathf.Clamp(bucketChoice, 0, BucketChoices.Length - 1)];
-            var byPlayers = Enumerable.Range(1, PlayerCountScaling.FullPlayerCount)
-                .Select(players => WaveSummary.ForPlayers(definition, players, bucket))
-                .ToArray();
-
+            var full = view.ByPlayers[PlayerCountScaling.FullPlayerCount - 1];
             EditorGUILayout.LabelField("적 종류별 수 (판 시작 인원 보정 적용)", EditorStyles.miniBoldLabel);
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("적 종류", EditorStyles.miniBoldLabel, GUILayout.Width(150f));
-            foreach (var label in PlayerLabels)
+            using (new EditorGUILayout.HorizontalScope())
             {
-                EditorGUILayout.LabelField(label, EditorStyles.miniBoldLabel, GUILayout.Width(50f));
-            }
-
-            EditorGUILayout.EndHorizontal();
-            foreach (var (enemyId, _) in byPlayers[PlayerCountScaling.FullPlayerCount - 1].CountsByEnemy)
-            {
-                EditorGUILayout.BeginHorizontal();
-                EditorGUILayout.LabelField(EnemyLabel(enemyId), GUILayout.Width(150f));
-                foreach (var summary in byPlayers)
+                EditorGUILayout.LabelField("적 종류", EditorStyles.miniBoldLabel, GUILayout.Width(150f));
+                foreach (var label in PlayerLabels)
                 {
-                    var count = summary.CountsByEnemy.FirstOrDefault(item => item.EnemyId == enemyId).Count;
-                    EditorGUILayout.LabelField(count.ToString(), GUILayout.Width(50f));
+                    EditorGUILayout.LabelField(label, EditorStyles.miniBoldLabel, GUILayout.Width(50f));
                 }
-
-                EditorGUILayout.EndHorizontal();
             }
 
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("합계", EditorStyles.boldLabel, GUILayout.Width(150f));
-            foreach (var summary in byPlayers)
+            foreach (var (enemyId, _) in full.CountsByEnemy)
             {
-                EditorGUILayout.LabelField(summary.Total.ToString(), EditorStyles.boldLabel, GUILayout.Width(50f));
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.LabelField(EnemyLabel(enemyId), GUILayout.Width(150f));
+                    foreach (var summary in view.ByPlayers)
+                    {
+                        var count = summary.CountsByEnemy.FirstOrDefault(item => item.EnemyId == enemyId).Count;
+                        EditorGUILayout.LabelField(count.ToString(), GUILayout.Width(50f));
+                    }
+                }
             }
 
-            EditorGUILayout.EndHorizontal();
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField("합계", EditorStyles.boldLabel, GUILayout.Width(150f));
+                foreach (var summary in view.ByPlayers)
+                {
+                    EditorGUILayout.LabelField(summary.Total.ToString(), EditorStyles.boldLabel, GUILayout.Width(50f));
+                }
+            }
+
+            if (view.ByPlayers.Any(summary => summary.Dropped > 0))
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.LabelField("나오지 않음(입구 없음)", EditorStyles.boldLabel, GUILayout.Width(150f));
+                    foreach (var summary in view.ByPlayers)
+                    {
+                        EditorGUILayout.LabelField(summary.Dropped.ToString(), EditorStyles.boldLabel, GUILayout.Width(50f));
+                    }
+                }
+            }
+
             EditorGUILayout.LabelField("2명 보정(0.75)은 기획 확인 전 임시 값입니다.", EditorStyles.miniLabel);
 
-            EditorGUILayout.Space(8f);
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("아래 수치 기준 인원", GUILayout.Width(110f));
-            summaryPlayers = GUILayout.Toolbar(Mathf.Clamp(summaryPlayers, 1, PlayerCountScaling.FullPlayerCount) - 1, PlayerLabels) + 1;
-            EditorGUILayout.EndHorizontal();
-            var selected = byPlayers[summaryPlayers - 1];
+            EditorGUILayout.Space(4f);
+            EditorGUILayout.LabelField("보스 등장", $"{WaveToolText.FormatTime(view.BossTime)} (마지막 스폰 직후)");
 
+            EditorGUILayout.Space(8f);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField("아래 수치 기준 인원", GUILayout.Width(110f));
+                var players = GUILayout.Toolbar(Mathf.Clamp(summaryPlayers, 1, PlayerCountScaling.FullPlayerCount) - 1, PlayerLabels) + 1;
+                if (players != summaryPlayers)
+                {
+                    Later(() => summaryPlayers = players, false);
+                }
+            }
+
+            var selected = view.ByPlayers[Mathf.Clamp(summaryPlayers, 1, PlayerCountScaling.FullPlayerCount) - 1];
             EditorGUILayout.LabelField("마지막 스폰",
                 selected.LastSpawnTime.HasValue
-                    ? $"{WaveToolText.FormatTime(selected.LastSpawnTime.Value)} (일반 구간 {WaveToolText.FormatTime(definition.Duration)})"
+                    ? $"{WaveToolText.FormatTime(selected.LastSpawnTime.Value)} (일반 구간 길이 {WaveToolText.FormatTime(view.Duration)})"
                     : "없음");
 
             EditorGUILayout.Space(4f);
             EditorGUILayout.LabelField("입구별 수", EditorStyles.miniBoldLabel);
+            var entranceMax = Math.Max(1, selected.CountsByEntrance.DefaultIfEmpty(0).Max());
             for (var entrance = 0; entrance < selected.CountsByEntrance.Count; entrance++)
             {
-                var outside = entrance >= definition.EntranceCount ? " (범위 밖)" : string.Empty;
-                DrawBar($"{WaveToolText.EntranceLabel(entrance)}{outside}", selected.CountsByEntrance[entrance],
-                    Math.Max(1, selected.CountsByEntrance.Max()));
+                var outside = sceneEntranceCount.HasValue && entrance >= sceneEntranceCount.Value
+                    ? " (나오지 않음)"
+                    : entrance >= view.EntranceCount ? " (범위 밖)" : string.Empty;
+                DrawBar($"{WaveToolText.EntranceLabel(entrance)}{outside}", selected.CountsByEntrance[entrance], entranceMax);
             }
 
             EditorGUILayout.Space(4f);
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("시간 구간별 스폰 수", EditorStyles.miniBoldLabel, GUILayout.Width(120f));
-            bucketChoice = EditorGUILayout.Popup(bucketChoice, BucketLabels, GUILayout.Width(60f));
-            EditorGUILayout.EndHorizontal();
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField("시간 구간별 스폰 수", EditorStyles.miniBoldLabel, GUILayout.Width(120f));
+                var choice = EditorGUILayout.Popup(bucketChoice, BucketLabels, GUILayout.Width(60f));
+                if (choice != bucketChoice)
+                {
+                    Later(() => bucketChoice = choice, false);
+                }
+            }
+
             var max = Math.Max(1, selected.CountsByBucket.Max());
             for (var index = 0; index < selected.CountsByBucket.Count; index++)
             {
@@ -786,17 +1191,21 @@ namespace Game.WaveTool.Editor
             {
                 var waves = plan.GetWaves(index);
                 string total;
-                try
+                if (waves == null)
                 {
-                    total = waves != null ? $"일반 적 {WaveSummary.Build(waves.ToDefinition(), 30f).Total}" : "웨이브 구성 없음";
+                    total = "웨이브 구성 없음";
                 }
-                catch (ArgumentException)
+                else
                 {
-                    total = "읽을 수 없음";
+                    var view = frameSummaries[waves];
+                    total = view.Error != null
+                        ? "요약 없음"
+                        : $"일반 적 {view.ByPlayers[PlayerCountScaling.FullPlayerCount - 1].Total}, 보스 등장 {WaveToolText.FormatTime(view.BossTime)}";
                 }
 
+                var round = index;
                 var bosses = Enumerable.Range(0, WavePlanEditing.GetBossCount(plan, index))
-                    .Select(boss => WavePlanEditing.GetBoss(plan, index, boss))
+                    .Select(boss => WavePlanEditing.GetBoss(plan, round, boss))
                     .Select(boss => $"{(boss.Enemy != null ? EnemyLabel(boss.Enemy.Id) : "(비어 있음)")}@{WaveToolText.EntranceLabel(boss.Entrance)}");
                 EditorGUILayout.LabelField(WaveToolText.RoundLabel(index, plan.RoundCount),
                     $"{total}, 보스: {string.Join(", ", bosses)}", EditorStyles.wordWrappedMiniLabel);
@@ -817,14 +1226,14 @@ namespace Game.WaveTool.Editor
 
         // ---------- 드롭다운 ----------
 
-        private EnemyTypeAsset EnemyPopup(EnemyTypeAsset current)
+        /// <summary>적 종류 드롭다운. 없어진 에셋(Missing)이나 목록에 없는 적도 값을 잃지 않게 따로 보여 준다.</summary>
+        private EnemyTypeAsset EnemyPopup(EnemyTypeAsset current, bool missing)
         {
             var index = current != null ? Array.IndexOf(enemies, current) + 1 : 0;
             var options = enemyOptions;
-            if (current != null && index == 0)
+            if (missing || (current != null && index == 0))
             {
-                // 목록에 없는 적(새로 고치기 전)도 값을 잃지 않게 보여 준다.
-                options = enemyOptions.Append($"{current.name} (목록에 없음)").ToArray();
+                options = enemyOptions.Append(missing ? "(없어진 에셋)" : $"{current.name} (목록에 없음)").ToArray();
                 index = options.Length - 1;
             }
 
@@ -845,9 +1254,9 @@ namespace Game.WaveTool.Editor
                 : WaveToolText.EntranceOptions(entranceCount)).ToList();
             var offset = allowRotate ? 1 : 0;
             var index = current + offset;
-            if (current >= entranceCount)
+            if (current >= entranceCount || index < 0)
             {
-                options.Add($"{WaveToolText.EntranceLabel(current)} (범위 밖)");
+                options.Add(current < 0 ? $"입구 {current} (잘못된 값)" : $"{WaveToolText.EntranceLabel(current)} (범위 밖)");
                 index = options.Count - 1;
             }
 
@@ -867,7 +1276,7 @@ namespace Game.WaveTool.Editor
 
         private string EnemyLabel(string enemyId)
         {
-            var enemy = enemies.FirstOrDefault(item => item.Id == enemyId);
+            var enemy = enemies.FirstOrDefault(item => item != null && item.Id == enemyId);
             return enemy != null && !string.IsNullOrWhiteSpace(enemy.DisplayName) ? enemy.DisplayName : enemyId;
         }
 
@@ -886,9 +1295,24 @@ namespace Game.WaveTool.Editor
                 .ToArray();
         }
 
-        private void RefreshMatchScenePlan()
+        private void RefreshMatchScene()
         {
             matchScenePlan = WavePlanEditing.ReadMatchScenePlan();
+            var entrances = WavePlanEditing.ReadMatchSceneEntranceCount();
+            if (entrances != sceneEntranceCount)
+            {
+                sceneEntranceCount = entrances;
+                InvalidateCaches();
+            }
+        }
+
+        // ---------- 미뤄 둔 일 ----------
+
+        /// <summary>그리기가 끝난 뒤 실행한다. structural이면 웨이브 구조나 대상이 바뀌는 일이라 접힘을 모두 푼다.</summary>
+        private void Later(Action action, bool structural)
+        {
+            pending = action;
+            pendingStructural = structural;
         }
 
         private void RunPending()
@@ -899,9 +1323,30 @@ namespace Game.WaveTool.Editor
             }
 
             var action = pending;
+            var structural = pendingStructural;
             pending = null;
-            action();
+
+            // 입력 중이던 칸의 글이 대상이 바뀐 뒤 다른 행에 들어가지 않게 먼저 포커스를 푼다.
+            GUI.FocusControl(null);
+            EditorGUIUtility.editingTextField = false;
+            try
+            {
+                action();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                EditorUtility.DisplayDialog(Title, exception.Message, "확인");
+            }
+
+            if (structural)
+            {
+                collapsedWaves.Clear();
+            }
+
+            InvalidateCaches();
             Repaint();
+            GUIUtility.ExitGUI();
         }
     }
 }
