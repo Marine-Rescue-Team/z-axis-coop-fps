@@ -177,7 +177,8 @@ namespace Game.Runtime.Feedback
     /// (이미 켜진 호령에 다시 연결해도 시작하지 않는다). 동작은 hornCallLength 동안 한 번이고(6초 효과 내내가 아니다),
     /// 무게는 처음 hornCallBlendInTime 동안 오르고 끝의 hornCallBlendOutTime 동안 내려간다. 호령 층은 쏘기 층 위라 동작 중에는
     /// 상체를 호령이 갖고, 그 사이의 발은 아래의 쏘기 층에서 이어 돌다가 호령이 빠지면 다시 보인다.
-    /// 돌진 중에 켜졌으면 돌진이 끝나는 Step까지 미뤘다가, 그때 호령이 아직 켜져 있으면 시작한다. 돌진이 시작되면 하던 동작을 끊고 빨리 뺀다.</item>
+    /// 돌진 중에 켜졌으면 돌진이 끝나는 Step까지 미뤘다가, 그때 호령이 아직 켜져 있으면 시작한다. 돌진이 시작되면 하던 동작을 끊고 빨리 뺀다.
+    /// 호령이 효과 없이 꺼지거나(시전 중 쓰러짐 등 취소) 스킬 뷰가 바뀌면(새 판) 하던 동작을 끊고 hornCallBlendOutTime 동안 뺀다.</item>
     /// <item>앉기(#230): 앉아 있으면 Crouched를 켠다(돌진 중에는 끈다). 재생 속도는 앉은 이동 클립 속도(crouch*ClipSpeed)로 맞춘다.</item>
     /// <item>공중(#230, AirPhase): 땅을 떠난 Step에 위 속도가 jumpDetectSpeed 이상이면 Jump, jumpLength가 지나면 Fall.
     /// 점프 없이 떠났으면(턱에서 걸어 떨어짐) fallDelay 넘게 공중일 때만 Fall로 간다. 그 전에 다시 땅에 닿으면(계단·턱 내려가기) 아무 동작도 틀지 않는다.
@@ -199,6 +200,10 @@ namespace Game.Runtime.Feedback
         private float gestureTime;
         private float airTime;
         private float phaseTime;
+
+        // 프레임 시간을 더한 airTime이 fallDelay와 같아야 할 때 부동소수 오차로 넘는 것을 막는 여유, 초.
+        // 15fps에서 1/15초를 세 번 더하면 0.20000002가 되어, 0.2초 "넘게"가 아닌데도 낙하로 갔다.
+        private const float FallDelayTolerance = 1e-4f;
 
         public CharacterAnimationState(CharacterAnimationSettings settings)
         {
@@ -240,6 +245,12 @@ namespace Game.Runtime.Feedback
 
         /// <summary>몸 층의 공중 동작 단계.</summary>
         public CharacterAirPhase AirPhase { get; private set; }
+
+        /// <summary>
+        /// 지금 Step에 튼 호령 동작이 이어지고 있는지. 동작이 끝났거나, 돌진·시전 취소·스킬 뷰 바뀜으로 끊겼으면 false다
+        /// (무게는 그 뒤에도 잠깐 빠지는 중일 수 있다). 끊긴 동작의 클립이 보낸 이벤트를 거르는 데 쓴다(EmberAnimationEvents).
+        /// </summary>
+        public bool HornCallGesturePlaying => gesturePlaying;
 
         public CharacterAnimationSettings Settings
         {
@@ -394,7 +405,7 @@ namespace Game.Runtime.Feedback
             {
                 SetAirPhase(CharacterAirPhase.Jump);
             }
-            else if (airTime > settings.fallDelay)
+            else if (airTime > settings.fallDelay + FallDelayTolerance)
             {
                 SetAirPhase(CharacterAirPhase.Fall);
             }
@@ -410,7 +421,10 @@ namespace Game.Runtime.Feedback
         {
             if (input.KitSourceChanged || !input.HornCallActive)
             {
+                // 시전이 취소됐거나(쓰러짐 등, 효과 없이 꺼짐) 스킬 뷰가 바뀌었으면(새 판) 하던 동작도 끊고 내린다.
+                // 그래야 걸리지 않은 호령이 걸린 것처럼 보이지 않고, 앞 판의 동작이 새 판의 시전을 대신하지 않는다.
                 hornCallPending = false;
+                gesturePlaying = false;
             }
             else if (!hornCallWasActive || (input.HornCallCasting && !hornCallWasCasting))
             {

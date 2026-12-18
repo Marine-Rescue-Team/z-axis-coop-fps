@@ -28,13 +28,19 @@ namespace Game.MatchFlow
     /// Kit이 없는 판이나 파괴될 때는 자기가 넣은 뷰가 그대로 있으면 비운다.
     /// </para>
     /// <para>
+    /// 내 캐릭터만(PlayerLocality.IsLocalPlayer) 판의 플레이어 유닛(MatchRunner.Player, 이 PC의 플레이어)에 붙는다. 남의 캐릭터는 판에 붙지 않고
+    /// 이동·스킬 입력과 무기도 켜지 않는다(그 유닛은 나중에 네트워크가 정한다). 첫 프레임 뒤에 내 캐릭터가 되면 그때 붙는다.
+    /// 내 캐릭터에서 남의 캐릭터로 바뀌면 내 캐릭터로서 가졌던 것을 모두 놓는다(ReleaseLocalPlayer): 유닛 연결, Kit, 자기가 넣은 HUD 뷰,
+    /// 판 상태 구독, 입력·무기·스킬 시간. 그래서 A를 내려놓고 B를 내 캐릭터로 정하면 B가 판에 붙고 A는 아무것도 하지 않는다.
+    /// </para>
+    /// <para>
     /// 에디터에서는 플레이 중 kit·rifle 에셋의 값을 바꾸면 진행 중인 판에 바로 반영한다(#158, ApplyAssetChanges).
     /// 에셋의 Changed(에디터 전용)를 들을 때만 하고, 매 프레임 살피지 않는다. 빌드에는 이 연결이 없다.
     /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(UnitLink), typeof(UnitMotorDriver), typeof(PlayerWeapon))]
-    [RequireComponent(typeof(EmberKitDriver))]
+    [RequireComponent(typeof(EmberKitDriver), typeof(PlayerLocality))]
     public sealed class EmberPlayer : MonoBehaviour
     {
         [Tooltip("한 판을 만드는 MatchRunner. 비우면 씬에서 찾는다.")]
@@ -56,6 +62,7 @@ namespace Game.MatchFlow
         private EmberKitDriver kitDriver;
         private PlayerMoveInput moveInput;
         private PlayerSkillInput skillInput;
+        private PlayerLocality locality;
 
         // 에셋 값이 범위를 벗어났다고 이미 경고했는지. 값이 다시 범위 안이 되면 지운다(ApplyAssetChanges).
         private bool kitAssetOutOfRange;
@@ -102,6 +109,7 @@ namespace Game.MatchFlow
 
         private void Awake()
         {
+            ListenToLocality();
             var target = runner != null ? runner : FindAnyObjectByType<MatchRunner>();
             if (target == null)
             {
@@ -130,6 +138,11 @@ namespace Game.MatchFlow
                 attachedRunner.MatchCreated -= OnMatchCreated;
             }
 
+            if (locality != null)
+            {
+                locality.Changed -= OnLocalityChanged;
+            }
+
 #if UNITY_EDITOR
             StopListeningToAssets();
 #endif
@@ -143,6 +156,7 @@ namespace Game.MatchFlow
         /// </summary>
         internal void Attach(MatchRunner target)
         {
+            ListenToLocality();
             Subscribe(target);
             if (target.Current != null)
             {
@@ -167,11 +181,79 @@ namespace Game.MatchFlow
             target.MatchCreated += OnMatchCreated;
         }
 
+        // 내 캐릭터인지. PlayerLocality가 없으면(RequireComponent 이전에 만든 오브젝트) 내 캐릭터가 아니다.
+        private bool IsLocalPlayer => locality != null && locality.IsLocalPlayer;
+
+        private void ListenToLocality()
+        {
+            if (locality != null)
+            {
+                return;
+            }
+
+            locality = GetComponent<PlayerLocality>();
+            if (locality != null)
+            {
+                locality.Changed += OnLocalityChanged;
+            }
+        }
+
+        private void OnLocalityChanged(PlayerLocality changed)
+        {
+            if (!IsLocalPlayer)
+            {
+                ReleaseLocalPlayer();
+                return;
+            }
+
+            if (attachedRunner != null && attachedRunner.Current != null && Match != attachedRunner.Current)
+            {
+                OnMatchCreated(attachedRunner);
+                return;
+            }
+
+            CacheComponents();
+            SetActionInputEnabled(Match != null && !Match.IsEnded);
+        }
+
+        /// <summary>
+        /// 내 캐릭터로서 가졌던 것을 모두 놓는다(남의 캐릭터가 됐을 때). 판의 플레이어 유닛 연결(이 오브젝트가 더는 Unit.Position을 쓰지 않는다),
+        /// Kit과 스킬 연결, 자기가 넣은 HUD 뷰, 판 상태 구독, 에셋 변경 듣기를 풀고 입력·무기·스킬 시간을 끈다. MatchRunner 구독은 남긴다
+        /// (다시 내 캐릭터가 되면 그 판에 붙는다). 붙어 있지 않았으면 입력만 끈다.
+        /// </summary>
+        private void ReleaseLocalPlayer()
+        {
+            CacheComponents();
+            SetActionInputEnabled(false);
+            DetachMatch();
+#if UNITY_EDITOR
+            StopListeningToAssets();
+#endif
+            var hadKit = Kit != null;
+            link.Unbind();
+            kitDriver.Unbind();
+            motor.SpeedMultiplier = 1f;
+            heroes.Clear();
+            Kit = null;
+            SetAbilitiesView(null);
+            if (hadKit)
+            {
+                KitChanged?.Invoke(this);
+            }
+        }
+
         private void OnMatchCreated(MatchRunner createdBy)
         {
             var match = createdBy.Current;
             var player = createdBy.Player;
             if (match == null || player == null)
+            {
+                return;
+            }
+
+            // 판의 플레이어 유닛은 이 PC의 플레이어 것이다. 남의 캐릭터는 붙지 않는다.
+            ListenToLocality();
+            if (!IsLocalPlayer)
             {
                 return;
             }
@@ -371,20 +453,21 @@ namespace Game.MatchFlow
             Match = null;
         }
 
-        /// <summary>이동 입력, 무기, 스킬 입력, 스킬 시간을 켜거나 끈다. 시점은 건드리지 않는다.</summary>
+        /// <summary>이동 입력, 무기, 스킬 입력, 스킬 시간을 켜거나 끈다. 시점은 건드리지 않는다. 입력과 무기는 내 캐릭터일 때만 켠다.</summary>
         private void SetActionInputEnabled(bool enabledNow)
         {
+            var inputEnabled = enabledNow && IsLocalPlayer;
             if (moveInput != null)
             {
-                moveInput.enabled = enabledNow;
+                moveInput.enabled = inputEnabled;
             }
 
             if (skillInput != null)
             {
-                skillInput.enabled = enabledNow;
+                skillInput.enabled = inputEnabled;
             }
 
-            weapon.enabled = enabledNow;
+            weapon.enabled = inputEnabled;
             kitDriver.enabled = enabledNow;
         }
 

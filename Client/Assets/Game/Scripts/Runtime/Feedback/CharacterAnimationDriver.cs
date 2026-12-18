@@ -13,7 +13,8 @@ namespace Game.Runtime.Feedback
     /// 시전이 켜지고, 효과가 걸리는 순간 시전이 꺼지며 효과가 켜지므로 한 번의 호령에 한 번 이어서 켜져 있다). 엠버가 아니면(없으면) 둘 다 꺼진 것으로 본다.</item>
     /// <item>점프·낙하·착지와 앉기(#230): 위 속도는 이 오브젝트의 높이 변화로 잰다(순간 이동은 위와 같이 버린다). 땅에 닿았는지와 앉았는지는
     /// 오브젝트의 움직임으로 가릴 수 없어(경사를 내려가는 것과 떨어지는 것, 점프 꼭대기와 서 있는 것이 같아 보이고, 앉기는 움직임이 없다)
-    /// 같은 오브젝트의 UnitMotorDriver가 내놓는 IsGrounded·IsCrouched(값만 읽는 속성)를 본다. 없으면 땅 위에 서 있는 것으로 본다.</item>
+    /// 같은 오브젝트의 UnitMotorDriver가 내놓는 IsGrounded·IsCrouched(값만 읽는 속성)를 본다. 없거나 꺼져 있으면 땅 위에 서 있는 것으로 본다.
+    /// 한 프레임의 3차원 이동이 maxTrackedSpeed를 넘으면 수평·위 속도를 모두 버린다(순간 이동).</item>
     /// </list>
     /// 애니메이터: 파라미터 MoveX·MoveY(이동 블렌드), MoveSpeed(이동 상태의 재생 속도 배율), Charging(돌진 상태),
     /// Crouched(앉은 이동 상태), AirPhase(공중 동작 단계, CharacterAirPhase의 정수 값)를 쓰고,
@@ -85,6 +86,9 @@ namespace Game.Runtime.Feedback
         /// <summary>켜진 뒤 튼 호령 동작 수. 확인용.</summary>
         public int HornCallCount => State.TotalHornCalls;
 
+        /// <summary>마지막으로 튼 호령 동작이 끊기지 않고 이어지고 있는지(CharacterAnimationState.HornCallGesturePlaying).</summary>
+        public bool IsHornCallGesturePlaying => State.HornCallGesturePlaying;
+
         private void Awake()
         {
             weapon = GetComponent<PlayerWeapon>();
@@ -126,15 +130,13 @@ namespace Game.Runtime.Feedback
             var verticalSpeed = 0f;
             if (hasLastPosition)
             {
+                // 순간 이동(부활·재시작 자리로 옮기기)은 3차원 거리로 한 번에 거른다. 수평으로 멀리 옮겨지며 높이가 조금 바뀐 것을
+                // 위 속도로 읽으면, 옮길 때 접지가 풀린 몸(ResetMotion)이 가짜 점프 동작을 튼다.
                 var moved = position - lastPosition;
-                if (Mathf.Abs(moved.y) <= maxTrackedSpeed * dt)
-                {
-                    verticalSpeed = moved.y / dt;
-                }
-
-                moved.y = 0f;
                 if (moved.magnitude <= maxTrackedSpeed * dt)
                 {
+                    verticalSpeed = moved.y / dt;
+                    moved.y = 0f;
                     velocity = moved / dt;
                 }
             }
@@ -144,6 +146,8 @@ namespace Game.Runtime.Feedback
 
             var kit = kitDriver != null ? kitDriver.View : null;
             var view = weapon != null ? weapon.View : null;
+            // 꺼진 모터는 스텝을 돌지 않아 접지·앉기 값이 맞지 않는다(처음 값은 공중). 없는 것과 같이 땅 위에 서 있는 것으로 본다.
+            var activeMotor = motor != null && motor.enabled ? motor : null;
             var input = new CharacterAnimationInput
             {
                 Velocity = velocity,
@@ -154,9 +158,9 @@ namespace Game.Runtime.Feedback
                 HornCallActive = kit != null && (kit.IsHornCallCasting || kit.IsHornCallActive),
                 HornCallCasting = kit != null && kit.IsHornCallCasting,
                 KitSourceChanged = !ReferenceEquals(kit, seenKit),
-                Airborne = motor != null && !motor.IsGrounded,
+                Airborne = activeMotor != null && !activeMotor.IsGrounded,
                 VerticalSpeed = verticalSpeed,
-                Crouched = motor != null && motor.IsCrouched,
+                Crouched = activeMotor != null && activeMotor.IsCrouched,
             };
             seenWeapon = view;
             seenKit = kit;
