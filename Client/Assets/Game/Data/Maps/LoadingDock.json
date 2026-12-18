@@ -1,0 +1,523 @@
+{
+    "version": 1,
+    "width": 60,
+    "depth": 35,
+    "floor1": 0,
+    "floor15": 3.1,
+    "floor2": 6.3,
+    "wallHeight": 14,
+    "wallThickness": 1,
+    "railingHeight": 1.8,
+    "railingThickness": 0.2,
+    "entranceAlcoveDepth": 3,
+    "entranceMarkMinX": 58.6,
+    "entranceSpawnX": 59.3,
+    "entranceSpawnSpread": 2,
+    "gantryTop": 15.8,
+    "gantryBeamThickness": 1,
+    "icicleMarkHeight": 1.2,
+    "treeTrunkDiameter": 0.8,
+    "treeTrunkHeight": 2,
+    "gate": {
+        "area": {
+            "minX": 0,
+            "minY": 6.2,
+            "maxX": 1.6,
+            "maxY": 16.7
+        },
+        "height": 6.8
+    },
+    "respawnZone": {
+        "minX": 1.7,
+        "minY": 8,
+        "maxX": 5.7,
+        "maxY": 14.7
+    },
+    "treeFoliage": {
+        "minX": 2.3,
+        "minY": 0.8,
+        "maxX": 6.6,
+        "maxY": 4.6
+    },
+    "floors": [
+        {
+            "name": "2F Upper Band",
+            "area": {
+                "minX": 0,
+                "minY": 0,
+                "maxX": 60,
+                "maxY": 12.1
+            },
+            "top": 6.3
+        },
+        {
+            "name": "2F Left",
+            "area": {
+                "minX": 0,
+                "minY": 12.1,
+                "maxX": 21,
+                "maxY": 19.7
+            },
+            "top": 6.3
+        },
+        {
+            "name": "2F Left Lower",
+            "area": {
+                "minX": 5.3,
+                "minY": 19.7,
+                "maxX": 21,
+                "maxY": 25
+            },
+            "top": 6.3
+        },
+        {
+            "name": "2F Stair Ledge",
+            "area": {
+                "minX": 21,
+                "minY": 21.8,
+                "maxX": 28.5,
+                "maxY": 25
+            },
+            "top": 6.3
+        },
+        {
+            "name": "1.5F",
+            "area": {
+                "minX": 0,
+                "minY": 25,
+                "maxX": 5.3,
+                "maxY": 35
+            },
+            "top": 3.1
+        }
+    ],
+    "ramps": [
+        {
+            "name": "Center Stairs 2F-1F",
+            "area": {
+                "minX": 21,
+                "minY": 12.1,
+                "maxX": 31.5,
+                "maxY": 21.8
+            },
+            "high": 6.3,
+            "low": 0,
+            "descendsAlongX": true
+        },
+        {
+            "name": "Stairs 2F-1.5F",
+            "area": {
+                "minX": 0,
+                "minY": 19.7,
+                "maxX": 5.3,
+                "maxY": 25
+            },
+            "high": 6.3,
+            "low": 3.1,
+            "descendsAlongX": false
+        },
+        {
+            "name": "Stairs 1.5F-1F",
+            "area": {
+                "minX": 5.3,
+                "minY": 25,
+                "maxX": 10.5,
+                "maxY": 35
+            },
+            "high": 3.1,
+            "low": 0,
+            "descendsAlongX": true
+        }
+    ],
+    "railings": [
+        {
+            "name": "Railing y12.1",
+            "area": {
+                "minX": 21,
+                "minY": 11.9,
+                "maxX": 60,
+                "maxY": 12.1
+            },
+            "bottom": 6.3,
+            "top": 8.1
+        },
+        {
+            "name": "Railing y21.8",
+            "area": {
+                "minX": 21,
+                "minY": 21.8,
+                "maxX": 28.5,
+                "maxY": 22
+            },
+            "bottom": 6.3,
+            "top": 8.1
+        },
+        {
+            "name": "Railing x28.5",
+            "area": {
+                "minX": 28.3,
+                "minY": 21.8,
+                "maxX": 28.5,
+                "maxY": 25
+            },
+            "bottom": 6.3,
+            "top": 8.1
+        },
+        {
+            "name": "Railing y25",
+            "area": {
+                "minX": 5.3,
+                "minY": 24.8,
+                "maxX": 28.5,
+                "maxY": 25
+            },
+            "bottom": 6.3,
+            "top": 8.1
+        },
+        {
+            "name": "Railing x5.3",
+            "area": {
+                "minX": 5.3,
+                "minY": 19.7,
+                "maxX": 5.5,
+                "maxY": 24.8
+            },
+            "bottom": 6.3,
+            "top": 8.1
+        },
+        {
+            "name": "Center Stairs Guard",
+            "area": {
+                "minX": 28.5,
+                "minY": 21.8,
+                "maxX": 31.5,
+                "maxY": 22
+            },
+            "bottom": 0,
+            "top": 3.6
+        }
+    ],
+    "entrances": [
+        {
+            "number": 1,
+            "minY": 1.6,
+            "maxY": 7.2
+        },
+        {
+            "number": 2,
+            "minY": 14.7,
+            "maxY": 20.3
+        },
+        {
+            "number": 3,
+            "minY": 27.3,
+            "maxY": 32.9
+        }
+    ],
+    "gantryBeams": [
+        {
+            "minX": 37.25,
+            "minY": 12.4,
+            "maxX": 38.55,
+            "maxY": 35
+        },
+        {
+            "minX": 50.8,
+            "minY": 12.4,
+            "maxX": 52.1,
+            "maxY": 35
+        }
+    ],
+    "icicleMarks": [
+        {
+            "minX": 36.2,
+            "minY": 15.6,
+            "maxX": 40.4,
+            "maxY": 20.4
+        },
+        {
+            "minX": 49.7,
+            "minY": 15.6,
+            "maxX": 53.9,
+            "maxY": 20.4
+        },
+        {
+            "minX": 36.2,
+            "minY": 27.4,
+            "maxX": 40.4,
+            "maxY": 31.5
+        },
+        {
+            "minX": 49.7,
+            "minY": 27.4,
+            "maxX": 53.9,
+            "maxY": 31.5
+        }
+    ],
+    "props": [
+        {
+            "name": "Wooden Crate 1 (Large)",
+            "kind": "WoodenCrate",
+            "area": {
+                "minX": 12.7,
+                "minY": 1.85,
+                "maxX": 17.3,
+                "maxY": 7.05
+            },
+            "height": 5.1
+        },
+        {
+            "name": "Wooden Crate 2",
+            "kind": "WoodenCrate",
+            "area": {
+                "minX": 20.3,
+                "minY": 3.7,
+                "maxX": 23,
+                "maxY": 6.3
+            },
+            "height": 2.5
+        },
+        {
+            "name": "Wooden Crate 3",
+            "kind": "WoodenCrate",
+            "area": {
+                "minX": 17.3,
+                "minY": 13.4,
+                "maxX": 19.7,
+                "maxY": 15.8
+            },
+            "height": 2.5
+        },
+        {
+            "name": "Wooden Crate 4",
+            "kind": "WoodenCrate",
+            "area": {
+                "minX": 9,
+                "minY": 21.1,
+                "maxX": 11.9,
+                "maxY": 24
+            },
+            "height": 2.5
+        },
+        {
+            "name": "Wooden Crate 5",
+            "kind": "WoodenCrate",
+            "area": {
+                "minX": 13.75,
+                "minY": 21.1,
+                "maxX": 16.65,
+                "maxY": 24
+            },
+            "height": 2.5
+        },
+        {
+            "name": "Wooden Crate 6",
+            "kind": "WoodenCrate",
+            "area": {
+                "minX": 12.6,
+                "minY": 29.4,
+                "maxX": 15.2,
+                "maxY": 31.9
+            },
+            "height": 2.5
+        },
+        {
+            "name": "Wooden Crate 7",
+            "kind": "WoodenCrate",
+            "area": {
+                "minX": 54.7,
+                "minY": 21.6,
+                "maxX": 57.2,
+                "maxY": 24.1
+            },
+            "height": 2.5
+        },
+        {
+            "name": "Gift Box 1",
+            "kind": "GiftCrate",
+            "area": {
+                "minX": 34.3,
+                "minY": 8,
+                "maxX": 36.7,
+                "maxY": 11.9
+            },
+            "height": 2
+        },
+        {
+            "name": "Gift Box 2",
+            "kind": "GiftCrate",
+            "area": {
+                "minX": 43.7,
+                "minY": 7.6,
+                "maxX": 46,
+                "maxY": 10
+            },
+            "height": 1.2
+        },
+        {
+            "name": "Gift Box 3",
+            "kind": "GiftCrate",
+            "area": {
+                "minX": 32.4,
+                "minY": 14.8,
+                "maxX": 34.8,
+                "maxY": 17.1
+            },
+            "height": 1.5
+        },
+        {
+            "name": "Gift Box 4",
+            "kind": "GiftCrate",
+            "area": {
+                "minX": 43,
+                "minY": 19.4,
+                "maxX": 47,
+                "maxY": 23.3
+            },
+            "height": 2.7
+        },
+        {
+            "name": "Gift Box 5",
+            "kind": "GiftCrate",
+            "area": {
+                "minX": 24.9,
+                "minY": 22.75,
+                "maxX": 28.3,
+                "maxY": 24.65
+            },
+            "height": 1
+        },
+        {
+            "name": "Gift Box 6",
+            "kind": "GiftCrate",
+            "area": {
+                "minX": 41.1,
+                "minY": 25.2,
+                "maxX": 43.6,
+                "maxY": 27.6
+            },
+            "height": 1.5
+        },
+        {
+            "name": "Gift Box 7",
+            "kind": "GiftCrate",
+            "area": {
+                "minX": 18.6,
+                "minY": 32.1,
+                "maxX": 20.8,
+                "maxY": 35
+            },
+            "height": 1.2
+        },
+        {
+            "name": "Ice Pillar 1",
+            "kind": "IcePillar",
+            "area": {
+                "minX": 23.15,
+                "minY": 6.65,
+                "maxX": 25.0500011,
+                "maxY": 8.55
+            },
+            "height": 4.4
+        },
+        {
+            "name": "Ice Pillar 2",
+            "kind": "IcePillar",
+            "area": {
+                "minX": 54.55,
+                "minY": 9.85,
+                "maxX": 56.45,
+                "maxY": 11.75
+            },
+            "height": 4.6
+        },
+        {
+            "name": "Ice Pillar 3",
+            "kind": "IcePillar",
+            "area": {
+                "minX": 45.55,
+                "minY": 12.85,
+                "maxX": 47.45,
+                "maxY": 14.75
+            },
+            "height": 4.2
+        },
+        {
+            "name": "Ice Pillar 4",
+            "kind": "IcePillar",
+            "area": {
+                "minX": 30.4499989,
+                "minY": 26.05,
+                "maxX": 32.35,
+                "maxY": 27.95
+            },
+            "height": 4.5
+        },
+        {
+            "name": "Gantry Pillar A North",
+            "kind": "GantryPillar",
+            "area": {
+                "minX": 36.6,
+                "minY": 12.4,
+                "maxX": 39.2,
+                "maxY": 15
+            },
+            "height": 15.8
+        },
+        {
+            "name": "Gantry Pillar A South",
+            "kind": "GantryPillar",
+            "area": {
+                "minX": 36.6,
+                "minY": 32.2,
+                "maxX": 39.2,
+                "maxY": 34.8
+            },
+            "height": 15.8
+        },
+        {
+            "name": "Gantry Pillar B North",
+            "kind": "GantryPillar",
+            "area": {
+                "minX": 50.15,
+                "minY": 12.4,
+                "maxX": 52.75,
+                "maxY": 15
+            },
+            "height": 15.8
+        },
+        {
+            "name": "Gantry Pillar B South",
+            "kind": "GantryPillar",
+            "area": {
+                "minX": 50.15,
+                "minY": 32.2,
+                "maxX": 52.75,
+                "maxY": 34.8
+            },
+            "height": 15.8
+        },
+        {
+            "name": "Conveyor A",
+            "kind": "Conveyor",
+            "area": {
+                "minX": 25,
+                "minY": 2.3,
+                "maxX": 56.5,
+                "maxY": 6.2
+            },
+            "height": 0.15
+        },
+        {
+            "name": "Conveyor B",
+            "kind": "Conveyor",
+            "area": {
+                "minX": 25,
+                "minY": 28.2,
+                "maxX": 56.5,
+                "maxY": 32.1
+            },
+            "height": 0.15
+        }
+    ]
+}

@@ -248,12 +248,13 @@ namespace Game.MatchScene.Tests
             var map = Map().transform;
             var data = new SerializedObject(Single<WaveSpawner>());
             var entrances = data.FindProperty("entrances");
+            var layout = LoadingDockLayoutFile.Load();
 
-            Assert.That(data.FindProperty("spawnSpread").floatValue, Is.EqualTo(LoadingDockLayout.EntranceSpawnSpread));
-            Assert.That(entrances.arraySize, Is.EqualTo(LoadingDockLayout.Entrances.Length));
+            Assert.That(data.FindProperty("spawnSpread").floatValue, Is.EqualTo(layout.EntranceSpawnSpread));
+            Assert.That(entrances.arraySize, Is.EqualTo(layout.Entrances.Count));
             for (var i = 0; i < entrances.arraySize; i++)
             {
-                var number = LoadingDockLayout.Entrances[i].Number;
+                var number = layout.Entrances[i].Number;
                 Assert.That(entrances.GetArrayElementAtIndex(i).objectReferenceValue,
                     Is.SameAs(map.Find($"Entrances/Entrance {number}")), $"입구 {number}");
             }
