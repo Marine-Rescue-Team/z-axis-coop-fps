@@ -210,6 +210,34 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void FirstPersonModel_RestPoseInPrefabIsTheFirstIdleFrame()
+        {
+            // 플레이하지 않을 때(에디터의 Game 뷰, 프리팹 화면)에도 팔과 무기가 플레이 때의 대기 자세로 보이게,
+            // 대기 클립의 첫 프레임을 프리팹에 구워 둔다(#245). 모델이나 대기 클립을 바꾸면 다시 구워야 한다.
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(Prefab);
+            try
+            {
+                var animator = instance.GetComponent<FirstPersonAnimationDriver>().Animator;
+                var idle = animator.runtimeAnimatorController.animationClips.First(c => c.name.ToLowerInvariant().Contains("idle"));
+                var bones = animator.GetComponentsInChildren<Transform>(true);
+                var positions = bones.Select(b => b.localPosition).ToArray();
+                var rotations = bones.Select(b => b.localRotation).ToArray();
+
+                idle.SampleAnimation(animator.gameObject, 0f);
+
+                for (var i = 0; i < bones.Length; i++)
+                {
+                    Assert.That(Vector3.Distance(positions[i], bones[i].localPosition), Is.LessThan(1e-4f), bones[i].name + " 위치");
+                    Assert.That(Quaternion.Angle(rotations[i], bones[i].localRotation), Is.LessThan(0.1f), bones[i].name + " 회전");
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(instance);
+            }
+        }
+
+        [Test]
         public void FirstPersonModel_HasAnimatorDrivenByDriver_WithClipsThatBindToTheModel()
         {
             // 1인칭 팔과 무기(#245): 대기·이동 블렌드, 쏘기 층의 FireA·FireB, 맨 위 재장전 층의 Reload(위치를 ReloadTime으로 정한다).
