@@ -320,10 +320,13 @@ namespace Game.Runtime.Tests
             Assert.That(otherDriver.enabled, Is.False, "남의 1인칭 팔은 움직이지 않는다");
             Assert.That(otherDriver.Animator.gameObject.activeInHierarchy, Is.False, "남의 1인칭 팔·무기는 그리지 않는다(남에게는 3인칭 몸과 손의 소총이 보인다)");
 
-            // 남의 캐릭터가 내 캐릭터가 되면 그때 켜진다.
+            // 내 캐릭터를 내려놓고 남의 캐릭터를 내 캐릭터로 하면(한 PC의 내 캐릭터는 하나다) 팔도 그쪽으로 넘어간다.
+            mine.GetComponent<PlayerLocality>().IsLocalPlayer = false;
             other.GetComponent<PlayerLocality>().IsLocalPlayer = true;
             Assert.That(otherDriver.enabled, Is.True);
             Assert.That(otherDriver.Animator.gameObject.activeInHierarchy, Is.True);
+            Assert.That(mineDriver.enabled, Is.False);
+            Assert.That(mineDriver.Animator.gameObject.activeInHierarchy, Is.False);
         }
 
         private static Bounds Bounds(Renderer[] renderers)
