@@ -116,6 +116,8 @@ namespace Game.MatchFlow.Tests
             other.Attach(runner);
             Assert.That(other.Kit, Is.Null);
 
+            // 한 PC의 내 캐릭터는 하나다. SetUp의 엠버를 먼저 내려놓는다.
+            ember.GetComponent<PlayerLocality>().IsLocalPlayer = false;
             other.GetComponent<PlayerLocality>().IsLocalPlayer = true;
 
             Assert.That(other.Kit, Is.Not.Null);
@@ -129,6 +131,81 @@ namespace Game.MatchFlow.Tests
             Assert.That(otherMove.enabled, Is.False);
             Assert.That(otherWeapon.enabled, Is.False);
             Assert.That(otherSkill.enabled, Is.False);
+        }
+
+        // 유닛 연결의 LateUpdate(오브젝트 위치를 Unit.Position에 옮김)를 한 번 돈다. EditMode에서는 Unity가 부르지 않는다.
+        private static void RunLinkLateUpdate(EmberPlayer player)
+        {
+            typeof(UnitLink).GetMethod("LateUpdate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .Invoke(player.GetComponent<UnitLink>(), null);
+        }
+
+        [Test]
+        public void SwitchingLocalPlayer_ReleasesTheOldOne_AndBindsTheNewOne()
+        {
+            // A를 내려놓고 B를 내 캐릭터로 정하면 B가 판의 플레이어 유닛·Kit·HUD를 갖고, A는 아무것도 하지 않는다.
+            var other = NewOtherEmber(out var otherMove, out var otherWeapon, out var otherSkill);
+            ember.Attach(runner);
+            other.Attach(runner);
+            runner.Restart();
+            var player = runner.Player;
+            var firstView = MatchViews.LocalAbilities;
+            Assert.That(ember.GetComponent<UnitLink>().Unit, Is.SameAs(player));
+
+            ember.GetComponent<PlayerLocality>().IsLocalPlayer = false;
+
+            Assert.That(ember.GetComponent<UnitLink>().Unit, Is.Null, "내려놓은 엠버는 유닛 연결을 푼다");
+            Assert.That(ember.Kit, Is.Null);
+            Assert.That(ember.Match, Is.Null);
+            Assert.That(kitDriver.Kit, Is.Null);
+            Assert.That(kitDriver.enabled, Is.False);
+            Assert.That(MatchViews.LocalAbilities, Is.Null, "자기가 넣은 HUD 뷰를 비운다");
+            Assert.That(UnitLink.TryFind(player, out _), Is.False);
+
+            // 내려놓은 엠버를 옮겨도 유닛 위치를 쓰지 않는다.
+            var before = player.Position;
+            ember.transform.position += new Vector3(7f, 0f, 3f);
+            RunLinkLateUpdate(ember);
+            Assert.That(player.Position, Is.EqualTo(before));
+
+            other.GetComponent<PlayerLocality>().IsLocalPlayer = true;
+
+            Assert.That(UnitLink.TryFind(player, out var found), Is.True);
+            Assert.That(found.gameObject, Is.SameAs(other.gameObject));
+            Assert.That(other.Kit, Is.Not.Null);
+            Assert.That(other.Kit.Hero.Unit, Is.SameAs(player));
+            Assert.That(MatchViews.LocalAbilities, Is.Not.Null.And.Not.SameAs(firstView), "HUD는 B의 뷰다");
+            Assert.That(otherMove.enabled && otherWeapon.enabled && otherSkill.enabled, Is.True);
+
+            // 새 판에서도 B만 붙고, 판 상태가 바뀌어도 A의 스킬 시간은 다시 켜지지 않는다.
+            runner.Restart();
+            Assert.That(UnitLink.TryFind(runner.Player, out found), Is.True);
+            Assert.That(found.gameObject, Is.SameAs(other.gameObject));
+            Assert.That(ember.Kit, Is.Null);
+            Assert.That(ember.GetComponent<UnitLink>().Unit, Is.Null);
+            Assert.That(kitDriver.enabled, Is.False);
+        }
+
+        [Test]
+        public void DemoteWithNobodyLocal_ThenPromoteAgain_BindsWithAFreshKit()
+        {
+            ember.Attach(runner);
+            runner.Restart();
+            var oldKit = ember.Kit;
+            var locality = ember.GetComponent<PlayerLocality>();
+
+            locality.IsLocalPlayer = false;
+            Assert.That(ember.Kit, Is.Null);
+            Assert.That(ember.GetComponent<UnitLink>().Unit, Is.Null);
+            Assert.That(PlayerLocality.Local, Is.Null);
+
+            locality.IsLocalPlayer = true;
+            Assert.That(PlayerLocality.Local, Is.SameAs(locality));
+            Assert.That(ember.Kit, Is.Not.Null.And.Not.SameAs(oldKit));
+            Assert.That(ember.GetComponent<UnitLink>().Unit, Is.SameAs(runner.Player));
+            Assert.That(weapon.Attack, Is.SameAs(ember.Kit.Hero.Attack));
+            Assert.That(MatchViews.LocalAbilities, Is.Not.Null);
+            Assert.That(moveInput.enabled && weapon.enabled && skillInput.enabled && kitDriver.enabled, Is.True);
         }
 
         [Test]
