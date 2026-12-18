@@ -34,18 +34,21 @@ namespace Game.Maps.Editor
         internal const string AssetPath = "Assets/Game/Data/Maps/LoadingDock.json";
 
         /// <summary>파일을 읽어 데이터로 돌려준다. 파일이 없거나 JSON·버전이 맞지 않으면 InvalidOperationException.</summary>
-        public static MapLayoutData LoadData()
+        public static MapLayoutData LoadData() => LoadData(AssetPath);
+
+        /// <summary>path의 배치 파일을 읽는다(테스트와 맵 편집 창이 임시 경로를 줄 때). 실패는 LoadData()와 같다.</summary>
+        internal static MapLayoutData LoadData(string path)
         {
-            if (!File.Exists(AssetPath))
+            if (!File.Exists(path))
             {
-                throw new InvalidOperationException($"하역장 배치 파일이 없다. {AssetPath}");
+                throw new InvalidOperationException($"하역장 배치 파일이 없다. {path}");
             }
 
-            return ParseText(File.ReadAllText(AssetPath));
+            return ParseText(File.ReadAllText(path), path);
         }
 
         /// <summary>파일 내용을 읽는다. 읽지 못하면 파일 경로를 앞에 붙인 InvalidOperationException.</summary>
-        internal static MapLayoutData ParseText(string text)
+        internal static MapLayoutData ParseText(string text, string path = AssetPath)
         {
             try
             {
@@ -53,21 +56,23 @@ namespace Game.Maps.Editor
             }
             catch (FormatException exception)
             {
-                throw new InvalidOperationException($"{AssetPath}: {exception.Message}", exception);
+                throw new InvalidOperationException($"{path}: {exception.Message}", exception);
             }
         }
 
         /// <summary>파일을 읽어 배치를 만든다. 만들 수 없는 값(빈 영역, 빠진 값)이 있으면 InvalidOperationException.</summary>
-        public static MapLayout Load()
+        public static MapLayout Load() => Load(AssetPath);
+
+        internal static MapLayout Load(string path)
         {
-            var data = LoadData();
+            var data = LoadData(path);
             try
             {
                 return new MapLayout(data);
             }
             catch (ArgumentException exception)
             {
-                throw new InvalidOperationException($"{AssetPath}: {exception.Message}", exception);
+                throw new InvalidOperationException($"{path}: {exception.Message}", exception);
             }
         }
     }

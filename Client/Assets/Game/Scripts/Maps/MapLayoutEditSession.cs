@@ -124,6 +124,15 @@ namespace Game.Maps
         /// <summary>배치가 바뀔 때마다 1씩 는다. 화면이 다시 그릴지 정하는 데 쓴다.</summary>
         public int Revision { get; private set; }
 
+        /// <summary>
+        /// 지금 배치의 글(저장할 글과 같다). CreateSaveText와 달리 검사를 하지 않아 싸다.
+        /// 화면이 스크립트 다시 불러오기 뒤 편집 중이던 배치를 되살릴 때 SavedText와 함께 남겨 둔다.
+        /// </summary>
+        public string Text => current;
+
+        /// <summary>마지막으로 저장했다고 알린(MarkSaved) 글. 시작할 때는 시작한 배치의 글이다.</summary>
+        public string SavedText => saved;
+
         /// <summary>마지막으로 저장한(MarkSaved) 배치와 지금 배치가 다르다. 되돌려서 같아지면 다시 false다.</summary>
         public bool IsDirty => current != saved;
 

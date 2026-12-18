@@ -25,6 +25,32 @@ namespace Game.Maps.Editor
     /// NavMesh는 굽지 않는다. 맵 프리팹의 LevelNavMeshBaker가 플레이를 시작할 때 굽는다(구운 데이터를 커밋하지 않기 위해).
     /// 다시 빌드할 때 프리팹 안의 오브젝트는 이름으로 짝지어지므로, 모든 오브젝트 이름을 프리팹 전체에서 고유하게 짓는다.
     /// </summary>
+    internal enum MapBuildStatus
+    {
+        Built,
+        Problems,
+        Cancelled,
+        Failed,
+    }
+
+    /// <summary>LoadingDockBuilder.BuildForEditor의 결과: 상태, 창에 보일 한 줄, 배치 문제(Problems일 때).</summary>
+    internal sealed class MapBuildResult
+    {
+        public MapBuildResult(MapBuildStatus status, string message, IReadOnlyList<string> problems)
+        {
+            Status = status;
+            Message = message;
+            Problems = problems;
+        }
+
+        public MapBuildStatus Status { get; }
+        public string Message { get; }
+        public IReadOnlyList<string> Problems { get; }
+
+        public static MapBuildResult Of(MapBuildStatus status, string message) =>
+            new MapBuildResult(status, message, Array.Empty<string>());
+    }
+
     public static class LoadingDockBuilder
     {
         private const string GameFolder = "Assets/Game";
@@ -84,6 +110,53 @@ namespace Game.Maps.Editor
                 return;
             }
 
+            Write(layout);
+        }
+
+        /// <summary>
+        /// 맵 편집 창의 "맵 다시 만들기". layoutPath의 파일로 BuildFrom과 같은 일을 하되, 멈춘 이유를 예외나 오류 로그가 아니라 결과로 돌려준다:
+        /// 파일을 읽지 못함·배치 문제(에셋을 쓰기 전에 멈춤)·사용자가 열린 씬 저장을 취소함·빌드 중 실패.
+        /// 적 길(NavMesh)은 따로 굽지 않는다: 맵 프리팹의 LevelNavMeshBaker가 플레이를 시작할 때 새 지오메트리로 굽는다.
+        /// </summary>
+        internal static MapBuildResult BuildForEditor(string layoutPath)
+        {
+            MapLayout layout;
+            try
+            {
+                layout = LoadingDockLayoutFile.Load(layoutPath);
+            }
+            catch (InvalidOperationException exception)
+            {
+                return MapBuildResult.Of(MapBuildStatus.Failed, exception.Message);
+            }
+
+            var problems = CheckBuildable(layout);
+            if (problems.Count > 0)
+            {
+                return new MapBuildResult(MapBuildStatus.Problems, $"배치 문제 {problems.Count}개로 멈췄습니다. 맵은 바뀌지 않았습니다.", problems);
+            }
+
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                return MapBuildResult.Of(MapBuildStatus.Cancelled, "열린 씬 저장을 취소해 맵을 다시 만들지 않았습니다.");
+            }
+
+            try
+            {
+                Write(layout);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException || exception is ArgumentException
+                || exception is IOException || exception is UnityException)
+            {
+                Debug.LogException(exception);
+                return MapBuildResult.Of(MapBuildStatus.Failed, $"맵을 만들다 멈췄습니다: {exception.Message}");
+            }
+
+            return MapBuildResult.Of(MapBuildStatus.Built, $"맵 프리팹과 개발 씬을 다시 만들었습니다. ({DateTime.Now:HH:mm:ss})");
+        }
+
+        private static void Write(MapLayout layout)
+        {
             // 엠버 프리팹에 카메라와 AudioListener가 있으므로 빈 씬에서 시작한다.
             // 에셋은 새 씬을 연 뒤에 읽는다. 먼저 읽으면 씬을 바꿀 때 안 쓰는 에셋으로 내려가(ScriptableObject)
             // 참조가 null로 저장된다(라운드의 적 종류, MatchRunner의 플레이어 정의).
@@ -812,7 +885,10 @@ namespace Game.Maps.Editor
             return box;
         }
 
-        /// <summary>단색 머티리얼을 만들거나 색만 덮어쓴다(guid 유지).</summary>
+        /// <summary>
+        /// 단색 머티리얼을 만들거나 색만 덮어쓴다(guid 유지). 셰이더와 두 색이 이미 같으면(1e-4 안) 건드리지 않는다:
+        /// Unity가 _Color를 저장할 때 0.24를 0.23999995로 적는 식이라, 같은 값으로 다시 써도 파일이 바뀌어 커밋에 잡음이 생기기 때문이다.
+        /// </summary>
         private static Material WriteMaterial(string name, Color color)
         {
             var path = $"{MaterialFolder}/{name}.mat";
@@ -828,6 +904,10 @@ namespace Game.Maps.Editor
                 material = new Material(shader);
                 AssetDatabase.CreateAsset(material, path);
             }
+            else if (material.shader == shader && SameColor(material, "_BaseColor", color) && SameColor(material, "_Color", color))
+            {
+                return material;
+            }
             else
             {
                 material.shader = shader;
@@ -837,6 +917,30 @@ namespace Game.Maps.Editor
             material.SetColor("_Color", color);
             EditorUtility.SetDirty(material);
             return material;
+        }
+
+        /// <summary>
+        /// 저장된 색을 SerializedObject로 읽는다. Material.GetColor는 처음 읽을 때 머티리얼을 더럽혀(EditorUtility.IsDirty) 씬·프리팹을
+        /// 저장할 때 같은 값이 0.29999998처럼 다시 쓰이므로 쓰지 않는다.
+        /// </summary>
+        private static bool SameColor(Material material, string property, Color color)
+        {
+            var colors = new SerializedObject(material).FindProperty("m_SavedProperties.m_Colors");
+            for (var i = 0; colors != null && i < colors.arraySize; i++)
+            {
+                var entry = colors.GetArrayElementAtIndex(i);
+                if (entry.FindPropertyRelative("first").stringValue != property)
+                {
+                    continue;
+                }
+
+                var current = entry.FindPropertyRelative("second").colorValue;
+                const float tolerance = 1e-4f;
+                return Mathf.Abs(current.r - color.r) <= tolerance && Mathf.Abs(current.g - color.g) <= tolerance
+                    && Mathf.Abs(current.b - color.b) <= tolerance && Mathf.Abs(current.a - color.a) <= tolerance;
+            }
+
+            return false;
         }
 
         private static void EnsureFolder(string parent, string name)
