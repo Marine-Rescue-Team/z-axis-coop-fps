@@ -209,7 +209,7 @@ namespace Game.Maps.Tests
         [Test]
         public void NonFiniteRotation_IsAStructureProblem()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Wooden Crate 2").rotation = float.NaN;
 
             AssertReported(MapLayoutValidator.CheckStructure(data), "Wooden Crate 2", "rotation");
@@ -219,7 +219,7 @@ namespace Game.Maps.Tests
         [Test]
         public void WholeFile_WithFullAndHalfTurns_StillPassesEveryRule()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             foreach (var prop in data.props)
             {
                 var kind = (PropKind)Enum.Parse(typeof(PropKind), prop.kind);
@@ -408,12 +408,12 @@ namespace Game.Maps.Tests
                          (prop => prop.rotation = float.PositiveInfinity, "rotation"),
                      })
             {
-                var data = LoadingDockLayoutFile.LoadData();
+                var data = MapTestLayout.LoadData();
                 change(Prop(data, "Wooden Crate 2"));
                 AssertReported(MapLayoutValidator.CheckStructure(data), "Wooden Crate 2", part);
             }
 
-            var limit = LoadingDockLayoutFile.LoadData();
+            var limit = MapTestLayout.LoadData();
             Prop(limit, "Wooden Crate 2").rotation = -36000f;
             Assert.That(MapLayoutValidator.CheckStructure(limit), Is.Empty);
         }
@@ -421,7 +421,7 @@ namespace Game.Maps.Tests
         [Test]
         public void Rotation_IsNormalizedWhereTheFileIsRead_SoValidatorAndBuilderAgree()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Wooden Crate 2").rotation = -1e-8f;
             Prop(data, "Wooden Crate 3").rotation = 725f;
             Prop(data, "Ice Pillar 1").rotation = -360f;
@@ -480,7 +480,7 @@ namespace Game.Maps.Tests
 
         private static MapLayout Changed(params Action<MapLayoutData>[] changes)
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             foreach (var change in changes)
             {
                 change(data);

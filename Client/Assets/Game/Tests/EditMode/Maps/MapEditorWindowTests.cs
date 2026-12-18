@@ -207,7 +207,7 @@ namespace Game.Maps.Tests
         [TestCase(225f)]
         public void ResizeTarget_OnTurnedProp_KeepsTheOppositeEdgeThroughTheSession(float rotation)
         {
-            var session = new MapLayoutEditSession(LoadingDockLayoutFile.LoadData());
+            var session = new MapLayoutEditSession(MapTestLayout.LoadData());
             const string name = "Wooden Crate 2";
             Assert.That(session.RotateProp(name, rotation), Is.True);
             session.TryGetProp(name, out var before);
@@ -272,7 +272,7 @@ namespace Game.Maps.Tests
         [Test]
         public void PropDefaults_FollowTheFirstPropOfTheSameKind()
         {
-            var layout = LoadingDockLayoutFile.Load();
+            var layout = MapTestLayout.Load();
             var first = layout.Props.First(prop => prop.Kind == PropKind.GiftCrate);
             var (sizeX, sizeY, height) = MapPropDefaults.For(layout, PropKind.GiftCrate, 30f, 20f);
             Assert.That(sizeX, Is.EqualTo(first.Area.SizeX));
@@ -283,7 +283,7 @@ namespace Game.Maps.Tests
         [Test]
         public void PropDefaults_GantryPillarReachesTheBeamsFromTheFloorBelow()
         {
-            var layout = LoadingDockLayoutFile.Load();
+            var layout = MapTestLayout.Load();
             foreach (var (x, y) in new[] { (5f, 30f), (30f, 18f) })
             {
                 var (_, _, height) = MapPropDefaults.For(layout, PropKind.GantryPillar, x, y);
@@ -294,7 +294,7 @@ namespace Game.Maps.Tests
         [Test]
         public void PropDefaults_WithoutThatKind_UseTheFallbackAndKeepPillarsSquare()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             data.props = data.props.Where(prop => prop.kind != nameof(PropKind.IcePillar)).ToArray();
             var layout = new MapLayout(data);
             var (sizeX, sizeY, height) = MapPropDefaults.For(layout, PropKind.IcePillar, 30f, 20f);
@@ -306,7 +306,7 @@ namespace Game.Maps.Tests
         [Test]
         public void PropDefaults_NewPropOfEachKindIsAcceptedByTheSession()
         {
-            var session = new MapLayoutEditSession(LoadingDockLayoutFile.LoadData());
+            var session = new MapLayoutEditSession(MapTestLayout.LoadData());
             foreach (PropKind kind in Enum.GetValues(typeof(PropKind)))
             {
                 var (sizeX, sizeY, height) = MapPropDefaults.For(session.Layout, kind, 30f, 30f);
@@ -405,8 +405,10 @@ namespace Game.Maps.Tests
             var watched = new[] { LoadingDockBuilder.MapPrefabPath, LoadingDockBuilder.ScenePath };
             var before = watched.Select(File.ReadAllBytes).ToArray();
 
-            var result = LoadingDockBuilder.BuildForEditor(path);
+            // 쓰기 전 단계만 부른다(실패 경로를 시험하다 실제 프리팹·씬을 덮어쓰지 않게).
+            var result = LoadingDockBuilder.CheckForEditor(path, out var layout);
 
+            Assert.That(layout, Is.Null);
             Assert.That(result.Status, Is.EqualTo(MapBuildStatus.Problems));
             Assert.That(result.Problems.Any(problem => problem.Contains("Gift Box 6")), Is.True, string.Join("\n", result.Problems));
             Assert.That(result.Message, Does.Contain(result.Problems.Count.ToString()));
@@ -421,12 +423,28 @@ namespace Game.Maps.Tests
         {
             var path = Path.Combine(folder, "broken.json");
             File.WriteAllText(path, "{ not json");
-            var result = LoadingDockBuilder.BuildForEditor(path);
+            var result = LoadingDockBuilder.CheckForEditor(path, out _);
             Assert.That(result.Status, Is.EqualTo(MapBuildStatus.Failed));
             Assert.That(result.Message, Does.Contain(path));
 
-            var missing = LoadingDockBuilder.BuildForEditor(Path.Combine(folder, "none.json"));
+            var missing = LoadingDockBuilder.CheckForEditor(Path.Combine(folder, "none.json"), out _);
             Assert.That(missing.Status, Is.EqualTo(MapBuildStatus.Failed));
+
+            // 잠겨 읽지 못하는 파일(IOException)도 예외가 아니라 결과다.
+            var locked = CopyLayout();
+            using (new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var lockedResult = LoadingDockBuilder.CheckForEditor(locked, out _);
+                Assert.That(lockedResult.Status, Is.EqualTo(MapBuildStatus.Failed));
+            }
+        }
+
+        [Test]
+        public void BuildForEditor_GoodFilePassesTheCheckStage()
+        {
+            var result = LoadingDockBuilder.CheckForEditor(CopyLayout(), out var layout);
+            Assert.That(result, Is.Null);
+            Assert.That(layout, Is.Not.Null);
         }
 
         // ---- 완료 조건: 창과 같은 경로 ----
@@ -457,7 +475,7 @@ namespace Game.Maps.Tests
                 string.Join("\n", session.Problems.Select(issue => issue.Message)));
             store.Save(session);
 
-            var originalLayout = LoadingDockLayoutFile.Load();
+            var originalLayout = MapTestLayout.Load();
             var savedLayout = LoadingDockLayoutFile.Load(path);
             original = Create(originalLayout);
             changed = Create(savedLayout);
@@ -486,7 +504,7 @@ namespace Game.Maps.Tests
         private string CopyLayout()
         {
             var path = Path.Combine(folder, "LoadingDock.json");
-            File.Copy(LoadingDockLayoutFile.AssetPath, path);
+            File.Copy(MapTestLayout.Path, path);
             return path;
         }
 

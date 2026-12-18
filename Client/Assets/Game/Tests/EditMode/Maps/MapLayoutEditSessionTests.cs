@@ -17,7 +17,7 @@ namespace Game.Maps.Tests
         [Test]
         public void Session_WorksOnACopy_AndStartsClean()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             var session = new MapLayoutEditSession(data);
             Prop(data, Crate2).area.minX = 0f;
 
@@ -35,7 +35,7 @@ namespace Game.Maps.Tests
         [Test]
         public void Session_RefusesLayoutThatCannotBeBuilt()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             data.props[1].name = data.props[2].name;
 
             Assert.Throws<ArgumentException>(() => new MapLayoutEditSession(data));
@@ -59,7 +59,7 @@ namespace Game.Maps.Tests
             Assert.That(session.AddProp(PropKind.Conveyor, 40f, 26f, 1f, 1f, 0.15f), Is.EqualTo("Conveyor 1"));
 
             // 다른 종류의 오브젝트(난간)가 쓰는 이름도 건너뛴다.
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             data.railings.Single(railing => railing.name == "Railing y25").name = "Wooden Crate 8";
             Assert.That(new MapLayoutEditSession(data).AddProp(PropKind.WoodenCrate, 37f, 22f, 2f, 2f, 2f),
                 Is.EqualTo("Wooden Crate 9"));
@@ -559,7 +559,7 @@ namespace Game.Maps.Tests
         [Test]
         public void Constructor_UpgradesVersion1_ChecksTheSource_AndDoesNotLaunderNaN()
         {
-            var old = LoadingDockLayoutFile.LoadData();
+            var old = MapTestLayout.LoadData();
             old.version = 1;
             Prop(old, Crate2).rotation = 30f;
             var session = new MapLayoutEditSession(old);
@@ -567,7 +567,7 @@ namespace Game.Maps.Tests
             Assert.That(Prop(old, Crate2).rotation, Is.EqualTo(30f));
             Assert.That(MapLayoutJson.Parse(session.CreateSaveText().Json).version, Is.EqualTo(MapLayoutJson.CurrentVersion));
 
-            var future = LoadingDockLayoutFile.LoadData();
+            var future = MapTestLayout.LoadData();
             future.version = MapLayoutJson.CurrentVersion + 1;
             Assert.Throws<ArgumentException>(() => new MapLayoutEditSession(future));
 
@@ -577,12 +577,12 @@ namespace Game.Maps.Tests
                          prop => prop.area.maxX = float.PositiveInfinity, prop => prop.rotation = 40000f,
                      })
             {
-                var data = LoadingDockLayoutFile.LoadData();
+                var data = MapTestLayout.LoadData();
                 change(Prop(data, Crate2));
                 Assert.Throws<ArgumentException>(() => new MapLayoutEditSession(data));
             }
 
-            var turned = LoadingDockLayoutFile.LoadData();
+            var turned = MapTestLayout.LoadData();
             Prop(turned, Crate2).rotation = -90f;
             Assert.That(Get(new MapLayoutEditSession(turned), Crate2).Rotation, Is.EqualTo(270f));
         }
@@ -676,7 +676,7 @@ namespace Game.Maps.Tests
         [Test]
         public void Rotate_ToZero_IsAllowedForEveryKind_SoAWrongTurnCanBeFixed()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Ice Pillar 1").rotation = 30f;
             var session = new MapLayoutEditSession(data);
             Assert.That(session.ProblemsOf("Ice Pillar 1"), Is.Not.Empty);
@@ -774,7 +774,7 @@ namespace Game.Maps.Tests
             Assert.That(local.y, Is.EqualTo(-0.25f).Within(Tolerance));
         }
 
-        private static MapLayoutEditSession NewSession() => new MapLayoutEditSession(LoadingDockLayoutFile.LoadData());
+        private static MapLayoutEditSession NewSession() => new MapLayoutEditSession(MapTestLayout.LoadData());
 
         private static Prop Get(MapLayoutEditSession session, string name)
         {

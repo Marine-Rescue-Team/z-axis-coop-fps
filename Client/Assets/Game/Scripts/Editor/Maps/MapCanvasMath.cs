@@ -107,8 +107,14 @@ namespace Game.Maps.Editor
     /// </summary>
     internal static class MapCanvasMath
     {
+        /// <summary>Q/E와 회전 버튼이 한 번에 돌리는 각도: 회전 맞춤 간격, 맞춤이 꺼져 있으면 15도.</summary>
+        public static float RotateStep(float snapDegrees) => snapDegrees > 0f ? snapDegrees : 15f;
+
         /// <summary>손잡이를 잡는 반지름(픽셀).</summary>
         public const float GripRadiusPixels = 7f;
+
+        /// <summary>화면에서 짧은 변이 이보다 작으면(양쪽 손잡이가 몸통을 거의 덮으면) 물체 안은 몸통으로 잡는다.</summary>
+        public const float SmallPropPixels = GripRadiusPixels * 4f;
 
         /// <summary>회전 손잡이를 물체 위쪽 변(로컬 −y)에서 띄우는 거리(픽셀).</summary>
         public const float RotateGripOffsetPixels = 26f;
@@ -130,7 +136,8 @@ namespace Game.Maps.Editor
 
         /// <summary>
         /// 선택한 물체의 어디를 잡았는지. 회전 손잡이(돌릴 수 있을 때만) → 모서리 → 변 → 몸통 차례로 본다.
-        /// 손잡이는 GripRadiusPixels 안이면 잡는다(작은 물체에서도 손잡이가 몸통보다 먼저다).
+        /// 손잡이는 GripRadiusPixels 안이면 잡는다. 다만 화면에서 짧은 변이 SmallPropPixels보다 작은 물체는 손잡이가 몸통을 다 덮으므로,
+        /// 물체 안을 누르면 몸통(옮기기)이고 크기 손잡이는 물체 바깥쪽 반만 잡힌다.
         /// </summary>
         public static MapGrip HitGrip(MapFootprint footprint, Vector2 plan, float zoom, bool canRotate)
         {
@@ -138,6 +145,12 @@ namespace Game.Maps.Editor
             if (canRotate && Vector2.Distance(plan, RotateGripPlan(footprint, zoom)) <= radius)
             {
                 return MapGrip.Rotate;
+            }
+
+            var small = Mathf.Min(footprint.Area.SizeX, footprint.Area.SizeY) * zoom < SmallPropPixels;
+            if (small && footprint.Contains(plan.x, plan.y))
+            {
+                return MapGrip.Body;
             }
 
             foreach (var (grip, point) in ResizeGrips(footprint))

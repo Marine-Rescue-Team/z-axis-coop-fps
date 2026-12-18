@@ -16,15 +16,18 @@ namespace Game.Maps.Editor
     /// IMGUI로 만든 이유: 웨이브 편성 창(#203)과 방식을 맞추고, 평면도를 매 프레임 세션에서 다시 그리면 되기 때문이다.
     /// IMGUI는 한 번의 그리기에서 Layout 이벤트와 입력 이벤트의 컨트롤 수가 같아야 하므로,
     /// <list type="bullet">
-    /// <item>버튼·숫자 칸이 부르는 명령은 Later로 미뤄 그리기가 끝난 뒤 실행한다.</item>
-    /// <item>캔버스 입력(마우스·키)은 모든 GUILayout 컨트롤을 그린 뒤 맨 끝에서 처리한다. 그래서 그 자리에서 세션을 바꿔도 이번 그리기의 컨트롤 수가 흔들리지 않는다.</item>
-    /// <item>고른 물체가 바뀌면 키보드 포커스를 풀고, 바로 다음 그리기에서 숫자 칸이 돌려주는 값은 버린다(입력 중이던 값이 다른 물체에 들어가지 않게).</item>
+    /// <item>버튼·숫자 칸·층 토글이 부르는 일은 Later로 미뤄 그리기가 끝난 뒤 실행한다.</item>
+    /// <item>캔버스 입력은 모든 GUILayout 컨트롤을 그린 뒤 맨 끝에서 처리하고, 캔버스의 컨트롤 ID는 OnGUI 맨 앞에서 받는다
+    /// (선택이 바뀌어 옆 칸의 컨트롤 수가 달라져도 누르고 끄는 동안 ID가 그대로다).</item>
+    /// <item>숫자 칸은 "칸을 편집하기 시작한 물체"(fieldOwner)에 적용한다. 편집 중 다른 물체를 고르면 포커스를 풀고,
+    /// 확정되는 그리기 한 번 동안은 원래 물체의 칸을 그려 값이 원래 물체에 들어간다. 저장·빌드·되돌리기 같은 명령은 편집 중인 칸을 먼저 확정한 뒤 실행한다(RunAfterCommit).</item>
     /// </list>
     /// </para>
     /// <para>
     /// 되돌리기: 창의 편집은 Unity 오브젝트를 바꾸지 않으므로 Unity 전역 Undo에 남지 않는다. 대신 이 창에 포커스가 있을 때만 쓰는
     /// 단축키(ShortcutManager의 창 컨텍스트: Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z, Ctrl+S, Ctrl+D)가 세션의 Undo·Redo를 부른다.
     /// 창 컨텍스트 단축키는 같은 키의 전역 단축키보다 먼저라, 창에 포커스가 있으면 씬의 Undo가 함께 불리지 않는다.
+    /// 글 입력 중에는 Ctrl+S만(칸을 확정한 뒤 저장) 동작하고 나머지는 무시한다.
     /// </para>
     /// <para>
     /// 문제 목록은 배치가 바뀔 때마다 다시 검사하지 않는다. 드래그 중에는 끌기가 끝나거나 ProblemsIdleSeconds 동안 멈췄을 때만 다시 읽는다.
@@ -34,10 +37,13 @@ namespace Game.Maps.Editor
     {
         private const string Title = "맵 편집";
         private const float SidePanelWidth = 330f;
-        private const float RotateStep = 15f;
         private const float DragStartPixels = 4f;
         private const float ClickSamePlacePixels = 4f;
         private const double ProblemsIdleSeconds = 0.35;
+        private const string FieldPrefix = "MapEditor.Field.";
+        private const int CanvasHint = 0x4d617045; // 캔버스 컨트롤 ID의 고정 힌트
+
+        internal const string HistoryClearedNotice = "스크립트를 다시 불러와 되돌리기 기록이 비워졌습니다(배치는 그대로입니다).";
 
         private static readonly float[] SnapSteps = { 0f, 0.1f, 0.25f, 0.5f, 1f };
         private static readonly string[] SnapLabels = { "끔", "0.1m", "0.25m", "0.5m", "1m" };
@@ -75,6 +81,12 @@ namespace Game.Maps.Editor
         [SerializeField] private string keptText;
         [SerializeField] private string keptSavedText;
         [SerializeField] private string keptFileText;
+        [SerializeField] private string keptAcknowledged;
+        [SerializeField] private bool keptHadHistory;
+
+        // 창 위쪽에 남겨 두는 알림: 파일 오류(저장·다시 읽기 실패)와 그 밖의 안내.
+        [SerializeField] private string fileError;
+        [SerializeField] private string notice;
 
         // 마지막 "맵 다시 만들기" 결과.
         [SerializeField] private bool hasBuildResult;
@@ -82,22 +94,28 @@ namespace Game.Maps.Editor
         [SerializeField] private string buildMessage;
         [SerializeField] private List<string> buildProblems = new List<string>();
 
-        private MapLayoutEditSession session;
-        private MapLayoutFileStore store;
         // 스크립트 다시 불러오기 때 Unity는 private 필드도 옮겨 담는다. 화면 상태가 아닌 것은 옮기지 않는다.
+        [NonSerialized] private MapLayoutEditSession session;
+        [NonSerialized] private MapLayoutFileStore store;
         [NonSerialized] private string loadError;
         [NonSerialized] private string renameError;
+        [NonSerialized] private string lastNotification;
 
-        // 그리기가 끝난 뒤 실행할 일.
-        private readonly List<Action> pending = new List<Action>();
-        private bool clearFocus;
-        private int ignoreFieldCommits;
+        // 그리기가 끝난 뒤 실행할 일, 그리고 편집 중인 칸이 확정된 뒤 실행할 일.
+        [NonSerialized] private List<Action> pending = new List<Action>();
+        [NonSerialized] private List<Action> afterCommit = new List<Action>();
+        [NonSerialized] private string fieldOwner;
+        [NonSerialized] private bool rebuildScheduled;
+        [NonSerialized] private bool outsideCheckScheduled;
+
+        /// <summary>물어볼 때 쓰는 대화 상자(메시지, 확인, 취소, 셋째 버튼 또는 null) → 0 확인, 1 취소, 2 셋째. 테스트가 바꿔 끼운다.</summary>
+        [NonSerialized] internal Func<string, string, string, string, int> Ask = DefaultAsk;
 
         // 문제 목록(배치가 바뀔 때 바로 다시 읽지 않는다).
-        private IReadOnlyList<MapLayoutIssue> problems = Array.Empty<MapLayoutIssue>();
-        private HashSet<string> problemNames = new HashSet<string>();
-        private int problemsRevision = -1;
-        private double lastChangeTime;
+        [NonSerialized] private IReadOnlyList<MapLayoutIssue> problems = Array.Empty<MapLayoutIssue>();
+        [NonSerialized] private HashSet<string> problemNames = new HashSet<string>();
+        [NonSerialized] private int problemsRevision = -1;
+        [NonSerialized] private double lastChangeTime;
 
         // 캔버스 끌기.
         private enum DragMode
@@ -111,15 +129,17 @@ namespace Game.Maps.Editor
         }
 
         [NonSerialized] private DragMode drag;
-        private MapGrip dragGrip;
-        private Vector2 dragStartMouse;
-        private Vector2 grabOffset;
-        private bool cycleOnClick;
+        [NonSerialized] private bool pointerActive;
+        [NonSerialized] private int canvasId;
+        [NonSerialized] private MapGrip dragGrip;
+        [NonSerialized] private Vector2 dragStartMouse;
+        [NonSerialized] private Vector2 grabOffset;
+        [NonSerialized] private bool cycleOnClick;
         [NonSerialized] private bool dragGroupOpen;
-        private Vector2 lastClickMouse = new Vector2(float.NaN, float.NaN);
-        private Rect canvasRect;
-        private Vector2 mousePlan;
-        private bool mouseInCanvas;
+        [NonSerialized] private Vector2 lastClickMouse = new Vector2(float.NaN, float.NaN);
+        [NonSerialized] private Rect canvasRect;
+        [NonSerialized] private Vector2 mousePlan;
+        [NonSerialized] private bool mouseInCanvas;
 
         [NonSerialized] private GUIStyle labelStyle;
         [NonSerialized] private GUIStyle smallLabelStyle;
@@ -138,13 +158,34 @@ namespace Game.Maps.Editor
 
         internal IReadOnlyList<MapLayoutIssue> ShownProblems => problems;
 
+        /// <summary>창 위쪽에 보이는 파일 오류(없으면 null).</summary>
+        internal string FileError => fileError;
+
+        /// <summary>창 위쪽에 보이는 안내(없으면 null).</summary>
+        internal string Notice => notice;
+
+        /// <summary>마지막으로 띄운 알림 글.</summary>
+        internal string LastNotification => lastNotification;
+
+        internal bool HasBuildResult => hasBuildResult;
+        internal string BuildMessage => buildMessage;
+
+        /// <summary>회전 맞춤 선택(0 끔, 1 5°, 2 15°, 3 45°, 4 90°).</summary>
+        internal int RotateSnapChoice
+        {
+            get => rotateSnapChoice;
+            set => rotateSnapChoice = Mathf.Clamp(value, 0, RotateSnapSteps.Length - 1);
+        }
+
         private float Snap => SnapSteps[Mathf.Clamp(snapChoice, 0, SnapSteps.Length - 1)];
         private float RotateSnap => RotateSnapSteps[Mathf.Clamp(rotateSnapChoice, 0, RotateSnapSteps.Length - 1)];
+        private float RotateStep => MapCanvasMath.RotateStep(RotateSnap);
 
         private void OnEnable()
         {
             titleContent = new GUIContent(Title);
-            minSize = new Vector2(820f, 480f);
+            // 툴바의 버튼이 모두 보이는 너비(가장 긴 "되돌릴 일" 글은 잘라 보인다).
+            minSize = new Vector2(1120f, 520f);
             wantsMouseMove = true;
             saveChangesMessage = "맵 배치에 저장하지 않은 변경이 있습니다. 저장할까요?";
             store = new MapLayoutFileStore(layoutPath);
@@ -154,7 +195,7 @@ namespace Game.Maps.Editor
                 view = new MapView(Vector2.zero, 12f);
             }
 
-            if (keptText != null && TryRestore())
+            if (keptText != null && RestoreKept())
             {
                 return;
             }
@@ -165,18 +206,26 @@ namespace Game.Maps.Editor
         private void OnDisable()
         {
             EndDrag(cancel: false);
-            if (session != null)
-            {
-                keptText = session.Text;
-                keptSavedText = session.SavedText;
-                keptFileText = store.KnownText;
-            }
+            Keep();
         }
 
         private void OnFocus()
         {
-            // 대화 상자는 포커스 이벤트 안에서 띄우지 않고 다음 틈에 띄운다.
-            EditorApplication.delayCall += CheckOutsideChange;
+            // 대화 상자는 포커스 이벤트 안에서 띄우지 않고 다음 틈에 띄운다. 대화 상자를 닫으면 다시 포커스가 오므로 한 번만 예약한다.
+            if (outsideCheckScheduled)
+            {
+                return;
+            }
+
+            outsideCheckScheduled = true;
+            EditorApplication.delayCall += () =>
+            {
+                outsideCheckScheduled = false;
+                if (this != null)
+                {
+                    CheckOutsideChange();
+                }
+            };
         }
 
         private void OnLostFocus()
@@ -193,10 +242,13 @@ namespace Game.Maps.Editor
             }
         }
 
+        /// <summary>창을 닫을 때 "저장"을 고르면 불린다. 저장하지 못하면 base를 부르지 않아 저장 안 됨 상태가 남고 창은 닫히지 않는다.</summary>
         public override void SaveChanges()
         {
-            SaveNow();
-            base.SaveChanges();
+            if (SaveNow())
+            {
+                base.SaveChanges();
+            }
         }
 
         // ---- 확인 스크립트·테스트용 진입점(창의 버튼과 같은 일) ----
@@ -206,10 +258,11 @@ namespace Game.Maps.Editor
         {
             layoutPath = path;
             store = new MapLayoutFileStore(path);
+            SetSession(null);
             OpenFromFile();
         }
 
-        /// <summary>물체를 고른다(없는 이름이면 고르지 않은 상태). 숫자 칸의 포커스를 푼다.</summary>
+        /// <summary>물체를 고른다(없는 이름이면 고르지 않은 상태). 대상이 바뀔 때만 칸의 포커스를 푼다.</summary>
         internal void Select(string name)
         {
             if (name != null && (session == null || !session.TryGetProp(name, out _)))
@@ -228,32 +281,81 @@ namespace Game.Maps.Editor
             Repaint();
         }
 
-        /// <summary>저장 버튼: 파일에 쓰고 결과를 알린다. 저장한 배치의 문제를 돌려준다.</summary>
-        internal IReadOnlyList<MapLayoutIssue> SaveNow()
+        /// <summary>
+        /// 저장 버튼: 파일이 밖에서 바뀌었으면 먼저 묻고(덮어쓰기 / 취소 / 파일에서 다시 읽기), 파일에 쓰고 결과를 알린다.
+        /// 저장했으면 true. 쓰지 못하면 창 위쪽에 이유를 남기고 세션은 저장 안 됨 상태 그대로다.
+        /// </summary>
+        internal bool SaveNow()
         {
             if (session == null)
             {
-                return Array.Empty<MapLayoutIssue>();
+                return false;
             }
 
-            var saved = store.Save(session);
+            if (store.ChangedOutside())
+            {
+                var choice = Ask("배치 파일이 이 창 밖에서 바뀌었습니다(git pull 등). 어떻게 할까요?\n" +
+                    "덮어쓰기: 이 창의 배치로 파일을 바꿉니다. 파일에서 다시 읽기: 이 창의 변경을 버립니다.", "덮어쓰기", "취소", "파일에서 다시 읽기");
+                if (choice == 1)
+                {
+                    Notify("저장을 취소했습니다.");
+                    return false;
+                }
+
+                if (choice == 2)
+                {
+                    ReloadFromFile();
+                    return false;
+                }
+            }
+
+            MapLayoutSaveText saved;
+            try
+            {
+                saved = store.Save(session);
+            }
+            catch (InvalidOperationException exception)
+            {
+                fileError = "저장하지 못했습니다. " + exception.Message;
+                Notify("저장하지 못했습니다. 창 위쪽의 안내를 보세요.");
+                return false;
+            }
+
+            fileError = null;
             hasUnsavedChanges = session.IsDirty;
             RefreshProblems(force: true);
-            ShowNotification(new GUIContent(saved.Problems.Count == 0
+            Notify(saved.Problems.Count == 0
                 ? "저장했습니다."
-                : $"저장했습니다. 문제 {saved.Problems.Count}개가 남아 있습니다(맵 다시 만들기는 멈춥니다)."));
-            return saved.Problems;
+                : $"저장했습니다. 문제 {saved.Problems.Count}개가 남아 있습니다(맵 다시 만들기는 멈춥니다).");
+            return true;
         }
 
-        /// <summary>"맵 다시 만들기": 저장 안 한 변경이 있으면 먼저 저장하고 빌더를 돌려 결과를 창에 남긴다.</summary>
+        /// <summary>
+        /// "맵 다시 만들기": 플레이·컴파일 중이 아닌지 다시 보고, 저장할 것이 있으면 저장한 뒤 빌더를 돌려 결과를 창에 남긴다.
+        /// 어느 경우든 결과 상자를 새 결과로 바꾼다.
+        /// </summary>
         internal MapBuildResult RebuildNow()
         {
-            if (session != null && session.IsDirty)
+            rebuildScheduled = false;
+            MapBuildResult result;
+            if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating)
             {
-                SaveNow();
+                result = MapBuildResult.Of(MapBuildStatus.Cancelled, "플레이 중이거나 스크립트를 컴파일·가져오는 중이라 맵을 다시 만들지 않았습니다.");
+            }
+            else if (session == null)
+            {
+                result = MapBuildResult.Of(MapBuildStatus.Failed, "배치 파일을 열지 못해 맵을 다시 만들지 않았습니다.");
+            }
+            else if ((session.IsDirty || store.ChangedOutside()) && !SaveNow())
+            {
+                result = MapBuildResult.Of(MapBuildStatus.Cancelled,
+                    "배치를 저장하지 않아 맵을 다시 만들지 않았습니다." + (fileError != null ? "\n" + fileError : ""));
+            }
+            else
+            {
+                result = LoadingDockBuilder.BuildForEditor(layoutPath);
             }
 
-            var result = LoadingDockBuilder.BuildForEditor(layoutPath);
             hasBuildResult = true;
             buildStatus = result.Status;
             buildMessage = result.Message;
@@ -272,23 +374,70 @@ namespace Game.Maps.Editor
             }
 
             var layout = session.Layout;
-            var size = canvasRect.width > 10f ? canvasRect.size : new Vector2(position.width - SidePanelWidth, position.height - 90f);
-            view = MapView.Fit(new MapRect(-1f, -1f, layout.Width + layout.EntranceAlcoveDepth + 1f, layout.Depth + 1f), size, 24f);
+            view = MapView.Fit(new MapRect(-1f, -1f, layout.Width + layout.EntranceAlcoveDepth + 1f, layout.Depth + 1f), CanvasSize(), 24f);
             viewReady = true;
             Repaint();
+        }
+
+        /// <summary>고른 물체를 Q/E 한 번만큼 돌린다(sign은 −1 또는 1).</summary>
+        internal void RotateSelected(int sign) => RotateBy(sign * RotateStep);
+
+        /// <summary>스크립트를 다시 불러오기 전에 편집 중인 배치를 남긴다(OnDisable).</summary>
+        internal void Keep()
+        {
+            if (session == null)
+            {
+                return;
+            }
+
+            keptText = session.Text;
+            keptSavedText = session.SavedText;
+            keptFileText = store.KnownText;
+            keptAcknowledged = store.Acknowledged;
+            keptHadHistory = session.CanUndo || session.CanRedo;
+        }
+
+        /// <summary>Keep으로 남긴 배치를 되살린다(OnEnable). 되돌리기 기록이 있었으면 비워졌다고 알린다.</summary>
+        internal bool RestoreKept()
+        {
+            try
+            {
+                var restored = new MapLayoutEditSession(MapLayoutJson.Parse(keptText));
+                if (keptSavedText != null)
+                {
+                    restored.MarkSaved(keptSavedText);
+                }
+
+                store.Restore(keptFileText, keptAcknowledged);
+                SetSession(restored);
+                if (keptHadHistory)
+                {
+                    notice = HistoryClearedNotice;
+                }
+
+                return true;
+            }
+            catch (Exception exception) when (exception is FormatException || exception is ArgumentException)
+            {
+                return false;
+            }
+            finally
+            {
+                keptText = null;
+                keptSavedText = null;
+                keptFileText = null;
+                keptAcknowledged = null;
+                keptHadHistory = false;
+            }
         }
 
         // ---- 그리기 ----
 
         private void OnGUI()
         {
+            // 캔버스 ID는 다른 어떤 컨트롤보다 먼저 받는다(옆 칸의 컨트롤 수와 상관없이 같은 값).
+            canvasId = GUIUtility.GetControlID(CanvasHint, FocusType.Passive);
             EnsureStyles();
-            if (clearFocus)
-            {
-                clearFocus = false;
-                ReleaseFocus();
-            }
-
             if (session == null)
             {
                 DrawLoadError();
@@ -308,11 +457,13 @@ namespace Game.Maps.Editor
             }
 
             DrawToolbar();
+            DrawMessages();
             DrawBuildResult();
             using (new EditorGUILayout.HorizontalScope())
             {
                 var canvas = GUILayoutUtility.GetRect(100f, 100f, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
-                if (Event.current.type == EventType.Repaint)
+                // Layout 이벤트의 사각형은 아직 정해지지 않은 값이다. 그 밖의 이벤트에서는 늘 지금 자리로 맞춘다(배너가 생기거나 창 크기가 바뀐 직후의 클릭).
+                if (Event.current.type != EventType.Layout)
                 {
                     canvasRect = canvas;
                 }
@@ -328,13 +479,11 @@ namespace Game.Maps.Editor
             if (Event.current.type == EventType.Repaint)
             {
                 DrawCanvas();
-                if (ignoreFieldCommits > 0)
-                {
-                    ignoreFieldCommits--;
-                }
+                SetCanvasCursor();
             }
 
             RunPending();
+            TrackFieldFocus();
         }
 
         private void DrawLoadError()
@@ -354,13 +503,13 @@ namespace Game.Maps.Editor
                 if (GUILayout.Button(new GUIContent(saveLabel, "배치 파일에 씁니다(Ctrl+S)."), EditorStyles.toolbarButton,
                         GUILayout.Width(60f)))
                 {
-                    Later(() => SaveNow());
+                    RunAfterCommit(() => SaveNow());
                 }
 
                 if (GUILayout.Button(new GUIContent("파일에서 다시 읽기", "저장하지 않은 변경을 버리고 파일 내용으로 돌아갑니다."),
                         EditorStyles.toolbarButton, GUILayout.Width(110f)))
                 {
-                    Later(ReloadAsked);
+                    RunAfterCommit(ReloadAsked);
                 }
 
                 GUILayout.Space(8f);
@@ -369,7 +518,7 @@ namespace Game.Maps.Editor
                     var tip = session.UndoLabel == null ? "되돌릴 것이 없습니다." : $"되돌리기: {session.UndoLabel} (Ctrl+Z)";
                     if (GUILayout.Button(new GUIContent("↶ 되돌리기", tip), EditorStyles.toolbarButton, GUILayout.Width(76f)))
                     {
-                        Later(UndoCommand);
+                        RunAfterCommit(UndoCommand);
                     }
                 }
 
@@ -378,12 +527,12 @@ namespace Game.Maps.Editor
                     var tip = session.RedoLabel == null ? "다시 할 것이 없습니다." : $"다시 하기: {session.RedoLabel} (Ctrl+Y)";
                     if (GUILayout.Button(new GUIContent("↷ 다시 하기", tip), EditorStyles.toolbarButton, GUILayout.Width(76f)))
                     {
-                        Later(RedoCommand);
+                        RunAfterCommit(RedoCommand);
                     }
                 }
 
-                GUILayout.Label(session.UndoLabel == null ? "" : $"되돌릴 일: {session.UndoLabel}", EditorStyles.miniLabel,
-                    GUILayout.MinWidth(80f));
+                var undoText = session.UndoLabel == null ? "" : $"되돌릴 일: {session.UndoLabel}";
+                GUILayout.Label(new GUIContent(undoText, undoText), EditorStyles.miniLabel, GUILayout.MinWidth(40f), GUILayout.MaxWidth(200f));
                 GUILayout.FlexibleSpace();
 
                 GUILayout.Label("격자", EditorStyles.miniLabel);
@@ -393,9 +542,14 @@ namespace Game.Maps.Editor
                     GUILayout.Width(48f));
                 GUILayout.Space(8f);
 
-                visible = FloorToggle(visible, MapFloorLevels.Floor1, "1F");
-                visible = FloorToggle(visible, MapFloorLevels.Floor15, "1.5F");
-                visible = FloorToggle(visible, MapFloorLevels.Floor2, "2F");
+                var next = FloorToggle(visible, MapFloorLevels.Floor1, "1F");
+                next = FloorToggle(next, MapFloorLevels.Floor15, "1.5F");
+                next = FloorToggle(next, MapFloorLevels.Floor2, "2F");
+                if (next != visible)
+                {
+                    Later(() => SetVisible(next));
+                }
+
                 GUILayout.Space(8f);
                 if (GUILayout.Button("전체 보기", EditorStyles.toolbarButton, GUILayout.Width(60f)))
                 {
@@ -403,18 +557,19 @@ namespace Game.Maps.Editor
                 }
 
                 GUILayout.Space(8f);
-                using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
+                var busy = EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating;
+                using (new EditorGUI.DisabledScope(busy || rebuildScheduled))
                 {
-                    var tip = EditorApplication.isPlayingOrWillChangePlaymode
-                        ? "플레이 중에는 맵을 다시 만들 수 없습니다."
-                        : "저장한 뒤 맵 프리팹과 개발 씬(LoadingDockDev)을 다시 만듭니다. 적 길(NavMesh)은 플레이를 시작할 때 새 맵으로 굽습니다.";
+                    var tip = busy
+                        ? "플레이 중이거나 스크립트를 컴파일하는 중에는 맵을 다시 만들 수 없습니다."
+                        : "저장한 뒤 맵 프리팹과 개발 씬(LoadingDockDev)을 다시 만듭니다. 열려 있던 씬은 닫히고(바뀐 씬은 먼저 저장할지 묻습니다) " +
+                          "끝나면 개발 씬이 열립니다. 적 길(NavMesh)은 플레이를 시작할 때 새 맵으로 굽습니다.";
                     if (GUILayout.Button(new GUIContent("맵 다시 만들기", tip), EditorStyles.toolbarButton, GUILayout.Width(90f)))
                     {
-                        // 빌더는 씬을 바꾸므로 그리기 안이 아니라 다음 틈에 돌린다.
-                        Later(() => EditorApplication.delayCall += () => RebuildNow());
+                        RunAfterCommit(ScheduleRebuild);
                     }
 
-                    if (GUILayout.Button(new GUIContent("확인용 씬 열기", "LoadingDockDev 씬을 엽니다. 플레이하면 적이 새 배치로 거점까지 오는지 볼 수 있습니다."),
+                    if (GUILayout.Button(new GUIContent("확인용 씬 열기", "LoadingDockDev 씬을 엽니다(열려 있던 씬은 닫힙니다). 플레이하면 적이 새 배치로 거점까지 오는지 볼 수 있습니다."),
                             EditorStyles.toolbarButton, GUILayout.Width(86f)))
                     {
                         Later(() => EditorApplication.delayCall += OpenDevScene);
@@ -428,6 +583,33 @@ namespace Game.Maps.Editor
             var on = GUILayout.Toggle((levels & level) != 0, new GUIContent(label, $"{label}의 물체를 보이고 고를 수 있게 합니다."),
                 EditorStyles.toolbarButton, GUILayout.Width(36f));
             return on ? levels | level : levels & ~level;
+        }
+
+        private void DrawMessages()
+        {
+            if (fileError != null)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.HelpBox(fileError, MessageType.Error);
+                    if (GUILayout.Button("닫기", GUILayout.Width(44f), GUILayout.Height(38f)))
+                    {
+                        Later(() => fileError = null);
+                    }
+                }
+            }
+
+            if (notice != null)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.HelpBox(notice, MessageType.Info);
+                    if (GUILayout.Button("닫기", GUILayout.Width(44f), GUILayout.Height(38f)))
+                    {
+                        Later(() => notice = null);
+                    }
+                }
+            }
         }
 
         private void DrawBuildResult()
@@ -450,7 +632,13 @@ namespace Game.Maps.Editor
 
             if (buildProblems.Count > 0)
             {
-                showBuildProblems = EditorGUILayout.Foldout(showBuildProblems, $"멈춘 이유 {buildProblems.Count}개", true);
+                // 펼침 상태는 그리기가 끝난 뒤 바꾼다(이번 그리기의 아래 줄 수가 이벤트마다 같게).
+                var open = EditorGUILayout.Foldout(showBuildProblems, $"멈춘 이유 {buildProblems.Count}개", true);
+                if (open != showBuildProblems)
+                {
+                    Later(() => showBuildProblems = open);
+                }
+
                 if (showBuildProblems)
                 {
                     foreach (var problem in buildProblems.Take(8))
@@ -482,22 +670,34 @@ namespace Game.Maps.Editor
         private void DrawSelection()
         {
             EditorGUILayout.LabelField("고른 물체", EditorStyles.boldLabel);
-            if (selected == null || !session.TryGetProp(selected, out var prop))
+            // 칸을 편집하던 물체가 따로 있으면(편집 중 다른 물체를 고름) 확정되는 동안 그 물체의 칸을 그린다.
+            var shown = fieldOwner != null && session.TryGetProp(fieldOwner, out _) ? fieldOwner : selected;
+            if (shown == null || !session.TryGetProp(shown, out var prop))
             {
                 EditorGUILayout.HelpBox("평면도에서 물체를 누르면 고릅니다. 같은 자리를 다시 누르면 겹친 다음 물체를 고릅니다.\n" +
-                    "끌기: 옮기기 · 흰 네모: 크기 · 위 동그라미: 회전 · Q/E: 15도 · Delete: 지우기 · Ctrl+D: 복제", MessageType.None);
+                    $"끌기: 옮기기 · 흰 네모: 크기 · 위 동그라미: 회전 · Q/E: {RotateStep:0.#}도 · Delete: 지우기 · Ctrl+D: 복제", MessageType.None);
                 return;
             }
 
-            var target = prop.Name;
+            var owner = prop.Name;
+            GUI.SetNextControlName(FieldPrefix + "name");
             var name = EditorGUILayout.DelayedTextField("이름", prop.Name);
-            if (name != prop.Name && AcceptField())
+            if (name != prop.Name)
             {
                 Later(() =>
                 {
-                    if (session.RenameProp(target, name, out var error))
+                    if (session.RenameProp(owner, name, out var error))
                     {
-                        selected = name;
+                        if (selected == owner)
+                        {
+                            selected = name;
+                        }
+
+                        if (fieldOwner == owner)
+                        {
+                            fieldOwner = name;
+                        }
+
                         renameError = null;
                     }
                     else
@@ -512,54 +712,60 @@ namespace Game.Maps.Editor
                 EditorGUILayout.HelpBox(renameError, MessageType.Warning);
             }
 
-            EditorGUILayout.LabelField("종류", $"{KindLabel(prop.Kind)} ({prop.Kind}) · {LevelLabel(session.LevelOf(target))}");
-            var x = NumberField("가운데 x (m)", prop.Area.CenterX, out var xChanged);
-            var y = NumberField("가운데 y (m)", prop.Area.CenterY, out var yChanged);
-            if ((xChanged || yChanged) && AcceptField())
+            EditorGUILayout.LabelField("종류", $"{KindLabel(prop.Kind)} ({prop.Kind}) · {LevelLabel(session.LevelOf(owner))}");
+            var x = NumberField("x", "가운데 x (m)", prop.Area.CenterX, out var xChanged);
+            var y = NumberField("y", "가운데 y (m)", prop.Area.CenterY, out var yChanged);
+            if (xChanged || yChanged)
             {
-                Later(() => session.MoveProp(target, x, y));
+                // 바꾸지 않은 축은 실행할 때의 값을 쓴다(그 사이 다른 칸이 먼저 확정될 수 있다).
+                Later(() => Apply(owner, now => session.MoveProp(owner, xChanged ? x : now.Area.CenterX, yChanged ? y : now.Area.CenterY)));
             }
 
-            var sizeX = NumberField("가로 (m)", prop.Area.SizeX, out var sizeXChanged);
-            var sizeY = NumberField("세로 (m)", prop.Area.SizeY, out var sizeYChanged);
-            if ((sizeXChanged || sizeYChanged) && AcceptField())
+            var sizeX = NumberField("sizeX", "가로 (m)", prop.Area.SizeX, out var sizeXChanged);
+            var sizeY = NumberField("sizeY", "세로 (m)", prop.Area.SizeY, out var sizeYChanged);
+            if (sizeXChanged || sizeYChanged)
             {
-                if (prop.Kind == PropKind.IcePillar)
+                var round = prop.Kind == PropKind.IcePillar;
+                Later(() => Apply(owner, now =>
                 {
-                    // 원기둥은 정사각형을 지킨다: 바꾼 칸의 값을 두 축에 쓴다.
-                    var size = sizeXChanged ? sizeX : sizeY;
-                    sizeX = sizeY = size;
-                }
+                    var newX = sizeXChanged ? sizeX : now.Area.SizeX;
+                    var newY = sizeYChanged ? sizeY : now.Area.SizeY;
+                    if (round)
+                    {
+                        // 원기둥은 정사각형을 지킨다: 바꾼 칸의 값을 두 축에 쓴다.
+                        newX = newY = sizeXChanged ? sizeX : sizeY;
+                    }
 
-                Later(() => session.ResizeProp(target, sizeX, sizeY));
+                    return session.ResizeProp(owner, newX, newY);
+                }));
             }
 
-            var height = NumberField("높이 (m)", prop.Height, out var heightChanged);
-            if (heightChanged && AcceptField())
+            var height = NumberField("height", "높이 (m)", prop.Height, out var heightChanged);
+            if (heightChanged)
             {
-                Later(() => session.SetPropHeight(target, height));
+                Later(() => Apply(owner, _ => session.SetPropHeight(owner, height)));
             }
 
             var canRotate = MapLayoutValidator.CanRotate(prop.Kind);
             using (new EditorGUI.DisabledScope(!canRotate))
             {
-                var rotation = NumberField("회전 (도)", prop.Rotation, out var rotationChanged);
-                if (rotationChanged && AcceptField())
+                var rotation = NumberField("rotation", "회전 (도)", prop.Rotation, out var rotationChanged);
+                if (rotationChanged)
                 {
-                    Later(() => session.RotateProp(target, rotation));
+                    Later(() => Apply(owner, _ => session.RotateProp(owner, rotation)));
                 }
 
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     GUILayout.Space(EditorGUIUtility.labelWidth);
-                    if (GUILayout.Button($"−{RotateStep:0}° (Q)"))
+                    if (GUILayout.Button($"−{RotateStep:0.#}° (Q)"))
                     {
-                        Later(() => RotateBy(-RotateStep));
+                        RunAfterCommit(() => RotateSelected(-1));
                     }
 
-                    if (GUILayout.Button($"+{RotateStep:0}° (E)"))
+                    if (GUILayout.Button($"+{RotateStep:0.#}° (E)"))
                     {
-                        Later(() => RotateBy(RotateStep));
+                        RunAfterCommit(() => RotateSelected(1));
                     }
                 }
             }
@@ -570,7 +776,7 @@ namespace Game.Maps.Editor
                     MessageType.None);
                 if (prop.Rotation != 0f && GUILayout.Button("회전 0으로"))
                 {
-                    Later(() => session.RotateProp(target, 0f));
+                    RunAfterCommit(() => Apply(owner, _ => session.RotateProp(owner, 0f)));
                 }
             }
 
@@ -578,16 +784,16 @@ namespace Game.Maps.Editor
             {
                 if (GUILayout.Button("복제 (Ctrl+D)"))
                 {
-                    Later(DuplicateSelected);
+                    RunAfterCommit(DuplicateSelected);
                 }
 
                 if (GUILayout.Button("지우기 (Delete)"))
                 {
-                    Later(DeleteSelected);
+                    RunAfterCommit(DeleteSelected);
                 }
             }
 
-            var own = problems.Where(issue => issue.ObjectNames.Contains(target)).ToList();
+            var own = problems.Where(issue => issue.ObjectNames.Contains(owner)).ToList();
             if (own.Count > 0)
             {
                 EditorGUILayout.LabelField($"이 물체의 문제 {own.Count}개", EditorStyles.boldLabel);
@@ -608,12 +814,12 @@ namespace Game.Maps.Editor
                 if (GUILayout.Button("보이는 곳 가운데에 더하기", GUILayout.Width(160f)))
                 {
                     var kind = Kinds[Mathf.Clamp(addKindChoice, 0, Kinds.Length - 1)];
-                    Later(() => AddAtViewCenter(kind));
+                    RunAfterCommit(() => AddAtViewCenter(kind));
                 }
             }
 
-            EditorGUILayout.LabelField("크기·높이는 지금 맵의 같은 종류를 따릅니다. 갠트리 기둥은 보 아래에, 높이는 보까지 맞춥니다.",
-                EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField("크기·높이는 지금 맵의 같은 종류를 따릅니다. 갠트리 기둥은 높이만 그 자리 바닥에서 갠트리 보까지로 맞춥니다. " +
+                "보 아래 자리에는 직접 옮겨 놓아야 합니다(어긋나면 문제 목록에 나옵니다).", EditorStyles.wordWrappedMiniLabel);
         }
 
         private void DrawProblemList()
@@ -634,7 +840,7 @@ namespace Game.Maps.Editor
                 if (GUILayout.Button(issue.Message, EditorStyles.helpBox))
                 {
                     var target = issue;
-                    Later(() => FocusIssue(target));
+                    RunAfterCommit(() => FocusIssue(target));
                 }
             }
         }
@@ -819,7 +1025,8 @@ namespace Game.Maps.Editor
 
         private void DrawSelectionHandles()
         {
-            if (selected == null || !session.TryGetProp(selected, out var prop))
+            // 숨긴 층의 물체는 손잡이를 그리지 않는다(잡을 수도 없다). 층을 숨기면 선택도 풀린다(SetVisible).
+            if (selected == null || !session.TryGetProp(selected, out var prop) || !IsShown(prop))
             {
                 return;
             }
@@ -904,19 +1111,26 @@ namespace Game.Maps.Editor
         private void HandleCanvasInput()
         {
             var e = Event.current;
-            var id = GUIUtility.GetControlID(FocusType.Passive);
-            var type = e.GetTypeForControl(id);
+            var type = e.GetTypeForControl(canvasId);
             var inCanvas = canvasRect.Contains(e.mousePosition);
             var local = e.mousePosition - canvasRect.position;
+            // 버튼을 누른 채로는 MouseMove가 오지 않는다. 끄는 중에 MouseMove가 오면 창 밖에서 놓은 것(MouseUp을 놓침)이라 끌기를 마친다.
+            if (pointerActive && type == EventType.MouseMove)
+            {
+                EndDrag(cancel: false);
+            }
+
             if (type == EventType.MouseMove || type == EventType.MouseDrag || type == EventType.MouseDown)
             {
+                var wasInCanvas = mouseInCanvas;
                 mouseInCanvas = inCanvas;
                 if (inCanvas)
                 {
                     mousePlan = view.ToPlan(local);
                 }
 
-                if (type == EventType.MouseMove)
+                // 캔버스 밖(옆 칸, 툴바)에서 움직일 때는 다시 그리지 않는다.
+                if (type == EventType.MouseMove && (inCanvas || wasInCanvas))
                 {
                     Repaint();
                 }
@@ -924,13 +1138,21 @@ namespace Game.Maps.Editor
 
             switch (type)
             {
-                case EventType.ScrollWheel when inCanvas:
+                // 가로 스크롤(터치패드)은 확대하지 않는다.
+                case EventType.ScrollWheel when inCanvas && Mathf.Abs(e.delta.y) > 1e-3f:
                     view = view.ZoomAround(local, e.delta.y > 0f ? 1f / 1.15f : 1.15f);
                     e.Use();
                     break;
 
                 case EventType.MouseDown when inCanvas:
-                    GUIUtility.hotControl = id;
+                    // 놓기(MouseUp)를 놓친 채 다시 누르면 하던 끌기를 먼저 마친다.
+                    if (pointerActive)
+                    {
+                        EndDrag(cancel: false);
+                    }
+
+                    pointerActive = true;
+                    GUIUtility.hotControl = canvasId;
                     GUIUtility.keyboardControl = 0;
                     if (e.button == 2 || (e.button == 0 && e.alt))
                     {
@@ -944,7 +1166,7 @@ namespace Game.Maps.Editor
                     e.Use();
                     break;
 
-                case EventType.MouseDrag when GUIUtility.hotControl == id:
+                case EventType.MouseDrag when pointerActive:
                     if (drag == DragMode.Pan)
                     {
                         view = view.Pan(e.delta);
@@ -957,8 +1179,7 @@ namespace Game.Maps.Editor
                     e.Use();
                     break;
 
-                case EventType.MouseUp when GUIUtility.hotControl == id:
-                    GUIUtility.hotControl = 0;
+                case EventType.MouseUp when pointerActive:
                     FinishPointer(view.ToPlan(local), e.mousePosition);
                     e.Use();
                     break;
@@ -967,8 +1188,14 @@ namespace Game.Maps.Editor
 
         private void BeginPointer(Vector2 plan, Vector2 mouse)
         {
-            dragStartMouse = mouse;
+            // 열린 묶음이 남아 있으면 먼저 닫는다(묶음이 열린 채 새 끌기가 BeginGroup을 부르면 예외다).
+            if (session.IsGroupOpen)
+            {
+                session.EndGroup();
+            }
+
             dragGroupOpen = false;
+            dragStartMouse = mouse;
             if (selected != null && session.TryGetProp(selected, out var prop) && IsShown(prop))
             {
                 var grip = MapCanvasMath.HitGrip(prop.Footprint, plan, view.Zoom, MapLayoutValidator.CanRotate(prop.Kind));
@@ -1015,6 +1242,11 @@ namespace Game.Maps.Editor
                 }
 
                 var label = drag == DragMode.Rotate ? "돌리기" : drag == DragMode.Resize ? "크기 바꾸기" : "옮기기";
+                if (session.IsGroupOpen)
+                {
+                    session.EndGroup();
+                }
+
                 session.BeginGroup($"{selected} {label}");
                 dragGroupOpen = true;
                 if (drag == DragMode.Pending)
@@ -1068,7 +1300,7 @@ namespace Game.Maps.Editor
 
         private void EndDrag(bool cancel)
         {
-            if (dragGroupOpen && session != null)
+            if (dragGroupOpen && session != null && session.IsGroupOpen)
             {
                 if (cancel)
                 {
@@ -1082,7 +1314,8 @@ namespace Game.Maps.Editor
 
             dragGroupOpen = false;
             drag = DragMode.None;
-            if (GUIUtility.hotControl != 0 && cancel)
+            pointerActive = false;
+            if (GUIUtility.hotControl == canvasId && canvasId != 0)
             {
                 GUIUtility.hotControl = 0;
             }
@@ -1090,12 +1323,31 @@ namespace Game.Maps.Editor
             lastChangeTime = 0;
         }
 
+        private void SetCanvasCursor()
+        {
+            if (!mouseInCanvas || selected == null || !session.TryGetProp(selected, out var prop) || !IsShown(prop))
+            {
+                return;
+            }
+
+            // 끌기 전에 옮기기·크기·회전을 구분할 수 있게 손잡이 위에서 커서를 바꾼다.
+            var grip = drag == DragMode.Resize || drag == DragMode.Rotate
+                ? dragGrip
+                : MapCanvasMath.HitGrip(prop.Footprint, mousePlan, view.Zoom, MapLayoutValidator.CanRotate(prop.Kind));
+            var cursor = grip.Kind == MapGripKind.Rotate ? MouseCursor.RotateArrow
+                : grip.Kind == MapGripKind.Resize ? MouseCursor.ScaleArrow
+                : grip.Kind == MapGripKind.Body ? MouseCursor.MoveArrow : MouseCursor.Arrow;
+            EditorGUIUtility.AddCursorRect(canvasRect, cursor);
+        }
+
         private void HandleKeys()
         {
             var e = Event.current;
+            // 글 입력 중이거나 끄는 중에는 창 명령을 받지 않는다(끄는 중 Esc만 끌기를 취소한다).
+            var typing = EditorGUIUtility.editingTextField;
             if ((e.type == EventType.ValidateCommand || e.type == EventType.ExecuteCommand)
                 && (e.commandName == "SoftDelete" || e.commandName == "Delete" || e.commandName == "Duplicate")
-                && !EditorGUIUtility.editingTextField && selected != null)
+                && !typing && drag == DragMode.None && selected != null)
             {
                 if (e.type == EventType.ExecuteCommand)
                 {
@@ -1106,27 +1358,34 @@ namespace Game.Maps.Editor
                 return;
             }
 
-            if (e.type != EventType.KeyDown || EditorGUIUtility.editingTextField)
+            if (e.type != EventType.KeyDown || typing)
             {
+                return;
+            }
+
+            if (drag != DragMode.None)
+            {
+                if (e.keyCode == KeyCode.Escape)
+                {
+                    EndDrag(cancel: true);
+                    e.Use();
+                }
+
                 return;
             }
 
             switch (e.keyCode)
             {
-                case KeyCode.Escape when drag != DragMode.None:
-                    EndDrag(cancel: true);
-                    e.Use();
-                    break;
                 case KeyCode.Escape when selected != null:
                     Select(null);
                     e.Use();
                     break;
                 case KeyCode.Q when !e.control && !e.command:
-                    Later(() => RotateBy(-RotateStep));
+                    Later(() => RotateSelected(-1));
                     e.Use();
                     break;
                 case KeyCode.E when !e.control && !e.command:
-                    Later(() => RotateBy(RotateStep));
+                    Later(() => RotateSelected(1));
                     e.Use();
                     break;
                 case KeyCode.Delete:
@@ -1142,28 +1401,43 @@ namespace Game.Maps.Editor
         }
 
         // ---- 창 컨텍스트 단축키 ----
+        // 이 창에 포커스가 있을 때만 불린다. 글 입력 중이거나 끄는 중이면 저장(칸을 확정한 뒤)만 하고 나머지는 무시한다.
 
         [Shortcut("Game/Map Editor/Undo", typeof(MapEditorWindow), KeyCode.Z, ShortcutModifiers.Action)]
-        private static void UndoShortcut(ShortcutArguments arguments) => (arguments.context as MapEditorWindow)?.Later(((MapEditorWindow)arguments.context).UndoCommand);
+        private static void UndoShortcut(ShortcutArguments arguments) => OnShortcut(arguments, window => window.UndoCommand, false);
 
         [Shortcut("Game/Map Editor/Redo", typeof(MapEditorWindow), KeyCode.Y, ShortcutModifiers.Action)]
-        private static void RedoShortcut(ShortcutArguments arguments) => (arguments.context as MapEditorWindow)?.Later(((MapEditorWindow)arguments.context).RedoCommand);
+        private static void RedoShortcut(ShortcutArguments arguments) => OnShortcut(arguments, window => window.RedoCommand, false);
 
         [Shortcut("Game/Map Editor/Redo (Shift+Z)", typeof(MapEditorWindow), KeyCode.Z, ShortcutModifiers.Action | ShortcutModifiers.Shift)]
-        private static void RedoShiftShortcut(ShortcutArguments arguments) => (arguments.context as MapEditorWindow)?.Later(((MapEditorWindow)arguments.context).RedoCommand);
+        private static void RedoShiftShortcut(ShortcutArguments arguments) => OnShortcut(arguments, window => window.RedoCommand, false);
 
         [Shortcut("Game/Map Editor/Save", typeof(MapEditorWindow), KeyCode.S, ShortcutModifiers.Action)]
-        private static void SaveShortcut(ShortcutArguments arguments) => (arguments.context as MapEditorWindow)?.Later(() => ((MapEditorWindow)arguments.context).SaveNow());
+        private static void SaveShortcut(ShortcutArguments arguments) => OnShortcut(arguments, window => () => window.SaveNow(), true);
 
         [Shortcut("Game/Map Editor/Duplicate", typeof(MapEditorWindow), KeyCode.D, ShortcutModifiers.Action)]
-        private static void DuplicateShortcut(ShortcutArguments arguments) => (arguments.context as MapEditorWindow)?.Later(((MapEditorWindow)arguments.context).DuplicateSelected);
+        private static void DuplicateShortcut(ShortcutArguments arguments) => OnShortcut(arguments, window => window.DuplicateSelected, false);
+
+        private static void OnShortcut(ShortcutArguments arguments, Func<MapEditorWindow, Action> command, bool whileTyping)
+        {
+            if (!(arguments.context is MapEditorWindow window) || window.session == null || window.drag != DragMode.None)
+            {
+                return;
+            }
+
+            if (!whileTyping && (EditorGUIUtility.editingTextField || window.fieldOwner != null))
+            {
+                return;
+            }
+
+            window.RunAfterCommit(command(window));
+        }
 
         // ---- 명령 ----
 
         private void UndoCommand()
         {
             EndDrag(cancel: false);
-            ReleaseFocus();
             session?.Undo();
             KeepSelection();
         }
@@ -1171,7 +1445,6 @@ namespace Game.Maps.Editor
         private void RedoCommand()
         {
             EndDrag(cancel: false);
-            ReleaseFocus();
             session?.Redo();
             KeepSelection();
         }
@@ -1185,7 +1458,7 @@ namespace Game.Maps.Editor
 
             if (!MapLayoutValidator.CanRotate(prop.Kind))
             {
-                ShowNotification(new GUIContent(NoRotateReason(prop.Kind)));
+                Notify(NoRotateReason(prop.Kind));
                 return;
             }
 
@@ -1218,7 +1491,7 @@ namespace Game.Maps.Editor
 
         private void AddAtViewCenter(PropKind kind)
         {
-            var center = view.ToPlan(canvasRect.size * 0.5f);
+            var center = view.ToPlan(CanvasSize() * 0.5f);
             var layout = session.Layout;
             center.x = Mathf.Clamp(center.x, 1f, layout.Width - 1f);
             center.y = Mathf.Clamp(center.y, 1f, layout.Depth - 1f);
@@ -1226,6 +1499,8 @@ namespace Game.Maps.Editor
             var name = session.AddProp(kind, center.x, center.y, sizeX, sizeY, height, Snap);
             if (name != null)
             {
+                // 숨긴 층에 놓였으면 그 층을 보이게 해 바로 고를 수 있게 한다.
+                visible |= session.LevelOf(name);
                 Select(name);
             }
         }
@@ -1237,11 +1512,7 @@ namespace Game.Maps.Editor
             {
                 if (session.TryGetProp(name, out var prop))
                 {
-                    if ((session.LevelOf(name) & visible) == 0)
-                    {
-                        visible |= session.LevelOf(name);
-                    }
-
+                    visible |= session.LevelOf(name);
                     Select(name);
                     CenterOn(new Vector2(prop.Area.CenterX, prop.Area.CenterY));
                     return;
@@ -1261,7 +1532,7 @@ namespace Game.Maps.Editor
                 }
             }
 
-            ShowNotification(new GUIContent("이 문제는 고를 물체가 없습니다(입구·거점 같은 맵 설정 값)."));
+            Notify("이 문제는 고를 물체가 없습니다(입구·거점 같은 맵 설정 값).");
         }
 
         private void FrameSelectedOrAll()
@@ -1278,13 +1549,46 @@ namespace Game.Maps.Editor
 
         private void CenterOn(Vector2 plan)
         {
-            view = MapView.CenterOn(plan, canvasRect.size, Mathf.Max(view.Zoom, 18f));
+            view = MapView.CenterOn(plan, CanvasSize(), Mathf.Max(view.Zoom, 18f));
             viewReady = true;
             Repaint();
         }
 
+        private void SetVisible(MapFloorLevels levels)
+        {
+            visible = levels;
+            // 고른 물체의 층을 숨기면 선택을 푼다(손잡이가 보이는데 잡히지 않거나, 보이지 않는 물체를 Delete로 지우는 일이 없게).
+            if (selected != null && session != null && session.TryGetProp(selected, out var prop) && !IsShown(prop))
+            {
+                Select(null);
+            }
+        }
+
+        private void ScheduleRebuild()
+        {
+            if (rebuildScheduled)
+            {
+                return;
+            }
+
+            // 빌더는 씬을 바꾸므로 그리기 안이 아니라 다음 틈에 돌린다. 여러 번 눌러도 한 번만 예약한다.
+            rebuildScheduled = true;
+            EditorApplication.delayCall += () =>
+            {
+                if (this != null)
+                {
+                    RebuildNow();
+                }
+            };
+        }
+
         private void OpenDevScene()
         {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                return;
+            }
+
             if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
             {
                 EditorSceneManager.OpenScene(LoadingDockBuilder.ScenePath);
@@ -1293,8 +1597,15 @@ namespace Game.Maps.Editor
 
         // ---- 파일 ----
 
+        /// <summary>처음 열 때와 오류 화면의 "다시 읽기". 읽지 못하면 오류 화면을 보인다.</summary>
         private void OpenFromFile()
         {
+            if (session != null)
+            {
+                ReloadFromFile();
+                return;
+            }
+
             try
             {
                 SetSession(store.Open());
@@ -1302,65 +1613,76 @@ namespace Game.Maps.Editor
             }
             catch (InvalidOperationException exception)
             {
-                SetSession(null);
                 loadError = exception.Message;
             }
         }
 
-        private bool TryRestore()
+        /// <summary>
+        /// 파일에서 다시 읽는다. 새 파일을 먼저 읽어 성공했을 때만 세션을 바꾼다. 실패하면(지워짐, 깨진 JSON, merge 충돌 표시, 잠김)
+        /// 지금 편집을 그대로 두고 이유를 보이며, 같은 변경으로 다시 묻지 않는다.
+        /// </summary>
+        internal bool ReloadFromFile()
         {
+            MapLayoutEditSession next;
             try
             {
-                var restored = new MapLayoutEditSession(MapLayoutJson.Parse(keptText));
-                if (keptSavedText != null)
-                {
-                    restored.MarkSaved(keptSavedText);
-                }
-
-                store.Restore(keptFileText);
-                SetSession(restored);
-                return true;
+                next = store.Open();
             }
-            catch (Exception exception) when (exception is FormatException || exception is ArgumentException)
+            catch (InvalidOperationException exception)
             {
+                store.AcceptOutsideChange();
+                fileError = "파일을 다시 읽지 못해 지금 편집을 그대로 둡니다. " + exception.Message;
+                Notify("파일을 다시 읽지 못했습니다. 창 위쪽의 안내를 보세요.");
                 return false;
             }
-            finally
+
+            SetSession(next);
+            fileError = null;
+            loadError = null;
+            return true;
+        }
+
+        /// <summary>밖에서 바뀐 파일을 두고 지금 화면의 배치를 지킨다. 화면과 파일이 다르므로 저장 안 됨 상태가 된다.</summary>
+        internal void KeepMine()
+        {
+            store.AcceptOutsideChange();
+            var current = store.CurrentText();
+            if (session != null && current != null)
             {
-                keptText = null;
-                keptSavedText = null;
-                keptFileText = null;
+                session.MarkSaved(current);
+                hasUnsavedChanges = session.IsDirty;
             }
         }
 
         private void ReloadAsked()
         {
-            if (session != null && session.IsDirty && !EditorUtility.DisplayDialog(Title,
-                    "저장하지 않은 변경을 버리고 파일에서 다시 읽을까요?", "버리고 다시 읽기", "취소"))
+            if (session != null && session.IsDirty && Ask("저장하지 않은 변경을 버리고 파일에서 다시 읽을까요?", "버리고 다시 읽기", "취소", null) != 0)
             {
                 return;
             }
 
-            OpenFromFile();
+            ReloadFromFile();
         }
 
-        private void CheckOutsideChange()
+        /// <summary>포커스가 돌아왔을 때: 파일이 밖에서 바뀌었으면 다시 읽을지 묻는다.</summary>
+        internal void CheckOutsideChange()
         {
-            if (this == null || store == null || !store.ChangedOutside())
+            if (store == null || session == null || !store.ChangedOutside())
             {
                 return;
             }
 
-            var dirty = session != null && session.IsDirty;
+            var dirty = session.IsDirty;
             var message = "배치 파일이 이 창 밖에서 바뀌었습니다(git pull 등). 파일에서 다시 읽을까요?"
-                + (dirty ? "\n다시 읽으면 이 창에서 저장하지 않은 변경은 사라집니다." : "");
-            if (EditorUtility.DisplayDialog(Title, message, "다시 읽기", "지금 것 유지"))
+                + (dirty ? "\n다시 읽으면 이 창에서 저장하지 않은 변경은 사라집니다." : "")
+                + "\n지금 것 유지: 이 창의 배치를 그대로 두고 저장 안 됨으로 표시합니다(저장하면 파일을 덮어씁니다).";
+            if (Ask(message, "다시 읽기", "지금 것 유지", null) == 0)
             {
-                OpenFromFile();
+                ReloadFromFile();
             }
             else
             {
-                store.AcceptOutsideChange();
+                KeepMine();
             }
         }
 
@@ -1377,11 +1699,12 @@ namespace Game.Maps.Editor
             problemsRevision = -1;
             problems = Array.Empty<MapLayoutIssue>();
             problemNames = new HashSet<string>();
+            fieldOwner = null;
+            hasUnsavedChanges = session != null && session.IsDirty;
             if (session != null)
             {
                 session.Changed += OnSessionChanged;
                 session.StateChanged += OnSessionStateChanged;
-                hasUnsavedChanges = session.IsDirty;
                 RefreshProblems(force: true);
             }
 
@@ -1435,27 +1758,98 @@ namespace Game.Maps.Editor
             return (session.LevelAt(prop.Area.CenterX, prop.Area.CenterY) & visible) != 0;
         }
 
+        private Vector2 CanvasSize()
+        {
+            // 아직 한 번도 그리지 않았으면(창을 막 열었거나 테스트) 창 크기에서 어림한다.
+            return canvasRect.width > 10f && canvasRect.height > 10f
+                ? canvasRect.size
+                : new Vector2(Mathf.Max(position.width - SidePanelWidth, 200f), Mathf.Max(position.height - 90f, 200f));
+        }
+
+        /// <summary>칸이 확정한 값을 실행할 때의 물체에 적용한다. 물체가 받아들이지 않으면(최소 크기 미만 등) 알린다.</summary>
+        private void Apply(string owner, Func<Prop, bool> command)
+        {
+            if (!session.TryGetProp(owner, out var now))
+            {
+                return;
+            }
+
+            if (!command(now))
+            {
+                Notify($"{owner}: 그 값은 쓸 수 없습니다(최소 크기 {MapLayoutValidator.MinPropSize}m, 좌표 범위, 돌릴 수 없는 종류 등).");
+            }
+        }
+
         /// <summary>
         /// 숫자 칸. 파일 값의 float 끝자리(2.700001)가 보이지 않게 소수 넷째 자리로 반올림해 보이고, 사용자가 값을 바꿨을 때만 changed다
         /// (반올림한 값을 그대로 두면 원래 값이 바뀌지 않는다).
         /// </summary>
-        private static float NumberField(string label, float value, out bool changed)
+        private static float NumberField(string key, string label, float value, out bool changed)
         {
             var shown = (float)Math.Round(value, 4);
+            GUI.SetNextControlName(FieldPrefix + key);
             var result = EditorGUILayout.DelayedFloatField(label, shown);
             changed = result != shown;
             return changed ? result : value;
         }
 
-        // 고른 물체가 막 바뀐 뒤의 숫자 칸 값은 이전 물체에 입력하던 것이라 버린다.
-        private bool AcceptField() => ignoreFieldCommits == 0;
+        /// <summary>
+        /// 편집 중인 칸을 먼저 확정한 뒤 action을 실행한다. 칸을 편집 중이면 포커스를 풀고(확정은 다음 그리기에서 일어난다),
+        /// 칸에 포커스가 없어진 뒤의 그리기에서 실행한다. 편집 중이 아니면 그리기가 끝난 뒤 바로 실행한다.
+        /// </summary>
+        private void RunAfterCommit(Action action)
+        {
+            if (fieldOwner == null)
+            {
+                Later(action);
+                return;
+            }
+
+            afterCommit.Add(action);
+            ReleaseFocus();
+            Repaint();
+        }
+
+        /// <summary>
+        /// 그리기 끝에 칸 포커스를 본다. 칸에 포커스가 있으면 그 칸을 그린 물체를 편집 대상으로 기억하고,
+        /// 포커스가 없어진 Repaint에서 대상을 잊고 확정을 기다리던 명령을 다음 그리기에 실행한다.
+        /// </summary>
+        private void TrackFieldFocus()
+        {
+            var focused = GUI.GetNameOfFocusedControl();
+            if (!string.IsNullOrEmpty(focused) && focused.StartsWith(FieldPrefix, StringComparison.Ordinal))
+            {
+                if (fieldOwner == null)
+                {
+                    fieldOwner = selected;
+                }
+
+                return;
+            }
+
+            if (Event.current.type != EventType.Repaint)
+            {
+                return;
+            }
+
+            var ownerChanged = fieldOwner != null && fieldOwner != selected;
+            fieldOwner = null;
+            if (afterCommit.Count > 0)
+            {
+                pending.AddRange(afterCommit);
+                afterCommit.Clear();
+                Repaint();
+            }
+            else if (ownerChanged)
+            {
+                Repaint();
+            }
+        }
 
         private void ReleaseFocus()
         {
-            GUI.FocusControl(null);
+            // 포커스만 옮긴다. 편집 중이던 지연 칸(Delayed*Field)은 포커스를 잃을 때 값을 확정한다.
             GUIUtility.keyboardControl = 0;
-            EditorGUIUtility.editingTextField = false;
-            ignoreFieldCommits = 2;
         }
 
         private void Later(Action action)
@@ -1473,7 +1867,6 @@ namespace Game.Maps.Editor
 
             var actions = pending.ToList();
             pending.Clear();
-            clearFocus = true;
             foreach (var action in actions)
             {
                 action();
@@ -1481,6 +1874,22 @@ namespace Game.Maps.Editor
 
             KeepSelection();
             Repaint();
+        }
+
+        private void Notify(string text)
+        {
+            lastNotification = text;
+            ShowNotification(new GUIContent(text));
+        }
+
+        private static int DefaultAsk(string message, string ok, string cancel, string alt)
+        {
+            if (alt == null)
+            {
+                return EditorUtility.DisplayDialog(Title, message, ok, cancel) ? 0 : 1;
+            }
+
+            return EditorUtility.DisplayDialogComplex(Title, message, ok, cancel, alt);
         }
 
         private void EnsureStyles()
