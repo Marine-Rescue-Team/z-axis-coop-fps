@@ -219,6 +219,8 @@ namespace Game.PlayMode.Tests
 
             var instance = Object.Instantiate(LoadPrefab(EmberPrefabPath), position, Quaternion.Euler(0f, yaw, 0f));
             instance.name = "EmberPlayer";
+            // 프리팹은 누구의 것도 아니다. 만든 쪽이 이 PC의 플레이어로 정한다(네트워크가 내 캐릭터를 정하는 순서와 같다).
+            instance.GetComponent<PlayerLocality>().IsLocalPlayer = true;
             Runner = runner;
             Ember = instance.GetComponent<EmberPlayer>();
             EmberMotor = instance.GetComponent<UnitMotorDriver>();
