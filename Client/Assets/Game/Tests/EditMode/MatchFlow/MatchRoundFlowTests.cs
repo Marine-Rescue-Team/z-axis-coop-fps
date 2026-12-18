@@ -112,6 +112,27 @@ namespace Game.MatchFlow.Tests
             Assert.That(runner.Current.EndReason, Is.EqualTo(MatchEndReason.Victory));
         }
 
+        // 결과 화면(#202): 승리한 판의 판 상태 뷰는 승리이고, 승리 화면에는 재시작이 없다(MatchRestartInput과 같은 조건).
+        [Test]
+        public void AfterWin_MatchViewIsWon_AndCannotRestart()
+        {
+            var runner = CreateRunner(out var input);
+            runner.Restart();
+            for (var i = 0; i < 8; i++)
+            {
+                Assume.That(input.TrySkip(), Is.True);
+            }
+
+            runner.Current.Tick(0.1f);
+            Assume.That(runner.Current.State, Is.EqualTo(MatchState.Won));
+
+            Assert.That(Game.Runtime.MatchViews.Match.State, Is.EqualTo(MatchState.Won));
+            Assert.That(runner.CanRestart, Is.False);
+            var won = runner.Current;
+            runner.RequestRestart();
+            Assert.That(runner.Current, Is.SameAs(won));
+        }
+
         [Test]
         public void TrySkip_WithoutPlanOrAfterLoss_DoesNothing()
         {

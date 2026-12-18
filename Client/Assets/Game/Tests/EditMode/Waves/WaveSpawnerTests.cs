@@ -89,6 +89,9 @@ namespace Game.Waves.Tests
 
             objects.Clear();
             spawned.Clear();
+
+            // EditMode에서는 OnDestroy가 불리지 않아 MatchRunner가 MatchViews에 넣은 뷰가 남는다. 다음 테스트로 새지 않게 비운다.
+            MatchViews.Clear();
         }
 
         [Test]

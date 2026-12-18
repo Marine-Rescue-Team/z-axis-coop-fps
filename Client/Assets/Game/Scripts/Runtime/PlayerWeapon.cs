@@ -144,6 +144,10 @@ namespace Game.Runtime
         {
             fireAction?.Disable();
             reloadAction?.Disable();
+
+            // 꺼진 동안 커서가 풀렸다 잠겨도(예: 결과 화면 뒤 재시작) 다시 켜진 첫 프레임을 "방금 잠김"으로 보게 한다.
+            // 그러지 않으면 켜지기 전의 잠김이 남아 다시 켜진 첫 프레임의 클릭이 바로 쏜다(#202).
+            wasLockedLastFrame = false;
         }
 
         private void Update()
