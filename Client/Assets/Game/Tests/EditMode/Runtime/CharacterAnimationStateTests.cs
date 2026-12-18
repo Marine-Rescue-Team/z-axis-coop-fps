@@ -400,6 +400,25 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void Air_At15Fps_ThreeAirborneFramesAreNotMoreThanFallDelay()
+        {
+            // 1/15초를 세 번 더하면 부동소수로 0.20000002다. 공중 0.2초는 fallDelay(0.2초) "넘게"가 아니므로 낙하를 틀지 않는다.
+            const float dt = 1f / 15f;
+            var settings = Settings;
+            Assert.That(settings.fallDelay, Is.EqualTo(0.2f));
+            var state = new CharacterAnimationState(settings);
+            state.Step(dt, Input());
+            for (var i = 0; i < 3; i++)
+            {
+                state.Step(dt, Input(airborne: true, verticalSpeed: -2f));
+                Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground), "frame " + i);
+            }
+
+            state.Step(dt, Input(airborne: true, verticalSpeed: -2f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Fall), "0.2초를 넘으면 낙하");
+        }
+
+        [Test]
         public void Step_IgnoresNonPositiveDeltaTime()
         {
             var state = new CharacterAnimationState(Settings);

@@ -100,6 +100,17 @@ namespace Game.Runtime.Tests
             Assert.That(OnPhase(To("Fall", "Land"), CharacterAirPhase.Land), Is.True);
             Assert.That(OnPhase(To("Land", "Locomotion"), CharacterAirPhase.Ground), Is.True);
             Assert.That(OnPhase(To("Land", "CrouchLocomotion"), CharacterAirPhase.Ground), Is.True);
+            // 착지·앉기·일어서기로 섞이는 동안에 뛰면 점프가 그 전환을 끊는다. 끊지 못하면 점프 클립이 전환이 끝난 뒤에야 시작해
+            // 이미 흐르는 점프 시간(jumpLength)에 뒷부분이 잘린다.
+            foreach (var (from, to) in new[]
+                     {
+                         ("Land", "Locomotion"), ("Land", "CrouchLocomotion"), ("Locomotion", "CrouchLocomotion"), ("CrouchLocomotion", "Locomotion"),
+                     })
+            {
+                Assert.That(To(from, to).interruptionSource, Is.EqualTo(TransitionInterruptionSource.Destination), from + " -> " + to);
+                Assert.That(To(to, "Jump"), Is.Not.Null, to + "에서 점프로 갈 수 있다");
+            }
+
             Assert.That(To("Locomotion", "CrouchLocomotion").conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.If));
             Assert.That(To("CrouchLocomotion", "Locomotion").conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.IfNot));
         }

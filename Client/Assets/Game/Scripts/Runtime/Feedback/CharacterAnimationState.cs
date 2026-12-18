@@ -201,6 +201,10 @@ namespace Game.Runtime.Feedback
         private float airTime;
         private float phaseTime;
 
+        // 프레임 시간을 더한 airTime이 fallDelay와 같아야 할 때 부동소수 오차로 넘는 것을 막는 여유, 초.
+        // 15fps에서 1/15초를 세 번 더하면 0.20000002가 되어, 0.2초 "넘게"가 아닌데도 낙하로 갔다.
+        private const float FallDelayTolerance = 1e-4f;
+
         public CharacterAnimationState(CharacterAnimationSettings settings)
         {
             this.settings = settings;
@@ -401,7 +405,7 @@ namespace Game.Runtime.Feedback
             {
                 SetAirPhase(CharacterAirPhase.Jump);
             }
-            else if (airTime > settings.fallDelay)
+            else if (airTime > settings.fallDelay + FallDelayTolerance)
             {
                 SetAirPhase(CharacterAirPhase.Fall);
             }
