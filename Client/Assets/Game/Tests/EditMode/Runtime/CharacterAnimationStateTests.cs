@@ -365,6 +365,60 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void HornCall_CastCancelled_CutsGesture()
+        {
+            // 시전 중 쓰러지면 효과 없이 시전이 꺼진다. 팔 동작도 끝(1.3초)까지 두지 않고 내린다.
+            var settings = Settings;
+            var state = new CharacterAnimationState(settings);
+            state.Step(Dt, Input(kitChanged: true));
+            state.Step(Dt, Input(casting: true));
+            Run(state, 0.3f, Input(casting: true));
+            Assert.That(state.HornCallGesturePlaying, Is.True);
+            Assert.That(state.HornCallWeight, Is.GreaterThan(0.9f));
+
+            state.Step(Dt, Input());
+            Assert.That(state.HornCallGesturePlaying, Is.False);
+            Run(state, settings.hornCallBlendOutTime + 2f * Dt, Input());
+            Assert.That(state.HornCallWeight, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void HornCall_KitChanged_CutsGestureOfThePreviousKit()
+        {
+            // 호령 직후 재시작: 앞 판의 동작은 새 판의 것이 아니다.
+            var settings = Settings;
+            var state = new CharacterAnimationState(settings);
+            state.Step(Dt, Input(kitChanged: true));
+            state.Step(Dt, Input(casting: true));
+            Run(state, 0.3f, Input(casting: true));
+            Assert.That(state.HornCallGesturePlaying, Is.True);
+
+            state.Step(Dt, Input(kitChanged: true));
+            Assert.That(state.HornCallGesturePlaying, Is.False);
+            Run(state, settings.hornCallBlendOutTime + 2f * Dt, Input());
+            Assert.That(state.HornCallWeight, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void Air_At15Fps_ThreeAirborneFramesAreNotMoreThanFallDelay()
+        {
+            // 1/15초를 세 번 더하면 부동소수로 0.20000002다. 공중 0.2초는 fallDelay(0.2초) "넘게"가 아니므로 낙하를 틀지 않는다.
+            const float dt = 1f / 15f;
+            var settings = Settings;
+            Assert.That(settings.fallDelay, Is.EqualTo(0.2f));
+            var state = new CharacterAnimationState(settings);
+            state.Step(dt, Input());
+            for (var i = 0; i < 3; i++)
+            {
+                state.Step(dt, Input(airborne: true, verticalSpeed: -2f));
+                Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground), "frame " + i);
+            }
+
+            state.Step(dt, Input(airborne: true, verticalSpeed: -2f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Fall), "0.2초를 넘으면 낙하");
+        }
+
+        [Test]
         public void Step_IgnoresNonPositiveDeltaTime()
         {
             var state = new CharacterAnimationState(Settings);
