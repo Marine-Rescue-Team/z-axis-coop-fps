@@ -78,6 +78,9 @@ namespace Game.Runtime.Feedback
         /// <summary>켜진 뒤 튼 호령 동작 수. 확인용.</summary>
         public int HornCallCount => State.TotalHornCalls;
 
+        /// <summary>마지막으로 튼 호령 동작이 끊기지 않고 이어지고 있는지(CharacterAnimationState.HornCallGesturePlaying).</summary>
+        public bool IsHornCallGesturePlaying => State.HornCallGesturePlaying;
+
         private void Awake()
         {
             weapon = GetComponent<PlayerWeapon>();

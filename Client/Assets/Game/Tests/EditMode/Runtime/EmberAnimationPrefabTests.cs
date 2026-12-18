@@ -126,6 +126,8 @@ namespace Game.Runtime.Tests
             var events = clip.events.Where(e => e.functionName == EmberAnimationEvents.HornCallReleaseEvent).ToArray();
             Assert.That(events, Has.Length.EqualTo(1));
             Assert.That(events[0].time, Is.GreaterThan(0f).And.LessThan(clip.length));
+            // 효과가 걸리는 시각(팔이 내려오는 순간). PR(#225) 본문에서 기획 확인을 요청한 값이라 옮기면 이 테스트와 기획 확인을 함께 고친다.
+            Assert.That(events[0].time, Is.EqualTo(0.77f).Within(0.01f));
 
             var animator = Prefab.GetComponent<CharacterAnimationDriver>().Animator;
             var receivers = animator.GetComponents<MonoBehaviour>()
