@@ -270,7 +270,8 @@ namespace Game.Runtime.Tests
 
         [TestCase("Assets/Game/Prefabs/Enemies/Potbelly.prefab", "FB_Unit_HealthBar_Enemy", false)]
         [TestCase("Assets/Game/Prefabs/Enemies/Lanky.prefab", "FB_Unit_HealthBar_Enemy", false)]
-        [TestCase("Assets/Game/Prefabs/EmberPlayer.prefab", "FB_Unit_HealthBar_Ally", true)]
+        // 플레이어 프리팹은 누구의 것도 아니다. 내 캐릭터인지는 실행 중에 PlayerLocality가 정해 IsLocalPlayer를 바꾼다.
+        [TestCase("Assets/Game/Prefabs/EmberPlayer.prefab", "FB_Unit_HealthBar_Ally", false)]
         public void UnitPrefab_HasOverheadFeedback_WithTeamBar(string path, string barName, bool localPlayer)
         {
             var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -282,7 +283,7 @@ namespace Game.Runtime.Tests
             Assert.That(serialized.FindProperty("stunnedPrefab").objectReferenceValue, Is.Not.Null);
             Assert.That(serialized.FindProperty("heldPrefab").objectReferenceValue, Is.Not.Null);
             Assert.That(serialized.FindProperty("offset").vector3Value.y, Is.GreaterThan(1.5f), "머리 위");
-            Assert.That(feedback.IsLocalPlayer, Is.EqualTo(localPlayer), "내 캐릭터 프리팹만 켜 둔다");
+            Assert.That(feedback.IsLocalPlayer, Is.EqualTo(localPlayer), "프리팹에서는 꺼 둔다(내 캐릭터인지는 실행 중에 정한다)");
         }
 
         [TestCase("FB_Unit_HealthBar_Enemy")]
