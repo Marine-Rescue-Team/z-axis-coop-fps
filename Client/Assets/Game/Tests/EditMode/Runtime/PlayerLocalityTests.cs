@@ -1,12 +1,14 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Game.Runtime.Dev;
 using Game.Runtime.Feedback;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.TestTools;
 
 namespace Game.Runtime.Tests
 {
@@ -142,6 +144,62 @@ namespace Game.Runtime.Tests
             attached.transform.SetParent(locality.Body, false);
             locality.ApplyBodyLayer();
             Assert.That(attached.layer, Is.EqualTo(LocalBodyLayer));
+        }
+
+        [Test]
+        public void SecondLocal_IsRefused_FirstStaysLocalWithItsInput()
+        {
+            // 한 PC의 내 캐릭터는 하나다. 둘째를 켜면 거부하고(남의 캐릭터로 남음) 첫째는 그대로다.
+            var mine = Spawn("Mine", Vector3.zero, 0f, true);
+            var other = Spawn("Other", new Vector3(0f, 0f, 3f), 180f, false);
+            var otherLocality = other.GetComponent<PlayerLocality>();
+            Assert.That(PlayerLocality.Local, Is.SameAs(mine.GetComponent<PlayerLocality>()));
+
+            LogAssert.Expect(LogType.Error, new Regex("PlayerLocality: .*'Mine'.*'Other'"));
+            otherLocality.IsLocalPlayer = true;
+
+            Assert.That(otherLocality.IsLocalPlayer, Is.False);
+            Assert.That(PlayerLocality.Local, Is.SameAs(mine.GetComponent<PlayerLocality>()));
+            Assert.That(other.GetComponent<PlayerLook>().enabled, Is.False);
+            Assert.That(otherLocality.FirstPersonView.activeSelf, Is.False);
+            Assert.That(mine.GetComponent<PlayerLook>().enabled, Is.True);
+            Assert.That(mine.GetComponent<PlayerWeapon>().enabled, Is.True);
+
+            // 첫째를 내려놓으면 아무도 내 캐릭터가 아니고, 그다음에는 둘째가 될 수 있다.
+            mine.GetComponent<PlayerLocality>().IsLocalPlayer = false;
+            Assert.That(PlayerLocality.Local, Is.Null);
+            otherLocality.IsLocalPlayer = true;
+            Assert.That(PlayerLocality.Local, Is.SameAs(otherLocality));
+        }
+
+        [Test]
+        public void SecondInstanceSerializedLocal_IsRefusedAtAwake()
+        {
+            // 씬에 내 캐릭터를 둘 켜 두었을 때: 늦게 깨어난 쪽은 남의 캐릭터로 돌아간다.
+            var mine = Spawn("Mine", Vector3.zero, 0f, true);
+            var clone = Object.Instantiate(mine);
+            clone.name = "Clone";
+            created.Add(clone);
+            var cloneLocality = clone.GetComponent<PlayerLocality>();
+            Assert.That(cloneLocality.IsLocalPlayer, Is.True, "직렬화된 값은 켜져 있다");
+
+            LogAssert.Expect(LogType.Error, new Regex("PlayerLocality: .*'Mine'.*'Clone'"));
+            typeof(PlayerLocality).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(cloneLocality, null);
+
+            Assert.That(cloneLocality.IsLocalPlayer, Is.False);
+            Assert.That(clone.GetComponent<PlayerLook>().enabled, Is.False, "입력 컴포넌트가 켜지기 전에 끈다");
+            Assert.That(cloneLocality.FirstPersonView.activeSelf, Is.False);
+            Assert.That(PlayerLocality.Local, Is.SameAs(mine.GetComponent<PlayerLocality>()));
+        }
+
+        [Test]
+        public void DestroyedLocal_LeavesNobodyLocal()
+        {
+            var mine = Spawn("Mine", Vector3.zero, 0f, true);
+            Object.DestroyImmediate(mine);
+            Assert.That(PlayerLocality.Local, Is.Null);
+            var next = Spawn("Next", Vector3.zero, 0f, true);
+            Assert.That(next.GetComponent<PlayerLocality>().IsLocalPlayer, Is.True);
         }
 
         [Test]
