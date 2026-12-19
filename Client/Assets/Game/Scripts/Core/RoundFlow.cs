@@ -188,6 +188,7 @@ namespace Game.Core
         /// 개발용 건너뛰기. 지금 구간을 바로 끝내고 다음 구간으로 넘어간다.
         /// 일반 구간 → 남은 일반 적을 내보내지 않고 보스 구간, 보스 구간 → 살아 있는 보스를 쓰러뜨리고 전환(최종전이면 Cleared),
         /// 전환 → 다음 라운드. Cleared이거나 Tick 또는 알림 도중이면 아무 일도 하지 않고 false.
+        /// 보스가 아닌 적은 건드리지 않는다. 개발용 키(RoundSkipInput)는 이것을 부르기 전에 나와 있는 적을 모두 쓰러뜨린다.
         /// </summary>
         public bool SkipSection()
         {

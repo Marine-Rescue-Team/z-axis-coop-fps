@@ -122,6 +122,19 @@ namespace Game.MatchScene.Tests
             Assert.That(new SerializedObject(input).FindProperty("runner").objectReferenceValue, Is.SameAs(runner));
         }
 
+        // 개발용 키(#258): 씬에 저장된 건너뛰기 입력에서도 F9(건너뛰기)와 F10(플레이어 쓰러뜨리기)이 잡혀 있다.
+        // F10 칸은 씬 파일에 없어도 필드 초기값으로 채워진다. 이 어셈블리는 입력 시스템을 참조하지 않아 직렬화된 값으로 본다.
+        [TestCase("skipAction", "<Keyboard>/f9")]
+        [TestCase("downPlayerAction", "<Keyboard>/f10")]
+        public void RoundSkipInput_ActionIsBoundInScene(string action, string path)
+        {
+            var bindings = new SerializedObject(Single<RoundSkipInput>()).FindProperty(action + ".m_SingletonActionBindings");
+
+            Assert.That(bindings, Is.Not.Null);
+            Assert.That(bindings.arraySize, Is.EqualTo(1));
+            Assert.That(bindings.GetArrayElementAtIndex(0).FindPropertyRelative("m_Path").stringValue, Is.EqualTo(path));
+        }
+
         [Test]
         public void EnemyInitializerAndContext_PointAtRunnerBaseAndSharedPool()
         {

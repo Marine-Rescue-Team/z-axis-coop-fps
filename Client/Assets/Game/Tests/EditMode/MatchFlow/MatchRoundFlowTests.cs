@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Game.Core;
@@ -157,6 +158,149 @@ namespace Game.MatchFlow.Tests
             var input = objects.NewGameObject("Match").AddComponent<RoundSkipInput>();
 
             Assert.That(input.SkipAction.bindings.Select(binding => binding.path), Is.EqualTo(new[] { "<Keyboard>/f9" }));
+        }
+
+        // 개발용 키(#258): 일반 구간에서 건너뛰면 나와 있던 적이 모두 쓰러지고, 보스 구간에 새로 나온 보스는 살아 있다.
+        // 플레이어와 거점은 건드리지 않는다.
+        [Test]
+        public void Skip_InNormal_DownsSpawnedEnemies_AndNewBossIsAlive()
+        {
+            var runner = CreateRunner(out var input);
+            runner.Restart();
+            var bosses = SpawnBossesOnRequest(runner);
+            var kept = AddEnemy(runner, removeOnDowned: false);
+            var removed = AddEnemy(runner, removeOnDowned: true);
+
+            Assert.That(input.TrySkip(), Is.True);
+
+            Assert.That(kept.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(removed.IsRemoved, Is.True);
+            Assert.That(runner.Rounds.Section, Is.EqualTo(RoundSection.Boss));
+            Assert.That(bosses, Has.Count.EqualTo(1));
+            Assert.That(bosses[0].State, Is.EqualTo(UnitLifeState.Alive));
+            Assert.That(runner.Rounds.AliveBossCount, Is.EqualTo(1));
+            Assert.That(runner.Player.State, Is.EqualTo(UnitLifeState.Alive));
+            Assert.That(runner.Player.CurrentHealth, Is.EqualTo(runner.Player.MaxHealth));
+            Assert.That(runner.Current.Base.CurrentDurability, Is.EqualTo(runner.Current.Base.MaxDurability));
+        }
+
+        // 보스 구간에서 건너뛰면 보스와 나와 있던 일반 적이 모두 쓰러지고 전환으로 넘어간다.
+        [Test]
+        public void Skip_InBoss_DownsBossAndNormalEnemies_AndGoesToTransition()
+        {
+            var runner = CreateRunner(out var input);
+            runner.Restart();
+            var bosses = SpawnBossesOnRequest(runner);
+            Assume.That(input.TrySkip(), Is.True);
+            Assume.That(runner.Rounds.Section, Is.EqualTo(RoundSection.Boss));
+            var enemy = AddEnemy(runner, removeOnDowned: false);
+
+            Assert.That(input.TrySkip(), Is.True);
+
+            Assert.That(runner.Rounds.Section, Is.EqualTo(RoundSection.Transition));
+            Assert.That(bosses[0].State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(enemy.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(runner.Player.State, Is.EqualTo(UnitLifeState.Alive));
+        }
+
+        // 실제 규칙은 그대로다: 건너뛰기 없이 보스를 처치하면 전환으로 넘어가고 남은 일반 적은 살아 있다.
+        [Test]
+        public void KillingBossDirectly_LeavesNormalEnemiesAlive()
+        {
+            var runner = CreateRunner(out var input);
+            runner.Restart();
+            var bosses = SpawnBossesOnRequest(runner);
+            Assume.That(input.TrySkip(), Is.True);
+            var enemy = AddEnemy(runner, removeOnDowned: false);
+
+            bosses[0].TakeDamage(new DamageInfo(bosses[0].MaxHealth, DamageKind.NormalAttack));
+            runner.Rounds.Tick(0.1f);
+
+            Assert.That(runner.Rounds.Section, Is.EqualTo(RoundSection.Transition));
+            Assert.That(enemy.State, Is.EqualTo(UnitLifeState.Alive));
+        }
+
+        // 쓰러짐 알림을 듣는 쪽이 도중에 다른 적을 빼거나 새 적을 만들어도 건너뛰기는 예외 없이 끝난다.
+        [Test]
+        public void Skip_WhenDownedListenerChangesUnits_IsSafe()
+        {
+            var runner = CreateRunner(out var input);
+            runner.Restart();
+            var first = AddEnemy(runner, removeOnDowned: false);
+            var second = AddEnemy(runner, removeOnDowned: false);
+            Unit created = null;
+            first.Downed += _ =>
+            {
+                second.Remove();
+                created = AddEnemy(runner, removeOnDowned: false);
+            };
+
+            Assert.That(input.TrySkip(), Is.True);
+
+            Assert.That(first.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(second.IsRemoved, Is.True);
+            Assert.That(created, Is.Not.Null);
+            Assert.That(runner.Rounds.Section, Is.EqualTo(RoundSection.Boss));
+        }
+
+        // F10: 이 PC의 플레이어를 바로 쓰러뜨리고, 평소처럼 자동 부활한다.
+        [Test]
+        public void DownPlayer_DownsLocalPlayer_ThenAutoRevives()
+        {
+            var runner = CreateRunner(out var input);
+            runner.Restart();
+            var player = runner.Player;
+
+            Assert.That(input.TryDownPlayer(), Is.True);
+            Assert.That(player.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(runner.Current.State, Is.EqualTo(MatchState.InProgress));
+
+            runner.Current.Tick(player.Definition.AutoReviveDelay + 0.1f);
+
+            Assert.That(player.State, Is.EqualTo(UnitLifeState.Alive));
+            Assert.That(input.TryDownPlayer(), Is.False, "부활 직후 무적 중에는 쓰러지지 않는다");
+        }
+
+        [Test]
+        public void DownPlayer_WithoutMatchOrAfterLoss_DoesNothing()
+        {
+            var runner = CreateRunner(out var input);
+            Assert.That(input.TryDownPlayer(), Is.False);
+
+            runner.Restart();
+            var match = runner.Current;
+            match.Base.TakeDamage(new DamageInfo(match.Base.MaxDurability, DamageKind.NormalAttack));
+
+            Assert.That(input.TryDownPlayer(), Is.False);
+            Assert.That(runner.Player.State, Is.EqualTo(UnitLifeState.Alive));
+        }
+
+        [Test]
+        public void DownPlayerInput_DefaultBinding_IsF10()
+        {
+            var input = objects.NewGameObject("Match").AddComponent<RoundSkipInput>();
+
+            Assert.That(input.DownPlayerAction.bindings.Select(binding => binding.path), Is.EqualTo(new[] { "<Keyboard>/f10" }));
+        }
+
+        /// <summary>보스 구간이 시작될 때 요청마다 적 유닛을 만들어 보스로 추적한다(WaveSpawner 대신). 만든 보스를 담는 목록을 돌려준다.</summary>
+        private static List<Unit> SpawnBossesOnRequest(MatchRunner runner)
+        {
+            var spawned = new List<Unit>();
+            runner.Rounds.BossSpawnRequested += (rounds, _) =>
+            {
+                var boss = AddEnemy(runner, removeOnDowned: false);
+                rounds.TrackBoss(boss);
+                spawned.Add(boss);
+            };
+            return spawned;
+        }
+
+        private static Unit AddEnemy(MatchRunner runner, bool removeOnDowned)
+        {
+            var definition = new UnitDefinition(50, removeOnDowned, autoRevive: false, autoReviveDelay: 0f,
+                revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            return runner.Current.Registry.Create(definition, Team.Enemy, System.Numerics.Vector3.Zero);
         }
 
         [Test]
