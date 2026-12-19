@@ -15,7 +15,7 @@ namespace Game.Runtime.Feedback
     /// </para>
     /// <para>
     /// 내 캐릭터(1인칭): <see cref="IsLocalPlayer"/>가 true면 아무것도 띄우지 않는다(내 체력은 HUD에 있다).
-    /// 지금은 플레이어 프리팹에 켜 두었다. 멀티플레이에서는 캐릭터를 만든 쪽이 남의 캐릭터에만 false로 바꾼다.
+    /// 플레이어 프리팹에서는 꺼 두고, 같은 오브젝트의 PlayerLocality가 내 캐릭터에만 켠다(오브젝트마다 실행 중에 정한다).
     /// </para>
     /// <para>
     /// 다시 연결(UnitLink.Bound, 새 판·풀에서 다시 꺼냄)과 연결 해제(Unbound, 유닛 Removed 포함), 컴포넌트가 꺼지거나 파괴될 때

@@ -1,0 +1,237 @@
+using System.Linq;
+using Game.Runtime.Dev;
+using Game.Runtime.Feedback;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+
+namespace Game.Runtime.Tests
+{
+    // 엠버 플레이어 프리팹의 몸 애니메이션 연결(#219): 모델, 애니메이터, 층과 마스크, 내 카메라가 그리지 않는 몸 레이어(몸은 Default, 내 몸만 실행 중에 LocalBody), 무기 자리, 개발용 3인칭 보기.
+    public class EmberAnimationPrefabTests
+    {
+        private const string PrefabPath = "Assets/Game/Prefabs/EmberPlayer.prefab";
+        private const string BodyLayerName = "LocalBody";
+
+        private static GameObject Prefab => AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+
+        [Test]
+        public void Driver_HasAnimatorWithControllerAndAvatar()
+        {
+            var driver = Prefab.GetComponent<CharacterAnimationDriver>();
+            Assert.That(driver, Is.Not.Null);
+            var animator = driver.Animator;
+            Assert.That(animator, Is.Not.Null);
+            Assert.That(animator.transform.IsChildOf(Prefab.transform), Is.True);
+            Assert.That(animator.avatar, Is.Not.Null);
+            Assert.That(animator.avatar.isValid, Is.True);
+            Assert.That(animator.applyRootMotion, Is.False);
+
+            var controller = animator.runtimeAnimatorController as AnimatorController;
+            Assert.That(controller, Is.Not.Null);
+            Assert.That(controller.parameters.Select(p => p.name),
+                Is.SupersetOf(new[] { "MoveX", "MoveY", "MoveSpeed", "Charging", "Crouched", "AirPhase" }));
+            Assert.That(controller.animationClips.Select(c => c.name), Is.SupersetOf(new[]
+            {
+                "Ember_Idle", "Ember_Forward", "Ember_Backward", "Ember_Right", "Ember_Left", "Ember_IdleFire",
+                "Ember_ChargeWide", "Ember_HornCall", "Ember_Jump", "Ember_Falling", "Ember_Landing", "Ember_CrouchIdle",
+                "Ember_CrouchForward", "Ember_CrouchBackward", "Ember_CrouchRight", "Ember_CrouchLeft",
+            }));
+        }
+
+        [Test]
+        public void BaseLayer_HasCrouchLocomotionAndAirStates_DrivenByAirPhase()
+        {
+            // 앉은 이동과 점프·낙하·착지(#230).
+            var controller = (AnimatorController)Prefab.GetComponent<CharacterAnimationDriver>().Animator.runtimeAnimatorController;
+            Assert.That(controller.parameters.Single(p => p.name == "AirPhase").type, Is.EqualTo(AnimatorControllerParameterType.Int));
+            Assert.That(controller.parameters.Single(p => p.name == "Crouched").type, Is.EqualTo(AnimatorControllerParameterType.Bool));
+            var states = controller.layers[0].stateMachine.states.Select(s => s.state).ToDictionary(s => s.name);
+
+            var crouch = states["CrouchLocomotion"];
+            var tree = crouch.motion as BlendTree;
+            Assert.That(tree, Is.Not.Null);
+            Assert.That(tree.blendType, Is.EqualTo(BlendTreeType.FreeformDirectional2D));
+            Assert.That(crouch.speedParameterActive, Is.True);
+            Assert.That(crouch.speedParameter, Is.EqualTo("MoveSpeed"));
+            var children = tree.children.ToDictionary(c => c.motion.name, c => c.position);
+            Assert.That(children["Ember_CrouchIdle"], Is.EqualTo(Vector2.zero));
+            Assert.That(children["Ember_CrouchForward"], Is.EqualTo(Vector2.up));
+            Assert.That(children["Ember_CrouchBackward"], Is.EqualTo(Vector2.down));
+            Assert.That(children["Ember_CrouchRight"], Is.EqualTo(Vector2.right));
+            Assert.That(children["Ember_CrouchLeft"], Is.EqualTo(Vector2.left));
+            foreach (var child in tree.children)
+            {
+                Assert.That(((AnimationClip)child.motion).isLooping, Is.True, child.motion.name);
+            }
+
+            Assert.That(states["Jump"].motion.name, Is.EqualTo("Ember_Jump"));
+            Assert.That(states["Fall"].motion.name, Is.EqualTo("Ember_Falling"));
+            Assert.That(states["Land"].motion.name, Is.EqualTo("Ember_Landing"));
+            Assert.That(((AnimationClip)states["Jump"].motion).isLooping, Is.False);
+            Assert.That(((AnimationClip)states["Fall"].motion).isLooping, Is.True);
+            Assert.That(((AnimationClip)states["Land"].motion).isLooping, Is.False);
+            // 점프 동작의 길이는 계산(jumpLength)과 같다.
+            Assert.That(((AnimationClip)states["Jump"].motion).length,
+                Is.EqualTo(CharacterAnimationSettings.Default.jumpLength).Within(0.01f));
+
+            // 공중 상태로는 AirPhase 값으로만 들어간다. 땅 위의 두 이동 상태와 착지에서 점프·낙하로 갈 수 있다.
+            AnimatorStateTransition To(string from, string to) =>
+                states[from].transitions.Single(t => t.destinationState == states[to]);
+            bool OnPhase(AnimatorStateTransition t, CharacterAirPhase phase) => !t.hasExitTime && t.conditions.Any(c =>
+                c.parameter == "AirPhase" && c.mode == AnimatorConditionMode.Equals && (int)c.threshold == (int)phase);
+            foreach (var from in new[] { "Locomotion", "CrouchLocomotion", "Land" })
+            {
+                Assert.That(OnPhase(To(from, "Jump"), CharacterAirPhase.Jump), Is.True, from);
+                Assert.That(OnPhase(To(from, "Fall"), CharacterAirPhase.Fall), Is.True, from);
+            }
+
+            Assert.That(OnPhase(To("Jump", "Fall"), CharacterAirPhase.Fall), Is.True);
+            Assert.That(OnPhase(To("Fall", "Jump"), CharacterAirPhase.Jump), Is.True, "착지 스텝에 다시 뛴 점프");
+
+            // 낙하로 섞이는 도중에 착지·땅으로 바뀌면 낙하 쪽의 전환(Fall → Land, Fall → Locomotion)이 끊고 들어온다.
+            // 끊지 못하면 땅 위에서 낙하 자세가 전환 시간만큼 섞였다 빠진다.
+            foreach (var from in new[] { "Locomotion", "CrouchLocomotion", "Land" })
+            {
+                Assert.That(To(from, "Fall").interruptionSource, Is.EqualTo(TransitionInterruptionSource.Destination), from);
+            }
+            Assert.That(OnPhase(To("Jump", "Land"), CharacterAirPhase.Land), Is.True);
+            Assert.That(OnPhase(To("Fall", "Land"), CharacterAirPhase.Land), Is.True);
+            Assert.That(OnPhase(To("Land", "Locomotion"), CharacterAirPhase.Ground), Is.True);
+            Assert.That(OnPhase(To("Land", "CrouchLocomotion"), CharacterAirPhase.Ground), Is.True);
+            // 착지·앉기·일어서기로 섞이는 동안에 뛰면 점프가 그 전환을 끊는다. 끊지 못하면 점프 클립이 전환이 끝난 뒤에야 시작해
+            // 이미 흐르는 점프 시간(jumpLength)에 뒷부분이 잘린다.
+            foreach (var (from, to) in new[]
+                     {
+                         ("Land", "Locomotion"), ("Land", "CrouchLocomotion"), ("Locomotion", "CrouchLocomotion"), ("CrouchLocomotion", "Locomotion"),
+                     })
+            {
+                Assert.That(To(from, to).interruptionSource, Is.EqualTo(TransitionInterruptionSource.Destination), from + " -> " + to);
+                Assert.That(To(to, "Jump"), Is.Not.Null, to + "에서 점프로 갈 수 있다");
+            }
+
+            Assert.That(To("Locomotion", "CrouchLocomotion").conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.If));
+            Assert.That(To("CrouchLocomotion", "Locomotion").conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.IfNot));
+        }
+
+        [Test]
+        public void UpperBodyLayers_AreMaskedOverrideLayers_AboveLocomotion()
+        {
+            var driver = Prefab.GetComponent<CharacterAnimationDriver>();
+            var controller = (AnimatorController)driver.Animator.runtimeAnimatorController;
+            var names = controller.layers.Select(l => l.name).ToList();
+            var fire = names.IndexOf(driver.FireLayer);
+            var gesture = names.IndexOf(driver.GestureLayer);
+            Assert.That(fire, Is.GreaterThan(0));
+            Assert.That(gesture, Is.GreaterThan(fire), "호령 동작은 쏘기 위에서 상체를 갖는다.");
+
+            foreach (var index in new[] { fire, gesture })
+            {
+                var layer = controller.layers[index];
+                Assert.That(layer.blendingMode, Is.EqualTo(AnimatorLayerBlendingMode.Override));
+                Assert.That(layer.defaultWeight, Is.EqualTo(0f));
+                var mask = layer.avatarMask;
+                Assert.That(mask, Is.Not.Null);
+                for (var i = 0; i < mask.transformCount; i++)
+                {
+                    var path = mask.GetTransformPath(i);
+                    var upper = path.Contains("/CC_Base_Waist");
+                    Assert.That(mask.GetTransformActive(i), Is.EqualTo(upper), path);
+                }
+            }
+
+            var states = controller.layers[fire].stateMachine.states.Select(s => s.state.name);
+            Assert.That(states, Is.SupersetOf(new[] { "FireA", "FireB" }));
+            Assert.That(controller.layers[gesture].stateMachine.states.Select(s => s.state.name), Does.Contain("HornCall"));
+            Assert.That(controller.layers[0].stateMachine.states.Select(s => s.state.name),
+                Is.SupersetOf(new[] { "Locomotion", "Charge", "CrouchLocomotion", "Jump", "Fall", "Land" }));
+        }
+
+        [Test]
+        public void Body_IsNotBakedAsLocal_AndOwnCameraCullsTheLocalBodyLayer()
+        {
+            // 몸은 프리팹에서 누구의 것도 아니다(Default). 내 캐릭터의 몸만 실행 중에 LocalBody로 옮긴다(PlayerLocality, PlayerLocalityTests).
+            var layer = LayerMask.NameToLayer(BodyLayerName);
+            Assert.That(layer, Is.GreaterThanOrEqualTo(0));
+            var animator = Prefab.GetComponent<CharacterAnimationDriver>().Animator;
+            var renderers = animator.GetComponentsInChildren<Renderer>(true);
+            Assert.That(renderers, Is.Not.Empty);
+            foreach (var renderer in renderers)
+            {
+                Assert.That(renderer.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), renderer.name);
+            }
+
+            // 3인칭 몸에는 총 모델이 없다(소총은 나중에 WeaponSocket에 붙인다).
+            Assert.That(renderers.All(r => r is SkinnedMeshRenderer), Is.True);
+
+            var camera = Prefab.GetComponentInChildren<Camera>(true);
+            Assert.That(camera.cullingMask & (1 << layer), Is.EqualTo(0));
+            Assert.That(camera.cullingMask & (1 << PlayerLocality.OtherBodyLayer), Is.Not.EqualTo(0), "남의 몸은 내 카메라에 보인다");
+            // 1인칭 무기 상자는 그대로 내 카메라에 보인다.
+            foreach (var renderer in camera.GetComponentsInChildren<Renderer>(true))
+            {
+                Assert.That(camera.cullingMask & (1 << renderer.gameObject.layer), Is.Not.EqualTo(0), renderer.name);
+            }
+        }
+
+        [Test]
+        public void WeaponSocket_IsAnEmptyChildOfTheRightHand()
+        {
+            var animator = Prefab.GetComponent<CharacterAnimationDriver>().Animator;
+            var socket = animator.GetComponentsInChildren<Transform>(true).Single(t => t.name == "WeaponSocket");
+            Assert.That(socket.parent.name, Is.EqualTo("CC_Base_R_Hand"));
+            Assert.That(socket.GetComponentsInChildren<Component>(true).All(c => c is Transform), Is.True);
+        }
+
+        [Test]
+        public void Model_StandsOnTheCapsuleFloor_FacingForward()
+        {
+            var animator = Prefab.GetComponent<CharacterAnimationDriver>().Animator;
+            Assert.That(animator.transform.localPosition, Is.EqualTo(Vector3.zero));
+            Assert.That(Quaternion.Angle(animator.transform.localRotation, Quaternion.identity), Is.LessThan(0.01f));
+            var controller = Prefab.GetComponent<CharacterController>();
+            var bottom = controller.center.y - controller.height * 0.5f;
+            Assert.That(bottom, Is.EqualTo(0f).Within(1e-4f));
+        }
+
+        [Test]
+        public void HornCallClip_HasReleaseEvent_ThatTheAnimatorObjectReceives()
+        {
+            // 클립 이벤트는 모델 임포트 설정에 있다(FBX는 그대로). 이벤트 함수는 애니메이터가 있는 오브젝트의 컴포넌트에서 찾는다.
+            var clip = AssetDatabase.LoadAllAssetsAtPath("Assets/Game/Art/Characters/Ember/Animations/Ember_HornCall.fbx")
+                .OfType<AnimationClip>().Single(c => !c.name.StartsWith("__preview"));
+            var events = clip.events.Where(e => e.functionName == EmberAnimationEvents.HornCallReleaseEvent).ToArray();
+            Assert.That(events, Has.Length.EqualTo(1));
+            Assert.That(events[0].time, Is.GreaterThan(0f).And.LessThan(clip.length));
+            // 효과가 걸리는 시각(팔이 내려오는 순간). PR(#225) 본문에서 기획 확인을 요청한 값이라 옮기면 이 테스트와 기획 확인을 함께 고친다.
+            Assert.That(events[0].time, Is.EqualTo(0.77f).Within(0.01f));
+
+            var animator = Prefab.GetComponent<CharacterAnimationDriver>().Animator;
+            var receivers = animator.GetComponents<MonoBehaviour>()
+                .Where(b => b.GetType().GetMethod(events[0].functionName, System.Type.EmptyTypes) != null).ToArray();
+            Assert.That(receivers, Has.Length.EqualTo(1));
+            Assert.That(receivers[0], Is.InstanceOf<EmberAnimationEvents>());
+
+            // 내 몸은 내 카메라에 보이지 않아도 이벤트가 와야 하므로 애니메이터를 통째로 멈추는 컬링은 쓰지 않는다.
+            Assert.That(animator.cullingMode, Is.Not.EqualTo(AnimatorCullingMode.CullCompletely));
+
+            // 이벤트가 오지 않을 때 코어가 스스로 거는 최대 시전 시간은 이벤트 시각보다 길다.
+            var kit = AssetDatabase.LoadAssetAtPath<Game.Data.EmberKitAsset>("Assets/Game/Data/Heroes/EmberKit.asset");
+            Assert.That(kit.ToDefinition().HornCallWindUp, Is.GreaterThan(events[0].time));
+        }
+
+        [Test]
+        public void DevThirdPersonView_UsesThePlayerCamera()
+        {
+            var view = Prefab.GetComponent<DevThirdPersonView>();
+            Assert.That(view, Is.Not.Null);
+            var serialized = new SerializedObject(view);
+            var bindings = serialized.FindProperty("toggleAction.m_SingletonActionBindings");
+            Assert.That(bindings.arraySize, Is.EqualTo(1));
+            Assert.That(bindings.GetArrayElementAtIndex(0).FindPropertyRelative("m_Path").stringValue, Is.EqualTo("<Keyboard>/f8"));
+            var camera = serialized.FindProperty("firstPersonCamera").objectReferenceValue;
+            Assert.That(camera, Is.SameAs(Prefab.GetComponentInChildren<Camera>(true)));
+        }
+    }
+}
