@@ -12,3 +12,4 @@
 | `Planning/intro-page/images/map-concept-*.jpg` 2장, `Planning/design-doc/`의 같은 그림 | 맵 컨셉 일러스트 (임시) | 기획서 v0.9.5 | 팀 제작 (AI 생성) | 가능 | ChatGPT | pyc6269 | 2026-12-08 |
 | `Planning/models/ember-rig.fbx` | 엠버 3D 모델과 리깅 (임시, 텍스처와 애니메이션 없음) | Meshy로 생성, Blender에서 리깅 | Meshy 이용약관 (무료 요금제 생성물은 CC BY 4.0) | 가능 | Meshy, Blender | pyc6269 | 2026-12-09 |
 | `Planning/models/ember-mesh.fbx` | 엠버 3D 모델 원본 (리깅 없음, 텍스처 4장 포함) | Meshy로 생성 | Meshy 이용약관 (무료 요금제 생성물은 CC BY 4.0) | 가능 | Meshy | pyc6269 | 2026-12-13 |
+| `Client/Assets/Mirror/` (Examples, Hosting, Transports/Encryption 제외), `Client/Assets/ScriptTemplates/` (Mirror 스크립트 템플릿) | 네트워크 라이브러리 (코드) | https://github.com/MirrorNetworking/Mirror v96.11.6 | MIT (포함된 kcp2k, Telepathy, SimpleWeb, Mono.Cecil도 MIT 계열) | 가능 | - | tnsgud9 | 2026-12-17 |
