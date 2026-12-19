@@ -251,6 +251,7 @@ namespace Game.Runtime.Tests
             Assert.That(view, Is.Not.Null);
             Assert.That(view.IsCharging, Is.False);
             Assert.That(view.HornCallRadius, Is.EqualTo(6f));
+            Assert.That(view.IsHornCallCasting, Is.False);
             Assert.That(view.IsHornCallActive, Is.False);
             Assert.That(view.IsFrenzyActive, Is.False);
 
@@ -274,6 +275,35 @@ namespace Game.Runtime.Tests
 
             driver.Unbind();
             Assert.That(driver.View, Is.Null);
+        }
+
+        [Test]
+        public void EmberKitView_HornCall_CastingUntilDriverRelease_ThenActive()
+        {
+            var player = objects.NewGameObject("Player");
+            var driver = player.AddComponent<EmberKitDriver>();
+            var motor = player.AddComponent<UnitMotorDriver>();
+            var unit = NewUnit();
+            var definition = new EmberKitDefinition(100, 0f,
+                new AbilityDefinition(5f, 0.5f), 10f, 1f, 2f, 0.2f, 0,
+                new AbilityDefinition(30f, 5f), 1.5f, 1.5f, false,
+                new AbilityDefinition(10f, 4f), 1.3f, 1.3f, 6f, hornCallWindUp: 1f);
+            var kit = new EmberKit(registry, unit, new AttackDefinition(10, 0.1f, 60f, 30, 2f), definition,
+                () => Array.Empty<Hero>());
+            driver.Bind(kit, motor);
+            var view = driver.View;
+
+            Assert.That(driver.ReleaseHornCall(), Is.False, "시전 중이 아니면 아무 일도 하지 않는다");
+            Assert.That(driver.UseSkill2(), Is.True);
+            Assert.That(view.IsHornCallCasting, Is.True);
+            Assert.That(view.IsHornCallActive, Is.False);
+            Assert.That(view.IsHornCallOnSelf, Is.False);
+
+            Assert.That(driver.ReleaseHornCall(), Is.True);
+            Assert.That(view.IsHornCallCasting, Is.False);
+            Assert.That(view.IsHornCallActive, Is.True);
+            Assert.That(view.IsHornCallOnSelf, Is.True);
+            Assert.That(driver.ReleaseHornCall(), Is.False);
         }
 
         private static FieldInfo DriverWallHitField()
