@@ -338,6 +338,40 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void FirstPersonHornCallClip_HasReleaseEventAtTheStrike_OnTheTopLayer_ThatTheArmsReceive()
+        {
+            // 1인칭 팔의 방울 호령(#261). 내 캐릭터는 이 이벤트(팔을 내리치는 순간)에 효과가 걸린다.
+            var driver = Prefab.GetComponent<FirstPersonAnimationDriver>();
+            var animator = driver.Animator;
+            var controller = (AnimatorController)animator.runtimeAnimatorController;
+            var names = controller.layers.Select(l => l.name).ToList();
+            var horn = names.IndexOf(driver.HornCallLayer);
+            Assert.That(horn, Is.EqualTo(names.Count - 1), "호령은 맨 위에서 쏘기·재장전 동작을 덮는다.");
+            Assert.That(controller.layers[horn].blendingMode, Is.EqualTo(AnimatorLayerBlendingMode.Override));
+            Assert.That(controller.layers[horn].defaultWeight, Is.EqualTo(0f));
+            var stateMachine = controller.layers[horn].stateMachine;
+            Assert.That(stateMachine.defaultState.motion, Is.Null, "켜질 때 호령 클립을 틀어 이벤트를 보내지 않게 빈 상태에서 시작한다.");
+            var hornState = stateMachine.states.Select(s => s.state).Single(s => s.name == "HornCall");
+            var clip = (AnimationClip)hornState.motion;
+            Assert.That(clip.name, Is.EqualTo("Ember_FirstPerson_HornCall"));
+            Assert.That(clip.isLooping, Is.False);
+            Assert.That(clip.length, Is.EqualTo(FirstPersonAnimationSettings.Default.hornCallLength).Within(0.01f));
+
+            var events = clip.events.Where(e => e.functionName == EmberAnimationEvents.HornCallReleaseEvent).ToArray();
+            Assert.That(events, Has.Length.EqualTo(1));
+            // 왼팔이 가장 빨리 내려와 멈추는 프레임(2~41프레임 클립의 25프레임). 3인칭 클립의 이벤트와 같은 시각이다.
+            Assert.That(events[0].time, Is.EqualTo(0.77f).Within(0.01f));
+            var kit = AssetDatabase.LoadAssetAtPath<Game.Data.EmberKitAsset>("Assets/Game/Data/Heroes/EmberKit.asset");
+            Assert.That(kit.ToDefinition().HornCallWindUp, Is.GreaterThan(events[0].time));
+
+            var receivers = animator.GetComponents<MonoBehaviour>()
+                .Where(b => b.GetType().GetMethod(events[0].functionName, System.Type.EmptyTypes) != null).ToArray();
+            Assert.That(receivers, Has.Length.EqualTo(1));
+            Assert.That(receivers[0], Is.InstanceOf<EmberAnimationEvents>());
+            Assert.That(animator.cullingMode, Is.EqualTo(AnimatorCullingMode.AlwaysAnimate));
+        }
+
+        [Test]
         public void DevThirdPersonView_UsesThePlayerCamera()
         {
             var view = Prefab.GetComponent<DevThirdPersonView>();
