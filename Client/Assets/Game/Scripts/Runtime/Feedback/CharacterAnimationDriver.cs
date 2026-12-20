@@ -28,8 +28,11 @@ namespace Game.Runtime.Feedback
     /// 재장전(#263): 같은 무기 뷰의 IsReloading·ReloadProgress로 상체 재장전 층(reloadLayer 이름, 쏘기 층과 호령 층 사이)의 무게와
     /// Reload 상태의 위치(Motion Time 파라미터 ReloadTime)를 맞춘다. 탄창을 버리는 동안 손에 든 무기의 탄창(weaponMagazine)을 숨기고,
     /// 버리는 순간 그 자리에 droppedMagazine을 띄워 물리로 떨어뜨린다. 띄운 탄창은 스스로 사라지고, 이 몸이 띄운 것이 maxDroppedMagazines를
-    /// 넘으면 오래된 것부터 지운다. 내 캐릭터(PlayerLocality.IsLocalPlayer)는 띄우지 않는다: 내 화면은 1인칭 재장전(Ember_FirstPerson_Reload)이
-    /// 보이는데 그 클립은 탄창을 버리지 않고 빼서 다시 끼우며, 내 3인칭 몸은 내 카메라에 보이지 않는다. 그래픽이 없는 실행(전용 서버)도 띄우지 않는다.
+    /// 넘으면 오래된 것부터 지운다. 버린 탄창은 화면에 보이는 무기의 탄창 자리에서 떨어진다(재장전마다 하나):
+    /// 내 캐릭터(PlayerLocality.IsLocalPlayer)이고 1인칭 무기가 보이면 1인칭 무기의 탄창(firstPersonMagazine) 자리에서 떨어진다.
+    /// 1인칭 클립(Ember_FirstPerson_Reload)은 탄창을 버리지 않고 빼서 다시 끼우므로 1인칭 무기의 탄창은 숨기지 않는다.
+    /// 남의 캐릭터와, 1인칭 무기가 꺼진 내 캐릭터(개발용 3인칭 보기)는 3인칭 몸의 무기 탄창 자리에서 떨어진다.
+    /// 떨어지는 탄창의 모양·재질·크기는 떨어진 자리의 탄창 렌더러를 그대로 따른다. 그래픽이 없는 실행(전용 서버)은 띄우지 않는다.
     /// 루트 모션은 쓰지 않는다(이동은 UnitMotorDriver가 한다).
     /// 이동·무기·스킬이 이번 프레임 몸을 옮긴 뒤에 읽도록 늦게 돈다.
     /// </summary>
@@ -65,6 +68,9 @@ namespace Game.Runtime.Feedback
 
         [Tooltip("손에 든 3인칭 무기의 탄창 렌더러. 탄창을 버린 뒤 새 탄창이 들어가기 전까지 숨기고, 버리는 순간 이 자리에 버린 탄창을 띄운다.")]
         [SerializeField] private Renderer weaponMagazine;
+
+        [Tooltip("1인칭 무기의 탄창 렌더러. 내 캐릭터이고 이 렌더러가 보이면 버린 탄창이 이 자리에서 떨어진다. 숨기지는 않는다.")]
+        [SerializeField] private Renderer firstPersonMagazine;
 
         [Tooltip("버린 탄창 프리팹(DroppedMagazine). 비우면 띄우지 않는다.")]
         [SerializeField] private DroppedMagazine droppedMagazine;
@@ -122,6 +128,9 @@ namespace Game.Runtime.Feedback
 
         /// <summary>버린 탄창 프리팹.</summary>
         public DroppedMagazine DroppedMagazinePrefab => droppedMagazine;
+
+        /// <summary>1인칭 무기의 탄창 렌더러.</summary>
+        public Renderer FirstPersonMagazine => firstPersonMagazine;
 
         /// <summary>이 몸이 띄워 아직 남아 있는 탄창 수. 확인용.</summary>
         public int DroppedMagazineCount
@@ -237,15 +246,27 @@ namespace Game.Runtime.Feedback
                 return;
             }
 
-            if (State.MagazineDropped && droppedMagazine != null && (locality == null || !locality.IsLocalPlayer) && HasGraphics())
+            if (State.MagazineDropped && droppedMagazine != null && HasGraphics())
             {
-                SpawnDroppedMagazine();
+                SpawnDroppedMagazine(DropSource());
             }
 
             weaponMagazine.enabled = !State.MagazineHidden;
         }
 
-        private void SpawnDroppedMagazine()
+        // 화면에 보이는 무기의 탄창: 내 캐릭터이고 1인칭 무기가 보이면 그 탄창, 아니면 3인칭 몸의 탄창.
+        private Renderer DropSource()
+        {
+            if (locality != null && locality.IsLocalPlayer && firstPersonMagazine != null &&
+                firstPersonMagazine.enabled && firstPersonMagazine.gameObject.activeInHierarchy)
+            {
+                return firstPersonMagazine;
+            }
+
+            return weaponMagazine;
+        }
+
+        private void SpawnDroppedMagazine(Renderer source)
         {
             dropped.RemoveAll(m => m == null);
             while (dropped.Count >= maxDroppedMagazines)
@@ -262,10 +283,26 @@ namespace Game.Runtime.Feedback
                 }
             }
 
-            // 무기의 탄창과 같은 자리·방향·크기에서 떨어진다. 몸의 이동 속도를 이어받아 달리며 버려도 손 아래에서 떨어진다.
-            var from = weaponMagazine.transform;
+            // 무기의 탄창과 같은 자리·방향·크기·모양에서 떨어진다. 몸의 이동 속도를 이어받아 달리며 버려도 손 아래에서 떨어진다.
+            var from = source.transform;
             var instance = Instantiate(droppedMagazine, from.position, from.rotation);
             instance.transform.localScale = from.lossyScale;
+            if (source.TryGetComponent<MeshFilter>(out var sourceMesh) && sourceMesh.sharedMesh != null &&
+                instance.TryGetComponent<MeshFilter>(out var mesh))
+            {
+                // 1인칭 모델은 3인칭 무기와 다른 메시·단위라 모양을 옮기고 콜라이더를 그 경계에 맞춘다.
+                mesh.sharedMesh = sourceMesh.sharedMesh;
+                if (instance.TryGetComponent<MeshRenderer>(out var renderer))
+                {
+                    renderer.sharedMaterials = source.sharedMaterials;
+                }
+
+                if (instance.TryGetComponent<BoxCollider>(out var box))
+                {
+                    box.center = sourceMesh.sharedMesh.bounds.center;
+                    box.size = sourceMesh.sharedMesh.bounds.size;
+                }
+            }
             var body = instance.GetComponent<Rigidbody>();
             if (body != null)
             {

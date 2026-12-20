@@ -235,6 +235,8 @@ namespace Game.Runtime.Tests
         {
             var gameObject = new GameObject("MagazinePrefab");
             created.Add(gameObject);
+            gameObject.AddComponent<MeshFilter>();
+            gameObject.AddComponent<MeshRenderer>();
             gameObject.AddComponent<BoxCollider>();
             gameObject.AddComponent<Rigidbody>();
             return gameObject.AddComponent<DroppedMagazine>();
@@ -314,18 +316,76 @@ namespace Game.Runtime.Tests
             Assert.That(magazine.enabled, Is.True, "끝나면 다시 보인다");
         }
 
-        [Test]
-        public void Driver_LocalPlayer_DoesNotDropMagazines()
+        // 내 캐릭터로 만들고 1인칭 무기의 탄창(3인칭 몸의 탄창과 다른 자리·크기·모양)을 붙인다.
+        private Renderer MakeLocalWithFirstPersonMagazine(CharacterAnimationDriver driver)
         {
-            // 내 화면은 1인칭 재장전이고 내 3인칭 몸은 내 카메라에 보이지 않는다.
+            SetPrivate(driver.GetComponent<PlayerLocality>(), "isLocalPlayer", true);
+            var firstPerson = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Object.DestroyImmediate(firstPerson.GetComponent<Collider>());
+            firstPerson.transform.SetParent(driver.transform, false);
+            firstPerson.transform.localPosition = new Vector3(0.1f, 1.5f, 0.4f);
+            firstPerson.transform.localRotation = Quaternion.Euler(10f, 20f, 30f);
+            firstPerson.transform.localScale = Vector3.one * 0.1f;
+            var renderer = firstPerson.GetComponent<Renderer>();
+            SetPrivate(driver, "firstPersonMagazine", renderer);
+            return renderer;
+        }
+
+        private static List<DroppedMagazine> Spawned => Object.FindObjectsByType<DroppedMagazine>(FindObjectsSortMode.None)
+            .Where(m => m.name.Contains("(Clone)")).ToList();
+
+        [Test]
+        public void Driver_LocalPlayer_DropsOneMagazineFromTheFirstPersonMagazine_WithoutHidingIt()
+        {
+            // 내 화면은 1인칭 재장전이다. 전신 동작의 버리는 순간에 1인칭 무기의 탄창 자리에서 하나 떨어지고, 3인칭 몸에서는 떨어지지 않는다.
             CharacterAnimationDriver.HasGraphics = () => true;
             var driver = NewBody(out var attack, out _);
-            SetPrivate(driver.GetComponent<PlayerLocality>(), "isLocalPlayer", true);
+            var firstPerson = MakeLocalWithFirstPersonMagazine(driver);
             Assert.That(attack.StartReload(), Is.True);
-            RunReload(driver, attack, 2.2f);
-            Assert.That(driver.State.TotalMagazineDrops, Is.EqualTo(1), "상태는 버린 순간을 센다");
-            Assert.That(driver.DroppedMagazineCount, Is.EqualTo(0));
-            Assert.That(MagazinesInScene, Is.EqualTo(0));
+            var hiddenSeen = false;
+            DroppedMagazine spawned = null;
+            for (var t = 0f; t < 2.2f; t += Dt)
+            {
+                attack.Tick(Dt);
+                driver.Tick(Dt);
+                hiddenSeen |= !firstPerson.enabled;
+                if (spawned == null && Spawned.Count > 0)
+                {
+                    spawned = Spawned[0];
+                    Assert.That(Vector3.Distance(spawned.transform.position, firstPerson.transform.position), Is.LessThan(1e-4f));
+                    Assert.That(Quaternion.Angle(spawned.transform.rotation, firstPerson.transform.rotation), Is.LessThan(0.01f));
+                    Assert.That(spawned.transform.localScale.x, Is.EqualTo(0.1f).Within(1e-4f));
+                    Assert.That(spawned.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(firstPerson.GetComponent<MeshFilter>().sharedMesh));
+                    Assert.That(spawned.GetComponent<MeshRenderer>().sharedMaterial, Is.SameAs(firstPerson.sharedMaterial));
+                    var box = spawned.GetComponent<BoxCollider>();
+                    Assert.That(box.size, Is.EqualTo(firstPerson.GetComponent<MeshFilter>().sharedMesh.bounds.size));
+                }
+            }
+
+            Assert.That(spawned, Is.Not.Null);
+            Assert.That(Spawned, Has.Count.EqualTo(1), "재장전마다 하나");
+            Assert.That(driver.DroppedMagazineCount, Is.EqualTo(1));
+            Assert.That(hiddenSeen, Is.False, "1인칭 무기의 탄창은 숨기지 않는다");
+        }
+
+        [Test]
+        public void Driver_LocalPlayerWithFirstPersonWeaponHidden_DropsFromTheThirdPersonBody()
+        {
+            // 개발용 3인칭 보기는 1인칭 렌더러를 끈다. 화면에 보이는 3인칭 몸의 탄창 자리에서 떨어진다.
+            CharacterAnimationDriver.HasGraphics = () => true;
+            var driver = NewBody(out var attack, out var magazine);
+            MakeLocalWithFirstPersonMagazine(driver).enabled = false;
+            Assert.That(attack.StartReload(), Is.True);
+            var start = Vector3.zero;
+            for (var t = 0f; t < 2.2f && Spawned.Count == 0; t += Dt)
+            {
+                attack.Tick(Dt);
+                driver.Tick(Dt);
+                start = magazine.transform.position;
+            }
+
+            Assert.That(Spawned, Has.Count.EqualTo(1));
+            Assert.That(Vector3.Distance(Spawned[0].transform.position, start), Is.LessThan(1e-4f));
         }
 
         [Test]
@@ -389,6 +449,114 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void DroppedMagazine_SpinsWhenItStartsFalling()
+        {
+            var prefab = NewMagazinePrefab();
+            var instance = Object.Instantiate(prefab, Vector3.zero, Quaternion.Euler(0f, 90f, 0f));
+            CallPrivate(instance, "Awake"); // 에디트 모드에서는 Awake가 불리지 않는다.
+            Assert.That(instance.SpinOnDrop.magnitude, Is.GreaterThan(1f));
+            var expected = instance.transform.rotation * instance.SpinOnDrop;
+            Assert.That(Vector3.Distance(instance.GetComponent<Rigidbody>().angularVelocity, expected), Is.LessThan(1e-3f));
+        }
+
+        // 열린 씬의 오브젝트와 겹치지 않게 멀리서 시험한다.
+        private static readonly Vector3 Away = new Vector3(1000f, 0f, 1000f);
+
+        // 바닥에 놓인 탄창과, 탄창 위를 지나가도록 놓은 캐릭터. 캐릭터는 탄창의 왼쪽 1m에서 출발한다.
+        private (DroppedMagazine magazine, CharacterController controller) NewMagazineOnFloor(bool characterBeforeMagazine)
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            created.Add(floor);
+            floor.transform.position = Away + new Vector3(0f, -0.5f, 0f);
+            floor.transform.localScale = new Vector3(20f, 1f, 20f);
+
+            CharacterController NewCharacter()
+            {
+                var gameObject = new GameObject("Character");
+                created.Add(gameObject);
+                gameObject.transform.position = Away + new Vector3(-1f, 0f, 0f);
+                var controller = gameObject.AddComponent<CharacterController>();
+                controller.center = new Vector3(0f, 0.9f, 0f);
+                controller.height = 1.8f;
+                controller.radius = 0.4f;
+                controller.stepOffset = 0.3f;
+                return controller;
+            }
+
+            var early = characterBeforeMagazine ? NewCharacter() : null;
+            var prefab = NewMagazinePrefab();
+            prefab.GetComponent<BoxCollider>().size = new Vector3(0.05f, 0.15f, 0.1f);
+            prefab.GetComponent<Rigidbody>().isKinematic = true;
+            prefab.transform.position = new Vector3(100f, 0f, 100f); // 원본은 멀리 둔다(씬에 있는 오브젝트라 부딪친다).
+            var magazine = Object.Instantiate(prefab, Away + new Vector3(0f, 0.025f, 0f), Quaternion.Euler(0f, 0f, 90f));
+            Physics.SyncTransforms();
+            CallPrivate(magazine, "Awake"); // 생기는 순간(에디트 모드에서는 Awake가 불리지 않는다).
+            var controller = early != null ? early : NewCharacter();
+            Physics.SyncTransforms();
+            return (magazine, controller);
+        }
+
+        // 캐릭터를 탄창 위로 2m 걸린 만큼 걸리고(아래로 누르며) 가장 높이 올라간 값을 돌려준다.
+        private static float WalkAcross(CharacterController controller, float speed)
+        {
+            // 먼저 바닥에 내려 앉힌다(처음 옆으로 움직일 때 피부 두께만큼 떠오른다).
+            for (var i = 0; i < 3; i++)
+            {
+                controller.Move(new Vector3(0.001f, -0.1f, 0f));
+            }
+
+            var startY = controller.transform.position.y;
+            var rise = 0f;
+            for (var t = 0f; t < 2f / speed; t += Dt)
+            {
+                controller.Move(new Vector3(speed * Dt, -0.1f, 0f));
+                rise = Mathf.Max(rise, controller.transform.position.y - startY);
+            }
+
+            return rise;
+        }
+
+        [Test]
+        public void DroppedMagazine_CharacterThatIsNotIgnored_StepsOntoIt()
+        {
+            // 아래 시험이 실제로 부딪침을 볼 수 있는지 확인하는 대조: 무시를 걸지 않은 캐릭터는 탄창에 올라탄다.
+            var (magazine, controller) = NewMagazineOnFloor(characterBeforeMagazine: false);
+            Assert.That(Physics.GetIgnoreCollision(magazine.GetComponent<Collider>(), controller), Is.False);
+            Assert.That(WalkAcross(controller, 4f), Is.GreaterThan(0.02f));
+        }
+
+        [Test]
+        public void DroppedMagazine_IgnoresCharactersMadeOrReEnabledLater_AndFastOnes()
+        {
+            // 탄창이 생긴 뒤에 생긴 캐릭터: 다음 검사에서 무시가 걸려 걷거나 돌진 속도로 지나가도 올라타지 않는다.
+            var (magazine, controller) = NewMagazineOnFloor(characterBeforeMagazine: false);
+            var collider = magazine.GetComponent<Collider>();
+            magazine.IgnoreNearbyCharacters();
+            Assert.That(Physics.GetIgnoreCollision(collider, controller), Is.True);
+            Assert.That(WalkAcross(controller, 4f), Is.LessThan(1e-3f));
+
+            // 껐다 켜면 무시가 풀린다. 다음 검사에서 다시 건다.
+            controller.enabled = false;
+            controller.transform.position = Away + new Vector3(-1f, 0f, 0f);
+            controller.enabled = true;
+            Physics.SyncTransforms();
+            magazine.IgnoreNearbyCharacters();
+            Assert.That(Physics.GetIgnoreCollision(collider, controller), Is.True);
+            Assert.That(WalkAcross(controller, 20f), Is.LessThan(1e-3f), "돌진 속도(20 m/s)");
+
+            // 반경은 돌진 20 m/s가 긴 프레임(0.1초)에 오는 2m보다 크다.
+            Assert.That(magazine.CharacterScanRadius, Is.GreaterThan(20f * 0.1f + 0.5f));
+        }
+
+        [Test]
+        public void DroppedMagazine_IgnoresCharactersThatAlreadyExist()
+        {
+            var (magazine, controller) = NewMagazineOnFloor(characterBeforeMagazine: true);
+            Assert.That(Physics.GetIgnoreCollision(magazine.GetComponent<Collider>(), controller), Is.True, "생길 때 바로 건다");
+            Assert.That(WalkAcross(controller, 4f), Is.LessThan(1e-3f));
+        }
+
+        [Test]
         public void Prefab_DroppedMagazine_IsIgnoreRaycastWithRigidbodyAndCollider()
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Game/Prefabs/Feedback/FB_DroppedMagazine.prefab");
@@ -426,6 +594,13 @@ namespace Game.Runtime.Tests
             Assert.That(magazine.name, Is.EqualTo("Magazine"));
             var socket = driver.Animator.GetComponentsInChildren<Transform>(true).Single(t => t.name == "WeaponSocket");
             Assert.That(magazine.transform.IsChildOf(socket), Is.True);
+
+            // 내 화면에서는 1인칭 무기(카메라 아래)의 탄창 자리에서 떨어진다.
+            var firstPerson = driver.FirstPersonMagazine;
+            Assert.That(firstPerson, Is.Not.Null);
+            Assert.That(firstPerson.name, Is.EqualTo("Magazine"));
+            Assert.That(firstPerson.transform.IsChildOf(prefab.GetComponentInChildren<Camera>(true).transform), Is.True);
+            Assert.That(firstPerson.GetComponent<MeshFilter>().sharedMesh, Is.Not.Null);
 
             // 층 순서: 쏘기 위, 호령 아래. 상체 마스크, 기본 무게 0, Reload 상태는 ReloadTime으로 위치를 정한다.
             var controller = (AnimatorController)driver.Animator.runtimeAnimatorController;

@@ -557,6 +557,7 @@ MonoBehaviour:
   gestureLayer: UpperBodyGesture
   reloadLayer: UpperBodyReload
   weaponMagazine: {fileID: 3201334842353765741}
+  firstPersonMagazine: {fileID: 7627899065681666732}
   droppedMagazine: {fileID: 3680057837779753639, guid: d5c5a255343b5d240afdc2578119b3b7, type: 3}
   maxDroppedMagazines: 4
   kickBlendTime: 0.03
@@ -4266,5 +4267,10 @@ Transform:
 --- !u!4 &3348912127501813710 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8993771985725916093, guid: ec7a7b4fe5766fe45898afd00a379b1c, type: 3}
+  m_PrefabInstance: {fileID: 3266813773155679117}
+  m_PrefabAsset: {fileID: 0}
+--- !u!23 &7627899065681666732 stripped
+MeshRenderer:
+  m_CorrespondingSourceObject: {fileID: -4283574050477745887, guid: ec7a7b4fe5766fe45898afd00a379b1c, type: 3}
   m_PrefabInstance: {fileID: 3266813773155679117}
   m_PrefabAsset: {fileID: 0}

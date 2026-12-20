@@ -210,7 +210,7 @@ namespace Game.Runtime.Feedback
     /// 돌진 중에는 Ground로 두고(돌진 동작이 덮는다) 착지 동작도 틀지 않는다. 돌진이 끝났을 때 공중이면 Fall로 간다.
     /// 상체 층(쏘기, 호령)은 공중과 앉기에서도 그대로 돈다.</item>
     /// <item>재장전(#263, ReloadWeight, ReloadTime): 동작 위치(정규화 시간)는 재장전 진행 그대로라(1인칭과 같다) 재장전 시간과 배율에 상관없이
-    /// 탄창이 차는 순간에 끝에 닿는다. 무게는 재장전 중이면 reloadBlendInTime에 1로, 끝나거나 끊기면(쓰러짐, 부활, 새 판) reloadBlendOutTime에 0으로 가고,
+    /// 탄창이 차는 순간에 끝에 닿는다. 무게는 재장전 중이면 reloadBlendInTime에 1로, 끝나거나 끊기면(부활, 새 판. 코어는 쓰러져도 재장전을 이어 간다) reloadBlendOutTime에 0으로 가고,
     /// 빠지는 동안 위치는 마지막 값에 멈춘다. 돌진 중에는 chargeFireBlendOutTime에 0으로 뺀다(돌진이 상체까지 덮는다). 재장전 층은 쏘기 층 위, 호령 층 아래다.</item>
     /// <item>탄창(#263): 재장전 진행이 magazineReleaseProgress를 넘는 Step에 MagazineDropped를 한 번 켠다(앞 Step이 재장전이 아니었으면 0에서 넘은 것으로 본다).
     /// 그 전에 끊긴 재장전은 떨어뜨리지 않는다. 무기 뷰가 바뀐 Step(새 판, 다시 연결)은 기준만 잡는다. MagazineHidden은 재장전 중 진행이
