@@ -14,3 +14,4 @@
 | `Planning/models/ember-mesh.fbx` | 엠버 3D 모델 원본 (리깅 없음, 텍스처 4장 포함) | Meshy로 생성 | Meshy 이용약관 (무료 요금제 생성물은 CC BY 4.0) | 가능 | Meshy | pyc6269 | 2026-12-13 |
 | `Planning/models/kidari-rig.fbx` | 키다리(일반 적) 3D 모델과 리깅 (임시, T자 자세, 텍스처 없음) | Meshy로 생성, Mixamo 자동 리깅 | Meshy 이용약관 (무료 요금제 생성물은 CC BY 4.0), Adobe Mixamo 이용약관 | 가능 | Meshy, Mixamo | pyc6269 | 2026-12-20 |
 | `Planning/models/kidari-mesh.glb` | 키다리(일반 적) 3D 모델 원본 (리깅 없음, 텍스처 3장 포함) | Meshy로 생성 | Meshy 이용약관 (무료 요금제 생성물은 CC BY 4.0) | 가능 | Meshy | pyc6269 | 2026-12-20 |
+| `Planning/models/toy-soldier-mesh.fbx` | 보스 장난감 병정 3D 모델 원본 (리깅 없음, 텍스처 4장 포함) | Meshy로 생성 | Meshy 이용약관 (무료 요금제 생성물은 CC BY 4.0) | 가능 | Meshy | pyc6269 | 2026-12-20 |
