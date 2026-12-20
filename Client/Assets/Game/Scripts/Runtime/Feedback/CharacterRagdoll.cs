@@ -44,7 +44,7 @@ namespace Game.Runtime.Feedback
     /// 몸(래그돌 뼈)과는 부딪치지 않는다. 쥐고 있던 손·아래팔과 겹친 채 시작하므로 부딪치게 하면 튀고, 빠져나온 뒤에 부딪치게 해도
     /// 벽에 기대 쓰러질 때 총이 몸과 벽 사이에 끼어 몸을 받쳐 선 채로 굳는다. 그래서 몸이 총 위로 넘어지면 총이 몸에 가려질 수 있다.
     /// 지형과는 부딪치고, 캐릭터와는 뼈처럼 충돌을 끈다. 굳히기·받침 감시는 뼈와 함께 한다. 서 있던 자세에서 이미 벽 속에 있던 물건은
-    /// 그 벽을 무시하지 않고 몸 쪽으로 벽 밖까지 옮겨 떨어뜨린다(벽 너머로 떨어지지 않게). 되살아나면 원래 부모(손의 소켓 자리)에
+    /// 그 벽을 무시하지 않고 벽 밖(긴 축을 따라 뒤로, 또는 몸 쪽)까지 옮겨 떨어뜨린다(벽 너머로 떨어지지 않게). 되살아나면 원래 부모(손의 소켓 자리)에
     /// 원래 로컬 위치·방향·크기로 돌아간다. 렌더러의 레이어는 바꾸지 않는다.
     /// </para>
     /// </summary>
@@ -124,6 +124,10 @@ namespace Game.Runtime.Feedback
         private Quaternion[] itemRotations = Array.Empty<Quaternion>();
         private Vector3[] itemScales = Array.Empty<Vector3>();
         private bool itemsReleased;
+
+        // 손에서 놓인 물건마다: 옆으로 눕지 않은 채 거의 멈춰 있던 시간, 눕히려고 민 횟수(쓰러질 때마다 0).
+        private float[] itemStillTime = Array.Empty<float>();
+        private int[] itemTips = Array.Empty<int>();
         private SkinnedMeshRenderer[] skins;
         private bool[] skinsWereUpdatingOffscreen = Array.Empty<bool>();
         private Vector3[] savedPositions = Array.Empty<Vector3>();
@@ -528,6 +532,7 @@ namespace Game.Runtime.Feedback
                     IsResting = false;
                     fallTime = 0f;
                     calmTime = 0f;
+                    Array.Clear(itemTips, 0, itemTips.Length);
                     nextDirectionTime = 0f;
                     supports.Clear();
                     SetPhysical(true);
@@ -562,6 +567,7 @@ namespace Game.Runtime.Feedback
                 }
             }
 
+            TipStandingItems(dt);
             calmTime = fastest < restSpeed && !IsPropped && fallTime >= PropGraceTime ? calmTime + dt : 0f;
             if (calmTime < restHoldTime && fallTime < (IsPropped ? maxStuckTime : maxFallTime))
             {
@@ -739,6 +745,8 @@ namespace Game.Runtime.Feedback
             IsResting = false;
             fallTime = 0f;
             calmTime = 0f;
+            Array.Clear(itemTips, 0, itemTips.Length);
+            Array.Clear(itemStillTime, 0, itemStillTime.Length);
             SavePose();
             if (animator != null)
             {
@@ -846,6 +854,49 @@ namespace Game.Runtime.Feedback
             var side = Vector3.Dot(item.transform.right, flat);
             var sign = side > 0.01f ? -1f : 1f;
             return item.transform.forward * (sign * heldItemSpin);
+        }
+
+        // 손에서 놓인 물건이 옆으로 눕지 않은 채(탄창 쪽·윗면·끝으로 섬) ItemTipHoldTime 동안 거의 멈춰 있으면, 옆면이 위로 오게 넘어가는 쪽으로
+        // ItemTipSpin만큼 돌려 눕힌다. 바닥 한가운데서 상자 바닥면으로 선 채 멈추지 않게 한다. 벽에 막혀 넘어가지 못하면(기댐) 몇 번(MaxItemTips)만 민다.
+        // 중심 둘레로 도는 빠르기라 모서리를 넘을 만큼(상자 바닥면이 좁고 높은 소총이 넘어가는 것을 보고 정함) 크게 둔다.
+        private void TipStandingItems(float dt)
+        {
+            const float ItemTipHoldTime = 0.15f;
+            const int MaxItemTips = 3;
+            const float ItemTipSpin = 7f;
+            if (itemStillTime.Length != heldItems.Length)
+            {
+                itemStillTime = new float[heldItems.Length];
+                itemTips = new int[heldItems.Length];
+            }
+
+            for (var i = 0; i < heldItems.Length; i++)
+            {
+                var item = heldItems[i];
+                if (item == null || item.isKinematic || itemTips[i] >= MaxItemTips)
+                {
+                    continue;
+                }
+
+                var right = item.rotation * Vector3.right;
+                var still = item.linearVelocity.magnitude < restSpeed && item.angularVelocity.magnitude * heldItemRestRadius < restSpeed;
+                itemStillTime[i] = still && Mathf.Abs(right.y) < 0.7f ? itemStillTime[i] + dt : 0f;
+                if (itemStillTime[i] < ItemTipHoldTime)
+                {
+                    continue;
+                }
+
+                // 오른쪽 축을 위로 돌리는 축(오른쪽 × 위). 탄창 쪽으로 서 있으면 긴 축, 끝으로 서 있으면 윗면 축이 된다.
+                var axis = Vector3.Cross(right, Vector3.up);
+                if (axis.sqrMagnitude < 1e-6f)
+                {
+                    continue;
+                }
+
+                item.angularVelocity = axis.normalized * ItemTipSpin;
+                itemStillTime[i] = 0f;
+                itemTips[i]++;
+            }
         }
 
         // 쓰러뜨린 피해의 수평 방향(길이 1). 뷰가 없거나, 방향 없는 피해였거나, 거의 위아래로만 민 피해면 false.
@@ -1157,17 +1208,21 @@ namespace Game.Runtime.Feedback
             }
         }
 
-        // 서 있던 자세에서 옆쪽 지형(벽) 속에 들어가 있던 손에 든 물건(벽을 뚫던 총)을 몸(골반) 쪽으로 수평으로 조금씩 옮겨 벽 밖에 놓는다.
-        // 벽을 무시하게 하면 벽 너머로 떨어지고, 그대로 켜면 벽이 밀어내며 튄다. reach(1m) 안에서 빠져나오지 못하면 그 자리에 둔다.
+        // 서 있던 자세에서 옆쪽 지형(벽) 속에 들어가 있던 손에 든 물건(벽을 뚫던 총)을 수평으로 조금씩 옮겨 벽 밖에 놓는다.
+        // 벽을 무시하게 하면 벽 너머로 떨어지고, 그대로 켜면 물리가 벽 밖으로 밀어내는데 많이 박혀 있으면 벽 반대편으로 밀려 나간다.
+        // 옮기는 쪽은 둘이다: 물건의 긴 축을 따라 뒤로(총구 반대쪽, 손이 있는 내 쪽) 당기기와 몸(골반) 쪽. 0.05m씩 늘리며 먼저 빠지는 자리에 둔다.
+        // 최대 거리는 물건의 크기(경계 대각선) + ItemPullMargin이라 긴 무기가 벽을 끝까지 뚫고 있어도 빠진다.
+        // 그래도 빠지지 않으면(사방이 막힘) 골반 자리(수평)에 두고, 거기서도 박혀 있는 벽은 그 물건과 부딪치지 않게 해 벽 반대편으로 밀려 나가지 않게 한다.
         private void PushItemsOutOfWalls()
         {
             const float Step = 0.05f;
-            const float Reach = 1f;
+            const float ItemPullMargin = 0.3f;
             if (bodies.Length == 0 || bodies[0] == null)
             {
                 return;
             }
 
+            var hip = bodies[0].position;
             foreach (var part in itemColliders)
             {
                 if (part == null || part.attachedRigidbody == null)
@@ -1176,20 +1231,15 @@ namespace Game.Runtime.Feedback
                 }
 
                 var body = part.attachedRigidbody;
-                var toBody = bodies[0].position - body.position;
-                toBody.y = 0f;
-                if (toBody.sqrMagnitude < 1e-6f)
-                {
-                    continue;
-                }
-
-                var direction = toBody.normalized;
                 var start = body.position;
-                var count = Physics.OverlapSphereNonAlloc(start, Reach + 1f, nearby, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                var rotation = body.rotation;
+                var reach = part.bounds.size.magnitude + ItemPullMargin;
+                var radius = reach + part.bounds.extents.magnitude + 0.5f;
+                var count = Physics.OverlapSphereNonAlloc(start, radius, nearby, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
                 while (count == nearby.Length)
                 {
                     nearby = new Collider[nearby.Length * 2];
-                    count = Physics.OverlapSphereNonAlloc(start, Reach + 1f, nearby, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                    count = Physics.OverlapSphereNonAlloc(start, radius, nearby, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
                 }
 
                 walls.Clear();
@@ -1203,22 +1253,66 @@ namespace Game.Runtime.Feedback
                     nearby[i] = null;
                 }
 
-                for (var moved = 0f; moved <= Reach; moved += Step)
+                if (InsideWall(part, start, rotation))
                 {
-                    var position = start + direction * moved;
-                    if (!InsideWall(part, position, body.rotation))
+                    var back = rotation * Vector3.back;
+                    back.y = 0f;
+                    var toHip = hip - start;
+                    toHip.y = 0f;
+                    var moved = false;
+                    for (var distance = Step; distance <= reach + 1e-4f && !moved; distance += Step)
                     {
-                        if (moved > 0f)
-                        {
-                            body.transform.position = position;
-                            body.position = position;
-                        }
+                        moved = TryPlaceItem(part, body, back, start, distance, rotation) ||
+                                TryPlaceItem(part, body, toHip, start, distance, rotation);
+                    }
 
-                        break;
+                    if (!moved)
+                    {
+                        var fallback = new Vector3(hip.x, start.y, hip.z);
+                        MoveItem(body, fallback);
+                        IgnoreWallsInside(part, fallback, rotation);
                     }
                 }
 
                 walls.Clear();
+            }
+        }
+
+        // direction(수평, 길이 무관) 쪽으로 distance 옮긴 자리가 벽 밖이면 거기로 옮기고 true.
+        private bool TryPlaceItem(Collider part, Rigidbody body, Vector3 direction, Vector3 start, float distance, Quaternion rotation)
+        {
+            if (direction.sqrMagnitude < 1e-6f)
+            {
+                return false;
+            }
+
+            var position = start + direction.normalized * distance;
+            if (InsideWall(part, position, rotation))
+            {
+                return false;
+            }
+
+            MoveItem(body, position);
+            return true;
+        }
+
+        private static void MoveItem(Rigidbody body, Vector3 position)
+        {
+            body.transform.position = position;
+            body.position = position;
+        }
+
+        // 물건이 position에 있을 때 옆으로 깊이 박혀 있는 walls는 그 물건과 부딪치지 않게 한다(되살아날 때 되돌린다).
+        private void IgnoreWallsInside(Collider part, Vector3 position, Quaternion rotation)
+        {
+            foreach (var wall in walls)
+            {
+                if (wall != null && Penetrates(part, position, rotation, wall))
+                {
+                    Physics.IgnoreCollision(part, wall, true);
+                    startInside.Add(part);
+                    startInside.Add(wall);
+                }
             }
         }
 
@@ -1227,27 +1321,28 @@ namespace Game.Runtime.Feedback
         // 물건의 충돌체 part가 강체 자리 position·rotation에 있을 때 walls 중 하나에 옆으로(밀어내는 방향이 위가 아님) 깊이 들어가 있는지.
         private bool InsideWall(Collider part, Vector3 position, Quaternion rotation)
         {
-            // 충돌체는 강체 오브젝트에 있다고 본다(빌더가 그렇게 만든다). 자식에 있으면 강체 기준 상대 자세를 옮겨 쓴다.
-            var pose = part.transform;
-            var body = part.attachedRigidbody.transform;
-            var partPosition = position + rotation * Quaternion.Inverse(body.rotation) * (pose.position - body.position);
-            var partRotation = rotation * Quaternion.Inverse(body.rotation) * pose.rotation;
             foreach (var wall in walls)
             {
-                if (wall == null)
-                {
-                    continue;
-                }
-
-                var w = wall.transform;
-                if (Physics.ComputePenetration(part, partPosition, partRotation, wall, w.position, w.rotation, out var away, out var depth) &&
-                    depth > 0.02f && Mathf.Abs(away.y) < 0.7f)
+                if (wall != null && Penetrates(part, position, rotation, wall))
                 {
                     return true;
                 }
             }
 
             return false;
+        }
+
+        // 물건의 충돌체 part가 강체 자리 position·rotation에 있을 때 wall에 옆으로(밀어내는 방향이 위가 아님) 0.02m보다 깊이 들어가 있는지.
+        private static bool Penetrates(Collider part, Vector3 position, Quaternion rotation, Collider wall)
+        {
+            // 충돌체는 강체 오브젝트에 있다고 본다(빌더가 그렇게 만든다). 자식에 있으면 강체 기준 상대 자세를 옮겨 쓴다.
+            var pose = part.transform;
+            var body = part.attachedRigidbody.transform;
+            var partPosition = position + rotation * Quaternion.Inverse(body.rotation) * (pose.position - body.position);
+            var partRotation = rotation * Quaternion.Inverse(body.rotation) * pose.rotation;
+            var w = wall.transform;
+            return Physics.ComputePenetration(part, partPosition, partRotation, wall, w.position, w.rotation, out var away, out var depth) &&
+                   depth > 0.02f && Mathf.Abs(away.y) < 0.7f;
         }
     }
 }
