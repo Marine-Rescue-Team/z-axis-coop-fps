@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Game.Core;
 using Game.Data;
@@ -88,6 +89,9 @@ namespace Game.Waves.Tests
 
             objects.Clear();
             spawned.Clear();
+
+            // EditMode에서는 OnDestroy가 불리지 않아 MatchRunner가 MatchViews에 넣은 뷰가 남는다. 다음 테스트로 새지 않게 비운다.
+            MatchViews.Clear();
         }
 
         [Test]
@@ -1348,7 +1352,7 @@ namespace Game.Waves.Tests
             Assert.That(rounds.Section, Is.EqualTo(RoundSection.Boss));
             Assert.That(rounds.BossCount, Is.EqualTo(1));
             var bossUnit = spawned[1].Unit;
-            Assert.That(bossUnit.MaxHealth, Is.EqualTo(6000));
+            Assert.That(bossUnit.MaxHealth, Is.EqualTo(3000)); // MatchRunner는 혼자 하는 판이라 인원별 보정 0.5(#197)
             Assert.That(bossUnit.Definition.ImmuneToStun, Is.True);
             Assert.That(bossUnit.Definition.ImmuneToPush, Is.True);
 
@@ -1363,7 +1367,89 @@ namespace Game.Waves.Tests
             Assert.That(rounds.Section, Is.EqualTo(RoundSection.Transition));
         }
 
-        private void SetPlan(RoundWavesAsset waves, EnemyTypeAsset boss, int roundCount)
+        // 인원별 보정(#197) 완료 조건: 같은 구성표로 1명과 3명일 때 나오는 일반 적 수와 보스 체력이 보정 값대로 다르다.
+        [TestCase(1, 2, 3000)]
+        [TestCase(3, 4, 6000)]
+        public void Plan_PlayerCount_ScalesNormalEnemyCountAndBossHealth(int playerCount, int expectedNormal, int expectedBossHealth)
+        {
+            SetWave((enemy, 0, 4, 0f));
+            var boss = AssetDatabase.LoadAssetAtPath<EnemyTypeAsset>("Assets/Game/Data/Enemies/ToySoldierType.asset");
+            Assert.That(boss, Is.Not.Null);
+            SetPlan(round, boss, roundCount: 1);
+            var runnerData = new SerializedObject(matchRunner);
+            runnerData.FindProperty("playerCountOverride").intValue = playerCount;
+            runnerData.ApplyModifiedPropertiesWithoutUndo();
+            var types = new List<EnemyTypeAsset>();
+            spawner.EnemySpawned += (_, _, type) => types.Add(type);
+
+            StartMatch();
+            spawner.Tick(0.1f);
+
+            Assert.That(matchRunner.StartingPlayerCount, Is.EqualTo(playerCount));
+            Assert.That(matchRunner.Rounds.PlayerCount, Is.EqualTo(playerCount));
+            Assert.That(matchRunner.Rounds.Section, Is.EqualTo(RoundSection.Boss));
+            Assert.That(types.Count(type => type == enemy), Is.EqualTo(expectedNormal));
+            Assert.That(types.Last(), Is.SameAs(boss));
+            Assert.That(spawned.Last().Unit.MaxHealth, Is.EqualTo(expectedBossHealth));
+            Assert.That(spawned.Last().Unit.CurrentHealth, Is.EqualTo(expectedBossHealth));
+        }
+
+        // 보스 구간의 일반 적(#254): 보스 구간에 들어가면 Runner가 보스 구간 구성의 진행으로 바뀌어 그 적을 내보내고(HUD 뷰도 따라감),
+        // 보스를 처치하면 남은 적은 나오지 않는다. 재시작하면 새 판의 진행으로 바뀐다.
+        [Test]
+        public void Plan_BossWaves_SpawnInBossSectionAndStopWhenBossDies()
+        {
+            SetWave((enemy, 0, 1, 0f));
+            var boss = CreateEnemy("boss", enemy.Prefab);
+            var guard = CreateEnemy("guard", enemy.Prefab);
+            var bossWaves = NewAsset<RoundWavesAsset>();
+            SetWave(bossWaves, (guard, 2, 3, 1f));
+            SetPlan(round, boss, roundCount: 2, bossWaves);
+            var runnerData = new SerializedObject(matchRunner);
+            runnerData.FindProperty("playerCountOverride").intValue = 3;
+            runnerData.ApplyModifiedPropertiesWithoutUndo();
+            var runnerChanges = 0;
+            spawner.RunnerChanged += _ => runnerChanges++;
+            var types = new List<EnemyTypeAsset>();
+            spawner.EnemySpawned += (_, _, type) => types.Add(type);
+
+            StartMatch();
+            var rounds = matchRunner.Rounds;
+            var normalRunner = spawner.Runner;
+            var changesBefore = runnerChanges;
+            spawner.Tick(0.1f);
+
+            Assert.That(types, Is.EqualTo(new[] { enemy, boss }));
+            Assert.That(rounds.Section, Is.EqualTo(RoundSection.Boss));
+            Assert.That(spawner.Runner, Is.SameAs(rounds.Waves));
+            Assert.That(spawner.Runner, Is.Not.SameAs(normalRunner));
+            Assert.That(runnerChanges, Is.EqualTo(changesBefore + 1));
+            Assert.That(MatchViews.Waves.WaveCount, Is.EqualTo(1));
+            Assert.That(MatchViews.Waves.CurrentWave, Is.Zero);
+
+            spawner.Tick(0.1f);
+            spawner.Tick(1f);
+
+            Assert.That(types, Is.EqualTo(new[] { enemy, boss, guard, guard }));
+            Assert.That(spawned[2].transform.position, Is.EqualTo(entrances[2].position));
+            Assert.That(MatchViews.Waves.CurrentWave, Is.EqualTo(1));
+
+            Down(spawned[1].Unit);
+            spawner.Tick(1f);
+            spawner.Tick(1f);
+
+            Assert.That(rounds.Section, Is.EqualTo(RoundSection.Transition));
+            Assert.That(types.Count(type => type == guard), Is.EqualTo(2));
+            Assert.That(spawned[2].Unit.State, Is.EqualTo(UnitLifeState.Alive));
+
+            // 새 판: 새 RoundFlow의 일반 구간 진행으로 바뀌고, 이전 판의 보스 구간 구성에서는 더 나오지 않는다.
+            matchRunner.Restart();
+            Assert.That(matchRunner.Rounds, Is.Not.SameAs(rounds));
+            Assert.That(spawner.Runner, Is.SameAs(matchRunner.Rounds.Waves));
+            Assert.That(matchRunner.Rounds.Section, Is.EqualTo(RoundSection.Normal));
+        }
+
+        private void SetPlan(RoundWavesAsset waves, EnemyTypeAsset boss, int roundCount, RoundWavesAsset bossWaves = null)
         {
             var plan = NewAsset<MatchPlanAsset>();
             var serialized = new SerializedObject(plan);
@@ -1377,6 +1463,7 @@ namespace Game.Waves.Tests
                 bosses.arraySize = 1;
                 bosses.GetArrayElementAtIndex(0).FindPropertyRelative("enemy").objectReferenceValue = boss;
                 bosses.GetArrayElementAtIndex(0).FindPropertyRelative("entrance").intValue = 1;
+                roundProperty.FindPropertyRelative("bossWaves").objectReferenceValue = bossWaves;
             }
 
             serialized.ApplyModifiedPropertiesWithoutUndo();
@@ -1393,7 +1480,12 @@ namespace Game.Waves.Tests
 
         private void SetWave(params (EnemyTypeAsset Enemy, int Entrance, int Count, float Interval)[] entries)
         {
-            var serialized = new SerializedObject(round);
+            SetWave(round, entries);
+        }
+
+        private static void SetWave(RoundWavesAsset target, params (EnemyTypeAsset Enemy, int Entrance, int Count, float Interval)[] entries)
+        {
+            var serialized = new SerializedObject(target);
             var waves = serialized.FindProperty("waves");
             waves.arraySize = 1;
             var wave = waves.GetArrayElementAtIndex(0);

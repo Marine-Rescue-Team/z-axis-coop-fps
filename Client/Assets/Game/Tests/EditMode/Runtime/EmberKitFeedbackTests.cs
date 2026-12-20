@@ -1,7 +1,9 @@
 using System.Collections.Generic;
+using System.Reflection;
 using Game.Core;
 using Game.Runtime.Feedback;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace Game.Runtime.Tests
@@ -96,7 +98,7 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void HornCall_AreaFixedInWorldWithRadius_AndBuffOnScreen()
+        public void HornCall_AreaSpawnedOnceAtCastPosition_WithRadius_AndBuffOnScreen()
         {
             var areaPrefab = objects.NewPrefab("HornArea");
             areaPrefab.AddComponent<FeedbackRadiusScale>();
@@ -118,11 +120,126 @@ namespace Game.Runtime.Tests
             Assert.That(buff, Is.Not.Null);
             Assert.That(buff.transform.parent, Is.SameAs(screen));
 
+            // 호령이 이어지는 동안 다시 띄우지 않고, 엠버가 움직여도 범위는 쓴 자리에 남는다.
+            driver.transform.position = new Vector3(8f, 0f, -4f);
+            kit.Tick(1f);
+            feedback.UpdatePersistent();
+            feedback.UpdatePersistent();
+            Assert.That(FeedbackTestObjects.InstancesOf(areaPrefab), Has.Count.EqualTo(1));
+            Assert.That(feedback.HornCallAreaInstance, Is.SameAs(area));
+            Assert.That(Vector3.Distance(area.transform.position, new Vector3(2f, 0f, 3f)), Is.LessThan(1e-4f));
+
             kit.Tick(10f);
             feedback.UpdatePersistent();
 
-            Assert.That(area == null, Is.True);
-            Assert.That(buff == null, Is.True);
+            Assert.That(buff == null, Is.True, "버프 표시는 호령이 끝나면 지운다");
+            Assert.That(FeedbackTestObjects.InstancesOf(areaPrefab), Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void HornCall_AreaIsNotTiedToSkillDuration()
+        {
+            // 범위는 1회 표시다. 호령이 끝나도 지우지 않는다(사라지는 것은 프리팹의 FeedbackLifetime이 맡는다).
+            var areaPrefab = objects.NewPrefab("HornArea");
+            FeedbackTestObjects.Set(feedback, "hornCallAreaPrefab", areaPrefab);
+            var kit = BindNewKit(KitDefinition(new AbilityDefinition(0f, 0.1f)));
+
+            Assert.That(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2), Is.True);
+            feedback.UpdatePersistent();
+            var area = feedback.HornCallAreaInstance;
+            Assert.That(area, Is.Not.Null);
+
+            kit.Tick(0.2f);
+            Assert.That(kit.Hero.Abilities.Get(AbilitySlot.Skill2).IsActive, Is.False);
+            feedback.UpdatePersistent();
+
+            Assert.That(area == null, Is.False, "호령이 끝났다고 범위를 지우지 않는다");
+            Assert.That(feedback.InstanceCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void HornCall_SecondUseWhileAreaShowing_ReplacesWithOneAtNewPosition()
+        {
+            var areaPrefab = objects.NewPrefab("HornArea");
+            FeedbackTestObjects.Set(feedback, "hornCallAreaPrefab", areaPrefab);
+            var kit = BindNewKit(KitDefinition(new AbilityDefinition(0f, 0.1f)));
+
+            kit.Hero.Abilities.TryUse(AbilitySlot.Skill2);
+            feedback.UpdatePersistent();
+            var first = feedback.HornCallAreaInstance;
+            Assert.That(first, Is.Not.Null);
+
+            kit.Tick(0.2f);
+            feedback.UpdatePersistent();
+            driver.transform.position = new Vector3(-5f, 0f, 1f);
+            Assert.That(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2), Is.True);
+            feedback.UpdatePersistent();
+
+            var second = feedback.HornCallAreaInstance;
+            Assert.That(second, Is.Not.Null);
+            Assert.That(second, Is.Not.SameAs(first));
+            Assert.That(first == null, Is.True, "앞의 범위는 지우고 새로 띄운다");
+            Assert.That(FeedbackTestObjects.InstancesOf(areaPrefab), Has.Count.EqualTo(1));
+            Assert.That(Vector3.Distance(second.transform.position, new Vector3(-5f, 0f, 1f)), Is.LessThan(1e-4f));
+        }
+
+        [Test]
+        public void HornCall_AreaGoneBySelf_DoesNotRespawnWhileActive_AndRebindClearsSafely()
+        {
+            var areaPrefab = objects.NewPrefab("HornArea");
+            FeedbackTestObjects.Set(feedback, "hornCallAreaPrefab", areaPrefab);
+            var kit = BindNewKit();
+            kit.Hero.Abilities.TryUse(AbilitySlot.Skill2);
+            feedback.UpdatePersistent();
+
+            // FeedbackLifetime으로 스스로 사라진 것과 같다.
+            Object.DestroyImmediate(feedback.HornCallAreaInstance);
+            Assert.DoesNotThrow(() => feedback.UpdatePersistent());
+            Assert.That(FeedbackTestObjects.InstancesOf(areaPrefab), Is.Empty, "호령이 이어져도 다시 띄우지 않는다");
+
+            Assert.DoesNotThrow(() => BindNewKit());
+            Assert.That(feedback.InstanceCount, Is.Zero);
+        }
+
+        [Test]
+        public void HornCall_AppliedWhileComponentDisabled_IsNotShownLateOnReEnable()
+        {
+            // 꺼져 있는 동안에는 LateUpdate가 돌지 않는다. 그 사이 걸린 호령의 범위를 다시 켠 프레임에 그때 자리로 띄우지 않는다.
+            var areaPrefab = objects.NewPrefab("HornArea");
+            FeedbackTestObjects.Set(feedback, "hornCallAreaPrefab", areaPrefab);
+            var kit = BindNewKit();
+
+            feedback.enabled = false;
+            typeof(EmberKitFeedback).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(feedback, null);
+            Assert.That(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2), Is.True);
+            Assert.That(driver.View.IsHornCallActive, Is.True);
+
+            driver.transform.position = new Vector3(6f, 0f, 6f);
+            feedback.enabled = true;
+            typeof(EmberKitFeedback).GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(feedback, null);
+            feedback.UpdatePersistent();
+
+            Assert.That(feedback.HornCallAreaInstance, Is.Null);
+            Assert.That(FeedbackTestObjects.InstancesOf(areaPrefab), Is.Empty);
+        }
+
+        [Test]
+        public void HornCall_RealAreaPrefab_RemovesItselfShortly_AndBuffStaysPersistent()
+        {
+            var area = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Game/Prefabs/Feedback/FB_HornCall_Area.prefab");
+            var buff = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Game/Prefabs/Feedback/FB_HornCall_Buff.prefab");
+            Assert.That(area, Is.Not.Null);
+            Assert.That(buff, Is.Not.Null);
+
+            Assert.That(area.TryGetComponent<FeedbackLifetime>(out var areaLifetime), Is.True);
+            Assert.That(areaLifetime.Lifetime, Is.GreaterThan(0f), "범위는 1회 표시: 스스로 사라진다");
+            Assert.That(areaLifetime.Lifetime, Is.LessThan(2f), "걸린 순간에만 잠깐 보인다");
+            // PR(#226) 본문에서 기획 확인을 요청한 값(기획서에 없음). 옮기면 이 테스트와 기획 확인을 함께 고친다.
+            Assert.That(areaLifetime.Lifetime, Is.EqualTo(0.6f).Within(1e-4f));
+            Assert.That(area.GetComponentsInChildren<IFeedbackRadius>(true), Is.Not.Empty);
+
+            var buffLifetime = buff.GetComponent<FeedbackLifetime>();
+            Assert.That(buffLifetime == null || buffLifetime.Lifetime == 0f, Is.True, "버프 표시는 지속 표시 그대로다");
         }
 
         [Test]
@@ -220,9 +337,14 @@ namespace Game.Runtime.Tests
 
         private EmberKit BindNewKit()
         {
+            return BindNewKit(KitDefinition());
+        }
+
+        private EmberKit BindNewKit(EmberKitDefinition definition)
+        {
             var unit = registry.Create(FeedbackTestObjects.UnitDefinition(), Team.Player, System.Numerics.Vector3.Zero);
             var heroes = new List<Hero>();
-            var kit = new EmberKit(registry, unit, new AttackDefinition(10, 0.1f, 60f, 30, 2f), KitDefinition(),
+            var kit = new EmberKit(registry, unit, new AttackDefinition(10, 0.1f, 60f, 30, 2f), definition,
                 () => heroes);
             driver.Bind(kit, motor);
             return kit;
@@ -236,10 +358,15 @@ namespace Game.Runtime.Tests
 
         private static EmberKitDefinition KitDefinition()
         {
+            return KitDefinition(new AbilityDefinition(10f, 4f));
+        }
+
+        private static EmberKitDefinition KitDefinition(AbilityDefinition hornCall)
+        {
             return new EmberKitDefinition(100, 0f,
                 new AbilityDefinition(5f, 0.5f), 10f, 1f, 2f, 0.2f, 0,
                 new AbilityDefinition(30f, 5f), 1.5f, 1.5f, false,
-                new AbilityDefinition(10f, 4f), 1.3f, 1.3f, HornCallRadius);
+                hornCall, 1.3f, 1.3f, HornCallRadius);
         }
     }
 }
