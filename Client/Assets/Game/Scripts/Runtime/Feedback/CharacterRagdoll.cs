@@ -30,7 +30,7 @@ namespace Game.Runtime.Feedback
     /// characterScanRadius 안의 CharacterController와 유닛(UnitLink 아래)의 충돌체와 Physics.IgnoreCollision을 건다(DroppedMagazine과 같은 방식).
     /// 자기 캡슐(쓰러진 플레이어의 CharacterController는 켜진 채다)도 여기에 든다. 그래서 몸은 지형하고만 부딪친다.
     /// 그래픽이 없는 실행(전용 서버)에서는 무너뜨리지 않는다. 각 PC가 따로 계산하므로 무너진 자세는 PC마다 다를 수 있다.
-    /// 카메라와 캡슐(이 오브젝트)은 움직이지 않는다. 몸 모델만 무너진다.
+    /// 카메라와 캡슐(이 오브젝트)은 움직이지 않는다. 몸 모델만 무너진다. 무너져 있는 동안 몸 스킨 메시의 경계는 뼈를 따라 다시 잰다(멀리 굴러가도 그려지게).
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(UnitLink))]
@@ -75,6 +75,8 @@ namespace Game.Runtime.Feedback
         [SerializeField, Min(0f)] private float maxFallTime = 5f;
 
         private readonly List<Collider> colliders = new List<Collider>();
+        private SkinnedMeshRenderer[] skins;
+        private bool[] skinsWereUpdatingOffscreen = Array.Empty<bool>();
         private Vector3[] savedPositions = Array.Empty<Vector3>();
         private Quaternion[] savedRotations = Array.Empty<Quaternion>();
         private UnitLink link;
@@ -377,6 +379,7 @@ namespace Game.Runtime.Feedback
             }
 
             IgnoreNearbyCharacters();
+            TrackSkinBounds(true);
             var inherited = Vector3.ClampMagnitude(velocity, maxInheritedSpeed);
             // 거의 서 있던 몸은 그대로 주저앉아 무릎과 머리(뿔)로 버티고 엎드린 채 서는 일이 잦아, 발을 축으로 몸 전체를
             // 뒤로 standingTipRate(rad/s)만큼 돌리기 시작하게 한다(뼈마다 발에서의 높이 × 각속도).
@@ -410,6 +413,7 @@ namespace Game.Runtime.Feedback
 
             SetPhysical(false);
             RestorePose();
+            TrackSkinBounds(false);
             if (animator != null)
             {
                 animator.enabled = animatorWasEnabled || animator.enabled;
@@ -447,6 +451,38 @@ namespace Game.Runtime.Feedback
                 if (part != null)
                 {
                     part.enabled = physical;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 무너져 있는 동안 몸 스킨 메시의 경계를 실제 뼈 위치로 매 프레임 다시 잰다(updateWhenOffscreen). 스킨 메시의 경계는
+        /// rootBone(골반이 아니라 캡슐에 남는 뿌리 뼈)을 따라가므로, 몸이 캡슐에서 굴러가면 경계가 카메라 밖으로 판정돼 몸이 그려지지 않는다
+        /// (그림자는 빛 기준이라 남는다). 되살아나면 원래 값으로 돌린다.
+        /// </summary>
+        private void TrackSkinBounds(bool fallen)
+        {
+            if (skins == null)
+            {
+                skins = (animator != null ? (Component)animator : this).GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                skinsWereUpdatingOffscreen = new bool[skins.Length];
+            }
+
+            for (var i = 0; i < skins.Length; i++)
+            {
+                if (skins[i] == null)
+                {
+                    continue;
+                }
+
+                if (fallen)
+                {
+                    skinsWereUpdatingOffscreen[i] = skins[i].updateWhenOffscreen;
+                    skins[i].updateWhenOffscreen = true;
+                }
+                else
+                {
+                    skins[i].updateWhenOffscreen = skinsWereUpdatingOffscreen[i];
                 }
             }
         }
