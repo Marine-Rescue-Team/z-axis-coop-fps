@@ -16,7 +16,8 @@ namespace Game.Runtime
     /// 자식 가운데 다른 UnitLink 아래에 있는 콜라이더는 그 링크의 몫이라 건드리지 않는다.
     /// Physics.IgnoreCollision이나 레이어를 바꾸지 않고 끄는 이유: CharacterController는 주변 콜라이더를 캐시해 두어
     /// 무시 설정이 바로 듣지 않고(#77), 레이어는 프로젝트 설정을 고쳐야 한다.
-    /// 쓰러진 플레이어는 이 규칙에 들지 않는다. 나중에 래그돌을 붙이면 래그돌의 몸도 여기서 빼면 된다.
+    /// 쓰러진 플레이어는 이 규칙에 들지 않는다. 래그돌의 뼈 충돌체(CharacterRagdoll, #264)는 건드리지 않는다.
+    /// 래그돌이 스스로 켜고 끄며 캐릭터와의 충돌을 따로 끄므로, 여기서 끈 것으로 기억했다가 부활 때 켜면 서 있는 몸에 충돌체가 남는다.
     /// </summary>
     internal sealed class DownedBodyColliders
     {
@@ -58,7 +59,8 @@ namespace Game.Runtime
             owner.GetComponentsInChildren(true, Found);
             foreach (var collider in Found)
             {
-                if (!collider.enabled || collider.isTrigger || collider.GetComponentInParent<UnitLink>(true) != owner)
+                if (!collider.enabled || collider.isTrigger || collider.GetComponentInParent<UnitLink>(true) != owner ||
+                    Feedback.CharacterRagdoll.IsRagdollPart(collider))
                 {
                     continue;
                 }
