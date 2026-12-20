@@ -29,7 +29,7 @@ namespace Game.EnemyWave.Editor
         internal const string TreeManTypePath = EnemyDataFolder + "/TreeManType.asset";
         internal const string FakeSantaTypePath = EnemyDataFolder + "/FakeSantaType.asset";
 
-        // 보스 몸: 일반 적(배불뚝이 반지름 0.65·높이 1.9, 키다리 0.3·2.8)보다 크게 해 구분한다(기획서: 큰 몸집으로 일반 적과 구분).
+        // 보스 몸: 일반 적(배불뚝이 반지름 0.65·높이 1.6, 키다리 0.3·2.0)보다 크게 해 구분한다(기획서: 큰 몸집으로 일반 적과 구분).
         // 반지름은 계단과 입구 길(폭 5.6m)을 지나도록 배불뚝이보다 조금만 크게 둔다.
         internal const float BossRadius = 0.8f;
         internal const float ToySoldierHeight = 3.0f;

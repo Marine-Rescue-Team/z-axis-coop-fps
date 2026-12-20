@@ -27,7 +27,8 @@ namespace Game.Runtime
         [Tooltip("위아래로 볼 수 있는 최대 각도, 도.")]
         [SerializeField, Range(0f, 89f)] private float pitchLimit = 85f;
 
-        [Tooltip("앉았을 때 cameraPivot의 높이(몸 기준, m). 임시 값(#98). 서 있는 눈높이는 cameraPivot의 처음 높이(1.6)다.")]
+        [Tooltip("앉았을 때 cameraPivot의 높이(몸 기준, m). 서 있는 눈높이는 cameraPivot의 처음 높이다. " +
+            "엠버 프리팹은 기획서 캐릭터 크기 표대로 서서 1.65, 앉아서 1.18이다(#235).")]
         [SerializeField, Min(0f)] private float crouchEyeHeight = 1.0f;
 
         [Tooltip("앉고 설 때 눈높이가 움직이는 빠르기(m/s). 0이면 바로 바뀐다. 임시 값(#98): 0.6m를 0.1초에.")]

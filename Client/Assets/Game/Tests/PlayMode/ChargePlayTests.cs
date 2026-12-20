@@ -15,7 +15,9 @@ namespace Game.PlayMode.Tests
     /// </summary>
     public class ChargePlayTests : PlayTestFixture
     {
-        private const float Radius = 0.4f;
+        // 엠버 컨트롤러 반지름(프리팹 0.35, 기획서 이동 캡슐 지름 70cm, #235)과 시험용 적 반지름(TestStage.Enemy 0.4).
+        private const float Radius = 0.35f;
+        private const float EnemyRadius = 0.4f;
 
         private void UseCharge()
         {
@@ -94,9 +96,9 @@ namespace Game.PlayMode.Tests
             TestContext.WriteLine(info);
             var chargeDistance = Ember.Kit.Definition.ChargeSpeed * Ember.Kit.Definition.Charge.Duration;
             Assert.That(wasHeld, Is.True, "닿은 적이 붙잡혀 끌려갔다. " + info);
-            Assert.That(minGapWhileHeld, Is.GreaterThan(2f * Radius - 0.05f), "끌려가는 동안 엠버 앞에 몸이 겹치지 않게 붙어 있다. " + info);
+            Assert.That(minGapWhileHeld, Is.GreaterThan(Radius + EnemyRadius - 0.05f), "끌려가는 동안 엠버 앞에 몸이 겹치지 않게 붙어 있다. " + info);
             Assert.That(emberEnd.z, Is.GreaterThan(chargeDistance - 0.5f), "적을 끌고도 돌진 거리를 거의 다 갔다. " + info);
-            Assert.That(enemyAtChargeEnd.z - emberEnd.z, Is.LessThan(2f * Radius + 0.5f), "돌진이 끝날 때 적은 엠버 바로 앞이다. " + info);
+            Assert.That(enemyAtChargeEnd.z - emberEnd.z, Is.LessThan(Radius + EnemyRadius + 0.5f), "돌진이 끝날 때 적은 엠버 바로 앞이다. " + info);
             Assert.That(enemyLanded.z - enemyAtChargeEnd.z, Is.GreaterThan(0.5f), "끝에서 앞으로 밀렸다. " + info);
             Assert.That(enemy.Unit.CurrentHealth, Is.LessThan(enemy.Unit.MaxHealth), "닿은 피해를 받았다. " + info);
             Assert.That(enemy.Unit.IsHeld, Is.False, info);

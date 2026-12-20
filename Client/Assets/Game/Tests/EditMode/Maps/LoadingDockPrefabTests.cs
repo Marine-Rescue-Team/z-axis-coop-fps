@@ -41,7 +41,7 @@ namespace Game.Maps.Tests
 
         // 배불뚝이 몸(Potbelly.prefab의 CharacterController)과 스폰 검사.
         private const float PotbellyRadius = 0.65f;
-        private const float PotbellyHeight = 1.9f;
+        private const float PotbellyHeight = 1.6f;
         private const float FloorClearance = 0.05f;
         private const float SpawnNavMeshDistance = 0.3f;
         private const int SpawnSamples = 16;

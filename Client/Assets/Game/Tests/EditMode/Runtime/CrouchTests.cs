@@ -173,14 +173,14 @@ namespace Game.Runtime.Tests
         [Test]
         public void LowPassageEdgeHit_IsAboveHead_NotAWall()
         {
-            // CharacterTest의 값: 앉은 캡슐(발 0.08, 높이 1.12, 접촉 여유 0.08, #233)의 꼭대기는 1.28, 천장 앞 모서리는 1.5.
+            // CharacterTest의 값: 앉은 캡슐(발 0.08, 높이 1.22, 접촉 여유 0.08, #233·#235)의 꼭대기는 1.30, 천장 앞 모서리는 1.5.
             // 컨트롤러가 stepOffset(0.3)만큼 들어 올려 보다 닿은 이 모서리는 벽이 아니다.
-            Assert.IsTrue(UnitMotorDriver.IsAboveHead(1.5f, 0.08f, 1.12f, 0.08f));
+            Assert.IsTrue(UnitMotorDriver.IsAboveHead(1.5f, 0.08f, 1.22f, 0.08f));
 
             // 몸 높이 안에서 닿은 면(벽, 서서 부딪힌 같은 천장 모서리)은 그대로 벽이다.
-            Assert.IsFalse(UnitMotorDriver.IsAboveHead(1.0f, 0.08f, 1.12f, 0.08f));
+            Assert.IsFalse(UnitMotorDriver.IsAboveHead(1.0f, 0.08f, 1.22f, 0.08f));
             Assert.IsFalse(UnitMotorDriver.IsAboveHead(1.5f, 0.08f, 1.72f, 0.08f));
-            Assert.IsFalse(UnitMotorDriver.IsAboveHead(1.28f, 0.08f, 1.12f, 0.08f));
+            Assert.IsFalse(UnitMotorDriver.IsAboveHead(1.30f, 0.08f, 1.22f, 0.08f));
         }
 
         [Test]
@@ -292,7 +292,7 @@ namespace Game.Runtime.Tests
             return controller.center.y - controller.height * 0.5f;
         }
 
-        // 컨트롤러 캡슐 꼭대기의 로컬 높이. 서 있으면 프리팹 높이(1.8), 앉으면 crouchHeight(1.2)다(#233).
+        // 컨트롤러 캡슐 꼭대기의 로컬 높이. 서 있으면 프리팹 높이(1.8), 앉으면 crouchHeight(이 시험은 기본값 1.2)다(#233).
         private static float Top(CharacterController controller)
         {
             return controller.center.y + controller.height * 0.5f;
