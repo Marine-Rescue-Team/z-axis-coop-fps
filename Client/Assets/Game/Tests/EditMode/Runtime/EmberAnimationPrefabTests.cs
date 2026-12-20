@@ -193,9 +193,10 @@ namespace Game.Runtime.Tests
                 Assert.That(renderer.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), renderer.name);
             }
 
-            // 소켓 자체는 렌더러가 없고 래그돌 무기 상자(#264)를 들고 있어 판정이 보지 않는 Ignore Raycast 레이어다.
+            // 소켓 자체는 렌더러도 충돌체도 없는 손의 자리다(Default). 충돌 상자는 무기(Ember_Rifle) 뿌리에 있고 그쪽이 Ignore Raycast다(#269).
             Assert.That(socket.GetComponent<Renderer>(), Is.Null);
-            Assert.That(socket.gameObject.layer, Is.EqualTo(2));
+            Assert.That(socket.GetComponent<Collider>(), Is.Null);
+            Assert.That(socket.gameObject.layer, Is.EqualTo(0));
         }
 
         [Test]

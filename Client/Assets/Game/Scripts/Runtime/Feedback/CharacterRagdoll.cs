@@ -108,6 +108,12 @@ namespace Game.Runtime.Feedback
         [Tooltip("초. 이만큼 밀어도 무너지지 않으면 그대로 굳힌다(물리 계산을 끝없이 하지 않게).")]
         [SerializeField, Min(0f)] private float maxStuckTime = 6f;
 
+        [Tooltip("rad/s. 손에서 놓인 물건(무기)이 떨어지기 시작할 때 자기 긴 축(+Z) 둘레로 구르는 각속도. 옆으로 눕게 한다(바닥면으로 선 채 멈추지 않게).")]
+        [SerializeField, Min(0f)] private float heldItemSpin = 3f;
+
+        [Tooltip("m. 손에서 놓인 물건이 멈췄는지 볼 때 각속도에 곱하는 길이(무기 끝이 도는 빠르기). 넘어지는 중에 선 채로 굳지 않게 한다.")]
+        [SerializeField, Min(0f)] private float heldItemRestRadius = 0.3f;
+
         private readonly List<Collider> colliders = new List<Collider>();
 
         // 움직이는 강체 전체(뼈 다음에 손에 든 물건)와 손에 든 물건의 충돌체.
@@ -548,6 +554,11 @@ namespace Game.Runtime.Feedback
                 if (body != null)
                 {
                     fastest = Mathf.Max(fastest, body.linearVelocity.magnitude);
+                    if (Array.IndexOf(heldItems, body) >= 0)
+                    {
+                        // 손에서 놓인 물건은 제자리에서 넘어지는 중에도(선 채로 기우는 처음) 중심은 거의 움직이지 않는다. 도는 빠르기도 본다.
+                        fastest = Mathf.Max(fastest, body.angularVelocity.magnitude * heldItemRestRadius);
+                    }
                 }
             }
 
@@ -821,9 +832,20 @@ namespace Game.Runtime.Feedback
                 {
                     var height = Mathf.Max(0f, body.position.y - feet);
                     body.linearVelocity = inherited + tipDirection * (tipRate * height);
-                    body.angularVelocity = Vector3.zero;
+                    body.angularVelocity = Array.IndexOf(heldItems, body) >= 0 ? ItemSpin(body) : Vector3.zero;
                 }
             }
+        }
+
+        // 손에서 놓인 물건이 도는 각속도: 자기 긴 축(앞 +Z, 무기는 총구 쪽) 둘레로 굴러 옆으로 눕게 한다.
+        // 윗면이 수평으로 움직이는 쪽으로 넘어가는 방향으로 돌리고, 거의 제자리면 한쪽(오른쪽)으로 굴린다.
+        private Vector3 ItemSpin(Rigidbody item)
+        {
+            var flat = item.linearVelocity;
+            flat.y = 0f;
+            var side = Vector3.Dot(item.transform.right, flat);
+            var sign = side > 0.01f ? -1f : 1f;
+            return item.transform.forward * (sign * heldItemSpin);
         }
 
         // 쓰러뜨린 피해의 수평 방향(길이 1). 뷰가 없거나, 방향 없는 피해였거나, 거의 위아래로만 민 피해면 false.
