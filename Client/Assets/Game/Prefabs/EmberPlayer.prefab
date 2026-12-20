@@ -589,6 +589,7 @@ MonoBehaviour:
     reloadBlendInTime: 0.12
     reloadBlendOutTime: 0.2
     magazineReleaseProgress: 0.12698413
+    firstPersonMagazineReleaseProgress: 0.33333334
     magazineReseatProgress: 0.4920635
 --- !u!114 &916324356932505078
 MonoBehaviour:
