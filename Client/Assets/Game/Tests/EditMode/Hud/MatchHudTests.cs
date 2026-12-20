@@ -52,6 +52,9 @@ namespace Game.Hud.Tests
             MatchViews.Base = null;
             MatchViews.Waves = null;
             MatchViews.Rounds = null;
+            MatchViews.Match = null;
+            MatchViews.Requests = null;
+            MatchViews.Teammates = null;
         }
 
         // 플레이 중 파괴될 때처럼 OnDestroy 메시지를 보낸 뒤 파괴한다.

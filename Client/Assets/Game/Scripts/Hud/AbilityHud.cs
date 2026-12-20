@@ -62,10 +62,10 @@ namespace Game.Hud
             useGUILayout = false;
         }
 
-        /// <summary>지금 그릴 값. 스킬 뷰가 없으면 보이지 않는다.</summary>
+        /// <summary>지금 그릴 값. 스킬 뷰가 없으면 보이지 않는다. 판이 끝났으면 모든 칸이 사용 불가다(#202).</summary>
         internal static AbilityHudReadout Read()
         {
-            return AbilityHudReadout.From(MatchViews.LocalAbilities);
+            return AbilityHudReadout.From(MatchViews.LocalAbilities, MatchViews.Match);
         }
 
         /// <summary>칸 하나의 글자. 첫 줄은 키와 이름, 둘째 줄은 상태.</summary>
