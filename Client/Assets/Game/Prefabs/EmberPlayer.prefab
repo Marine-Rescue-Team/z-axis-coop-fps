@@ -750,6 +750,9 @@ MonoBehaviour:
   restSpeed: 0.3
   restHoldTime: 0.5
   maxFallTime: 5
+  uprightHipRatio: 0.7
+  collapsePush: 10
+  maxStuckTime: 6
 --- !u!1001 &697238247632537821
 PrefabInstance:
   m_ObjectHideFlags: 0

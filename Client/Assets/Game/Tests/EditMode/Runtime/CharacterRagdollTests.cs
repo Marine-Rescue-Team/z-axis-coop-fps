@@ -404,13 +404,13 @@ namespace Game.Runtime.Tests
             ragdoll.Settle(0.1f);
             Assert.That(ragdoll.IsResting, Is.False); // 아직 움직이는 중(뒤로 넘어가는 속도)
 
-            // 모든 뼈가 멈춘 채 0.5초 이어지면 굳는다.
+            // 쓰러지고 0.6초가 지난 뒤 모든 뼈가 멈춘 채 0.5초 이어지면 굳는다.
             foreach (var body in ragdoll.Bodies)
             {
                 body.linearVelocity = Vector3.zero;
             }
 
-            for (var i = 0; i < 6; i++)
+            for (var i = 0; i < 12; i++)
             {
                 ragdoll.Settle(0.1f);
             }
@@ -530,6 +530,183 @@ namespace Game.Runtime.Tests
             var ray = new Ray(ragdoll.Bodies[0].transform.position + Vector3.up * 3f, Vector3.down);
             Assert.That(Physics.Raycast(ray, out var hit, 10f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore), Is.True);
             Assert.That(hit.collider.gameObject, Is.SameAs(floor));
+        }
+
+        private GameObject Block(Vector3 center, Vector3 size)
+        {
+            var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            created.Add(block);
+            block.transform.position = Away + center;
+            block.transform.localScale = size;
+            Physics.SyncTransforms();
+            return block;
+        }
+
+        [Test]
+        public void RevivedElsewhere_ThenDownedAgainInTheSamePhysicsFrame_FallsFromTheNewPlace()
+        {
+            // 부활 자리로 옮긴 직후(물리 계산 전)의 강체는 예전 자리에 있다. 무너질 때 지금 뼈 자리에서 시작해야 한다.
+            var ragdoll = NewEmber(Vector3.zero);
+            var unit = Bind(ragdoll);
+            Down(unit);
+            unit.Revive(unit.Position + new System.Numerics.Vector3(10f, 0f, 0f), 100);
+            Down(unit);
+            foreach (var body in ragdoll.Bodies)
+            {
+                Assert.That(body.position, Is.EqualTo(body.transform.position).Using(new Vector3EqualityComparer(1e-3f)), body.name);
+                Assert.That(Quaternion.Angle(body.rotation, body.transform.rotation), Is.LessThan(0.1f), body.name);
+            }
+
+            Assert.That(ragdoll.Bodies[0].position.x - Away.x, Is.EqualTo(10f).Within(0.2f));
+        }
+
+        [Test]
+        public void Propped_IsNotFrozen_IsSlippery_UntilMaxStuckTime_AndRevivedRestoresMaterials()
+        {
+            // 쓰러진 뒤에도 선 자세 그대로(벽에 막힌 것과 같다): 버팀으로 보고 굳히지 않으며, 미끄럽게 해서 무너뜨린다.
+            Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            var ragdoll = NewEmber(Vector3.zero);
+            var unit = Bind(ragdoll);
+            Down(unit);
+            ragdoll.Collapse(0.02f);
+            Assert.That(ragdoll.IsPropped, Is.False); // 처음 잠깐은 저절로 넘어지게 둔다.
+
+            void StandStill()
+            {
+                foreach (var body in ragdoll.Bodies)
+                {
+                    body.linearVelocity = Vector3.zero;
+                    body.angularVelocity = Vector3.zero;
+                }
+            }
+
+            StandStill();
+            for (var i = 0; i < 10; i++)
+            {
+                ragdoll.Settle(0.1f);
+                ragdoll.Collapse(0.02f);
+            }
+
+            Assert.That(ragdoll.IsPropped, Is.True);
+            Assert.That(ragdoll.IsResting, Is.False); // 1초 동안 멈춰 있었지만 버티는 중이라 굳히지 않는다.
+            Assert.That(ragdoll.Colliders.All(c => c.sharedMaterial != null && c.sharedMaterial.staticFriction == 0f), Is.True);
+
+            for (var i = 0; i < 60 && !ragdoll.IsResting; i++)
+            {
+                StandStill();
+                ragdoll.Settle(0.1f);
+                ragdoll.Collapse(0.02f);
+            }
+
+            Assert.That(ragdoll.IsResting, Is.True); // maxStuckTime이 지나면 굳힌다.
+            Assert.That(ragdoll.Colliders.All(c => c.sharedMaterial == null), Is.True);
+            unit.Revive(unit.Position, 100);
+            AssertStanding(ragdoll);
+            Assert.That(ragdoll.Colliders.All(c => c.sharedMaterial == null), Is.True);
+        }
+
+        [Test]
+        public void LyingLow_IsNotPropped()
+        {
+            Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            var ragdoll = NewEmber(Vector3.zero);
+            Down(Bind(ragdoll));
+            // 몸 전체를 바닥 가까이로 눕힌다(앞으로 90° 돌림).
+            var pivot = Away;
+            foreach (var body in ragdoll.Bodies)
+            {
+                body.position = pivot + Quaternion.Euler(90f, 0f, 0f) * (body.position - pivot) + Vector3.up * 0.3f;
+            }
+
+            ragdoll.Settle(0.7f);
+            ragdoll.Collapse(0.02f);
+            Assert.That(ragdoll.IsPropped, Is.False);
+        }
+
+        [Test]
+        public void Resting_WakesWhenItsSupportGoesAway()
+        {
+            // 굳은 몸의 받침(여기서는 발밑 상자)이 꺼지면(부서지는 상자) 다시 움직여 떨어진다. 다른 것이 꺼져도 그대로다.
+            var support = Block(new Vector3(0f, -0.5f, 0f), new Vector3(4f, 1f, 4f));
+            var unrelated = Block(new Vector3(8f, 0.5f, 0f), Vector3.one);
+            var ragdoll = NewEmber(Vector3.zero);
+            Down(Bind(ragdoll));
+            for (var i = 0; i < 70 && !ragdoll.IsResting; i++)
+            {
+                foreach (var body in ragdoll.Bodies)
+                {
+                    body.linearVelocity = Vector3.zero;
+                }
+
+                ragdoll.Settle(0.1f);
+            }
+
+            Assert.That(ragdoll.IsResting, Is.True);
+            unrelated.GetComponent<Collider>().enabled = false;
+            ragdoll.WakeIfUnsupported();
+            Assert.That(ragdoll.IsResting, Is.True);
+
+            support.GetComponent<Collider>().enabled = false;
+            ragdoll.WakeIfUnsupported();
+            Assert.That(ragdoll.IsResting, Is.False);
+            AssertFallen(ragdoll);
+        }
+
+        [Test]
+        public void PartsAlreadyInsideAWall_IgnoreThatWallWhileFallen_ButNotTheFloor()
+        {
+            // 벽에 붙어 서서 총이 벽을 뚫고 있던 채 쓰러지면, 그 총은 벽과 부딪치지 않는다(벽이 밀어내며 몸을 띄우지 않게). 바닥은 그대로다.
+            var floor = Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f)).GetComponent<Collider>();
+            var ragdoll = NewEmber(Vector3.zero);
+            var weapon = ragdoll.Colliders.Single(c => c.name == "WeaponSocket");
+            var weaponCenter = weapon.bounds.center - Away;
+            var wall = Block(new Vector3(0f, 1f, weaponCenter.z + 0.05f + 0.2f), new Vector3(4f, 2f, 0.4f)).GetComponent<Collider>();
+            var unit = Bind(ragdoll);
+            Down(unit);
+            Assert.That(Physics.GetIgnoreCollision(weapon, wall), Is.True);
+            Assert.That(ragdoll.Colliders.All(c => !Physics.GetIgnoreCollision(c, floor)), Is.True);
+
+            unit.Revive(unit.Position, 100);
+            Assert.That(ragdoll.Colliders.All(c => !Physics.GetIgnoreCollision(c, wall)), Is.True);
+        }
+
+        [Test]
+        public void ManyCollidersNearby_StillFindsTheCharacter()
+        {
+            // 주변 검사 버퍼(64칸)보다 콜라이더가 많아도 캐릭터를 빠뜨리지 않는다(버퍼를 늘려 다시 모은다).
+            var ragdoll = NewEmber(Vector3.zero);
+            for (var i = 0; i < 100; i++)
+            {
+                Block(new Vector3(-1.5f + (i % 10) * 0.3f, 2.2f + (i / 10) * 0.05f, -1.5f + (i / 10) * 0.3f), Vector3.one * 0.05f);
+            }
+
+            var walker = new GameObject("Walker");
+            created.Add(walker);
+            walker.transform.position = Away + new Vector3(1.5f, 0f, 1.2f);
+            var controller = walker.AddComponent<CharacterController>();
+            Physics.SyncTransforms();
+            Down(Bind(ragdoll));
+            Assert.That(ragdoll.Colliders.All(part => Physics.GetIgnoreCollision(part, controller)), Is.True);
+        }
+
+        [Test]
+        public void Builder_RunAgainOnTheSameRagdoll_KeepsTheSameComponents()
+        {
+            // 이미 같은 구성이면 컴포넌트를 지우고 새로 만들지 않고 다시 쓴다(다시 돌려도 프리팹 파일이 바뀌지 않게).
+            var root = PrefabUtility.LoadPrefabContents(PrefabPath);
+            try
+            {
+                var before = root.GetComponentsInChildren<Component>(true)
+                    .Where(c => c is Rigidbody || c is Collider || c is Joint).Select(c => c.GetInstanceID()).OrderBy(id => id).ToList();
+                RagdollBuilder.Build(root, RagdollBuilder.EmberMapping);
+                var after = root.GetComponentsInChildren<Component>(true)
+                    .Where(c => c is Rigidbody || c is Collider || c is Joint).Select(c => c.GetInstanceID()).OrderBy(id => id).ToList();
+                Assert.That(after, Is.EqualTo(before));
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
         }
     }
 }
