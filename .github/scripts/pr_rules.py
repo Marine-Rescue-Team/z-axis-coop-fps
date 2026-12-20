@@ -53,7 +53,7 @@ def evaluate(pr, files, approvers, owners_text):
             if not re.search(rf"\bRefs\s+#{n}\b", body, re.I):
                 errs.append(f"PR 본문에 `Refs #{n}`을 적어 티켓과 연결하세요.")
         if CLOSING.search(body) or CLOSING.search(title):
-            errs.append("닫기 키워드(Closes, Fixes, Resolves)는 쓰지 않습니다. `Refs #번호`로 바꾸세요. 티켓은 dev에서 확인한 뒤 직접 닫습니다.")
+            errs.append("닫기 키워드(Closes, Fixes, Resolves)는 쓰지 않습니다. `Refs #번호`로 바꾸세요. 티켓은 PR이 합쳐진 뒤 확인 내용을 댓글로 남기며 직접 닫습니다.")
     else:
         return errs
     rules = parse_owners(owners_text)

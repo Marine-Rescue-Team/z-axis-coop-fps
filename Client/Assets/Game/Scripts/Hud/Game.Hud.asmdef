@@ -3,7 +3,8 @@
     "rootNamespace": "Game.Hud",
     "references": [
         "Game.Core",
-        "Game.Runtime"
+        "Game.Runtime",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -1,0 +1,21 @@
+{
+    "name": "Game.WaveTool.Editor",
+    "rootNamespace": "Game.WaveTool.Editor",
+    "references": [
+        "Game.Core",
+        "Game.Data",
+        "Game.MatchFlow",
+        "Game.Waves"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

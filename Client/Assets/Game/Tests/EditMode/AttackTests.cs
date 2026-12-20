@@ -525,6 +525,61 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void OwnerRevived_PartlyUsedMagazine_IsFull()
+        {
+            var attack = Rifle();
+            attack.Tick(TestDefinitions.RifleFireInterval);
+            Assert.IsTrue(attack.TryFire());
+            attack.Tick(TestDefinitions.RifleFireInterval);
+            Assert.IsTrue(attack.TryFire());
+            Kill(ember);
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize - 2, attack.Ammo);
+
+            Assert.IsTrue(ember.Revive(Vector3.Zero, TestDefinitions.MaxHealth));
+
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize, attack.Ammo);
+            Assert.IsFalse(attack.IsReloading);
+        }
+
+        [Test]
+        public void OwnerRevived_WhileReloading_StopsReload_AndMagazineIsFull()
+        {
+            var attack = Rifle();
+            var reloadedCount = 0;
+            attack.Reloaded += _ => reloadedCount++;
+            EmptyMagazine(attack);
+            Assert.IsTrue(attack.StartReload());
+            attack.Tick(TestDefinitions.RifleReloadTime * 0.5f);
+            Kill(ember);
+            Assert.IsTrue(attack.IsReloading);
+
+            Assert.IsTrue(ember.Revive(Vector3.Zero, TestDefinitions.MaxHealth));
+
+            Assert.IsFalse(attack.IsReloading);
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize, attack.Ammo);
+            Assert.IsTrue(attack.CanFire);
+            Assert.IsTrue(attack.TryFire());
+
+            // 끝낸 재장전이 남은 시간 뒤에 다시 끝나지 않는다.
+            attack.Tick(TestDefinitions.RifleReloadTime);
+            Assert.AreEqual(0, reloadedCount);
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize - 1, attack.Ammo);
+        }
+
+        [Test]
+        public void OwnerRevived_ByAutoRevive_MagazineIsFull()
+        {
+            var attack = Rifle();
+            EmptyMagazine(attack);
+            Kill(ember);
+
+            registry.Tick(TestDefinitions.PlayerReviveDelay);
+
+            Assert.AreEqual(UnitLifeState.Alive, ember.State);
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize, attack.Ammo);
+        }
+
+        [Test]
         public void OwnerRemoved_CannotFire()
         {
             var attack = Rifle();

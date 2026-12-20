@@ -46,19 +46,25 @@ namespace Game.Hud
         }
 
         /// <param name="view">내 캐릭터의 스킬. null이면 아무것도 그리지 않는다.</param>
-        public static AbilityHudReadout From(IAbilitiesView view)
+        /// <param name="match">
+        /// 지금 판의 상태(#202). 판이 끝났으면 모든 칸을 사용 불가(Blocked)로 보인다. 끝난 판에서는 스킬 입력이 꺼지기 때문이다.
+        /// null이면 보지 않는다.
+        /// </param>
+        public static AbilityHudReadout From(IAbilitiesView view, IMatchStateView match = null)
         {
             if (view == null)
             {
                 return default;
             }
 
+            var ended = match != null && match.IsEnded;
             var gaugePercent = Percent(view.GaugeCurrent, view.GaugeMax);
             var gaugeFull = view.GaugeMax > 0 && view.GaugeCurrent >= view.GaugeMax;
             return new AbilityHudReadout(
-                AbilityHudSlot.From(AbilitySlot.Skill1, view.Get(AbilitySlot.Skill1), 0, true),
-                AbilityHudSlot.From(AbilitySlot.Skill2, view.Get(AbilitySlot.Skill2), 0, true),
-                AbilityHudSlot.From(AbilitySlot.Ultimate, view.Get(AbilitySlot.Ultimate), gaugePercent, gaugeFull));
+                AbilityHudSlot.From(AbilitySlot.Skill1, view.Get(AbilitySlot.Skill1), 0, true, ended),
+                AbilityHudSlot.From(AbilitySlot.Skill2, view.Get(AbilitySlot.Skill2), 0, true, ended),
+                AbilityHudSlot.From(AbilitySlot.Ultimate, view.Get(AbilitySlot.Ultimate), gaugePercent, gaugeFull,
+                    ended));
         }
 
         /// <summary>
@@ -122,7 +128,7 @@ namespace Game.Hud
         /// <summary>지금 쓸 수 있다.</summary>
         Ready,
 
-        /// <summary>준비는 됐지만 지금은 쓸 수 없다(쓰러짐, 공용 간격).</summary>
+        /// <summary>준비는 됐지만 지금은 쓸 수 없다(쓰러짐, 공용 간격). 판이 끝났으면 모든 칸이 이것이다(#202).</summary>
         Blocked,
     }
 
@@ -173,11 +179,18 @@ namespace Game.Hud
 
         /// <param name="gaugePercent">궁극기 게이지 퍼센트. 스킬 칸은 0.</param>
         /// <param name="gaugeFull">궁극기 게이지가 가득인지. 스킬 칸은 true(게이지와 상관없다).</param>
-        internal static AbilityHudSlot From(AbilitySlot slot, AbilitySlotState state, int gaugePercent, bool gaugeFull)
+        /// <param name="matchEnded">판이 끝났는지. 끝났으면 다른 상태와 상관없이 Blocked다.</param>
+        internal static AbilityHudSlot From(AbilitySlot slot, AbilitySlotState state, int gaugePercent, bool gaugeFull,
+            bool matchEnded = false)
         {
             if (!state.IsAssigned)
             {
                 return default;
+            }
+
+            if (matchEnded)
+            {
+                return new AbilityHudSlot(slot, state.Name, AbilityHudPhase.Blocked, 0f, 0f, gaugePercent);
             }
 
             // 켜져 있는 동안 CooldownRemaining은 대기 전체 그대로라(#106) 켜짐을 먼저 본다.

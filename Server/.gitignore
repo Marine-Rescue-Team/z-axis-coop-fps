@@ -1,0 +1,8 @@
+# .NET 빌드 산출물
+bin/
+obj/
+publish/
+TestResults/
+*.user
+.vs/
+.idea/

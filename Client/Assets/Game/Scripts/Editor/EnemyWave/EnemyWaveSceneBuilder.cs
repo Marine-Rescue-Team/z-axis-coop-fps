@@ -342,7 +342,7 @@ namespace Game.EnemyWave.Editor
         }
 
         /// <summary>
-        /// 최소 HUD(#36)와 스킬 칸(#212) 프리팹. 이을 참조가 없다(HUD는 MatchViews에서 읽으므로 어느 씬에 놓아도 된다, #192).
+        /// 최소 HUD(#36), 스킬 칸(#212), 승리·패배 화면(#202) 프리팹. 이을 참조가 없다(HUD는 MatchViews에서 읽으므로 어느 씬에 놓아도 된다, #192).
         /// </summary>
         private static GameObject BuildHudPrefab()
         {
@@ -351,6 +351,7 @@ namespace Game.EnemyWave.Editor
             {
                 root.AddComponent<MatchHud>();
                 root.AddComponent<AbilityHud>();
+                root.AddComponent<MatchResultScreen>();
                 return SavePrefab(root, HudPrefabPath);
             }
             finally
