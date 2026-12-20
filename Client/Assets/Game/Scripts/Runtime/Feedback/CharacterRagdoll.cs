@@ -38,6 +38,15 @@ namespace Game.Runtime.Feedback
     /// 쓰러지는 순간(쓰러뜨린 피해와 Downed 사이)에 이 오브젝트가 옮겨지면(공중에서 쓰러진 캡슐을 바닥에 내려놓기 등) 몸은 옮겨지기 전의
     /// 월드 자리에서 무너지기 시작한다(보이던 자리에서 이어받은 속도로 떨어진다). 부활하면 뼈의 로컬 자세가 돌아와 오브젝트 자리에 선다.
     /// 카메라와 캡슐(이 오브젝트)은 움직이지 않는다. 몸 모델만 무너진다. 무너져 있는 동안 몸 스킨 메시의 경계는 뼈를 따라 다시 잰다(멀리 굴러가도 그려지게).
+    /// <para>
+    /// 손에 든 물건(heldItems, 3인칭 소총. #269): 쓰러지면 손을 놓는다. 그 물건은 자기 강체·충돌체를 가진 따로 떨어지는 물체가 되어
+    /// 몸 모델의 뿌리(애니메이터 오브젝트) 아래로 옮겨지고, 손이 있던 자리(쓰러지는 순간 옮겨졌으면 보이던 자리)에서 뼈와 같은 속도로 떨어진다.
+    /// 몸(래그돌 뼈)과는 부딪치지 않는다. 쥐고 있던 손·아래팔과 겹친 채 시작하므로 부딪치게 하면 튀고, 빠져나온 뒤에 부딪치게 해도
+    /// 벽에 기대 쓰러질 때 총이 몸과 벽 사이에 끼어 몸을 받쳐 선 채로 굳는다. 그래서 몸이 총 위로 넘어지면 총이 몸에 가려질 수 있다.
+    /// 지형과는 부딪치고, 캐릭터와는 뼈처럼 충돌을 끈다. 굳히기·받침 감시는 뼈와 함께 한다. 서 있던 자세에서 이미 벽 속에 있던 물건은
+    /// 그 벽을 무시하지 않고 몸 쪽으로 벽 밖까지 옮겨 떨어뜨린다(벽 너머로 떨어지지 않게). 되살아나면 원래 부모(손의 소켓 자리)에
+    /// 원래 로컬 위치·방향·크기로 돌아간다. 렌더러의 레이어는 바꾸지 않는다.
+    /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(UnitLink))]
@@ -59,6 +68,9 @@ namespace Game.Runtime.Feedback
 
         [Tooltip("래그돌 뼈의 강체. 첫 칸이 뿌리(골반). RagdollBuilder가 채운다.")]
         [SerializeField] private Rigidbody[] bodies = Array.Empty<Rigidbody>();
+
+        [Tooltip("손에 든 물건(3인칭 무기)의 강체. 쓰러지면 손을 놓아 따로 떨어진다. RagdollBuilder가 채운다.")]
+        [SerializeField] private Rigidbody[] heldItems = Array.Empty<Rigidbody>();
 
         [Tooltip("기본 자세에서 이미 겹쳐 있어 서로 충돌을 끄는 래그돌 충돌체 쌍(두 칸씩). RagdollBuilder가 채운다.")]
         [SerializeField] private Collider[] ignoredPairs = Array.Empty<Collider>();
@@ -97,6 +109,15 @@ namespace Game.Runtime.Feedback
         [SerializeField, Min(0f)] private float maxStuckTime = 6f;
 
         private readonly List<Collider> colliders = new List<Collider>();
+
+        // 움직이는 강체 전체(뼈 다음에 손에 든 물건)와 손에 든 물건의 충돌체.
+        private readonly List<Rigidbody> moving = new List<Rigidbody>();
+        private readonly List<Collider> itemColliders = new List<Collider>();
+        private Transform[] itemParents = Array.Empty<Transform>();
+        private Vector3[] itemPositions = Array.Empty<Vector3>();
+        private Quaternion[] itemRotations = Array.Empty<Quaternion>();
+        private Vector3[] itemScales = Array.Empty<Vector3>();
+        private bool itemsReleased;
         private SkinnedMeshRenderer[] skins;
         private bool[] skinsWereUpdatingOffscreen = Array.Empty<bool>();
         private Vector3[] savedPositions = Array.Empty<Vector3>();
@@ -144,7 +165,10 @@ namespace Game.Runtime.Feedback
         /// <summary>래그돌 뼈의 강체. 첫 칸이 뿌리.</summary>
         public IReadOnlyList<Rigidbody> Bodies => bodies;
 
-        /// <summary>래그돌 뼈의 충돌체.</summary>
+        /// <summary>손에 든 물건(3인칭 무기)의 강체. 쓰러지면 손을 놓아 따로 떨어진다.</summary>
+        public IReadOnlyList<Rigidbody> HeldItems => heldItems;
+
+        /// <summary>래그돌 뼈의 충돌체(손에 든 물건의 것 포함).</summary>
         internal IReadOnlyList<Collider> Colliders
         {
             get
@@ -178,7 +202,8 @@ namespace Game.Runtime.Feedback
             }
 
             var ragdoll = collider.GetComponentInParent<CharacterRagdoll>(true);
-            return ragdoll != null && Array.IndexOf(ragdoll.bodies, collider.attachedRigidbody) >= 0;
+            return ragdoll != null && (Array.IndexOf(ragdoll.bodies, collider.attachedRigidbody) >= 0 ||
+                                       Array.IndexOf(ragdoll.heldItems, collider.attachedRigidbody) >= 0);
         }
 
         private void Awake()
@@ -454,7 +479,7 @@ namespace Game.Runtime.Feedback
         {
             foreach (var part in colliders)
             {
-                if (part == null)
+                if (part == null || itemColliders.Contains(part))
                 {
                     continue;
                 }
@@ -518,7 +543,7 @@ namespace Game.Runtime.Feedback
 
             fallTime += dt;
             var fastest = 0f;
-            foreach (var body in bodies)
+            foreach (var body in moving)
             {
                 if (body != null)
                 {
@@ -534,7 +559,7 @@ namespace Game.Runtime.Feedback
 
             IsResting = true;
             CollectSupports();
-            foreach (var body in bodies)
+            foreach (var body in moving)
             {
                 if (body != null)
                 {
@@ -756,6 +781,9 @@ namespace Game.Runtime.Feedback
                 ShiftBodies(-rootShift);
             }
 
+            // 손에 든 물건은 손을 놓는다(손이 지금 있는 자리에서 따로 떨어진다).
+            ReleaseItems();
+
             // 충돌체를 켠 같은 프레임(다음 물리 계산 전)에 캐릭터와의 충돌을 끈다. 쓰러진 자리에 다른 캐릭터가 겹쳐 있어도 밀어내지 않는다.
             // 충돌체를 껐다 켜면 무시 설정이 풀릴 수 있어 켠 뒤에 건다.
             SetPhysical(true);
@@ -767,7 +795,9 @@ namespace Game.Runtime.Feedback
                 }
             }
 
+            IgnoreBodyForItems();
             IgnoreNearbyCharacters();
+            PushItemsOutOfWalls();
             IgnoreWallsAlreadyInside();
             TrackSkinBounds(true);
             var inherited = Vector3.ClampMagnitude(velocity, maxInheritedSpeed);
@@ -785,7 +815,7 @@ namespace Game.Runtime.Feedback
             }
 
             var feet = transform.position.y - rootShift.y;
-            foreach (var body in bodies)
+            foreach (var body in moving)
             {
                 if (body != null)
                 {
@@ -870,7 +900,7 @@ namespace Game.Runtime.Feedback
             }
 
             startInside.Clear();
-            foreach (var body in bodies)
+            foreach (var body in moving)
             {
                 if (body != null && !body.isKinematic)
                 {
@@ -881,6 +911,7 @@ namespace Game.Runtime.Feedback
 
             SetPhysical(false);
             RestorePose();
+            RestoreItems();
             TrackSkinBounds(false);
             if (animator != null)
             {
@@ -892,7 +923,8 @@ namespace Game.Runtime.Feedback
         // (kinematic 강체를 애니메이터가 옮길 때 보간이 끼어들지 않게).
         private void SetPhysical(bool physical)
         {
-            foreach (var body in bodies)
+            CacheColliders();
+            foreach (var body in moving)
             {
                 if (body == null)
                 {
@@ -992,20 +1024,208 @@ namespace Game.Runtime.Feedback
                 return;
             }
 
+            moving.Clear();
+            itemColliders.Clear();
             foreach (var body in bodies)
             {
-                if (body != null)
+                AddColliders(body, colliders);
+            }
+
+            foreach (var item in heldItems)
+            {
+                AddColliders(item, itemColliders);
+            }
+
+            colliders.AddRange(itemColliders);
+        }
+
+        // 강체 body의 충돌체(그 오브젝트와 강체가 없는 자식의 것. 다른 강체 아래의 것은 그 강체의 몫이다)를 list에 넣고 body를 moving에 넣는다.
+        private void AddColliders(Rigidbody body, List<Collider> list)
+        {
+            if (body == null)
+            {
+                return;
+            }
+
+            moving.Add(body);
+            foreach (var part in body.GetComponentsInChildren<Collider>(true))
+            {
+                if (part.GetComponentInParent<Rigidbody>(true) == body)
                 {
-                    // 뼈의 충돌체와, 강체가 없는 자식(손에 든 무기 등)에 붙인 충돌체. 다른 래그돌 뼈 아래의 것은 그 뼈의 몫이다.
-                    foreach (var part in body.GetComponentsInChildren<Collider>(true))
+                    list.Add(part);
+                }
+            }
+        }
+
+        // 손에 든 물건을 손에서 떼어 몸 모델의 뿌리 아래로 옮긴다(월드 자리·크기는 그대로). 원래 부모와 로컬 자세는 되살아날 때 쓴다.
+        private void ReleaseItems()
+        {
+            if (itemParents.Length != heldItems.Length)
+            {
+                itemParents = new Transform[heldItems.Length];
+                itemPositions = new Vector3[heldItems.Length];
+                itemRotations = new Quaternion[heldItems.Length];
+                itemScales = new Vector3[heldItems.Length];
+            }
+
+            var holder = animator != null ? animator.transform : transform;
+            for (var i = 0; i < heldItems.Length; i++)
+            {
+                var item = heldItems[i];
+                if (item == null)
+                {
+                    continue;
+                }
+
+                var t = item.transform;
+                itemParents[i] = t.parent;
+                itemPositions[i] = t.localPosition;
+                itemRotations[i] = t.localRotation;
+                itemScales[i] = t.localScale;
+                t.SetParent(holder, true);
+                t.GetPositionAndRotation(out var position, out var rotation);
+                item.position = position;
+                item.rotation = rotation;
+            }
+
+            itemsReleased = true;
+        }
+
+        // 손에 든 물건을 원래 부모(손의 소켓 자리)에 원래 로컬 자세로 되돌린다.
+        private void RestoreItems()
+        {
+            if (!itemsReleased)
+            {
+                return;
+            }
+
+            itemsReleased = false;
+            for (var i = 0; i < heldItems.Length && i < itemParents.Length; i++)
+            {
+                var item = heldItems[i];
+                if (item == null || itemParents[i] == null)
+                {
+                    continue;
+                }
+
+                var t = item.transform;
+                t.SetParent(itemParents[i], false);
+                t.SetLocalPositionAndRotation(itemPositions[i], itemRotations[i]);
+                t.localScale = itemScales[i];
+            }
+        }
+
+        // 손에 든 물건은 몸(래그돌 뼈)과 부딪치지 않는다. 충돌체를 켠 뒤에 건다(껐다 켜면 풀릴 수 있다).
+        private void IgnoreBodyForItems()
+        {
+            foreach (var item in itemColliders)
+            {
+                if (item == null)
+                {
+                    continue;
+                }
+
+                foreach (var part in colliders)
+                {
+                    if (part != null && !itemColliders.Contains(part) && !Physics.GetIgnoreCollision(item, part))
                     {
-                        if (part.GetComponentInParent<Rigidbody>(true) == body)
-                        {
-                            colliders.Add(part);
-                        }
+                        Physics.IgnoreCollision(item, part, true);
                     }
                 }
             }
+        }
+
+        // 서 있던 자세에서 옆쪽 지형(벽) 속에 들어가 있던 손에 든 물건(벽을 뚫던 총)을 몸(골반) 쪽으로 수평으로 조금씩 옮겨 벽 밖에 놓는다.
+        // 벽을 무시하게 하면 벽 너머로 떨어지고, 그대로 켜면 벽이 밀어내며 튄다. reach(1m) 안에서 빠져나오지 못하면 그 자리에 둔다.
+        private void PushItemsOutOfWalls()
+        {
+            const float Step = 0.05f;
+            const float Reach = 1f;
+            if (bodies.Length == 0 || bodies[0] == null)
+            {
+                return;
+            }
+
+            foreach (var part in itemColliders)
+            {
+                if (part == null || part.attachedRigidbody == null)
+                {
+                    continue;
+                }
+
+                var body = part.attachedRigidbody;
+                var toBody = bodies[0].position - body.position;
+                toBody.y = 0f;
+                if (toBody.sqrMagnitude < 1e-6f)
+                {
+                    continue;
+                }
+
+                var direction = toBody.normalized;
+                var start = body.position;
+                var count = Physics.OverlapSphereNonAlloc(start, Reach + 1f, nearby, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                while (count == nearby.Length)
+                {
+                    nearby = new Collider[nearby.Length * 2];
+                    count = Physics.OverlapSphereNonAlloc(start, Reach + 1f, nearby, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                }
+
+                walls.Clear();
+                for (var i = 0; i < count; i++)
+                {
+                    if (IsTerrain(nearby[i]))
+                    {
+                        walls.Add(nearby[i]);
+                    }
+
+                    nearby[i] = null;
+                }
+
+                for (var moved = 0f; moved <= Reach; moved += Step)
+                {
+                    var position = start + direction * moved;
+                    if (!InsideWall(part, position, body.rotation))
+                    {
+                        if (moved > 0f)
+                        {
+                            body.transform.position = position;
+                            body.position = position;
+                        }
+
+                        break;
+                    }
+                }
+
+                walls.Clear();
+            }
+        }
+
+        private readonly List<Collider> walls = new List<Collider>();
+
+        // 물건의 충돌체 part가 강체 자리 position·rotation에 있을 때 walls 중 하나에 옆으로(밀어내는 방향이 위가 아님) 깊이 들어가 있는지.
+        private bool InsideWall(Collider part, Vector3 position, Quaternion rotation)
+        {
+            // 충돌체는 강체 오브젝트에 있다고 본다(빌더가 그렇게 만든다). 자식에 있으면 강체 기준 상대 자세를 옮겨 쓴다.
+            var pose = part.transform;
+            var body = part.attachedRigidbody.transform;
+            var partPosition = position + rotation * Quaternion.Inverse(body.rotation) * (pose.position - body.position);
+            var partRotation = rotation * Quaternion.Inverse(body.rotation) * pose.rotation;
+            foreach (var wall in walls)
+            {
+                if (wall == null)
+                {
+                    continue;
+                }
+
+                var w = wall.transform;
+                if (Physics.ComputePenetration(part, partPosition, partRotation, wall, w.position, w.rotation, out var away, out var depth) &&
+                    depth > 0.02f && Mathf.Abs(away.y) < 0.7f)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }
