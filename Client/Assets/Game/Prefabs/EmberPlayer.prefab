@@ -745,6 +745,7 @@ MonoBehaviour:
   - {fileID: 1134763017193125060}
   maxInheritedSpeed: 8
   standingTipRate: 2
+  hitTipRate: 2.5
   maxTrackedSpeed: 40
   characterScanRadius: 3
   restSpeed: 0.3
