@@ -296,6 +296,23 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void Downed_BodySkinBoundsFollowTheBones_UntilRevived()
+        {
+            // 스킨 메시 경계는 캡슐에 남는 뿌리 뼈를 따라가므로, 무너진 동안은 뼈로 다시 재야 멀리 굴러간 몸이 그려진다.
+            var ragdoll = NewEmber(Vector3.zero);
+            var skins = ragdoll.Animator.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            Assert.That(skins, Is.Not.Empty);
+            var before = skins.Select(skin => skin.updateWhenOffscreen).ToArray();
+            var unit = Bind(ragdoll);
+
+            Down(unit);
+            Assert.That(skins.All(skin => skin.updateWhenOffscreen), Is.True);
+
+            unit.Revive(unit.Position, 100);
+            Assert.That(skins.Select(skin => skin.updateWhenOffscreen).ToArray(), Is.EqualTo(before));
+        }
+
+        [Test]
         public void NoGraphics_DownedDoesNotFall()
         {
             CharacterRagdoll.HasGraphics = () => false;
