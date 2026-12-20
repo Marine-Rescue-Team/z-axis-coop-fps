@@ -17,3 +17,4 @@
 | `Planning/models/toy-soldier-mesh.fbx` | 보스 장난감 병정 3D 모델 원본 (리깅 없음, 텍스처 4장 포함) | Meshy로 생성 | Meshy 이용약관 (무료 요금제 생성물은 CC BY 4.0) | 가능 | Meshy | pyc6269 | 2026-12-20 |
 | `Planning/models/textures/ember/*.png` 4장 | 엠버 텍스처 (색, 노멀, 거칠기, 금속). ember-rig.fbx에 입히는 용도 | `ember-mesh.fbx`에서 꺼냄 (Meshy로 생성) | Meshy 이용약관 (무료 요금제 생성물은 CC BY 4.0) | 가능 | Meshy | pyc6269 | 2026-12-20 |
 | `Planning/models/textures/kidari/*.png` 3장 | 키다리 텍스처 (색, 노멀, 금속·거칠기). kidari-rig.fbx에 입히는 용도 | `kidari-mesh.glb`에서 꺼냄 (Meshy로 생성) | Meshy 이용약관 (무료 요금제 생성물은 CC BY 4.0) | 가능 | Meshy | pyc6269 | 2026-12-20 |
+| `Client/Assets/Game/Art/Characters/Ember/Model/` (모델 1개, 텍스처 2장), `Client/Assets/Game/Art/Characters/Ember/Animations/*.fbx` 9개 | 엠버 3D 모델, 리깅, 애니메이션 (대기, 4방향 이동, 사격, 돌진, 방울 호령) | Meshy로 모델 생성, Codex와 Blender로 리깅과 애니메이션 제작 | Meshy 이용약관 3.2 (유료 요금제 생성물은 생성한 사람이 소유). 리깅과 애니메이션은 팀 제작 | 가능 | Meshy, Codex, Blender | AnsirH | 2026-12-17 |

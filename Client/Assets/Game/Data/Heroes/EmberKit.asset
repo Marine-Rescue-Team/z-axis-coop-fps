@@ -44,3 +44,4 @@ MonoBehaviour:
   hornCallMoveSpeedMultiplier: 1.2
   hornCallReloadSpeedMultiplier: 1.3
   hornCallRadius: 10
+  hornCallWindUp: 0.9
