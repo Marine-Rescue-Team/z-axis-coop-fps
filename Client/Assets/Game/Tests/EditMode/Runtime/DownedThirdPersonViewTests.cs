@@ -206,6 +206,63 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void DownedFromTheChargeView_ArmsDoNotComeBack_AndBodyDoesNotDisappear()
+        {
+            var ember = NewEmber(Vector3.zero, true);
+            var unit = Bind(ember);
+            var charge = ember.Root.GetComponent<ChargeThirdPersonView>().Settings;
+            for (var i = 0; i < 9; i++) // 돌진 0.15초: 아직 끝 자리에 닿지 않았다.
+            {
+                ember.Zoom.Request(charge, ChargeThirdPersonView.Priority);
+                Frame(ember);
+            }
+
+            var arms = ember.Zoom.ArmsFadeValue;
+            var body = ember.Zoom.BodyFadeValue;
+            Assert.Less(arms, 0.5f, "arms mostly gone in the charge view");
+            Assert.Greater(body, 0.5f, "body mostly shown in the charge view");
+
+            Down(unit);
+            for (var i = 0; i < 60; i++)
+            {
+                Frame(ember);
+                Assert.LessOrEqual(ember.Zoom.ArmsFadeValue, arms + 1e-5f, "arms do not come back, frame " + i);
+                Assert.GreaterOrEqual(ember.Zoom.BodyFadeValue, body - 1e-5f, "body does not disappear, frame " + i);
+                arms = ember.Zoom.ArmsFadeValue;
+                body = ember.Zoom.BodyFadeValue;
+            }
+
+            Assert.AreEqual(0f, arms);
+            Assert.AreEqual(1f, body);
+        }
+
+        [Test]
+        public void RootDroppedOnTheDownedFrame_CameraStartsFromTheLastDrawnView()
+        {
+            // 공중에서 쓰러지면 쓰러지는 순간 루트(1인칭 카메라 포함)를 바닥으로 내려놓는다(#266). 줌은 그 뒤에 돈다.
+            var ember = NewEmber(new Vector3(0f, 5f, 0f), true);
+            var unit = Bind(ember);
+            Frame(ember);
+            var lastEye = ember.Camera.transform.position;
+
+            Down(unit);
+            ember.Root.position += Vector3.down * 5f;
+            Physics.SyncTransforms();
+            Frame(ember);
+            Assert.IsTrue(ember.Rig.IsThirdPerson);
+            var previous = ember.Rig.ViewCamera.transform.position;
+            Assert.Less(Vector3.Distance(lastEye, previous), 0.3f, "continues from the last drawn camera, not the dropped eye");
+
+            for (var i = 0; i < 60; i++)
+            {
+                Frame(ember);
+                var now = ember.Rig.ViewCamera.transform.position;
+                Assert.Less(Vector3.Distance(previous, now), 0.5f, "no jump, frame " + i);
+                previous = now;
+            }
+        }
+
+        [Test]
         public void DevView_StillWinsWhileDowned_AndHandsBack()
         {
             var ember = NewEmber(Vector3.zero, true);

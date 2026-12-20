@@ -120,8 +120,9 @@ namespace Game.Runtime
     /// 끝 자리는 focus에서 settings.Offset(눈의 수평 방향 기준)만큼 떨어진 곳이고(벽은 focus에서 구를 쓸어 그 앞까지 당긴다), focus를 바라본다.
     /// 그 방향이 벽에 막혀 bodyFadeEnd보다 가까우면 위로 세우거나(최대 60도) 옆·앞으로 돌린 방향 가운데 막히지 않고 가장 가까운 쪽을 골라,
     /// 그쪽으로 초당 180도로 돌아간다(처음 고를 때만 바로). 몸이 벽 쪽으로 굴러가도 몸 둘레를 돌아 비킨다.
-    /// focus는 매 프레임 넘기므로 몸이 굴러가도 따라간다. 시작할 때 그때 보이던 카메라(1인칭 눈, 또는 돌진 같은 다른 요청의 3인칭 자리)에서
-    /// outTime에 걸쳐 끝 자리로 옮겨 간다(다른 요청에서 넘어와도 튀지 않는다). 몸·팔 섞기는 옮겨 간 정도(끝 자리 거리 × smoothstep(진행))로 정하고,
+    /// focus는 매 프레임 넘기므로 몸이 굴러가도 따라간다. 시작할 때 직전 프레임에 그려진 카메라(1인칭 눈, 또는 돌진 같은 다른 요청의 3인칭 자리)에서
+    /// outTime에 걸쳐 끝 자리로 옮겨 간다(다른 요청에서 넘어오거나, 쓰러지는 프레임에 루트가 순간 이동해도 튀지 않는다). 몸·팔 섞기는 옮겨 간 정도
+    /// (끝 자리 거리 × smoothstep(진행))로 정하되, 넘겨받을 때 이미 보이던 몸은 숨기지 않고 이미 사라진 팔은 다시 보이지 않으며,
     /// 벽에 당겨도 접지 않는다(눈이 아니라 몸을 보므로 머리 속이 보일 일이 없다). 기준점 요청이 끊기면 hold·inTime과 상관없이 그 프레임에 바로 1인칭으로
     /// 돌아온다(부활처럼 다른 자리로 옮겨진 뒤 카메라가 날아가 보이지 않게). 기준점이 없는 요청으로 바뀌어도 바로 1인칭에서 다시 시작한다.
     /// </para>
@@ -177,6 +178,11 @@ namespace Game.Runtime
         // 기준점 요청에서 끝 자리 방향을 바꿀 때 도는 빠르기, 도/초.
         private const float FocusTurnSpeed = 180f;
         private bool focusFromEye;
+        private float focusFromBody;
+        private float focusFromArms = 1f;
+        private bool hasLastPose;
+        private float lastBodyShown;
+        private float lastArmsShown = 1f;
         private Vector3 focusFromPosition;
         private Quaternion focusFromRotation = Quaternion.identity;
         private Vector3 lastPosition;
@@ -284,6 +290,22 @@ namespace Game.Runtime
         /// <summary>한 프레임 진행하고, 3인칭이면 rig에 요청한다. LateUpdate가 부른다. 테스트에서 직접 부를 수 있게 internal로 둔다.</summary>
         internal void Step(float dt)
         {
+            StepView(dt);
+            // 이번 프레임에 그려질 카메라 자세를 기억한다(3인칭이면 Show가 적었다). 기준점 요청은 여기서 출발한다:
+            // 쓰러지는 프레임에 루트가 순간 이동해도(공중에서 쓰러져 바닥에 내려놓음) 직전 화면에서 이어진다.
+            if (!IsRequesting && rig != null && rig.FirstPersonCamera != null)
+            {
+                var eye = rig.FirstPersonCamera.transform;
+                lastPosition = eye.position;
+                lastRotation = eye.rotation;
+                lastBodyShown = 0f;
+                lastArmsShown = 1f;
+                hasLastPose = true;
+            }
+        }
+
+        private void StepView(float dt)
+        {
             if (!(dt > 0f))
             {
                 dt = 0f;
@@ -313,11 +335,15 @@ namespace Game.Runtime
             }
             else if (wantFocus && !focusing)
             {
-                // 그때 보이던 카메라에서 출발한다: 3인칭(다른 요청)이 보이고 있었으면 그 자리, 아니면 1인칭 눈(따라간다).
+                // 직전 프레임에 그려진 카메라에서 출발한다: 3인칭(다른 요청)이 보이고 있었으면 그 자리와 몸·팔 섞인 정도에서,
+                // 아니면 직전 프레임의 1인칭 눈에서. 직전 자세가 없으면(처음 프레임) 지금 눈을 따라간다.
                 focusing = true;
-                focusFromEye = !(wasShowing && Progress > 0f);
+                var fromThirdPerson = wasShowing && Progress > 0f;
+                focusFromEye = !fromThirdPerson && !hasLastPose;
                 focusFromPosition = lastPosition;
                 focusFromRotation = lastRotation;
+                focusFromBody = fromThirdPerson ? lastBodyShown : 0f;
+                focusFromArms = fromThirdPerson ? lastArmsShown : 1f;
                 focusDirection = Vector3.zero;
                 Progress = 0f;
                 blocked = false;
@@ -402,7 +428,7 @@ namespace Game.Runtime
             }
 
             var rotation = eye.rotation * Quaternion.Euler(settings.tilt * (full > 0f ? Mathf.Clamp01(distance / full) : 0f), 0f, 0f);
-            Show(eye.position + direction * distance, rotation, distance);
+            Show(eye.position + direction * distance, rotation, settings.BodyFade(distance), settings.ArmsFade(distance), distance);
         }
 
         // 기준점 요청의 한 프레임: 출발 카메라에서 focus 둘레의 끝 자리로 옮겨 가며 focus를 본다.
@@ -441,7 +467,11 @@ namespace Game.Runtime
             var fromPosition = focusFromEye ? eye.position : focusFromPosition;
             var fromRotation = focusFromEye ? eye.rotation : focusFromRotation;
             var weight = Mathf.SmoothStep(0f, 1f, Progress);
-            Show(Vector3.Lerp(fromPosition, target, weight), Quaternion.Slerp(fromRotation, targetRotation, weight), full * weight);
+            var position = Vector3.Lerp(fromPosition, target, weight);
+            // 섞기는 옮겨 간 정도로 정하되, 넘겨받을 때 이미 보이던 몸은 숨기지 않고 이미 사라진 팔은 다시 보이지 않는다.
+            Show(position, Quaternion.Slerp(fromRotation, targetRotation, weight),
+                Mathf.Max(focusFromBody, settings.BodyFade(full * weight)), Mathf.Min(focusFromArms, settings.ArmsFade(full * weight)),
+                Vector3.Distance(position, focus));
         }
 
         // 기준점 요청의 끝 자리 방향: 기본 방향(baseDirection, 눈의 수평 방향 기준 settings.Offset)이 벽에 막혀 몸이 다 보이는 거리
@@ -475,13 +505,16 @@ namespace Game.Runtime
             return best;
         }
 
-        // rig에 카메라 자리를 요청하고, 섞는 거리 fadeDistance로 몸과 팔을 섞는다.
-        private void Show(Vector3 position, Quaternion rotation, float fadeDistance)
+        // rig에 카메라 자리를 요청하고, 몸과 팔을 보이는 정도 body·arms로 섞는다. distance는 LastDistance로 남긴다.
+        private void Show(Vector3 position, Quaternion rotation, float body, float arms, float distance)
         {
             IsRequesting = true;
-            LastDistance = focusing ? Vector3.Distance(position, focus) : fadeDistance;
+            LastDistance = distance;
             lastPosition = position;
             lastRotation = rotation;
+            lastBodyShown = body;
+            lastArmsShown = arms;
+            hasLastPose = true;
             rig.Request(position, rotation, priority, armsRenderers);
             // 더 높은 요청(개발용 3인칭)이 화면을 쓰면 그 화면에는 원래 몸과 표시를 둔다.
             if (rig.HasRequestAbove(priority))
@@ -492,8 +525,8 @@ namespace Game.Runtime
 
             EnsureFades();
             fading = true;
-            bodyFade.SetFade(settings.BodyFade(fadeDistance));
-            armsFade.SetFade(settings.ArmsFade(fadeDistance));
+            bodyFade.SetFade(body);
+            armsFade.SetFade(arms);
             HideMarked(bodyFade.Fade >= 1f);
         }
 
