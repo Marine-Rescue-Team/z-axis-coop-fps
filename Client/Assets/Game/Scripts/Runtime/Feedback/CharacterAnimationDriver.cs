@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Game.Runtime.Feedback
 {
@@ -22,6 +25,11 @@ namespace Game.Runtime.Feedback
     /// 같은 클립을 든 두 상태(fireStateA, fireStateB)를 번갈아 kickBlendTime 동안 섞어 넘어가므로, 반동 도중에 다음 발이 와도 튀지 않는다.
     /// 한 프레임에 여러 발이면 그 프레임에 한 번만 다시 튼다(보이는 것은 한 번이다).
     /// 방울 호령을 쓰면 상체 호령 층(gestureLayer 이름, 쏘기 층 위)의 HornCall 상태를 처음부터 한 번 틀고 그 층의 무게를 맞춘다.
+    /// 재장전(#263): 같은 무기 뷰의 IsReloading·ReloadProgress로 상체 재장전 층(reloadLayer 이름, 쏘기 층과 호령 층 사이)의 무게와
+    /// Reload 상태의 위치(Motion Time 파라미터 ReloadTime)를 맞춘다. 탄창을 버리는 동안 손에 든 무기의 탄창(weaponMagazine)을 숨기고,
+    /// 버리는 순간 그 자리에 droppedMagazine을 띄워 물리로 떨어뜨린다. 띄운 탄창은 스스로 사라지고, 이 몸이 띄운 것이 maxDroppedMagazines를
+    /// 넘으면 오래된 것부터 지운다. 내 캐릭터(PlayerLocality.IsLocalPlayer)는 띄우지 않는다: 내 화면은 1인칭 재장전(Ember_FirstPerson_Reload)이
+    /// 보이는데 그 클립은 탄창을 버리지 않고 빼서 다시 끼우며, 내 3인칭 몸은 내 카메라에 보이지 않는다. 그래픽이 없는 실행(전용 서버)도 띄우지 않는다.
     /// 루트 모션은 쓰지 않는다(이동은 UnitMotorDriver가 한다).
     /// 이동·무기·스킬이 이번 프레임 몸을 옮긴 뒤에 읽도록 늦게 돈다.
     /// </summary>
@@ -38,6 +46,10 @@ namespace Game.Runtime.Feedback
         private static readonly int FireStateAId = Animator.StringToHash("FireA");
         private static readonly int FireStateBId = Animator.StringToHash("FireB");
         private static readonly int HornCallStateId = Animator.StringToHash("HornCall");
+        private static readonly int ReloadTimeId = Animator.StringToHash("ReloadTime");
+
+        /// <summary>탄창을 띄울 수 있는지(그래픽 장치가 있는지). 전용 서버는 그래픽이 없다. 테스트가 바꾼다.</summary>
+        internal static Func<bool> HasGraphics = () => SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
 
         [Tooltip("몸 모델의 애니메이터.")]
         [SerializeField] private Animator animator;
@@ -47,6 +59,18 @@ namespace Game.Runtime.Feedback
 
         [Tooltip("상체 호령 층의 이름. 무게를 이 컴포넌트가 맞춘다.")]
         [SerializeField] private string gestureLayer = "UpperBodyGesture";
+
+        [Tooltip("상체 재장전 층의 이름. 무게를 이 컴포넌트가 맞춘다.")]
+        [SerializeField] private string reloadLayer = "UpperBodyReload";
+
+        [Tooltip("손에 든 3인칭 무기의 탄창 렌더러. 탄창을 버린 뒤 새 탄창이 들어가기 전까지 숨기고, 버리는 순간 이 자리에 버린 탄창을 띄운다.")]
+        [SerializeField] private Renderer weaponMagazine;
+
+        [Tooltip("버린 탄창 프리팹(DroppedMagazine). 비우면 띄우지 않는다.")]
+        [SerializeField] private DroppedMagazine droppedMagazine;
+
+        [Tooltip("이 몸이 띄운 탄창을 한꺼번에 남겨 두는 수. 넘으면 오래된 것부터 지운다.")]
+        [SerializeField, Min(1)] private int maxDroppedMagazines = 4;
 
         [Tooltip("반동을 다시 틀 때 앞 반동에서 넘어가는 시간, 초. 연사 간격(0.083초)보다 짧게 둔다.")]
         [SerializeField, Min(0f)] private float kickBlendTime = 0.03f;
@@ -62,6 +86,10 @@ namespace Game.Runtime.Feedback
         private UnitMotorDriver motor;
         private int fireLayerIndex = -1;
         private int gestureLayerIndex = -1;
+        private int reloadLayerIndex = -1;
+        private PlayerLocality locality;
+        private Vector3 lastVelocity;
+        private readonly List<DroppedMagazine> dropped = new List<DroppedMagazine>();
         private Vector3 lastPosition;
         private bool hasLastPosition;
         private IWeaponView seenWeapon;
@@ -86,6 +114,25 @@ namespace Game.Runtime.Feedback
         /// <summary>켜진 뒤 튼 호령 동작 수. 확인용.</summary>
         public int HornCallCount => State.TotalHornCalls;
 
+        /// <summary>상체 재장전 층의 이름.</summary>
+        public string ReloadLayer => reloadLayer;
+
+        /// <summary>손에 든 3인칭 무기의 탄창 렌더러.</summary>
+        public Renderer WeaponMagazine => weaponMagazine;
+
+        /// <summary>버린 탄창 프리팹.</summary>
+        public DroppedMagazine DroppedMagazinePrefab => droppedMagazine;
+
+        /// <summary>이 몸이 띄워 아직 남아 있는 탄창 수. 확인용.</summary>
+        public int DroppedMagazineCount
+        {
+            get
+            {
+                dropped.RemoveAll(m => m == null);
+                return dropped.Count;
+            }
+        }
+
         /// <summary>마지막으로 튼 호령 동작이 끊기지 않고 이어지고 있는지(CharacterAnimationState.HornCallGesturePlaying).</summary>
         public bool IsHornCallGesturePlaying => State.HornCallGesturePlaying;
 
@@ -94,11 +141,13 @@ namespace Game.Runtime.Feedback
             weapon = GetComponent<PlayerWeapon>();
             kitDriver = GetComponent<EmberKitDriver>();
             motor = GetComponent<UnitMotorDriver>();
+            locality = GetComponent<PlayerLocality>();
             if (animator != null)
             {
                 animator.applyRootMotion = false;
                 fireLayerIndex = animator.GetLayerIndex(fireLayer);
                 gestureLayerIndex = animator.GetLayerIndex(gestureLayer);
+                reloadLayerIndex = animator.GetLayerIndex(reloadLayer);
             }
         }
 
@@ -110,6 +159,15 @@ namespace Game.Runtime.Feedback
             // 이미 켜져 있는 호령의 동작을 다시 틀지 않는다(첫 Step은 기준만 잡는다).
             seenWeapon = null;
             seenKit = null;
+        }
+
+        private void OnDisable()
+        {
+            // 꺼진 동안 숨긴 탄창이 남지 않게 한다.
+            if (weaponMagazine != null)
+            {
+                weaponMagazine.enabled = true;
+            }
         }
 
         private void Update()
@@ -161,11 +219,60 @@ namespace Game.Runtime.Feedback
                 Airborne = activeMotor != null && !activeMotor.IsGrounded,
                 VerticalSpeed = verticalSpeed,
                 Crouched = activeMotor != null && activeMotor.IsCrouched,
+                Reloading = view != null && view.IsReloading,
+                ReloadProgress = view != null ? view.ReloadProgress : 0f,
             };
             seenWeapon = view;
             seenKit = kit;
+            lastVelocity = velocity;
             State.Step(dt, input);
             Apply();
+            ApplyMagazine();
+        }
+
+        private void ApplyMagazine()
+        {
+            if (weaponMagazine == null)
+            {
+                return;
+            }
+
+            if (State.MagazineDropped && droppedMagazine != null && (locality == null || !locality.IsLocalPlayer) && HasGraphics())
+            {
+                SpawnDroppedMagazine();
+            }
+
+            weaponMagazine.enabled = !State.MagazineHidden;
+        }
+
+        private void SpawnDroppedMagazine()
+        {
+            dropped.RemoveAll(m => m == null);
+            while (dropped.Count >= maxDroppedMagazines)
+            {
+                var oldest = dropped[0];
+                dropped.RemoveAt(0);
+                if (Application.isPlaying)
+                {
+                    Destroy(oldest.gameObject);
+                }
+                else
+                {
+                    DestroyImmediate(oldest.gameObject);
+                }
+            }
+
+            // 무기의 탄창과 같은 자리·방향·크기에서 떨어진다. 몸의 이동 속도를 이어받아 달리며 버려도 손 아래에서 떨어진다.
+            var from = weaponMagazine.transform;
+            var instance = Instantiate(droppedMagazine, from.position, from.rotation);
+            instance.transform.localScale = from.lossyScale;
+            var body = instance.GetComponent<Rigidbody>();
+            if (body != null)
+            {
+                body.linearVelocity = lastVelocity;
+            }
+
+            dropped.Add(instance);
         }
 
         private void Apply()
@@ -189,6 +296,12 @@ namespace Game.Runtime.Feedback
                     kickOnB = !kickOnB;
                     animator.CrossFadeInFixedTime(kickOnB ? FireStateBId : FireStateAId, kickBlendTime, fireLayerIndex, 0f);
                 }
+            }
+
+            if (reloadLayerIndex >= 0)
+            {
+                animator.SetLayerWeight(reloadLayerIndex, State.ReloadWeight);
+                animator.SetFloat(ReloadTimeId, State.ReloadTime);
             }
 
             if (gestureLayerIndex >= 0)

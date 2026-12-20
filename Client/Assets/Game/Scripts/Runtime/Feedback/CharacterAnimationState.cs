@@ -75,6 +75,18 @@ namespace Game.Runtime.Feedback
         [Tooltip("움직이며 착지할 때 착지 동작을 보이는 시간, 초.")]
         [Min(0f)] public float landMovingTime;
 
+        [Tooltip("재장전 동작(상체 재장전 층)이 0에서 1까지 들어오는 시간, 초(#263). 동작 위치는 재장전 진행 값이 정한다.")]
+        [Min(0f)] public float reloadBlendInTime;
+
+        [Tooltip("재장전이 끝나거나 끊겼을 때 재장전 동작이 1에서 0까지 빠지는 시간, 초. 빠지는 동안 동작은 마지막 위치에 멈춰 있다.")]
+        [Min(0f)] public float reloadBlendOutTime;
+
+        [Tooltip("재장전 진행(0~1) 중 무기에서 탄창이 빠져 떨어지는 순간. 클립 Ember_Reload에서 탄창이 미끄러져 나오기 시작하는 프레임이다.")]
+        [Range(0f, 1f)] public float magazineReleaseProgress;
+
+        [Tooltip("재장전 진행(0~1) 중 새 탄창을 무기에 다시 보이는 순간. 왼손이 새 탄창을 탄창 자리에 밀어 넣는 프레임이다.")]
+        [Range(0f, 1f)] public float magazineReseatProgress;
+
         public static CharacterAnimationSettings Default => new CharacterAnimationSettings
         {
             velocitySmoothTime = 0.12f,
@@ -105,6 +117,11 @@ namespace Game.Runtime.Feedback
             landTime = 0.45f,
             landMoveSpeed = 1f,
             landMovingTime = 0.15f,
+            reloadBlendInTime = 0.12f,
+            reloadBlendOutTime = 0.2f,
+            // 클립 2~65프레임 @30fps(2.1초). 탄창은 10프레임에 무기에서 빠져 떨어지고(8/63), 새 탄창이 33프레임에 탄창 자리에 들어간다(31/63).
+            magazineReleaseProgress = 8f / 63f,
+            magazineReseatProgress = 31f / 63f,
         };
     }
 
@@ -143,6 +160,12 @@ namespace Game.Runtime.Feedback
 
         /// <summary>앉아 있는지(#98, #230).</summary>
         public bool Crouched;
+
+        /// <summary>재장전 중인지(IWeaponView.IsReloading, #263).</summary>
+        public bool Reloading;
+
+        /// <summary>재장전 진행, 0~1(IWeaponView.ReloadProgress).</summary>
+        public float ReloadProgress;
     }
 
     /// <summary>몸 층(Base)의 공중 동작 단계(#230). 애니메이터의 정수 파라미터 AirPhase에 이 값을 그대로 넣는다.</summary>
@@ -186,6 +209,12 @@ namespace Game.Runtime.Feedback
     /// Jump나 Fall에서 땅에 닿으면 Land를 landTime 동안(그 사이 landMoveSpeed 이상으로 움직이면 landMovingTime에) 보이고 Ground로 돌아간다.
     /// 돌진 중에는 Ground로 두고(돌진 동작이 덮는다) 착지 동작도 틀지 않는다. 돌진이 끝났을 때 공중이면 Fall로 간다.
     /// 상체 층(쏘기, 호령)은 공중과 앉기에서도 그대로 돈다.</item>
+    /// <item>재장전(#263, ReloadWeight, ReloadTime): 동작 위치(정규화 시간)는 재장전 진행 그대로라(1인칭과 같다) 재장전 시간과 배율에 상관없이
+    /// 탄창이 차는 순간에 끝에 닿는다. 무게는 재장전 중이면 reloadBlendInTime에 1로, 끝나거나 끊기면(쓰러짐, 부활, 새 판) reloadBlendOutTime에 0으로 가고,
+    /// 빠지는 동안 위치는 마지막 값에 멈춘다. 돌진 중에는 chargeFireBlendOutTime에 0으로 뺀다(돌진이 상체까지 덮는다). 재장전 층은 쏘기 층 위, 호령 층 아래다.</item>
+    /// <item>탄창(#263): 재장전 진행이 magazineReleaseProgress를 넘는 Step에 MagazineDropped를 한 번 켠다(앞 Step이 재장전이 아니었으면 0에서 넘은 것으로 본다).
+    /// 그 전에 끊긴 재장전은 떨어뜨리지 않는다. 무기 뷰가 바뀐 Step(새 판, 다시 연결)은 기준만 잡는다. MagazineHidden은 재장전 중 진행이
+    /// magazineReleaseProgress 이상 magazineReseatProgress 미만인 동안이다(무기의 탄창을 숨긴다). 돌진과 상관없이 진행만 따른다.</item>
     /// </list>
     /// </summary>
     public sealed class CharacterAnimationState
@@ -200,6 +229,8 @@ namespace Game.Runtime.Feedback
         private float gestureTime;
         private float airTime;
         private float phaseTime;
+        private bool wasReloading;
+        private float lastReloadProgress;
 
         // 프레임 시간을 더한 airTime이 fallDelay와 같아야 할 때 부동소수 오차로 넘는 것을 막는 여유, 초.
         // 15fps에서 1/15초를 세 번 더하면 0.20000002가 되어, 0.2초 "넘게"가 아닌데도 낙하로 갔다.
@@ -246,6 +277,21 @@ namespace Game.Runtime.Feedback
         /// <summary>몸 층의 공중 동작 단계.</summary>
         public CharacterAirPhase AirPhase { get; private set; }
 
+        /// <summary>상체 재장전 층의 무게, 0~1(#263).</summary>
+        public float ReloadWeight { get; private set; }
+
+        /// <summary>재장전 동작의 정규화 시간, 0~1. 재장전이 끝난 뒤에는 마지막 값을 든다(빠지는 동안 멈춰 있게).</summary>
+        public float ReloadTime { get; private set; }
+
+        /// <summary>이번 Step에 탄창이 무기에서 빠져 떨어지는지.</summary>
+        public bool MagazineDropped { get; private set; }
+
+        /// <summary>Reset 뒤 떨어뜨린 탄창 수. 확인용.</summary>
+        public int TotalMagazineDrops { get; private set; }
+
+        /// <summary>무기에 달린 탄창을 숨길지(버린 뒤 새 탄창이 들어가기 전).</summary>
+        public bool MagazineHidden { get; private set; }
+
         /// <summary>
         /// 지금 Step에 튼 호령 동작이 이어지고 있는지. 동작이 끝났거나, 돌진·시전 취소·스킬 뷰 바뀜으로 끊겼으면 false다
         /// (무게는 그 뒤에도 잠깐 빠지는 중일 수 있다). 끊긴 동작의 클립이 보낸 이벤트를 거르는 데 쓴다(EmberAnimationEvents).
@@ -282,6 +328,13 @@ namespace Game.Runtime.Feedback
             AirPhase = CharacterAirPhase.Ground;
             airTime = 0f;
             phaseTime = 0f;
+            ReloadWeight = 0f;
+            ReloadTime = 0f;
+            MagazineDropped = false;
+            TotalMagazineDrops = 0;
+            MagazineHidden = false;
+            wasReloading = false;
+            lastReloadProgress = 0f;
         }
 
         /// <summary>
@@ -291,6 +344,7 @@ namespace Game.Runtime.Feedback
         {
             KicksThisFrame = 0;
             HornCallStarted = false;
+            MagazineDropped = false;
             if (!(dt > 0f))
             {
                 return;
@@ -347,6 +401,45 @@ namespace Game.Runtime.Feedback
                 : (firing ? 1f : 0f);
 
             StepAir(dt, input, speed);
+            StepReload(dt, input);
+        }
+
+        private void StepReload(float dt, in CharacterAnimationInput input)
+        {
+            var progress = input.Reloading ? Mathf.Clamp01(input.ReloadProgress) : 0f;
+            if (input.Reloading && !input.ShotSourceChanged)
+            {
+                // 앞 Step이 재장전이 아니었거나 진행이 줄었으면(끝나자마자 새 재장전) 이번 재장전은 0에서 시작한 것이다.
+                var from = wasReloading && progress >= lastReloadProgress ? lastReloadProgress : 0f;
+                if (from < settings.magazineReleaseProgress && progress >= settings.magazineReleaseProgress)
+                {
+                    MagazineDropped = true;
+                    TotalMagazineDrops++;
+                }
+            }
+
+            wasReloading = input.Reloading;
+            lastReloadProgress = progress;
+            MagazineHidden = input.Reloading && progress >= settings.magazineReleaseProgress &&
+                             progress < settings.magazineReseatProgress;
+
+            if (input.Reloading)
+            {
+                ReloadTime = progress;
+            }
+
+            var target = input.Reloading && !input.Charging ? 1f : 0f;
+            float blendTime;
+            if (target > 0f)
+            {
+                blendTime = settings.reloadBlendInTime;
+            }
+            else
+            {
+                blendTime = input.Charging ? settings.chargeFireBlendOutTime : settings.reloadBlendOutTime;
+            }
+
+            ReloadWeight = blendTime > 0f ? Mathf.MoveTowards(ReloadWeight, target, dt / blendTime) : target;
         }
 
         private void StepAir(float dt, in CharacterAnimationInput input, float planarSpeed)
