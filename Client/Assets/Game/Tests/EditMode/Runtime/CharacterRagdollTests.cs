@@ -412,6 +412,78 @@ namespace Game.Runtime.Tests
             Assert.That(Mathf.Abs(head.linearVelocity.x), Is.LessThan(1e-3f));
         }
 
+        private static void Down(Unit unit, Vector3 direction)
+        {
+            unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.NormalAttack, null, direction.ToNumerics()));
+        }
+
+        [Test]
+        public void Fallen_ByDirectedHit_TipsTowardTheHitDirection_EachEmberItsOwn()
+        {
+            // #267: 쓰러뜨린 피해가 민 방향으로(뒤 대신) 발을 축으로 넘어간다. 여러 엠버가 동시에 각자의 방향으로.
+            var directions = new[] { Vector3.forward, Vector3.back, Vector3.left, Vector3.right };
+            var embers = new CharacterRagdoll[directions.Length];
+            for (var i = 0; i < directions.Length; i++)
+            {
+                embers[i] = NewEmber(new Vector3(10f * i, 0f, 0f));
+                // 위아래 성분은 버리고 수평 방향만 쓴다(위에서 아래로 비스듬히 쏜 총알).
+                Down(Bind(embers[i]), directions[i] * 3f + Vector3.down);
+            }
+
+            for (var i = 0; i < directions.Length; i++)
+            {
+                var ember = embers[i];
+                var feet = ember.transform.position.y;
+                foreach (var body in ember.Bodies)
+                {
+                    var expected = directions[i] * (ember.HitTipRate * Mathf.Max(0f, body.position.y - feet));
+                    Assert.That(body.linearVelocity, Is.EqualTo(expected).Using(new Vector3EqualityComparer(1e-3f)),
+                        directions[i] + " " + body.name);
+                }
+
+                var head = ember.Bodies.Single(b => b.name == "CC_Base_Head");
+                Assert.That(Vector3.Dot(head.linearVelocity, directions[i]), Is.GreaterThan(Vector3.Dot(ember.Bodies[0].linearVelocity, directions[i])));
+                Assert.That(Vector3.Dot(ember.Bodies[0].linearVelocity, directions[i]), Is.GreaterThan(0.5f));
+            }
+        }
+
+        [Test]
+        public void Fallen_ByDirectedHitWhileRunning_KeepsRunningSpeedAndAddsTheHitTip()
+        {
+            var runner = NewEmber(Vector3.zero);
+            var unit = Bind(runner);
+            runner.Track(0.1f);
+            runner.transform.position += new Vector3(0f, 0f, 0.5f); // 5 m/s 앞으로
+            runner.Track(0.1f);
+            Down(unit, Vector3.right); // 옆(왼쪽에서 온 공격이 오른쪽으로 민다)
+
+            var feet = runner.transform.position.y;
+            foreach (var body in runner.Bodies)
+            {
+                var expected = new Vector3(runner.HitTipRate * Mathf.Max(0f, body.position.y - feet), 0f, 5f);
+                Assert.That(body.linearVelocity, Is.EqualTo(expected).Using(new Vector3EqualityComparer(1e-3f)), body.name);
+            }
+        }
+
+        [Test]
+        public void Fallen_ByHitWithoutHorizontalDirection_TipsBackwardAsBefore()
+        {
+            // 방향 없는 피해, 거의 위아래로만 민 피해는 예전처럼 서 있으면 뒤로 넘어간다.
+            var plain = NewEmber(Vector3.zero);
+            Down(Bind(plain));
+            var vertical = NewEmber(new Vector3(10f, 0f, 0f));
+            Down(Bind(vertical), Vector3.down);
+
+            foreach (var ember in new[] { plain, vertical })
+            {
+                var hip = ember.Bodies[0];
+                Assert.That(hip.linearVelocity.z, Is.LessThan(0f));
+                Assert.That(Mathf.Abs(hip.linearVelocity.x), Is.LessThan(1e-3f));
+            }
+
+            Assert.That(vertical.Bodies[0].linearVelocity, Is.EqualTo(plain.Bodies[0].linearVelocity).Using(new Vector3EqualityComparer(1e-3f)));
+        }
+
         [Test]
         public void Fallen_SettlesIntoAFrozenPose_AndStillStandsUpOnRevive()
         {

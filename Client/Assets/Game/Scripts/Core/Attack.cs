@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 
 namespace Game.Core
 {
@@ -238,6 +239,23 @@ namespace Game.Core
         /// </summary>
         public AttackHitResult ApplyHit(IDamageable target, float distance, HitZone zone)
         {
+            return ApplyHit(target, distance, zone, Vector3.Zero);
+        }
+
+        /// <summary>
+        /// 몸을 맞힌 것으로 방향이 있는 피해를 준다. ApplyHit(target, distance, HitZone.Body, direction)와 같다.
+        /// </summary>
+        public AttackHitResult ApplyHit(IDamageable target, float distance, Vector3 direction)
+        {
+            return ApplyHit(target, distance, HitZone.Body, direction);
+        }
+
+        /// <summary>
+        /// ApplyHit(target, distance, zone)에 피해가 맞은 쪽을 미는 방향(DamageInfo.Direction, #267)을 더한다.
+        /// direction은 표시(쓰러지는 방향)에만 쓰이고 피해량·판정은 바꾸지 않는다. Vector3.Zero면 방향 없음.
+        /// </summary>
+        public AttackHitResult ApplyHit(IDamageable target, float distance, HitZone zone, Vector3 direction)
+        {
             if (target == null)
             {
                 throw new ArgumentNullException(nameof(target));
@@ -259,7 +277,7 @@ namespace Game.Core
                 return AttackHitResult.OutOfRange;
             }
 
-            target.TakeDamage(new DamageInfo(ScaledDamage(zone, distance), DamageKind.NormalAttack, Owner));
+            target.TakeDamage(new DamageInfo(ScaledDamage(zone, distance), DamageKind.NormalAttack, Owner, direction));
             return AttackHitResult.Applied;
         }
 
