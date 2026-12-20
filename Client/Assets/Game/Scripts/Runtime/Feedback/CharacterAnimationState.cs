@@ -22,6 +22,15 @@ namespace Game.Runtime.Feedback
         [Tooltip("옆으로 달리기 클립(오른쪽, 왼쪽은 그 거울)의 1배속 이동 속도, m/s.")]
         [Min(0.01f)] public float sideClipSpeed;
 
+        [Tooltip("앉아서 앞으로 가는 클립의 1배속 이동 속도, m/s. 앉아 있을 때 재생 속도를 이 세 값으로 맞춘다(#230).")]
+        [Min(0.01f)] public float crouchForwardClipSpeed;
+
+        [Tooltip("앉아서 뒤로 가는 클립의 1배속 이동 속도, m/s.")]
+        [Min(0.01f)] public float crouchBackwardClipSpeed;
+
+        [Tooltip("앉아서 옆으로 가는 클립(오른쪽, 왼쪽은 그 거울)의 1배속 이동 속도, m/s.")]
+        [Min(0.01f)] public float crouchSideClipSpeed;
+
         [Tooltip("이동 재생 속도의 하한과 상한(배).")]
         [Min(0.01f)] public float minPlaybackSpeed;
 
@@ -48,6 +57,24 @@ namespace Game.Runtime.Feedback
         [Tooltip("방울 호령 동작이 끝에서 빠지는 시간, 초.")]
         [Min(0f)] public float hornCallBlendOutTime;
 
+        [Tooltip("땅을 떠날 때 위로 이 속도(m/s) 이상이면 점프로 본다(#230). 그보다 느리면(턱에서 걸어 떨어짐) 점프 동작 없이 낙하로 간다.")]
+        [Min(0f)] public float jumpDetectSpeed;
+
+        [Tooltip("점프 동작의 길이, 초. 클립 Ember_Jump의 길이(1배속)와 같게 둔다. 이 시간이 지나도 공중이면 낙하로 넘어간다.")]
+        [Min(0.01f)] public float jumpLength;
+
+        [Tooltip("점프 없이 땅을 떠난 뒤 이 시간(초) 넘게 공중이어야 낙하 동작을 튼다. 계단·턱을 내려갈 때 잠깐 뜨는 것은 무시한다.")]
+        [Min(0f)] public float fallDelay;
+
+        [Tooltip("착지 동작을 보이는 시간, 초(서 있을 때). 클립 Ember_Landing(0.7초)의 무릎을 굽혔다 펴는 앞부분이다.")]
+        [Min(0f)] public float landTime;
+
+        [Tooltip("착지할 때나 착지 중에 이 속도(m/s) 이상으로 움직이면 착지 동작을 landMovingTime에 끊고 이동으로 간다(제자리 착지 동작 중에 미끄러지지 않게).")]
+        [Min(0f)] public float landMoveSpeed;
+
+        [Tooltip("움직이며 착지할 때 착지 동작을 보이는 시간, 초.")]
+        [Min(0f)] public float landMovingTime;
+
         public static CharacterAnimationSettings Default => new CharacterAnimationSettings
         {
             velocitySmoothTime = 0.12f,
@@ -56,6 +83,10 @@ namespace Game.Runtime.Feedback
             forwardClipSpeed = 2.42f,
             backwardClipSpeed = 2.08f,
             sideClipSpeed = 2.4f,
+            // 앉은 이동 클립 원본의 이동량(앞 1.08m/s, 뒤 0.918m/s, 옆 1.02m/s: 2~26프레임 @30fps에 86.4/73.44/81.6cm) × 모델 크기 1.215.
+            crouchForwardClipSpeed = 1.31f,
+            crouchBackwardClipSpeed = 1.12f,
+            crouchSideClipSpeed = 1.24f,
             minPlaybackSpeed = 0.5f,
             maxPlaybackSpeed = 2.8f,
             fireHoldTime = 0.2f,
@@ -66,6 +97,14 @@ namespace Game.Runtime.Feedback
             hornCallLength = 1.3f,
             hornCallBlendInTime = 0.12f,
             hornCallBlendOutTime = 0.3f,
+            // 점프 속도는 7m/s. 계단·경사를 따라 내려갈 때의 위 속도는 0 이하라 걸리지 않는다.
+            jumpDetectSpeed = 1.5f,
+            // 클립 2~14프레임 @30fps. 끝 자세가 낙하 클립의 첫 자세다.
+            jumpLength = 0.4f,
+            fallDelay = 0.2f,
+            landTime = 0.45f,
+            landMoveSpeed = 1f,
+            landMovingTime = 0.15f,
         };
     }
 
@@ -95,13 +134,38 @@ namespace Game.Runtime.Feedback
 
         /// <summary>스킬 뷰가 지난 Step 뒤에 바뀌었는지(새 판, 다시 연결).</summary>
         public bool KitSourceChanged;
+
+        /// <summary>발이 땅에 닿아 있지 않은지(#230). 기본값 false는 땅 위다.</summary>
+        public bool Airborne;
+
+        /// <summary>몸의 위 방향 속도, m/s(위가 양수). 땅을 떠날 때 점프인지 가리는 데 쓴다.</summary>
+        public float VerticalSpeed;
+
+        /// <summary>앉아 있는지(#98, #230).</summary>
+        public bool Crouched;
+    }
+
+    /// <summary>몸 층(Base)의 공중 동작 단계(#230). 애니메이터의 정수 파라미터 AirPhase에 이 값을 그대로 넣는다.</summary>
+    public enum CharacterAirPhase
+    {
+        /// <summary>땅 위의 이동(서서, 또는 앉아서).</summary>
+        Ground = 0,
+
+        /// <summary>뛰어오르는 동작(한 번).</summary>
+        Jump = 1,
+
+        /// <summary>공중에서 떨어지는 동작(반복).</summary>
+        Fall = 2,
+
+        /// <summary>땅에 닿는 동작(한 번, 끝까지 틀지 않고 이동으로 넘어간다).</summary>
+        Land = 3,
     }
 
     /// <summary>
     /// 캐릭터 애니메이터에 넣을 값을 계산한다(#219). 유니티 오브젝트를 보지 않는 순수 계산이라 에디트 모드 테스트로 확인한다.
-    /// 매 프레임 Step에 CharacterAnimationInput(몸의 속도와 방향, 돌진 중인지, 무기의 발 수, 방울 호령이 켜져 있는지)을 넣으면
-    /// 이동 블렌드 좌표(Blend: x 오른쪽, y 앞, 길이 0~1), 이동 재생 속도, 상체 쏘기 층의 무게와 이번 프레임의 반동 횟수,
-    /// 호령 동작을 시작하는지와 그 층의 무게, 돌진 여부를 낸다.
+    /// 매 프레임 Step에 CharacterAnimationInput(몸의 속도와 방향, 돌진 중인지, 무기의 발 수, 방울 호령이 켜져 있는지,
+    /// 공중인지와 위 속도, 앉았는지)을 넣으면 이동 블렌드 좌표(Blend: x 오른쪽, y 앞, 길이 0~1), 이동 재생 속도, 상체 쏘기 층의 무게와
+    /// 이번 프레임의 반동 횟수, 호령 동작을 시작하는지와 그 층의 무게, 돌진 여부, 앉은 이동인지, 공중 동작 단계(AirPhase)를 낸다.
     /// <list type="bullet">
     /// <item>속도는 몸 기준(앞 y, 오른쪽 x)으로 바꾼 뒤 velocitySmoothTime으로 부드럽게 따라간다. 돌진 중에는 0을 따라간다(돌진 동작이 덮는다).</item>
     /// <item>블렌드 방향은 속도 방향, 길이는 속도 / fullBlendSpeed(최대 1). 느리면 가운데(서기)와 섞인다.</item>
@@ -115,6 +179,13 @@ namespace Game.Runtime.Feedback
     /// 상체를 호령이 갖고, 그 사이의 발은 아래의 쏘기 층에서 이어 돌다가 호령이 빠지면 다시 보인다.
     /// 돌진 중에 켜졌으면 돌진이 끝나는 Step까지 미뤘다가, 그때 호령이 아직 켜져 있으면 시작한다. 돌진이 시작되면 하던 동작을 끊고 빨리 뺀다.
     /// 호령이 효과 없이 꺼지거나(시전 중 쓰러짐 등 취소) 스킬 뷰가 바뀌면(새 판) 하던 동작을 끊고 hornCallBlendOutTime 동안 뺀다.</item>
+    /// <item>앉기(#230): 앉아 있으면 Crouched를 켠다(돌진 중에는 끈다). 재생 속도는 앉은 이동 클립 속도(crouch*ClipSpeed)로 맞춘다.</item>
+    /// <item>공중(#230, AirPhase): 땅을 떠난 Step에 위 속도가 jumpDetectSpeed 이상이면 Jump, jumpLength가 지나면 Fall.
+    /// 점프 없이 떠났으면(턱에서 걸어 떨어짐) fallDelay 넘게 공중일 때만 Fall로 간다. 그 전에 다시 땅에 닿으면(계단·턱 내려가기) 아무 동작도 틀지 않는다.
+    /// Fall 중에 위 속도가 jumpDetectSpeed 이상이 되면(땅에 닿은 스텝에 바로 다시 뜀) 다시 Jump로 간다.
+    /// Jump나 Fall에서 땅에 닿으면 Land를 landTime 동안(그 사이 landMoveSpeed 이상으로 움직이면 landMovingTime에) 보이고 Ground로 돌아간다.
+    /// 돌진 중에는 Ground로 두고(돌진 동작이 덮는다) 착지 동작도 틀지 않는다. 돌진이 끝났을 때 공중이면 Fall로 간다.
+    /// 상체 층(쏘기, 호령)은 공중과 앉기에서도 그대로 돈다.</item>
     /// </list>
     /// </summary>
     public sealed class CharacterAnimationState
@@ -127,6 +198,12 @@ namespace Game.Runtime.Feedback
         private bool hornCallPending;
         private bool gesturePlaying;
         private float gestureTime;
+        private float airTime;
+        private float phaseTime;
+
+        // 프레임 시간을 더한 airTime이 fallDelay와 같아야 할 때 부동소수 오차로 넘는 것을 막는 여유, 초.
+        // 15fps에서 1/15초를 세 번 더하면 0.20000002가 되어, 0.2초 "넘게"가 아닌데도 낙하로 갔다.
+        private const float FallDelayTolerance = 1e-4f;
 
         public CharacterAnimationState(CharacterAnimationSettings settings)
         {
@@ -163,6 +240,12 @@ namespace Game.Runtime.Feedback
         /// <summary>상체 호령 층의 무게, 0~1.</summary>
         public float HornCallWeight { get; private set; }
 
+        /// <summary>앉은 이동 동작을 틀지.</summary>
+        public bool Crouched { get; private set; }
+
+        /// <summary>몸 층의 공중 동작 단계.</summary>
+        public CharacterAirPhase AirPhase { get; private set; }
+
         /// <summary>
         /// 지금 Step에 튼 호령 동작이 이어지고 있는지. 동작이 끝났거나, 돌진·시전 취소·스킬 뷰 바뀜으로 끊겼으면 false다
         /// (무게는 그 뒤에도 잠깐 빠지는 중일 수 있다). 끊긴 동작의 클립이 보낸 이벤트를 거르는 데 쓴다(EmberAnimationEvents).
@@ -195,6 +278,10 @@ namespace Game.Runtime.Feedback
             HornCallStarted = false;
             TotalHornCalls = 0;
             HornCallWeight = 0f;
+            Crouched = false;
+            AirPhase = CharacterAirPhase.Ground;
+            airTime = 0f;
+            phaseTime = 0f;
         }
 
         /// <summary>
@@ -220,6 +307,7 @@ namespace Game.Runtime.Feedback
             var firedThisFrame = KicksThisFrame > 0;
 
             Charging = charging;
+            Crouched = input.Crouched && !charging;
             StepHornCall(dt, input);
 
             var target = charging ? Vector2.zero : ToLocalPlanar(input.Velocity, input.Forward);
@@ -237,7 +325,7 @@ namespace Game.Runtime.Feedback
                 var direction = SmoothedVelocity / speed;
                 var amount = Mathf.Clamp01(speed / settings.fullBlendSpeed);
                 Blend = direction * amount;
-                var matched = speed / ClipSpeed(direction);
+                var matched = speed / ClipSpeed(direction, Crouched);
                 PlaybackSpeed = Mathf.Clamp(Mathf.Lerp(1f, matched, amount), settings.minPlaybackSpeed,
                     Mathf.Max(settings.minPlaybackSpeed, settings.maxPlaybackSpeed));
             }
@@ -257,6 +345,76 @@ namespace Game.Runtime.Feedback
             FireWeight = blendTime > 0f
                 ? Mathf.MoveTowards(FireWeight, firing ? 1f : 0f, dt / blendTime)
                 : (firing ? 1f : 0f);
+
+            StepAir(dt, input, speed);
+        }
+
+        private void StepAir(float dt, in CharacterAnimationInput input, float planarSpeed)
+        {
+            airTime = input.Airborne ? airTime + dt : 0f;
+            if (input.Charging)
+            {
+                // 돌진 동작이 덮는다. 끝났을 때 아직 공중이면 아래에서 바로 Fall로 간다(airTime은 계속 셌다).
+                AirPhase = CharacterAirPhase.Ground;
+                phaseTime = 0f;
+                return;
+            }
+
+            phaseTime += dt;
+            switch (AirPhase)
+            {
+                case CharacterAirPhase.Jump:
+                case CharacterAirPhase.Fall:
+                    if (!input.Airborne)
+                    {
+                        SetAirPhase(CharacterAirPhase.Land);
+                    }
+                    else if (AirPhase == CharacterAirPhase.Fall && input.VerticalSpeed >= settings.jumpDetectSpeed)
+                    {
+                        // 땅에 닿은 스텝에 바로 다시 뛰면 모터가 땅 위를 한 번도 알리지 않는다. 위로 빠르면 새 점프로 본다.
+                        SetAirPhase(CharacterAirPhase.Jump);
+                    }
+                    else if (AirPhase == CharacterAirPhase.Jump && phaseTime >= settings.jumpLength)
+                    {
+                        SetAirPhase(CharacterAirPhase.Fall);
+                    }
+
+                    return;
+                case CharacterAirPhase.Land:
+                    if (!input.Airborne)
+                    {
+                        var moving = planarSpeed >= settings.landMoveSpeed;
+                        if (phaseTime >= settings.landTime || (moving && phaseTime >= settings.landMovingTime))
+                        {
+                            SetAirPhase(CharacterAirPhase.Ground);
+                        }
+
+                        return;
+                    }
+
+                    break;
+            }
+
+            // 땅 위(또는 착지 중)에서 공중으로: 위로 빠르면 점프, 아니면 fallDelay가 지나야 낙하.
+            if (!input.Airborne)
+            {
+                return;
+            }
+
+            if (input.VerticalSpeed >= settings.jumpDetectSpeed)
+            {
+                SetAirPhase(CharacterAirPhase.Jump);
+            }
+            else if (airTime > settings.fallDelay + FallDelayTolerance)
+            {
+                SetAirPhase(CharacterAirPhase.Fall);
+            }
+        }
+
+        private void SetAirPhase(CharacterAirPhase phase)
+        {
+            AirPhase = phase;
+            phaseTime = 0f;
         }
 
         private void StepHornCall(float dt, in CharacterAnimationInput input)
@@ -316,12 +474,14 @@ namespace Game.Runtime.Feedback
 
         /// <summary>
         /// direction(몸 기준, 길이 1) 방향으로 클립을 1배속으로 틀 때 발이 맞는 속도, m/s.
-        /// 앞·뒤 클립 속도와 옆 클립 속도를 반지름으로 하는 타원 위의 값이다.
+        /// 앞·뒤 클립 속도와 옆 클립 속도를 반지름으로 하는 타원 위의 값이다. crouched면 앉은 이동 클립의 속도로 잰다.
         /// </summary>
-        internal float ClipSpeed(Vector2 direction)
+        internal float ClipSpeed(Vector2 direction, bool crouched = false)
         {
-            var along = direction.y >= 0f ? settings.forwardClipSpeed : settings.backwardClipSpeed;
-            var side = settings.sideClipSpeed;
+            var along = direction.y >= 0f
+                ? (crouched ? settings.crouchForwardClipSpeed : settings.forwardClipSpeed)
+                : (crouched ? settings.crouchBackwardClipSpeed : settings.backwardClipSpeed);
+            var side = crouched ? settings.crouchSideClipSpeed : settings.sideClipSpeed;
             var x = direction.x / Mathf.Max(side, 0.01f);
             var y = direction.y / Mathf.Max(along, 0.01f);
             var inverse = Mathf.Sqrt(x * x + y * y);

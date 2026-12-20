@@ -76,6 +76,113 @@ namespace Game.Runtime.Tests
             Assert.That(driver.KickCount, Is.EqualTo(1));
         }
 
+        [Test]
+        public void WithoutMotor_VerticalMovementIsNotAJump()
+        {
+            // 땅에 닿았는지는 UnitMotorDriver에서 읽는다(#230). 없으면 땅 위로 보므로 위로 옮겨져도 점프 동작을 틀지 않는다.
+            var gameObject = new GameObject("Body");
+            created.Add(gameObject);
+            var driver = gameObject.AddComponent<CharacterAnimationDriver>();
+            CallPrivate(driver, "Awake");
+            CallPrivate(driver, "OnEnable");
+            driver.Tick(Dt);
+            gameObject.transform.position += new Vector3(0f, 0.12f, 0f);
+            driver.Tick(Dt);
+            Assert.That(driver.State.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+            Assert.That(driver.State.Crouched, Is.False);
+        }
+
+        // 바닥 위에 선 실제 모터와 애니메이션 드라이버. 모터를 몇 스텝 돌려 땅에 붙인다.
+        private CharacterAnimationDriver NewBodyOnFloor(out UnitMotorDriver motor, out GameObject floor)
+        {
+            floor = new GameObject("Floor");
+            created.Add(floor);
+            floor.AddComponent<BoxCollider>().size = new Vector3(40f, 1f, 40f);
+            floor.transform.position = new Vector3(0f, -0.5f, 0f);
+
+            var gameObject = new GameObject("Body");
+            created.Add(gameObject);
+            gameObject.transform.position = new Vector3(0f, 0.02f, 0f);
+            var controller = gameObject.AddComponent<CharacterController>();
+            controller.radius = 0.4f;
+            controller.height = 1.8f;
+            controller.center = new Vector3(0f, 0.9f, 0f);
+            motor = gameObject.AddComponent<UnitMotorDriver>();
+            motor.Initialize(MotorSettings.Default);
+            var driver = gameObject.AddComponent<CharacterAnimationDriver>();
+            CallPrivate(driver, "Awake");
+            CallPrivate(driver, "OnEnable");
+            Physics.SyncTransforms();
+            for (var i = 0; i < 10; i++)
+            {
+                motor.Step(Dt);
+                driver.Tick(Dt);
+            }
+
+            return driver;
+        }
+
+        [Test]
+        public void RealMotor_StandingIsGround_WalkingOffIntoTheAirBecomesFall()
+        {
+            var driver = NewBodyOnFloor(out var motor, out var floor);
+            Assert.That(motor.IsGrounded, Is.True);
+            for (var i = 0; i < 30; i++)
+            {
+                motor.Step(Dt);
+                driver.Tick(Dt);
+                Assert.That(driver.State.AirPhase, Is.EqualTo(CharacterAirPhase.Ground), "땅 위에 서 있다");
+            }
+
+            Object.DestroyImmediate(floor);
+            Physics.SyncTransforms();
+            for (var i = 0; i < 30; i++)
+            {
+                motor.Step(Dt);
+                driver.Tick(Dt);
+            }
+
+            Assert.That(motor.IsGrounded, Is.False);
+            Assert.That(driver.State.AirPhase, Is.EqualTo(CharacterAirPhase.Fall));
+        }
+
+        [Test]
+        public void Teleport_FarAwayWithSmallHeightChange_IsNotAJump()
+        {
+            // 부활·재시작: 출발 위치로 옮기고(EmberPlayer.Teleport) 모터의 접지를 푼다(ResetMotion). 높이 차가 작아도 점프가 아니다.
+            var driver = NewBodyOnFloor(out var motor, out _);
+            var controller = motor.GetComponent<CharacterController>();
+            controller.enabled = false;
+            motor.transform.position += new Vector3(25f, 0.5f, 10f);
+            controller.enabled = true;
+            motor.ResetMotion();
+            Assert.That(motor.IsGrounded, Is.False);
+
+            driver.Tick(Dt);
+
+            Assert.That(driver.State.AirPhase, Is.Not.EqualTo(CharacterAirPhase.Jump));
+        }
+
+        [Test]
+        public void DisabledMotor_IsReadAsStandingOnGround()
+        {
+            // 모터를 끈 몸(미리보기, 움직임을 받아 옮기기만 하는 몸)은 접지 값이 처음 값(공중)에 머문다. 낙하 동작에 머물면 안 된다.
+            var gameObject = new GameObject("Body");
+            created.Add(gameObject);
+            var motor = gameObject.AddComponent<UnitMotorDriver>();
+            motor.enabled = false;
+            Assert.That(motor.IsGrounded, Is.False);
+            var driver = gameObject.AddComponent<CharacterAnimationDriver>();
+            CallPrivate(driver, "Awake");
+            CallPrivate(driver, "OnEnable");
+            for (var i = 0; i < 60; i++)
+            {
+                driver.Tick(Dt);
+            }
+
+            Assert.That(driver.State.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+        }
+
         private sealed class Ember
         {
             public EmberKitDriver KitDriver;

@@ -589,6 +589,9 @@ MonoBehaviour:
     forwardClipSpeed: 2.42
     backwardClipSpeed: 2.08
     sideClipSpeed: 2.4
+    crouchForwardClipSpeed: 1.31
+    crouchBackwardClipSpeed: 1.12
+    crouchSideClipSpeed: 1.24
     minPlaybackSpeed: 0.5
     maxPlaybackSpeed: 2.8
     fireHoldTime: 0.2
@@ -598,6 +601,12 @@ MonoBehaviour:
     hornCallLength: 1.3
     hornCallBlendInTime: 0.12
     hornCallBlendOutTime: 0.3
+    jumpDetectSpeed: 1.5
+    jumpLength: 0.4
+    fallDelay: 0.2
+    landTime: 0.45
+    landMoveSpeed: 1
+    landMovingTime: 0.15
 --- !u!114 &916324356932505078
 MonoBehaviour:
   m_ObjectHideFlags: 0
