@@ -188,10 +188,14 @@ namespace Game.Runtime.Tests
             // 소켓 아래의 무기(#236): 렌더러가 있고, 몸과 같이 프리팹에서는 누구의 것도 아니다(Default).
             // 내 캐릭터의 것만 실행 중에 PlayerLocality가 몸과 함께 LocalBody로 옮긴다(PlayerLocalityTests).
             Assert.That(socket.GetComponentsInChildren<MeshRenderer>(true), Is.Not.Empty);
-            foreach (var t in socket.GetComponentsInChildren<Transform>(true))
+            foreach (var renderer in socket.GetComponentsInChildren<Renderer>(true))
             {
-                Assert.That(t.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), t.name);
+                Assert.That(renderer.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), renderer.name);
             }
+
+            // 소켓 자체는 렌더러가 없고 래그돌 무기 상자(#264)를 들고 있어 판정이 보지 않는 Ignore Raycast 레이어다.
+            Assert.That(socket.GetComponent<Renderer>(), Is.Null);
+            Assert.That(socket.gameObject.layer, Is.EqualTo(2));
         }
 
         [Test]
