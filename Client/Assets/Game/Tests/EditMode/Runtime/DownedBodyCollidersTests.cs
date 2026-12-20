@@ -343,6 +343,88 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void DownedPlayerInAir_SettlesOnFloor_UnitPositionFollows_ReviveUnchanged()
+        {
+            Floor();
+            var link = CreateBody("Player", out var controller);
+            link.transform.position = new Vector3(1f, 3f, 2f);
+            var unit = CreateUnit(Team.Player);
+            link.Bind(unit);
+            Physics.SyncTransforms();
+
+            Down(unit);
+
+            // 서 있는 높이: 캡슐 바닥(원점)이 바닥 + skinWidth.
+            Assert.That(link.transform.position.x, Is.EqualTo(1f));
+            Assert.That(link.transform.position.z, Is.EqualTo(2f));
+            Assert.That(link.transform.position.y, Is.EqualTo(controller.skinWidth).Within(1e-3f));
+            Assert.That(unit.Position.Y, Is.EqualTo(link.transform.position.y));
+            Assert.That(controller.enabled, Is.False);
+
+            Assert.That(unit.Revive(new System.Numerics.Vector3(-4f, 2f, 0f), unit.MaxHealth), Is.True);
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(-4f, 2f, 0f)));
+            Assert.That(controller.enabled, Is.True);
+        }
+
+        [Test]
+        public void DownedPlayerStanding_DoesNotMove()
+        {
+            Floor();
+            var link = CreateBody("Player", out var controller);
+            var standing = new Vector3(0f, controller.skinWidth, 0f);
+            link.transform.position = standing;
+            var unit = CreateUnit(Team.Player);
+            link.Bind(unit);
+            Physics.SyncTransforms();
+
+            Down(unit);
+
+            Assert.That(link.transform.position, Is.EqualTo(standing));
+        }
+
+        [Test]
+        public void DownedPlayerInAir_PassesThroughCharacterBelow_NoFloor_StaysInPlace()
+        {
+            Floor();
+            var below = CreateBody("Below", out _);
+            below.Bind(CreateUnit(Team.Player));
+            var link = CreateBody("Player", out var controller);
+            link.transform.position = new Vector3(0f, 3f, 0f);
+            var unit = CreateUnit(Team.Player);
+            link.Bind(unit);
+            Physics.SyncTransforms();
+
+            Down(unit);
+
+            // 밑의 캐릭터 머리 위가 아니라 바닥에 놓인다.
+            Assert.That(link.transform.position.y, Is.EqualTo(controller.skinWidth).Within(1e-3f));
+
+            // 바닥이 없는 곳(맵 밖)에서는 제자리에 둔다.
+            var away = CreateBody("Away", out _);
+            away.transform.position = new Vector3(500f, 3f, 0f);
+            var awayUnit = CreateUnit(Team.Player);
+            away.Bind(awayUnit);
+            Physics.SyncTransforms();
+            Down(awayUnit);
+            Assert.That(away.transform.position, Is.EqualTo(new Vector3(500f, 3f, 0f)));
+        }
+
+        [Test]
+        public void DownedEnemyInAir_StaysInPlace()
+        {
+            Floor();
+            var link = CreateBody("Enemy", out _);
+            link.transform.position = new Vector3(0f, 3f, 0f);
+            var unit = CreateUnit(Team.Enemy);
+            link.Bind(unit);
+            Physics.SyncTransforms();
+
+            Down(unit);
+
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(0f, 3f, 0f)));
+        }
+
+        [Test]
         public void AlreadyDownedPlayer_Bind_TurnsOff_UnbindRestores()
         {
             var link = CreateBody("Player", out var controller);
@@ -582,6 +664,15 @@ namespace Game.Runtime.Tests
             controller.height = 2f;
             controller.center = new Vector3(0f, 1f, 0f);
             return gameObject.AddComponent<UnitLink>();
+        }
+
+        // 윗면이 y=0인 바닥(40 × 40 m).
+        private void Floor()
+        {
+            var floor = objects.NewGameObject("Floor");
+            floor.AddComponent<BoxCollider>();
+            floor.transform.position = new Vector3(0f, -0.5f, 0f);
+            floor.transform.localScale = new Vector3(40f, 1f, 40f);
         }
 
         private static GameObject AddChild(UnitLink link, string name)

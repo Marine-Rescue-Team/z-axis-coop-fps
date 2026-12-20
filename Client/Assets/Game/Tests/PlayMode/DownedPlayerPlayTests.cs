@@ -29,8 +29,10 @@ namespace Game.PlayMode.Tests
             var otherController = other.GetComponent<CharacterController>();
             Assert.That(ShotHitsBodyOf(other), Is.True, "서 있는 엠버는 사격에 맞는다");
 
+            var standingBeforeDown = other.transform.position;
             Down(otherUnit);
             var downedPosition = other.transform.position;
+            Assert.That(downedPosition, Is.EqualTo(standingBeforeDown), "평지에서 쓰러지면 캡슐이 움직이지 않는다");
             Assert.That(otherController.enabled, Is.False);
             Assert.That(ShotHitsBodyOf(other), Is.False, "쓰러진 엠버는 사격이 지나간다");
 
@@ -162,6 +164,60 @@ namespace Game.PlayMode.Tests
             TestContext.WriteLine("적 통과: " + info);
             Assert.That(enemy.transform.position.z, Is.LessThan(2.5f - 2f * Radius), info);
             Assert.That(maxSide, Is.LessThan(0.01f), info);
+        }
+
+        [UnityTest]
+        public IEnumerator DownedAtJumpApex_CapsuleAndUnitPositionLandOnTheFloor_ReviveUnchanged()
+        {
+            TestStage.Floor();
+            yield return SpawnEmber(Vector3.zero);
+            var restY = Ember.transform.position.y;
+            var unit = Runner.Player;
+
+            yield return Tap(Key.Space);
+            yield return WaitUntil(() => Ember.transform.position.y > restY + 0.3f && EmberMotor.Velocity.y <= 0f, 2f, "점프 정점");
+            var apexY = Ember.transform.position.y;
+            Down(unit);
+            var info = "apexY=" + apexY.ToString("F3") + " downedY=" + Ember.transform.position.y.ToString("F4") +
+                       " unitY=" + unit.Position.Y.ToString("F4") + " restY=" + restY.ToString("F4");
+            TestContext.WriteLine("점프 정점에서 쓰러짐: " + info);
+            Assert.That(Ember.transform.position.y, Is.EqualTo(restY).Within(0.005f), info);
+            Assert.That(unit.Position.Y, Is.EqualTo(Ember.transform.position.y), info);
+
+            var downed = Ember.transform.position;
+            yield return WaitSeconds(1f);
+            Assert.That(Ember.transform.position, Is.EqualTo(downed), "쓰러진 동안 그대로다");
+            Assert.That(unit.Position.Y, Is.EqualTo(downed.y).Within(1e-5f));
+
+            var revivePoint = new System.Numerics.Vector3(3f, restY, 0f);
+            Assert.That(unit.Revive(revivePoint, unit.MaxHealth), Is.True);
+            Assert.That(Ember.transform.position, Is.EqualTo(new Vector3(3f, restY, 0f)));
+            Assert.That(Ember.GetComponent<CharacterController>().enabled, Is.True);
+            yield return WaitSeconds(0.3f);
+            Assert.That(Ember.transform.position.y, Is.EqualTo(restY).Within(0.005f), "부활한 자리에 선다");
+        }
+
+        [UnityTest]
+        public IEnumerator DownedWhileFallingFromHeight_CapsuleAndUnitPositionLandOnTheFloor()
+        {
+            TestStage.Floor();
+            yield return SpawnEmber(Vector3.zero);
+            var restY = Ember.transform.position.y;
+            var unit = Runner.Player;
+
+            // 6m 위에서 떨어뜨리고 0.3초(약 0.45m 낙하) 뒤 공중에서 쓰러뜨린다.
+            Teleport(Ember.transform, new Vector3(0f, 6f, 0f));
+            yield return WaitSeconds(0.3f);
+            var fallingY = Ember.transform.position.y;
+            Assert.That(fallingY, Is.GreaterThan(4f), "아직 공중이다");
+            Down(unit);
+            var info = "fallingY=" + fallingY.ToString("F3") + " downedY=" + Ember.transform.position.y.ToString("F4") +
+                       " unitY=" + unit.Position.Y.ToString("F4") + " restY=" + restY.ToString("F4");
+            TestContext.WriteLine("떨어지는 중에 쓰러짐: " + info);
+            Assert.That(Ember.transform.position.y, Is.EqualTo(restY).Within(0.005f), info);
+            Assert.That(unit.Position.Y, Is.EqualTo(Ember.transform.position.y), info);
+            yield return WaitSeconds(1f);
+            Assert.That(Ember.transform.position.y, Is.EqualTo(restY).Within(0.005f), "쓰러진 동안 그대로다");
         }
 
         private GameObject SpawnOther(Vector3 position, out Unit unit)

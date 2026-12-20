@@ -14,6 +14,10 @@ namespace Game.Runtime
     /// 남아 있어도 시체가 이동·사격을 막지 않아야 하기 때문이다. 같은 오브젝트에 새 유닛을 연결하면(새 판, 풀 재사용) 그 유닛의 상태를 따른다.
     /// 제거된 플레이어(판에서 빠짐)는 되돌린다. 쓰러진 채 제거돼도 같다.
     /// 쓰러진 플레이어(#266): CharacterController가 꺼지므로 UnitMotorDriver가 스텝을 건너뛰어 그 자리에 멈춘다(중력으로 내려가지 않는다).
+    /// 그래서 끄기 직전에 한 번 아래로 훑어 바닥에 내려놓는다(SettleOnGround). 공중(점프, 낙하, 넉백)에서 쓰러져도 캡슐과 그 자식의 쓰러짐 표시,
+    /// Unit.Position(바로 맞춘다)이 바닥에 놓인다. 바닥은 트리거가 아니고 유닛(UnitLink 아래)이 아닌 충돌체다(부서지는 상자 포함, 다른 캐릭터 제외).
+    /// 아래 MaxSettleDistance 안에 바닥이 없으면(맵 밖) 제자리에 둔다. 쓰러진 뒤 밑의 바닥이 사라져도 다시 내려가지 않는다.
+    /// 적은 내려놓지 않는다(#79 그대로. 실제 적은 쓰러지자마자 제거된다).
     /// 부활하면 UnitLink가 부활 자리로 옮긴 뒤 켠다. 유닛 이벤트로 정하므로 내 캐릭터·남의 캐릭터·그래픽 없는 실행이 모두 같다.
     /// 트리거는 건드리지 않는다(사격·돌진 판정은 트리거를 보지 않는다). 렌더러도 그대로라 쓰러진 표시는 보인다.
     /// 자식 가운데 다른 UnitLink 아래에 있는 콜라이더는 그 링크의 몫이라 건드리지 않는다.
@@ -25,6 +29,13 @@ namespace Game.Runtime
     internal sealed class DownedBodyColliders
     {
         private static readonly List<Collider> Found = new List<Collider>();
+        private static readonly RaycastHit[] GroundHits = new RaycastHit[32];
+
+        /// <summary>쓰러진 플레이어를 내려놓을 바닥을 찾는 최대 거리, m. 이 안에 바닥이 없으면(맵 밖) 제자리에 둔다.</summary>
+        internal const float MaxSettleDistance = 100f;
+
+        // 이보다 짧게(m) 내려가야 하면 이미 서 있는 것으로 보고 옮기지 않는다(평지에서 쓰러지면 이동 0).
+        private const float SettleTolerance = 1e-3f;
 
         private readonly List<Collider> disabled = new List<Collider>();
         private bool excluding;
@@ -58,12 +69,52 @@ namespace Game.Runtime
         {
             if (owner != null && ShouldExclude(unit))
             {
+                var drop = !excluding && unit.Team == Team.Player ? GroundDrop(owner) : 0f;
                 Exclude(owner);
+                if (drop > 0f)
+                {
+                    // 컨트롤러를 끈 뒤에 옮긴다(켜진 컨트롤러는 transform을 직접 옮기면 이전 위치로 되돌릴 수 있다).
+                    owner.transform.position += Vector3.down * drop;
+                    owner.SyncPosition();
+                }
             }
             else
             {
                 Restore();
             }
+        }
+
+        /// <summary>
+        /// 켜진 CharacterController의 바닥 반구를 아래로 훑어, 서 있는 높이(캡슐 바닥이 바닥 + skinWidth)까지 내려가야 할 거리를 잰다.
+        /// 바닥은 트리거가 아니고 유닛(UnitLink 아래)이 아닌 충돌체다. 이미 서 있거나, 바닥이 없거나, 컨트롤러가 없거나 꺼져 있으면 0.
+        /// </summary>
+        internal static float GroundDrop(UnitLink owner)
+        {
+            if (!owner.TryGetComponent<CharacterController>(out var controller) || !controller.enabled)
+            {
+                return 0f;
+            }
+
+            var scale = owner.transform.lossyScale;
+            var radius = controller.radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z));
+            var halfHeight = Mathf.Max(controller.height * Mathf.Abs(scale.y) * 0.5f, radius);
+            var bottomSphere = owner.transform.TransformPoint(controller.center) + Vector3.down * (halfHeight - radius);
+            var count = Physics.SphereCastNonAlloc(bottomSphere, radius, Vector3.down, GroundHits, MaxSettleDistance,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            var nearest = float.PositiveInfinity;
+            for (var i = 0; i < count; i++)
+            {
+                var hit = GroundHits[i];
+                GroundHits[i] = default;
+                // 처음부터 겹친 것(distance 0)은 밑의 바닥이 아니다.
+                if (hit.distance > 0f && hit.distance < nearest && hit.collider.GetComponentInParent<UnitLink>() == null)
+                {
+                    nearest = hit.distance;
+                }
+            }
+
+            var drop = nearest - controller.skinWidth;
+            return float.IsInfinity(nearest) || drop <= SettleTolerance ? 0f : drop;
         }
 
         private void Exclude(UnitLink owner)
