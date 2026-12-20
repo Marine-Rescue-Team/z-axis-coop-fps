@@ -274,6 +274,7 @@ GameObject:
   - component: {fileID: 1911285581205196300}
   - component: {fileID: 6229959699614796070}
   - component: {fileID: 4777012789435403131}
+  - component: {fileID: 5302874401958372265}
   m_Layer: 0
   m_Name: EmberPlayer
   m_TagString: Untagged
@@ -778,6 +779,7 @@ MonoBehaviour:
   - {fileID: 8687324994270145947}
   - {fileID: 8590019681725952763}
   - {fileID: 1911285581205196300}
+  - {fileID: 5302874401958372265}
 --- !u!114 &4777012789435403131
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -813,6 +815,35 @@ MonoBehaviour:
   restSpeed: 0.3
   restHoldTime: 0.5
   maxFallTime: 5
+--- !u!114 &5302874401958372265
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8802897792711008866}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: acf2f28e516f4b79a3d6b16c18a675b4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.DownedThirdPersonView
+  zoom: {fileID: 1911285581205196300}
+  ragdoll: {fileID: 4777012789435403131}
+  look: {fileID: 9122540925636028127}
+  focusHeight: 0.3
+  settings:
+    outTime: 0.6
+    hold: 0
+    inTime: 0
+    back: 2.2
+    up: 1.4
+    right: 0
+    tilt: 0
+    collisionRadius: 0.2
+    bodyFadeStart: 0.45
+    bodyFadeEnd: 1.3
+    armsFadeStart: 0.1
+    armsFadeEnd: 0.6
 --- !u!1001 &697238247632537821
 PrefabInstance:
   m_ObjectHideFlags: 0

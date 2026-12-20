@@ -74,6 +74,7 @@ namespace Game.Runtime.Tests
                          Prefab.GetComponent<PlayerSkillInput>(), Prefab.GetComponent<PlayerWeapon>(), Prefab.GetComponent<PlayerCrosshair>(),
                          Prefab.GetComponent<DevThirdPersonView>(), Prefab.GetComponent<FirstPersonAnimationDriver>(),
                          Prefab.GetComponent<ThirdPersonViewRig>(), Prefab.GetComponent<ThirdPersonZoomView>(), Prefab.GetComponent<ChargeThirdPersonView>(),
+                         Prefab.GetComponent<DownedThirdPersonView>(),
                      })
             {
                 Assert.That(behaviour, Is.Not.Null);
@@ -110,6 +111,7 @@ namespace Game.Runtime.Tests
                          other.GetComponent<PlayerSkillInput>(), other.GetComponent<PlayerWeapon>(), other.GetComponent<PlayerCrosshair>(),
                          other.GetComponent<DevThirdPersonView>(), other.GetComponent<FirstPersonAnimationDriver>(),
                          other.GetComponent<ThirdPersonViewRig>(), other.GetComponent<ThirdPersonZoomView>(), other.GetComponent<ChargeThirdPersonView>(),
+                         other.GetComponent<DownedThirdPersonView>(),
                      })
             {
                 Assert.That(behaviour.enabled, Is.False, "남의 캐릭터는 내 입력을 받지 않는다: " + behaviour.GetType().Name);
