@@ -59,13 +59,15 @@ git switch -c feature/12-player-move origin/dev
 
 - 커밋 메시지는 `[#<티켓번호>] <한 일>` 형식으로 씁니다. 예: `[#12] 플레이어 이동 추가`
 - PR은 `dev`를 대상으로 올립니다. 제목은 `[#<티켓번호>] <제목>`, 본문에는 `Refs #<티켓번호>`를 적습니다.
-- `Closes`, `Fixes`, `Resolves`는 쓰지 않습니다. 합쳐지는 순간 티켓이 닫혀서 dev에서 확인하기 전에 완료가 되기 때문입니다.
+- `Closes`, `Fixes`, `Resolves`는 쓰지 않습니다. 합쳐지는 순간 티켓이 자동으로 닫혀서, 확인 내용을 남기는 댓글 없이 닫히기 때문입니다.
+- PR을 올리기 전에 작업 브랜치에서 실행해 티켓의 완료 조건을 확인하고, 확인한 내용을 PR 본문에 적습니다.
 
 ```
 git add <고친 폴더>
 git commit -m "[#12] 플레이어 이동 추가"
 git push -u origin feature/12-player-move
-gh pr create --base dev --title "[#12] 플레이어 이동" --body "Refs #12"
+gh pr create --base dev --title "[#12] 플레이어 이동" --body "Refs #12
+확인: 에디터에서 실행해 빈 맵에서 걷고 둘러봄"
 ```
 
 - PR 규칙 검사(`.github/workflows/pr-rules.yml`)가 브랜치 이름, 제목, 본문, 승인을 확인합니다. 실패하면 메시지를 읽고 고칩니다.
@@ -97,20 +99,22 @@ gh issue create --title "<요청 제목>" --assignee <아이디> --body "@<아�
 ## 5. 티켓 상태와 완료
 
 보드는 조직의 GitHub Projects 1번입니다: https://github.com/orgs/Marine-Rescue-Team/projects/1
-칸(Status)은 `Todo` → `In Progress` → `Verify on dev` → `Done`입니다.
+칸(Status)은 `Todo` → `In Progress` → `Done`입니다. 보드에 `Verify on dev` 칸이 남아 있어도 쓰지 않습니다.
 
 1. 티켓을 만들면 자동으로 보드에 들어와 `Todo`
 2. 작업을 시작하면 `In Progress`
-3. PR이 dev에 합쳐지면 `Verify on dev`. PR을 올린 사람이 dev에서 실행해 완료 조건을 확인합니다.
-4. 확인이 끝나면 티켓을 닫습니다. 닫으면 보드에서 `Done`이 됩니다.
+3. PR을 올리기 전에 작업 브랜치에서 실행해 완료 조건을 확인합니다. 확인한 내용은 PR 본문에 적습니다.
+4. PR이 dev에 합쳐지면 PR을 올린 사람이 티켓을 닫습니다. 닫을 때 무엇을 어떻게 확인했는지 댓글로 남깁니다. 닫으면 보드에서 `Done`이 됩니다.
 
 ```
-gh issue close 12 --comment "dev에서 확인 완료"
+gh issue close 12 --comment "확인: 에디터에서 실행해 빈 맵에서 걷고 둘러봄 (PR #13)"
 ```
 
-- 확인에서 문제가 나오면 티켓을 닫지 않고 `In Progress`로 되돌려 고칩니다.
+- 확인에서 문제가 나오면 PR을 올리지 않고 작업 브랜치에서 고칩니다.
+- 합친 뒤 dev에서 문제가 나오면 티켓을 다시 열고 `In Progress`로 되돌려 고칩니다.
+- 다른 사람의 작업과 dev에서 합쳐져서 생기는 문제는 마일스톤을 끝낼 때 통과 기준을 확인하며 봅니다(6절).
 - 사람의 확인 없이 티켓을 닫지 않습니다.
-- 카드를 `Done` 칸으로 옮기면 티켓이 닫힙니다. 확인이 끝나지 않은 티켓은 `Done`으로 옮기지 않습니다. 잘못 닫았다면 다시 열고 칸을 되돌립니다.
+- 카드를 `Done` 칸으로 옮기면 티켓이 닫힙니다. dev에 합쳐지지 않았거나 확인 내용을 댓글로 남기지 않은 티켓은 `Done`으로 옮기지 않습니다. 잘못 닫았다면 다시 열고 칸을 되돌립니다.
 
 칸을 옮기는 명령 (`gh auth refresh -s project`로 권한을 한 번 추가해야 합니다):
 
@@ -127,7 +131,7 @@ gh project item-edit --project-id <프로젝트 id> --id <item id> \
 
 - 일정과 통과 기준의 정본은 `Planning/milestones.yml`입니다. GitHub 마일스톤 화면은 여기서 자동으로 만들어지므로 직접 고치지 않습니다.
 - 통과 기준에는 그 마일스톤에서 하는 작업을 모두 적습니다. 작업 묶음 단위로 큼직하게 적고, 세세하게 적지 않으면 확인할 수 없는 것만 세세하게 적습니다.
-- 마일스톤을 끝낼 때: 통과 기준 확인 → 남은 티켓 정리 → `dev` → `main` PR(각 폴더 담당 승인) → `main`에 태그(`m0`, `m1`…) → 종료 티켓과 마일스톤 닫기.
+- 마일스톤을 끝낼 때: 통과 기준 확인(여러 작업이 합쳐진 dev에서) → 남은 티켓 정리 → `dev` → `main` PR(각 폴더 담당 승인) → `main`에 태그(`m0`, `m1`…) → 종료 티켓과 마일스톤 닫기.
 
 ## 7. 외부 에셋
 
