@@ -235,6 +235,19 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void Prefab_HipBoxIsTheFixedValue_CoveringTheButtNotTheTail()
+        {
+            // 골반 상자는 사람이 정한 값(꼬리는 빼고 엉덩이까지)이고, 빌더는 살 메시로 다시 재지 않고 그 값을 쓴다.
+            var spec = RagdollBuilder.EmberMapping[0];
+            Assert.That(spec.Shape, Is.EqualTo(RagdollShape.Box));
+            var hip = Prefab.GetComponent<CharacterRagdoll>().Bodies[0].GetComponent<BoxCollider>();
+            Assert.That(hip.center, Is.EqualTo(new Vector3(-0.004689193f, 0.012629336f, 0.11908185f)));
+            Assert.That(hip.size, Is.EqualTo(new Vector3(0.4717102f, 0.36355984f, 0.36795485f)));
+            Assert.That(hip.center, Is.EqualTo(spec.BoxCenter));
+            Assert.That(hip.size, Is.EqualTo(spec.BoxSize));
+        }
+
+        [Test]
         public void Builder_MissingBone_Throws()
         {
             var root = PrefabUtility.LoadPrefabContents(PrefabPath);
