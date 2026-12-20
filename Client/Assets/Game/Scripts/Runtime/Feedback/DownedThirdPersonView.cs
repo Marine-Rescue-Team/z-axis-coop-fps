@@ -18,7 +18,10 @@ namespace Game.Runtime.Feedback
     /// </para>
     /// <para>
     /// 조작: 쓰러진 동안 시점(PlayerLook)을 쓰러진 방향에 고정한다(HoldLook, 위아래도 그대로). 시점을 돌리면 플레이어 오브젝트가 돌아
-    /// 그 자식인 래그돌 몸이 캡슐을 축으로 휘둘리고 3인칭 카메라도 함께 돌기 때문이다. 둘러보기는 하지 않는다(관전 시스템이 아니다).
+    /// 그 자식인 래그돌 몸이 캡슐을 축으로 휘둘리고 3인칭 카메라도 함께 돌기 때문이다.
+    /// 대신 고정된 동안 버린 시점 입력(PlayerLook.TakeHeldLook: 같은 입력, 같은 민감도, 같은 방향)을 줌아웃의 궤도로 넘겨 카메라만
+    /// 몸(보는 점) 둘레로 돌린다(#268). 올려다보는 각은 orbitPitchMin~orbitPitchMax로 제한한다. 플레이어 회전과 1인칭 시점은 그대로라
+    /// 부활하면 쓰러지기 전 시점으로 돌아온다(돌린 궤도 각은 넘어가지 않는다). 남의 몸을 보는 관전 시스템은 아니다.
     /// </para>
     /// <para>
     /// 실행 순서: 쓰러짐과 부활은 MatchRunner의 LateUpdate(순서 0)에서 일어나므로, 그 뒤(900)이자 줌아웃(950)보다 먼저 LateUpdate에서 본다.
@@ -48,6 +51,12 @@ namespace Game.Runtime.Feedback
         [Tooltip("카메라가 보는 점: 골반에서 위로 이만큼, m.")]
         [SerializeField] private float focusHeight = 0.3f;
 
+        [Tooltip("마우스로 돌릴 때 카메라를 수평에서 위로 올린 각의 최소, 도. 바닥에 붙거나 아래로 내려가지 않게 0보다 크게 둔다.")]
+        [SerializeField, Range(0f, 89f)] private float orbitPitchMin = 5f;
+
+        [Tooltip("마우스로 돌릴 때 카메라를 수평에서 위로 올린 각의 최대, 도. 바로 위에서 뒤집히지 않게 90보다 작게 둔다.")]
+        [SerializeField, Range(0f, 89f)] private float orbitPitchMax = 80f;
+
         [Tooltip("끝 자리(보는 점에서 뒤·위), 옮겨 가는 시간, 벽 충돌, 몸·팔 섞기. hold와 inTime은 쓰지 않는다(부활하면 바로 1인칭).")]
         [SerializeField] private ThirdPersonZoomSettings settings = DefaultSettings;
 
@@ -74,6 +83,9 @@ namespace Game.Runtime.Feedback
 
         /// <summary>수치.</summary>
         public ThirdPersonZoomSettings Settings => settings;
+
+        /// <summary>마우스로 돌릴 때 올려다보는 각의 범위(x 최소, y 최대), 도.</summary>
+        public Vector2 OrbitPitchRange => new Vector2(orbitPitchMin, orbitPitchMax);
 
         /// <summary>줌아웃 3인칭.</summary>
         public ThirdPersonZoomView Zoom => zoom != null ? zoom : zoom = GetComponent<ThirdPersonZoomView>();
@@ -137,23 +149,35 @@ namespace Game.Runtime.Feedback
                 return;
             }
 
-            if (look == null)
-            {
-                look = GetComponent<PlayerLook>();
-            }
-
-            if (look != null)
+            if (Look != null)
             {
                 look.HoldLook(transform.forward, 0f, false);
             }
         }
 
-        /// <summary>쓰러져 있으면 이번 프레임 쓰러진 몸을 보는 3인칭을 요청한다. LateUpdate가 부른다. 테스트에서 직접 부를 수 있게 internal로 둔다.</summary>
+        private PlayerLook Look => look != null ? look : look = GetComponent<PlayerLook>();
+
+        /// <summary>
+        /// 쓰러져 있으면 이번 프레임 쓰러진 몸을 보는 3인칭을 요청한다. 고정된 시점이 이번 프레임 버린 입력을 궤도로 함께 넘긴다.
+        /// LateUpdate가 부른다(PlayerLook.Update 뒤). 테스트에서 직접 부를 수 있게 internal로 둔다.
+        /// </summary>
         internal void Step()
         {
-            if (IsDowned && Zoom != null)
+            if (!IsDowned)
             {
-                Zoom.Request(settings, Priority, Focus);
+                return;
+            }
+
+            // 쓰러지지 않은 프레임에는 꺼내지 않는다(돌진 시점 고정 등 다른 고정에서 버린 입력은 쓰지 않는다).
+            var turn = Look != null ? look.TakeHeldLook() : Vector2.zero;
+            if (Zoom != null)
+            {
+                Zoom.Request(settings, Priority, Focus, new ThirdPersonOrbit
+                {
+                    turnDegrees = turn,
+                    minPitch = orbitPitchMin,
+                    maxPitch = orbitPitchMax,
+                });
             }
         }
     }
