@@ -560,6 +560,49 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void MovedWhileBeingDowned_BodyFallsFromWhereItWasSeen_AndRevivesAtTheObject()
+        {
+            // 공중에서 쓰러지면 Downed를 먼저 듣는 쪽(UnitLink)이 캡슐을 바닥에 내려놓은 뒤 뷰가 Downed를 전한다(#266).
+            // 몸은 옮겨지기 전에 보이던 월드 자리에서 그때의 낙하 속도로 떨어지기 시작해야 한다.
+            var ragdoll = NewEmber(Vector3.up * 6f);
+            var root = ragdoll.transform;
+            var hip = ragdoll.Bodies[0];
+            var hipLocal = hip.transform.localPosition;
+            var hipFromRoot = hip.transform.position - root.position;
+            var definition = new UnitDefinition(100, false, autoRevive: false, autoReviveDelay: 0f,
+                revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            var unit = registry.Create(definition, Team.Player, root.position.ToNumerics());
+            unit.Downed += _ => root.position += Vector3.down * 5.5f; // 뷰보다 먼저 듣는다(UnitLink보다도 먼저 붙인다).
+            ragdoll.GetComponent<UnitLink>().Bind(unit);
+
+            ragdoll.Track(0.1f);
+            root.position += Vector3.down * 0.667f; // 6.67 m/s로 떨어지는 중
+            Physics.SyncTransforms();
+            ragdoll.Track(0.1f);
+            var seenHip = hip.transform.position;
+
+            Down(unit);
+
+            Assert.That(root.position.y - Away.y, Is.EqualTo(6f - 0.667f - 5.5f).Within(1e-3f)); // 캡슐은 내려갔다.
+            Assert.That(hip.transform.position, Is.EqualTo(seenHip).Using(new Vector3EqualityComparer(1e-3f)));
+            Assert.That(hip.position, Is.EqualTo(seenHip).Using(new Vector3EqualityComparer(1e-3f)));
+            foreach (var body in ragdoll.Bodies)
+            {
+                Assert.That(body.linearVelocity.y, Is.EqualTo(-6.67f).Within(1e-2f), body.name);
+                Assert.That(body.position, Is.EqualTo(body.transform.position).Using(new Vector3EqualityComparer(1e-3f)), body.name);
+            }
+
+            // 뒤로 넘어뜨리는 속도는 옮겨지기 전의 발 높이 기준이다(옮겨진 거리만큼 커지지 않는다).
+            Assert.That(new Vector2(hip.linearVelocity.x, hip.linearVelocity.z).magnitude, Is.LessThan(5f));
+
+            // 부활하면 뼈 자세가 돌아와 오브젝트(부활 자리) 기준의 정상 자세로 선다.
+            unit.Revive(unit.Position, 100);
+            AssertStanding(ragdoll);
+            Assert.That(hip.transform.localPosition, Is.EqualTo(hipLocal).Using(new Vector3EqualityComparer(1e-4f)));
+            Assert.That(hip.transform.position - root.position, Is.EqualTo(hipFromRoot).Using(new Vector3EqualityComparer(1e-3f)));
+        }
+
+        [Test]
         public void RevivedElsewhere_ThenDownedAgainInTheSamePhysicsFrame_FallsFromTheNewPlace()
         {
             // 부활 자리로 옮긴 직후(물리 계산 전)의 강체는 예전 자리에 있다. 무너질 때 지금 뼈 자리에서 시작해야 한다.

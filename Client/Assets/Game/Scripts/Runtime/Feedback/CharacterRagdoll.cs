@@ -31,8 +31,10 @@ namespace Game.Runtime.Feedback
     /// 충돌: 뼈는 프리팹에서 Ignore Raycast 레이어다. 사격·돌진·넉백·접지 판정은 Physics.DefaultRaycastLayers로 보므로 몸을 보지 않는다.
     /// 플레이어와 적의 CharacterController는 지형과 같은 Default 레이어라 레이어로 가를 수 없어, 무너져 있는 동안 매 프레임
     /// characterScanRadius 안의 CharacterController와 유닛(UnitLink 아래)의 충돌체와 Physics.IgnoreCollision을 건다(DroppedMagazine과 같은 방식).
-    /// 자기 캡슐(쓰러진 플레이어의 CharacterController는 켜진 채다)도 여기에 든다. 그래서 몸은 지형하고만 부딪친다.
+    /// 자기 캡슐(쓰러진 플레이어의 CharacterController는 켜져 있을 수도, 꺼져 있을 수도 있다. 어느 쪽이든 같다)도 여기에 든다. 그래서 몸은 지형하고만 부딪친다.
     /// 그래픽이 없는 실행(전용 서버)에서는 무너뜨리지 않는다. 각 PC가 따로 계산하므로 무너진 자세는 PC마다 다를 수 있다.
+    /// 쓰러지는 순간(쓰러뜨린 피해와 Downed 사이)에 이 오브젝트가 옮겨지면(공중에서 쓰러진 캡슐을 바닥에 내려놓기 등) 몸은 옮겨지기 전의
+    /// 월드 자리에서 무너지기 시작한다(보이던 자리에서 이어받은 속도로 떨어진다). 부활하면 뼈의 로컬 자세가 돌아와 오브젝트 자리에 선다.
     /// 카메라와 캡슐(이 오브젝트)은 움직이지 않는다. 몸 모델만 무너진다. 무너져 있는 동안 몸 스킨 메시의 경계는 뼈를 따라 다시 잰다(멀리 굴러가도 그려지게).
     /// </summary>
     [DisallowMultipleComponent]
@@ -117,6 +119,10 @@ namespace Game.Runtime.Feedback
         private readonly List<Collider> supports = new List<Collider>();
         private static readonly RaycastHit[] Hits = new RaycastHit[16];
         private static Collider[] overlaps = new Collider[32];
+
+        // 쓰러뜨린 피해(Damaged, 이미 Downed 상태)를 받았을 때 이 오브젝트의 자리. Downed까지 그 사이에 옮겨지면 몸은 이 자리 기준으로 무너진다.
+        private Vector3 rootAtDowningDamage;
+        private bool hasRootAtDowningDamage;
 
         /// <summary>무너지는 중인데 아직 서 있는 자세로 버티는지(벽·상자에 막힘). 이 동안은 굳히지 않고 밀어 무너뜨린다.</summary>
         public bool IsPropped { get; private set; }
@@ -613,6 +619,7 @@ namespace Game.Runtime.Feedback
         {
             Detach();
             view = boundLink.View;
+            view.Damaged += OnDamaged;
             view.Downed += OnDowned;
             view.Revived += OnRevived;
             Apply(view.State == Game.Core.UnitLifeState.Downed && !view.IsRemoved);
@@ -633,11 +640,24 @@ namespace Game.Runtime.Feedback
         {
             if (view != null)
             {
+                view.Damaged -= OnDamaged;
                 view.Downed -= OnDowned;
                 view.Revived -= OnRevived;
             }
 
             view = null;
+            hasRootAtDowningDamage = false;
+        }
+
+        // 쓰러뜨린 피해는 Downed보다 먼저 온다. 그때의 자리를 기억해 두면 Downed를 먼저 들은 쪽(UnitLink)이 그 사이에 옮긴 만큼만 알 수 있다.
+        // 부활 자리로 옮기기는 이보다 먼저(Revived) 일어나므로 섞이지 않는다.
+        private void OnDamaged()
+        {
+            if (view != null && view.State == Game.Core.UnitLifeState.Downed)
+            {
+                rootAtDowningDamage = transform.position;
+                hasRootAtDowningDamage = true;
+            }
         }
 
         private void OnDowned()
@@ -647,6 +667,7 @@ namespace Game.Runtime.Feedback
 
         private void OnRevived()
         {
+            hasRootAtDowningDamage = false;
             Apply(false);
         }
 
@@ -719,6 +740,14 @@ namespace Game.Runtime.Feedback
                 kneeBodies[i] = i > 0 && bodies[i] != null && bodies[i].position.y - feetHeight < 0.75f * standingHip;
             }
 
+            // 쓰러지는 순간에 옮겨진 만큼(rootShift) 몸을 되돌려, 옮겨지기 전에 보이던 자리에서 무너지게 한다.
+            var rootShift = hasRootAtDowningDamage ? transform.position - rootAtDowningDamage : Vector3.zero;
+            hasRootAtDowningDamage = false;
+            if (rootShift.sqrMagnitude > 1e-8f)
+            {
+                ShiftBodies(-rootShift);
+            }
+
             // 충돌체를 켠 같은 프레임(다음 물리 계산 전)에 캐릭터와의 충돌을 끈다. 쓰러진 자리에 다른 캐릭터가 겹쳐 있어도 밀어내지 않는다.
             // 충돌체를 껐다 켜면 무시 설정이 풀릴 수 있어 켠 뒤에 건다.
             SetPhysical(true);
@@ -739,7 +768,7 @@ namespace Game.Runtime.Feedback
             var flat = inherited;
             flat.y = 0f;
             var tipRate = flat.magnitude < StandingSpeed ? standingTipRate : 0f;
-            var feet = transform.position.y;
+            var feet = transform.position.y - rootShift.y;
             foreach (var body in bodies)
             {
                 if (body != null)
@@ -747,6 +776,49 @@ namespace Game.Runtime.Feedback
                     var height = Mathf.Max(0f, body.position.y - feet);
                     body.linearVelocity = inherited - transform.forward * (tipRate * height);
                     body.angularVelocity = Vector3.zero;
+                }
+            }
+        }
+
+        // 뼈를 월드에서 offset만큼 옮긴다(트랜스폼과 강체 모두). 뼈는 서로 부모·자식이라 월드 자리를 먼저 잰 뒤 위쪽 뼈부터 놓는다.
+        private void ShiftBodies(Vector3 offset)
+        {
+            var targets = new Vector3[bodies.Length];
+            var depths = new int[bodies.Length];
+            for (var i = 0; i < bodies.Length; i++)
+            {
+                if (bodies[i] == null)
+                {
+                    continue;
+                }
+
+                targets[i] = bodies[i].transform.position + offset;
+                for (var parent = bodies[i].transform.parent; parent != null; parent = parent.parent)
+                {
+                    depths[i]++;
+                }
+            }
+
+            var order = new int[bodies.Length];
+            for (var i = 0; i < order.Length; i++)
+            {
+                order[i] = i;
+            }
+
+            Array.Sort(order, (a, b) => depths[a].CompareTo(depths[b]));
+            foreach (var i in order)
+            {
+                if (bodies[i] != null)
+                {
+                    bodies[i].transform.position = targets[i];
+                }
+            }
+
+            foreach (var body in bodies)
+            {
+                if (body != null)
+                {
+                    body.position = body.transform.position;
                 }
             }
         }
