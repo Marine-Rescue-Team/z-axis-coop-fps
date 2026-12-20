@@ -840,8 +840,8 @@ MonoBehaviour:
     right: 0
     tilt: 0
     collisionRadius: 0.2
-    bodyFadeStart: 0.45
-    bodyFadeEnd: 1.3
+    bodyFadeStart: 1.2
+    bodyFadeEnd: 2
     armsFadeStart: 0.1
     armsFadeEnd: 0.6
 --- !u!1001 &697238247632537821

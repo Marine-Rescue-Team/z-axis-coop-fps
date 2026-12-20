@@ -65,8 +65,9 @@ namespace Game.Runtime.Feedback
             right = 0f,
             tilt = 0f,
             collisionRadius = 0.2f,
-            bodyFadeStart = 0.45f,
-            bodyFadeEnd = 1.3f,
+            // 쓰러지는 몸은 눈에서 카메라가 가는 쪽(뒤)으로 넘어져 카메라가 그 몸을 지나가므로, 돌진(0.45~1.3)보다 늦게 나타나게 한다.
+            bodyFadeStart = 1.2f,
+            bodyFadeEnd = 2f,
             armsFadeStart = 0.1f,
             armsFadeEnd = 0.6f,
         };
