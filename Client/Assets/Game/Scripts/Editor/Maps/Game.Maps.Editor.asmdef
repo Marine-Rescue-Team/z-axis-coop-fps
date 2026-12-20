@@ -2,6 +2,7 @@
     "name": "Game.Maps.Editor",
     "rootNamespace": "Game.Maps.Editor",
     "references": [
+        "Game.Maps",
         "Game.Core",
         "Game.Data",
         "Game.Runtime",

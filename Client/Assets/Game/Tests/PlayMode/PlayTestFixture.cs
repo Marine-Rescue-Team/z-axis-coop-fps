@@ -94,6 +94,9 @@ namespace Game.PlayMode.Tests
                 MatchViews.Waves = null;
                 MatchViews.Rounds = null;
                 MatchViews.LocalAbilities = null;
+                MatchViews.Match = null;
+                MatchViews.Requests = null;
+                MatchViews.Teammates = null;
                 Time.captureDeltaTime = savedCaptureDeltaTime;
                 Time.timeScale = savedTimeScale;
                 heldKeys.Clear();
@@ -231,7 +234,7 @@ namespace Game.PlayMode.Tests
 
         /// <summary>
         /// 놓은 유닛이 떨어져 땅에 닿고 높이가 더 바뀌지 않을 때까지(5프레임 연속 0.1mm 이하) 기다린다.
-        /// 그 뒤의 높이를 서 있는 높이(바닥 + skinWidth)로 쓴다.
+        /// 그 뒤의 높이를 서 있는 높이(원점이 바닥, #224)로 쓴다.
         /// </summary>
         protected static IEnumerator Settle(Transform body, UnitMotorDriver motor)
         {

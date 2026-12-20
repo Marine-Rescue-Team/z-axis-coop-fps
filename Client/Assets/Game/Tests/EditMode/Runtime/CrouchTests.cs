@@ -11,6 +11,10 @@ namespace Game.Runtime.Tests
         private const float Dt = 1f / 60f;
         private const float Tolerance = 1e-4f;
 
+        // 컨트롤러의 접촉 여유(기본 0.08). 드라이버가 캡슐 바닥을 이만큼 올려 두어 캡슐 바닥의 로컬 높이가 이 값이고 원점은 땅에 선다(#224).
+        // 꼭대기는 그대로라 캡슐 높이가 이만큼 줄어든다(#233).
+        private const float Skin = 0.08f;
+
         private FeedbackTestObjects objects;
 
         [SetUp]
@@ -34,17 +38,15 @@ namespace Game.Runtime.Tests
             motor.Step(Dt);
 
             Assert.IsTrue(motor.IsCrouched);
-            Assert.AreEqual(1.2f, controller.height, Tolerance);
-            Assert.AreEqual(0.6f, controller.center.y, Tolerance);
-            Assert.AreEqual(0f, Bottom(controller), Tolerance);
+            Assert.AreEqual(1.2f, Top(controller), Tolerance);
+            Assert.AreEqual(Skin, Bottom(controller), Tolerance);
 
             motor.SetIntent(CrouchIntent(false));
             motor.Step(Dt);
 
             Assert.IsFalse(motor.IsCrouched);
-            Assert.AreEqual(1.8f, controller.height, Tolerance);
-            Assert.AreEqual(0.9f, controller.center.y, Tolerance);
-            Assert.AreEqual(0f, Bottom(controller), Tolerance);
+            Assert.AreEqual(1.8f, Top(controller), Tolerance);
+            Assert.AreEqual(Skin, Bottom(controller), Tolerance);
             LogAssert.NoUnexpectedReceived();
         }
 
@@ -68,14 +70,14 @@ namespace Game.Runtime.Tests
             }
 
             Assert.IsTrue(motor.IsCrouched);
-            Assert.AreEqual(1.2f, controller.height, Tolerance);
+            Assert.AreEqual(1.2f, Top(controller), Tolerance);
 
             Object.DestroyImmediate(ceiling);
             Physics.SyncTransforms();
             motor.Step(Dt);
 
             Assert.IsFalse(motor.IsCrouched);
-            Assert.AreEqual(1.8f, controller.height, Tolerance);
+            Assert.AreEqual(1.8f, Top(controller), Tolerance);
         }
 
         [Test]
@@ -95,7 +97,7 @@ namespace Game.Runtime.Tests
             motor.Step(Dt);
 
             Assert.IsFalse(motor.IsCrouched);
-            Assert.AreEqual(1.8f, controller.height, Tolerance);
+            Assert.AreEqual(1.8f, Top(controller), Tolerance);
         }
 
         [Test]
@@ -126,7 +128,7 @@ namespace Game.Runtime.Tests
             motor.Step(Dt);
 
             Assert.AreEqual(0.8f, controller.height, Tolerance);
-            Assert.AreEqual(0f, Bottom(controller), Tolerance);
+            Assert.AreEqual(Skin, Bottom(controller), Tolerance);
         }
 
         [Test]
@@ -171,14 +173,14 @@ namespace Game.Runtime.Tests
         [Test]
         public void LowPassageEdgeHit_IsAboveHead_NotAWall()
         {
-            // CharacterTest에서 잰 값: 앉은 캡슐(발 0.08, 높이 1.2, 접촉 여유 0.08)의 꼭대기는 1.36, 천장 앞 모서리는 1.5.
+            // CharacterTest의 값: 앉은 캡슐(발 0.08, 높이 1.12, 접촉 여유 0.08, #233)의 꼭대기는 1.28, 천장 앞 모서리는 1.5.
             // 컨트롤러가 stepOffset(0.3)만큼 들어 올려 보다 닿은 이 모서리는 벽이 아니다.
-            Assert.IsTrue(UnitMotorDriver.IsAboveHead(1.5f, 0.08f, 1.2f, 0.08f));
+            Assert.IsTrue(UnitMotorDriver.IsAboveHead(1.5f, 0.08f, 1.12f, 0.08f));
 
             // 몸 높이 안에서 닿은 면(벽, 서서 부딪힌 같은 천장 모서리)은 그대로 벽이다.
-            Assert.IsFalse(UnitMotorDriver.IsAboveHead(1.0f, 0.08f, 1.2f, 0.08f));
-            Assert.IsFalse(UnitMotorDriver.IsAboveHead(1.5f, 0.08f, 1.8f, 0.08f));
-            Assert.IsFalse(UnitMotorDriver.IsAboveHead(1.36f, 0.08f, 1.2f, 0.08f));
+            Assert.IsFalse(UnitMotorDriver.IsAboveHead(1.0f, 0.08f, 1.12f, 0.08f));
+            Assert.IsFalse(UnitMotorDriver.IsAboveHead(1.5f, 0.08f, 1.72f, 0.08f));
+            Assert.IsFalse(UnitMotorDriver.IsAboveHead(1.28f, 0.08f, 1.12f, 0.08f));
         }
 
         [Test]
@@ -192,12 +194,12 @@ namespace Game.Runtime.Tests
             motor.CrouchBlocked = true;
             motor.Step(Dt);
             Assert.IsFalse(motor.IsCrouched);
-            Assert.AreEqual(1.8f, controller.height, Tolerance);
+            Assert.AreEqual(1.8f, Top(controller), Tolerance);
 
             motor.CrouchBlocked = false;
             motor.Step(Dt);
             Assert.IsTrue(motor.IsCrouched);
-            Assert.AreEqual(1.2f, controller.height, Tolerance);
+            Assert.AreEqual(1.2f, Top(controller), Tolerance);
         }
 
         [Test]
@@ -229,7 +231,7 @@ namespace Game.Runtime.Tests
 
             Assert.IsTrue(motor.IsCrouched);
             Assert.AreEqual(Vector3.zero, motor.Velocity);
-            Assert.AreEqual(1.2f, controller.height, Tolerance);
+            Assert.AreEqual(1.2f, Top(controller), Tolerance);
         }
 
         [Test]
@@ -290,6 +292,12 @@ namespace Game.Runtime.Tests
             return controller.center.y - controller.height * 0.5f;
         }
 
+        // 컨트롤러 캡슐 꼭대기의 로컬 높이. 서 있으면 프리팹 높이(1.8), 앉으면 crouchHeight(1.2)다(#233).
+        private static float Top(CharacterController controller)
+        {
+            return controller.center.y + controller.height * 0.5f;
+        }
+
         private UnitMotorDriver CreatePlayer(out CharacterController controller)
         {
             var floor = objects.NewGameObject("Floor");
@@ -297,7 +305,8 @@ namespace Game.Runtime.Tests
             floor.transform.position = new Vector3(0f, -0.5f, 0f);
 
             var gameObject = objects.NewGameObject("Player");
-            gameObject.transform.position = new Vector3(0f, 0.05f, 0f);
+            // 캡슐 바닥이 땅보다 조금 위(0.05)에 오게 둔다. 원점은 캡슐 바닥보다 접촉 여유만큼 아래다.
+            gameObject.transform.position = new Vector3(0f, 0.05f - Skin, 0f);
             controller = gameObject.AddComponent<CharacterController>();
             controller.radius = 0.4f;
             controller.height = 1.8f;

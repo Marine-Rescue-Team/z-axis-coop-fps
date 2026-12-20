@@ -62,7 +62,7 @@ header{padding:48px 0 44px}
 .vow span{font-size:15px;color:var(--dim)}
 
 /* 폴더 담당 */
-.folders{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0 0}
+.folders{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 0 0}
 .fd{background:var(--wall);border:2px solid var(--line);padding:12px 10px;text-align:center;transition:border-color .3s,background .3s,transform .3s}
 .fd .nm{font-family:var(--mono);font-weight:500;font-size:15px}
 .fd .ow{display:block;font-size:13px;color:var(--dim);margin-top:4px}
@@ -106,12 +106,12 @@ header{padding:48px 0 44px}
 
 /* 티켓의 한 살이 */
 .board{position:sticky;top:3px;z-index:10;background:var(--night);padding:12px 0 10px;border-bottom:1px solid var(--line);margin-top:18px}
-.cols{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
 .cols div{font-size:11.5px;white-space:nowrap;font-weight:600;text-align:center;color:var(--dim);background:var(--wall);padding:5px 2px;border-top:3px solid var(--line);transition:color .3s,border-color .3s}
 .cols div.on{color:var(--paper);border-top-color:var(--ember)}
 .cols div.on.fin{border-top-color:var(--ok)}
-.lane{position:relative;height:58px;margin-top:4px;background:repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),var(--line) calc(25% - 1px) 25%)}
-.tk{position:absolute;left:0;top:5px;width:25%;height:48px;padding:0 3px;transform:translateX(calc(var(--c,0)*100%));transition:transform .6s cubic-bezier(.3,.8,.3,1)}
+.lane{position:relative;height:58px;margin-top:4px;background:repeating-linear-gradient(90deg,transparent 0 calc(100%/3 - 1px),var(--line) calc(100%/3 - 1px) calc(100%/3))}
+.tk{position:absolute;left:0;top:5px;width:calc(100%/3);height:48px;padding:0 3px;transform:translateX(calc(var(--c,0)*100%));transition:transform .6s cubic-bezier(.3,.8,.3,1)}
 .tk>div{height:100%;background:var(--ember);color:var(--night);display:grid;align-content:center;justify-items:center;line-height:1.2;transition:background .4s,border-color .4s,color .4s;border:2px solid var(--ember)}
 .tk b{font-size:14px;font-weight:600}
 .tk span{font-size:11px;font-weight:600}
@@ -229,19 +229,20 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
   <div class="vows">
     <div class="vow" data-r style="--i:0"><i>1</i><div><b>티켓 없이는 작업하지 않는다</b><span>일을 시작하기 전에 티켓부터 만듭니다. 다른 사람과 다른 사람의 AI가 내가 무엇을 하는지 여기서 읽습니다.</span></div></div>
     <div class="vow" data-r style="--i:1"><i>2</i><div><b>폴더마다 담당이 있다</b><span>자기 담당 폴더는 승인 없이 고칩니다. 남의 폴더를 고치면 그 폴더 담당의 승인이 있어야 합쳐집니다.</span></div></div>
-    <div class="vow" data-r style="--i:2"><i>3</i><div><b>dev에서 확인한 뒤에 완료한다</b><span>합쳤다고 끝이 아닙니다. dev에서 문제없이 도는 걸 확인하고 티켓을 닫습니다.</span></div></div>
+    <div class="vow" data-r style="--i:2"><i>3</i><div><b>확인한 뒤에 PR을 올린다</b><span>PR을 올리기 전에 작업 브랜치에서 실행해 완료 조건을 확인합니다. 합쳐지면 무엇을 어떻게 확인했는지 댓글로 남기고 티켓을 닫습니다.</span></div></div>
   </div>
 </div></section>
 
 <section id="s2"><div class="col">
   <p class="kicker"><b>2</b>폴더와 담당</p>
   <h2>누가 어디를 고치고, 누가 승인하나</h2>
-  <p>리포지토리는 세 폴더로 나뉘고 폴더마다 담당이 있습니다. 규칙은 두 줄입니다.</p>
+  <p>리포지토리는 폴더로 나뉘고 폴더마다 담당이 있습니다. 규칙은 두 줄입니다.</p>
   <ul class="plain" style="margin:0 0 4px"><li><b>내 담당 폴더를 고친 PR:</b> 승인 없이 내가 바로 합칩니다.</li><li><b>남의 폴더를 고친 PR:</b> 그 폴더 담당이 승인해야 합쳐집니다.</li></ul>
   <div class="folders" id="folders" data-r>
     <div class="fd" data-f="Client"><span class="nm">Client/</span><span class="ow">클라 1, 클라 2</span><span class="st">&nbsp;</span></div>
     <div class="fd" data-f="Server"><span class="nm">Server/</span><span class="ow">서버</span><span class="st">&nbsp;</span></div>
     <div class="fd" data-f="Planning"><span class="nm">Planning/</span><span class="ow">기획</span><span class="st">&nbsp;</span></div>
+    <div class="fd" data-f="Shared"><span class="nm">Shared/</span><span class="ow">클라 1, 클라 2, 서버</span><span class="st">&nbsp;</span></div>
   </div>
   <h3 class="pickh" style="margin-top:28px">눌러 보세요: 이 PR은 승인이 필요한가</h3>
   <div class="pick" role="group" aria-label="PR 예시 고르기">
@@ -251,6 +252,7 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
   </div>
   <p class="verdict" id="verdict" aria-live="polite"></p>
   <p class="small" style="margin-top:14px">예외: <code>Planning/milestones.yml</code>과 <code>Planning/workflow/</code>는 일정과 작업 규칙이라 클라 1과 기획이 함께 담당합니다. <code>Planning/</code>의 나머지는 기획만 담당합니다.</p>
+  <p class="small" style="margin-top:14px"><code>Shared/</code>에는 클라와 서버가 함께 쓰는 형식(요청·응답 형식, 방 코드 규칙, 프로토콜 버전)이 들어 있습니다. 고치면 클라와 서버가 함께 바뀌므로, 고친 PR에서는 다른 쪽 담당을 <code>@아이디</code>로 불러 알립니다.</p>
   <p class="small" style="margin-top:14px">담당은 리포지토리의 <code>CODEOWNERS</code> 파일에 적혀 있고, 남의 폴더를 고친 PR에는 GitHub이 그 폴더 담당을 리뷰어로 자동 지정해 승인을 요청합니다. 리뷰어를 따로 지정하지 않습니다. 다른 폴더를 고쳐야 할 일이 생기면 그 폴더 담당에게 티켓으로 요청하는 것이 기본입니다.</p>
 
   <h3 style="margin-top:32px">다른 담당에게 요청하기</h3>
@@ -312,10 +314,10 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
   <p class="kicker"><b>4</b>티켓의 한 살이</p>
   <h2>만들기부터 완료까지 일곱 단계</h2>
   <p>"플레이어 이동"이라는 작업을 예로 따라가 봅니다. 아래로 내리면 위의 보드에서 티켓이 칸을 옮겨 갑니다.</p>
-  <p class="small">보드는 GitHub의 Projects 화면에 있고 네 칸으로 되어 있습니다. 새 티켓은 "Todo" 칸에 자동으로 들어옵니다. 칸을 옮길 때 사람은 보드에서 카드를 끌어 옮기고, AI는 <code>gh</code>로 옮깁니다. <code>gh</code>는 터미널에서 GitHub을 다루는 공식 도구이고, 단계마다 있는 왼쪽에 초록 줄이 그어진 어두운 상자는 AI가 실행하는 명령의 예시입니다.</p>
+  <p class="small">보드는 GitHub의 Projects 화면에 있고 세 칸으로 되어 있습니다. 보드에 "Verify on dev" 칸이 남아 있어도 쓰지 않습니다. 새 티켓은 "Todo" 칸에 자동으로 들어옵니다. 칸을 옮길 때 사람은 보드에서 카드를 끌어 옮기고, AI는 <code>gh</code>로 옮깁니다. <code>gh</code>는 터미널에서 GitHub을 다루는 공식 도구이고, 단계마다 있는 왼쪽에 초록 줄이 그어진 어두운 상자는 AI가 실행하는 명령의 예시입니다.</p>
   <div class="life">
     <div class="board" id="board" data-s="1" aria-hidden="true">
-      <div class="cols"><div>Todo</div><div>In Progress</div><div>Verify on dev</div><div>Done</div></div>
+      <div class="cols"><div>Todo</div><div>In Progress</div><div>Done</div></div>
       <div class="lane"><div class="tk" id="tk"><div><b id="tkn">티켓</b><span id="tks">아직 없음</span></div></div></div>
       <p class="now" id="now"></p>
     </div>
@@ -349,26 +351,27 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
         <p>커밋 메시지 앞에 티켓 번호를 <code>[#12]</code>처럼 적고, GitHub에 올립니다. 올라간 커밋은 번호 덕분에 티켓 화면에 자동으로 연결됩니다.</p>
         <code class="cmd"><span>git add Client/</span><span>git commit -m "[#12] 플레이어 이동 추가"</span><span>git push -u origin feature/12-player-move</span></code></div>
       </li>
-      <li class="step" data-c="1" data-t="PR 올림" data-now="<b>5단계</b> dev로 합쳐 달라는 PR을 올렸다">
+      <li class="step" data-c="1" data-t="확인 중" data-now="<b>5단계</b> PR을 올리기 전에 작업 브랜치에서 확인하는 중">
         <span class="n">5</span>
-        <div><h3>PR을 올린다<span class="who ai">AI가</span></h3>
-        <p>dev를 대상으로 PR을 올립니다. 설명에는 <code>Refs #12</code>라고 적어 티켓과 연결합니다.</p>
-        <p>이 예시는 클라 담당이 Client/만 고쳤으므로 승인이 필요 없습니다. 남의 폴더를 함께 고쳤다면 여기서 그 폴더 담당의 승인을 기다립니다.</p>
-        <code class="cmd"><span>gh pr create --base dev \</span><span>  --title "[#12] 플레이어 이동" \</span><span>  --body "Refs #12"</span></code>
-        <p class="small" style="margin-top:10px"><code>Closes #12</code>는 쓰지 않습니다. 합쳐지는 순간 티켓이 닫혀서, dev에서 확인하기도 전에 완료가 되기 때문입니다.</p></div>
+        <div><h3>확인한다<span class="who hu">작업한 사람이</span></h3>
+        <p>PR을 올리기 전에 작업 브랜치에서 직접 실행해 티켓의 완료 조건이 되는지와 다른 기능이 깨지지 않았는지 봅니다. 확인한 내용은 다음 단계에서 PR 본문에 적습니다.</p>
+        <p class="small">문제가 있으면 PR을 올리지 않고 작업 브랜치에서 고칩니다.</p></div>
       </li>
-      <li class="step" data-c="2" data-t="dev에 합침" data-now="<b>6단계</b> dev에 합쳐졌다. 아직 완료가 아니다">
+      <li class="step" data-c="1" data-t="PR 올림" data-now="<b>6단계</b> dev로 합쳐 달라는 PR을 올렸다">
         <span class="n">6</span>
-        <div><h3>dev에 합치고 확인한다<span class="who hu">올린 사람이</span></h3>
-        <p>PR을 올린 사람이 dev에 합칩니다. 승인이 필요한 PR이었다면 승인이 난 뒤에 합칩니다. 티켓을 "Verify on dev"로 옮기고, dev에서 직접 실행해 완료 조건이 되는지와 다른 기능이 깨지지 않았는지 봅니다.</p>
-        <p class="small">문제가 있으면 티켓을 닫지 않고 "In Progress"로 되돌려 고칩니다.</p></div>
+        <div><h3>PR을 올린다<span class="who ai">AI가</span></h3>
+        <p>dev를 대상으로 PR을 올립니다. 설명에는 <code>Refs #12</code>라고 적어 티켓과 연결하고, 5단계에서 확인한 내용을 적습니다.</p>
+        <p>이 예시는 클라 담당이 Client/만 고쳤으므로 승인이 필요 없습니다. 남의 폴더를 함께 고쳤다면 여기서 그 폴더 담당의 승인을 기다립니다.</p>
+        <code class="cmd"><span>gh pr create --base dev \</span><span>  --title "[#12] 플레이어 이동" \</span><span>  --body "Refs #12</span><span>확인: 에디터에서 실행해 빈 맵에서 걷고 둘러봄"</span></code>
+        <p class="small" style="margin-top:10px"><code>Closes #12</code>는 쓰지 않습니다. 합쳐지는 순간 티켓이 자동으로 닫혀서, 확인 내용을 남기는 댓글 없이 닫히기 때문입니다.</p></div>
       </li>
-      <li class="step" data-c="3" data-t="닫힘" data-now="<b>7단계</b> 확인이 끝나 티켓을 닫았다. 완료">
+      <li class="step" data-c="2" data-t="닫힘" data-now="<b>7단계</b> dev에 합치고 티켓을 닫았다. 완료">
         <span class="n">7</span>
-        <div><h3>티켓을 닫는다<span class="who ai">AI가</span></h3>
-        <p>확인이 끝나면 티켓을 닫습니다. 닫힌 티켓은 보드에서 자동으로 "Done"이 되고, 마일스톤의 진행률이 올라갑니다.</p>
-        <code class="cmd"><span>gh issue close 12 --comment "dev에서 확인 완료"</span></code>
-        <p class="small" style="margin-top:10px">반대 방향도 같습니다. 보드에서 카드를 "Done" 칸에 끌어 놓으면 그 티켓이 닫힙니다. 확인이 끝나지 않은 카드를 실수로 "Done"에 놓지 않도록 주의합니다. 잘못 닫았다면 티켓을 다시 열고 카드를 원래 칸으로 되돌립니다.</p></div>
+        <div><h3>dev에 합치고 티켓을 닫는다<span class="who hu">올린 사람이</span></h3>
+        <p>PR을 올린 사람이 dev에 합칩니다. 승인이 필요한 PR이었다면 승인이 난 뒤에 합칩니다. 합쳐지면 티켓을 닫고, 무엇을 어떻게 확인했는지 댓글로 남깁니다. 닫힌 티켓은 보드에서 자동으로 "Done"이 되고, 마일스톤의 진행률이 올라갑니다.</p>
+        <code class="cmd"><span>gh issue close 12 \</span><span>  --comment "확인: 에디터에서 실행해 빈 맵에서 걷고 둘러봄 (PR #13)"</span></code>
+        <p class="small" style="margin-top:10px">합친 뒤 dev에서 문제가 나오면 티켓을 다시 열고 "In Progress"로 되돌려 고칩니다. 다른 사람의 작업과 dev에서 합쳐져서 생기는 문제는 마일스톤을 끝낼 때 통과 기준을 확인하며 봅니다.</p>
+        <p class="small" style="margin-top:10px">반대 방향도 같습니다. 보드에서 카드를 "Done" 칸에 끌어 놓으면 그 티켓이 닫힙니다. dev에 합쳐지지 않았거나 확인 내용을 댓글로 남기지 않은 카드를 "Done"에 놓지 않도록 주의합니다. 잘못 닫았다면 티켓을 다시 열고 카드를 원래 칸으로 되돌립니다.</p></div>
       </li>
     </ol>
   </div>
@@ -379,9 +382,9 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
   <h2>dev를 main에 합치는 날</h2>
   <p>마일스톤마다 "[M0] 마일스톤 종료" 같은 종료 티켓이 하나씩 있습니다. 이 티켓만은 사람이 만들지 않고 자동으로 만들어집니다. 마일스톤의 통과 기준을 모두 넘기면 이 순서로 끝냅니다.</p>
   <ol class="seq" id="seq">
-    <li style="--i:0"><span class="n">1</span><div><b>통과 기준을 확인한다</b><span>GitHub 마일스톤 화면의 통과 기준을 dev에서 하나씩 확인합니다.</span></div></li>
+    <li style="--i:0"><span class="n">1</span><div><b>통과 기준을 확인한다</b><span>GitHub 마일스톤 화면의 통과 기준을 dev에서 하나씩 확인합니다. 여러 작업이 합쳐진 뒤에 생긴 문제도 여기서 찾습니다.</span></div></li>
     <li style="--i:1"><span class="n">2</span><div><b>남은 티켓을 정리한다</b><span>이 마일스톤의 티켓이 모두 닫혔는지 봅니다. 못 끝낸 티켓은 다음 마일스톤으로 옮깁니다.</span></div></li>
-    <li style="--i:2"><span class="n">3</span><div><b>dev를 main에 합친다</b><span>dev에서 main으로 PR을 올립니다. 세 폴더의 변경이 모두 들어 있으므로 각 폴더 담당이 승인한 뒤 합칩니다.</span></div></li>
+    <li style="--i:2"><span class="n">3</span><div><b>dev를 main에 합친다</b><span>dev에서 main으로 PR을 올립니다. 여러 폴더의 변경이 모두 들어 있으므로 각 폴더 담당이 승인한 뒤 합칩니다.</span></div></li>
     <li style="--i:3"><span class="n">4</span><div><b>태그를 붙인다</b><span>main의 그 지점에 <code>m0</code>, <code>m1</code>처럼 태그를 붙입니다.</span></div></li>
     <li style="--i:4"><span class="n">5</span><div><b>종료 티켓과 마일스톤을 닫는다</b><span>이것으로 한 단계가 끝납니다.</span></div></li>
   </ol>
@@ -421,13 +424,13 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
   <p class="kicker"><b>7</b>자주 하는 실수와 요약</p>
   <h2>자주 하는 실수</h2>
   <div class="oops">
-    <div data-r><p class="x"><b>실수</b>PR에 <code>Closes #12</code>라고 쓴다</p><p class="o"><b>대신</b><code>Refs #12</code>라고 씁니다. <code>Closes</code>는 합쳐지는 순간 티켓을 닫아 버려서, dev에서 확인하기 전에 완료가 됩니다.</p></div>
+    <div data-r><p class="x"><b>실수</b>PR에 <code>Closes #12</code>라고 쓴다</p><p class="o"><b>대신</b><code>Refs #12</code>라고 씁니다. <code>Closes</code>는 합쳐지는 순간 티켓을 자동으로 닫아 버려서, 확인 내용을 남기는 댓글 없이 닫힙니다.</p></div>
     <div data-r><p class="x"><b>실수</b>급해서 티켓 없이 먼저 고친다</p><p class="o"><b>대신</b>한 줄짜리라도 티켓부터 만듭니다. 티켓이 없으면 다른 사람의 AI는 그 변경의 이유를 알 수 없습니다.</p></div>
     <div data-r><p class="x"><b>실수</b>내 작업에 필요해서 다른 폴더를 같이 고친다</p><p class="o"><b>대신</b>그 폴더 담당을 지정한 티켓으로 요청합니다. 꼭 같이 고쳐야 하면 PR에서 그 담당의 승인을 받습니다.</p></div>
     <div data-r><p class="x"><b>실수</b>출처를 모르는 외부 에셋을 커밋한다</p><p class="o"><b>대신</b>공개 리포지토리이므로 출처와 라이선스를 확인해 에셋 목록(<code>Planning/asset-sources.md</code>)에 기록한 에셋만 올립니다. 재배포를 금지하는 라이선스의 에셋은 무료든 유료든 올리지 않습니다.</p></div>
     <div data-r><p class="x"><b>실수</b><code>git lfs install</code> 없이 리포지토리를 받아 쓴다</p><p class="o"><b>대신</b><code>Client/</code> 아래의 큰 에셋(모델, 텍스처, 소리, 글꼴, 영상)은 Git LFS로 관리합니다. PC마다 한 번 <code>git lfs install</code>을 실행하고, 이미 받은 뒤라면 이어서 <code>git lfs pull</code>을 실행합니다. 실행하지 않으면 에셋이 포인터 파일로만 받아져 Unity에서 깨져 보입니다. 새 확장자는 <code>.gitattributes</code>에 먼저 등록합니다.</p></div>
     <div data-r><p class="x"><b>실수</b>원본 크기 그대로 에셋을 올린다</p><p class="o"><b>대신</b>LFS 무료 한도는 저장 10GB, 전송 월 10GB입니다. 게임에 쓰는 크기로 줄여서 올리고(텍스처는 임포트 최대 크기 이하, 모델은 필요한 폴리곤 수), 원본과 작업 파일은 리포지토리 밖에 보관합니다.</p></div>
-    <div data-r><p class="x"><b>실수</b>보드를 정리하다가 카드를 "Done" 칸에 놓는다</p><p class="o"><b>대신</b>"Done"에 놓으면 티켓이 닫힙니다. dev에서 확인이 끝난 티켓만 "Done"으로 옮깁니다. 잘못 옮겼다면 티켓을 다시 엽니다.</p></div>
+    <div data-r><p class="x"><b>실수</b>보드를 정리하다가 카드를 "Done" 칸에 놓는다</p><p class="o"><b>대신</b>"Done"에 놓으면 티켓이 닫힙니다. dev에 합쳐지지 않았거나 확인 내용을 댓글로 남기지 않은 티켓은 "Done"으로 옮기지 않습니다. 잘못 옮겼다면 티켓을 다시 엽니다.</p></div>
     <div data-r><p class="x"><b>실수</b>dev나 main에 직접 커밋한다</p><p class="o"><b>대신</b>항상 작업 브랜치에서 커밋하고 PR로 합칩니다.</p></div>
   </div>
   <h2 style="margin-top:44px">한 장 요약</h2>
@@ -436,9 +439,9 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
     <li>티켓을 만들고 마일스톤을 붙인다. 필수 작업 티켓은 마일스톤을 시작할 때 만들어 <code>필수</code> 라벨과 담당자를 붙인다</li>
     <li>"In Progress"로 옮기고 <code style="white-space:nowrap">feature/번호-설명</code> 브랜치를 dev에서 만든다</li>
     <li>커밋 메시지 앞에 <code>[#번호]</code>를 적고 GitHub에 올린다</li>
-    <li>dev로 PR을 올리고 <code>Refs #번호</code>를 적는다. 남의 폴더를 고쳤으면 그 담당의 승인을 받는다</li>
-    <li>dev에 합치고 "Verify on dev"에서 직접 확인한다</li>
-    <li>티켓을 닫는다. 마일스톤이 끝나면 dev를 main에 합친다</li>
+    <li>PR을 올리기 전에 작업 브랜치에서 실행해 완료 조건을 확인한다</li>
+    <li>dev로 PR을 올리고 <code>Refs #번호</code>와 확인한 내용을 적는다. 남의 폴더를 고쳤으면 그 담당의 승인을 받는다</li>
+    <li>dev에 합치고, 무엇을 어떻게 확인했는지 댓글로 남기며 티켓을 닫는다. 마일스톤이 끝나면 dev를 main에 합친다</li>
   </ol>
 </div></section>
 
@@ -487,7 +490,7 @@ footer{padding:32px 0 60px;border-top:1px solid var(--line);font-size:14px;color
     if(i===cur)return;cur=i;var s=steps[i],c=+s.dataset.c;
     steps.forEach(function(x,k){x.classList.toggle('on',k===i);});
     board.dataset.s=String(i+1);tk.style.setProperty('--c',c);tks.textContent=s.dataset.t;document.getElementById('tkn').textContent=i===0?'티켓':'#12';now.innerHTML=s.dataset.now;
-    cols.forEach(function(x,k){x.classList.toggle('on',k===c);x.classList.toggle('fin',k===3&&c===3);});
+    cols.forEach(function(x,k){x.classList.toggle('on',k===c);x.classList.toggle('fin',k===2&&c===2);});
   }
   function track(){
     var line=board.getBoundingClientRect().bottom+(innerHeight-board.getBoundingClientRect().bottom)*.35,best=0;
