@@ -51,19 +51,28 @@ namespace Game.Core.Tests
                     Assert.That(source.TrackBoss(unit), Is.True);
                 };
                 Subscribe(flow.Waves);
+                // 새 라운드, 또는 보스 구간 구성이 있는 보스 구간(#254)이 시작되면 Waves가 바뀐다.
                 flow.SectionChanged += source =>
                 {
-                    if (source.Section == RoundSection.Normal)
+                    if (!ReferenceEquals(source.Waves, subscribed))
                     {
                         Subscribe(source.Waves);
                     }
                 };
             }
 
+            private WaveRunner subscribed;
+
             public int MobCount { get; private set; }
+
+            public int CountSpawns(string enemyId)
+            {
+                return Events.Count(item => item == $"spawn {enemyId}");
+            }
 
             private void Subscribe(WaveRunner runner)
             {
+                subscribed = runner;
                 runner.SpawnRequested += (_, spawn) =>
                 {
                     MobCount++;
@@ -388,6 +397,163 @@ namespace Game.Core.Tests
             Assert.That(second.Round, Is.EqualTo(1));
             Assert.That(second.Section, Is.EqualTo(RoundSection.Normal));
             Assert.That(second.Waves.SpawnedCount, Is.Zero);
+        }
+
+        // ---------- 보스 구간의 일반 적(#254) ----------
+
+        // 보스 구간 구성: 웨이브 1개, 0초부터 interval초 간격으로 "guard" count마리.
+        private static RoundWaveDefinition BossWaves(int count, float interval = 1f)
+        {
+            return new RoundWaveDefinition(120f, 3, new[]
+            {
+                new WaveDefinition(0f, new[] { new WaveSpawnEntry("guard", 0, count, interval, 0f) }),
+            });
+        }
+
+        // 일반 구간은 0초에 일반 적 1마리라 첫 Tick에 보스 구간이 된다.
+        private static RoundPlan BossWavesRound(int bossCount, RoundWaveDefinition bossWaves)
+        {
+            var bosses = Enumerable.Range(0, bossCount).Select(index => new BossSpawn($"boss{index}", index)).ToArray();
+            return new RoundPlan(Waves(), bosses, bossWaves);
+        }
+
+        [Test]
+        public void BossWaves_SpawnDuringBossSection_TimedFromItsStart()
+        {
+            var flow = new RoundFlow(new[] { BossWavesRound(1, BossWaves(3)), Round(1) });
+            var spawner = new FakeSpawner(flow, new UnitRegistry());
+            var normalWaves = flow.Waves;
+
+            flow.Tick(0.5f);
+
+            // 보스 구간에 들어갈 때 Waves가 보스 구간 구성의 새 진행으로 바뀌고(SectionChanged 전에), 보스가 나온다.
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Boss));
+            Assert.That(flow.Waves, Is.Not.SameAs(normalWaves));
+            Assert.That(flow.Waves.TotalSpawnCount, Is.EqualTo(3));
+            Assert.That(flow.Waves.TotalElapsed, Is.Zero);
+            CollectionAssert.AreEqual(new[] { "spawn mob", "1 Boss", "boss boss0@0" }, spawner.Events);
+
+            // 시각은 보스 구간 시작부터 잰다: 0초, 1초, 2초.
+            flow.Tick(0.5f);
+            Assert.That(spawner.CountSpawns("guard"), Is.EqualTo(1));
+            flow.Tick(1f);
+            Assert.That(spawner.CountSpawns("guard"), Is.EqualTo(2));
+            flow.Tick(1f);
+            Assert.That(spawner.CountSpawns("guard"), Is.EqualTo(3));
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Boss));
+        }
+
+        [Test]
+        public void BossWaves_StopWhenAllBossesAreDown_AndLeaveSpawnedEnemiesAlone()
+        {
+            var registry = new UnitRegistry();
+            var flow = new RoundFlow(new[] { BossWavesRound(1, BossWaves(5)), Round(1) });
+            var spawner = new FakeSpawner(flow, registry);
+            flow.Tick(0.5f);
+            flow.Tick(0.5f);
+            flow.Tick(1f);
+            Assume.That(spawner.CountSpawns("guard"), Is.EqualTo(2));
+
+            // 보스를 처치한 뒤의 Tick: 구간이 끝나고, 2초에 나올 적은 나오지 않는다.
+            spawner.KillAliveBosses();
+            flow.Tick(1f);
+
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Transition));
+            Assert.That(spawner.CountSpawns("guard"), Is.EqualTo(2));
+
+            flow.Tick(1f);
+            flow.Tick(1f);
+
+            Assert.That(flow.Round, Is.EqualTo(2));
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Normal));
+            Assert.That(spawner.CountSpawns("guard"), Is.EqualTo(2));
+            // 1라운드 일반 구간의 적 1마리와 보스 구간의 일반 적 2마리는 다음 라운드가 시작돼도 그대로 살아 있다.
+            Assert.That(registry.CountAlive(Team.Enemy), Is.EqualTo(3));
+        }
+
+        [Test]
+        public void BossWaves_AllOutWhileBossAlive_DoNotRepeat()
+        {
+            var flow = new RoundFlow(new[] { BossWavesRound(1, BossWaves(2)), Round(1) });
+            var spawner = new FakeSpawner(flow, new UnitRegistry());
+            flow.Tick(0.5f);
+            flow.Tick(0.5f);
+            flow.Tick(1f);
+            Assume.That(spawner.CountSpawns("guard"), Is.EqualTo(2));
+
+            for (var step = 0; step < 10; step++)
+            {
+                flow.Tick(100f);
+            }
+
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Boss));
+            Assert.That(spawner.CountSpawns("guard"), Is.EqualTo(2));
+            Assert.That(flow.Waves.Repeat, Is.False);
+            Assert.That(flow.Waves.Cycle, Is.Zero);
+        }
+
+        // 인원별 보정은 일반 구간과 같다(3명 1.0, 2명 0.75, 싱글 0.5).
+        [TestCase(1, 2)]
+        [TestCase(2, 3)]
+        [TestCase(3, 4)]
+        public void BossWaves_CountIsScaledByPlayerCountLikeNormalSection(int playerCount, int expected)
+        {
+            var flow = new RoundFlow(new[] { BossWavesRound(1, BossWaves(4)), Round(1) }, playerCount);
+            var spawner = new FakeSpawner(flow, new UnitRegistry());
+
+            flow.Tick(0.5f);
+            flow.Tick(100f);
+
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Boss));
+            Assert.That(spawner.CountSpawns("guard"), Is.EqualTo(expected));
+            Assert.That(flow.Waves.TotalSpawnCount, Is.EqualTo(expected));
+        }
+
+        // 보스 구간 구성이 없거나(null) 웨이브가 없으면 지금과 같다: Waves는 일반 구간의 것 그대로이고 보스 구간 동안 흐르지 않는다.
+        [Test]
+        public void NoOrEmptyBossWaves_KeepNormalRunnerAndSpawnOnlyBosses()
+        {
+            var empty = new RoundWaveDefinition(60f, 3, Array.Empty<WaveDefinition>());
+            foreach (var plan in new[] { BossWavesRound(1, null), BossWavesRound(1, empty) })
+            {
+                Assert.That(plan.HasBossWaves, Is.False);
+                var flow = new RoundFlow(new[] { plan, Round(1) });
+                var spawner = new FakeSpawner(flow, new UnitRegistry());
+                var normalWaves = flow.Waves;
+
+                flow.Tick(0.5f);
+                flow.Tick(10f);
+
+                Assert.That(flow.Section, Is.EqualTo(RoundSection.Boss));
+                Assert.That(flow.Waves, Is.SameAs(normalWaves));
+                Assert.That(flow.Waves.TotalElapsed, Is.EqualTo(0.5f));
+                CollectionAssert.AreEqual(new[] { "spawn mob", "1 Boss", "boss boss0@0" }, spawner.Events);
+            }
+        }
+
+        [Test]
+        public void SkipSection_WithBossWaves_StartsThemOnBossAndStopsThemOnSkippingBoss()
+        {
+            var flow = new RoundFlow(new[]
+            {
+                new RoundPlan(Waves(spawnCount: 5), new[] { new BossSpawn("boss0", 0) }, BossWaves(5)),
+                Round(1),
+            });
+            var spawner = new FakeSpawner(flow, new UnitRegistry());
+
+            // 일반 구간을 건너뛰어도 보스 구간 구성은 보스 구간 시작부터 나온다.
+            Assert.That(flow.SkipSection(), Is.True);
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Boss));
+            flow.Tick(1.5f);
+            Assert.That(spawner.CountSpawns("guard"), Is.EqualTo(2));
+            Assert.That(spawner.CountSpawns("mob"), Is.Zero);
+
+            // 보스 구간을 건너뛰면 남은 적은 나오지 않는다.
+            Assert.That(flow.SkipSection(), Is.True);
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Transition));
+            flow.Tick(1f);
+            flow.Tick(10f);
+            Assert.That(spawner.CountSpawns("guard"), Is.EqualTo(2));
         }
     }
 }

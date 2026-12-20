@@ -345,7 +345,7 @@ namespace Game.EnemyWave.Editor
         }
 
         /// <summary>
-        /// 최소 HUD(#36)와 스킬 칸(#212) 프리팹. 이을 참조가 없다(HUD는 MatchViews에서 읽으므로 어느 씬에 놓아도 된다, #192).
+        /// 최소 HUD(#36), 스킬 칸(#212), 승리·패배 화면(#202) 프리팹. 이을 참조가 없다(HUD는 MatchViews에서 읽으므로 어느 씬에 놓아도 된다, #192).
         /// </summary>
         private static GameObject BuildHudPrefab()
         {
@@ -354,6 +354,7 @@ namespace Game.EnemyWave.Editor
             {
                 root.AddComponent<MatchHud>();
                 root.AddComponent<AbilityHud>();
+                root.AddComponent<MatchResultScreen>();
                 return SavePrefab(root, HudPrefabPath);
             }
             finally
@@ -475,6 +476,10 @@ namespace Game.EnemyWave.Editor
             var emberData = new SerializedObject(player.GetComponent<EmberPlayer>());
             emberData.FindProperty("runner").objectReferenceValue = runner;
             emberData.ApplyModifiedPropertiesWithoutUndo();
+            // 이 씬에 놓는 플레이어는 이 PC의 플레이어다(프리팹은 누구의 것도 아니다).
+            var localityData = new SerializedObject(player.GetComponent<PlayerLocality>());
+            localityData.FindProperty("isLocalPlayer").boolValue = true;
+            localityData.ApplyModifiedPropertiesWithoutUndo();
 
             var spawnerData = new SerializedObject(spawner);
             spawnerData.FindProperty("runner").objectReferenceValue = runner;

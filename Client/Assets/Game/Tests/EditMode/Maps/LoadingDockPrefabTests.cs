@@ -50,6 +50,13 @@ namespace Game.Maps.Tests
         private const float PositionTolerance = 1e-3f;
         private const float HeightTolerance = 0.01f;
 
+        /// <summary>
+        /// 기획서 표의 입구별 거점까지 경로 길이(m, 프로토타입에서 잰 임시 값). 순서는 배치 파일의 입구와 같다.
+        /// 맵 배치가 아니라 기획서의 참고값이라 배치 파일이 아닌 여기 둔다.
+        /// </summary>
+        private static readonly float[] PlannedRouteLengths = { 58.6f, 56.6f, 66.9f };
+
+        private MapLayout layout;
         private GameObject prefab;
         private GameObject instance;
         private NavMeshSurface surface;
@@ -57,6 +64,7 @@ namespace Game.Maps.Tests
         [OneTimeSetUp]
         public void BakeNavMesh()
         {
+            layout = LoadingDockLayoutFile.Load();
             prefab = AssetDatabase.LoadAssetAtPath<GameObject>(LoadingDockBuilder.MapPrefabPath);
             Assert.That(prefab, Is.Not.Null, $"{LoadingDockBuilder.MapPrefabPath}가 없다. Game/Dev/Build Loading Dock Scene을 먼저 돌린다.");
 
@@ -104,7 +112,7 @@ namespace Game.Maps.Tests
 
             // 문은 로컬 x축이 길이 방향이다(앞면이 +X를 보게 돌렸다).
             Assert.That(gateCollider.size.x * gateCollider.transform.lossyScale.x,
-                Is.EqualTo(LoadingDockLayout.Gate.SizeY).Within(0.01f), "거점 콜라이더 길이 10.5m");
+                Is.EqualTo(layout.Gate.SizeY).Within(0.01f), "거점 콜라이더 길이 10.5m");
 
             var prefabSurface = prefab.GetComponent<NavMeshSurface>();
             Assert.That(prefabSurface, Is.Not.Null);
@@ -113,7 +121,7 @@ namespace Game.Maps.Tests
             Assert.That(prefab.GetComponent<LevelNavMeshBaker>().Surface, Is.SameAs(prefabSurface));
 
             Assert.That(prefab.transform.Find("RevivePoint"), Is.Not.Null);
-            foreach (var entrance in LoadingDockLayout.Entrances)
+            foreach (var entrance in layout.Entrances)
             {
                 Assert.That(prefab.transform.Find($"Entrances/Entrance {entrance.Number}"), Is.Not.Null,
                     $"입구 {entrance.Number}");
@@ -141,16 +149,16 @@ namespace Game.Maps.Tests
         [Test]
         public void EntrancesAndRevivePoint_MatchLayout()
         {
-            foreach (var entrance in LoadingDockLayout.Entrances)
+            foreach (var entrance in layout.Entrances)
             {
                 var point = prefab.transform.Find($"Entrances/Entrance {entrance.Number}");
-                var expected = LoadingDockLayout.ToUnity(LoadingDockLayout.EntranceSpawnX, entrance.CenterY, entrance.Floor);
+                var expected = layout.ToUnity(layout.EntranceSpawnX, entrance.CenterY, entrance.Floor);
                 Assert.That(Vector3.Distance(point.position, expected), Is.LessThan(PositionTolerance), $"입구 {entrance.Number}");
             }
 
             var revive = prefab.transform.Find("RevivePoint").position;
-            var expectedRevive = LoadingDockLayout.ToUnity(LoadingDockLayout.RespawnX, LoadingDockLayout.RespawnY,
-                LoadingDockLayout.Floor2);
+            var expectedRevive = layout.ToUnity(layout.RespawnX, layout.RespawnY,
+                layout.Floor2);
             Assert.That(Vector3.Distance(revive, expectedRevive), Is.LessThan(PositionTolerance));
         }
 
@@ -158,7 +166,7 @@ namespace Game.Maps.Tests
         public void Prefab_UsesDestructibleCrates_ForAllFourteenBoxes()
         {
             var crates = prefab.GetComponentsInChildren<DestructibleLink>(true);
-            var expected = LoadingDockLayout.Props.Count(prop =>
+            var expected = layout.Props.Count(prop =>
                 prop.Kind == PropKind.WoodenCrate || prop.Kind == PropKind.GiftCrate);
 
             Assert.That(crates, Has.Length.EqualTo(expected));
@@ -168,7 +176,7 @@ namespace Game.Maps.Tests
         public void IcicleMarksAndTreeFoliage_HaveNoColliders()
         {
             var icicles = prefab.transform.Find("Icicles");
-            Assert.That(icicles.childCount, Is.EqualTo(LoadingDockLayout.IcicleMarks.Length));
+            Assert.That(icicles.childCount, Is.EqualTo(layout.IcicleMarks.Count));
             Assert.That(icicles.GetComponentsInChildren<Collider>(true), Is.Empty);
 
             var tree = prefab.transform.Find("Tree");
@@ -182,7 +190,7 @@ namespace Game.Maps.Tests
         {
             var colliders = prefab.transform.Find("IcePillars").GetComponentsInChildren<Collider>(true);
 
-            Assert.That(colliders, Has.Length.EqualTo(LoadingDockLayout.Props.Count(prop => prop.Kind == PropKind.IcePillar)));
+            Assert.That(colliders, Has.Length.EqualTo(layout.Props.Count(prop => prop.Kind == PropKind.IcePillar)));
             foreach (var collider in colliders)
             {
                 Assert.That(collider, Is.InstanceOf<MeshCollider>(), collider.name);
@@ -193,14 +201,14 @@ namespace Game.Maps.Tests
         [Test]
         public void RampColliders_AreWithinSlopeLimit_AndMeetFloorsAtBothEnds()
         {
-            foreach (var ramp in LoadingDockLayout.Ramps)
+            foreach (var ramp in layout.Ramps)
             {
                 var colliders = prefab.GetComponentsInChildren<BoxCollider>(true)
                     .Where(collider => collider.name == $"{ramp.Name} Ramp Collider").ToArray();
                 Assert.That(colliders, Has.Length.EqualTo(1), ramp.Name);
                 var ramped = colliders[0].transform;
                 Assert.That(Vector3.Angle(ramped.up, Vector3.up),
-                    Is.LessThanOrEqualTo(LoadingDockLayout.MaxRampAngle + 0.01f), ramp.Name);
+                    Is.LessThanOrEqualTo(MapLayoutValidator.MaxRampAngle + 0.01f), ramp.Name);
 
                 // 윗면의 높은 쪽·낮은 쪽 가장자리 가운데가 위·아래 층 가장자리와 맞는다.
                 var area = ramp.Area;
@@ -209,15 +217,15 @@ namespace Game.Maps.Tests
                 {
                     high = ramped.TransformPoint(new Vector3(-0.5f, 0.5f, 0f));
                     low = ramped.TransformPoint(new Vector3(0.5f, 0.5f, 0f));
-                    expectedHigh = LoadingDockLayout.ToUnity(area.MinX, area.CenterY, ramp.High);
-                    expectedLow = LoadingDockLayout.ToUnity(area.MaxX, area.CenterY, ramp.Low);
+                    expectedHigh = layout.ToUnity(area.MinX, area.CenterY, ramp.High);
+                    expectedLow = layout.ToUnity(area.MaxX, area.CenterY, ramp.Low);
                 }
                 else
                 {
                     high = ramped.TransformPoint(new Vector3(0f, 0.5f, 0.5f));
                     low = ramped.TransformPoint(new Vector3(0f, 0.5f, -0.5f));
-                    expectedHigh = LoadingDockLayout.ToUnity(area.CenterX, area.MinY, ramp.High);
-                    expectedLow = LoadingDockLayout.ToUnity(area.CenterX, area.MaxY, ramp.Low);
+                    expectedHigh = layout.ToUnity(area.CenterX, area.MinY, ramp.High);
+                    expectedLow = layout.ToUnity(area.CenterX, area.MaxY, ramp.Low);
                 }
 
                 Assert.That(Vector3.Distance(high, expectedHigh), Is.LessThan(HeightTolerance), $"{ramp.Name} 위쪽 끝 {high}");
@@ -242,12 +250,12 @@ namespace Game.Maps.Tests
         [TestCase(2)]
         public void SpawnCircle_FitsPotbellyOnNavMesh(int index)
         {
-            var entrance = LoadingDockLayout.Entrances[index];
+            var entrance = layout.Entrances[index];
             var center = InstancePoint($"Entrances/Entrance {entrance.Number}");
             for (var i = 0; i < SpawnSamples; i++)
             {
                 var angle = i * Mathf.PI * 2f / SpawnSamples;
-                var point = center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * LoadingDockLayout.EntranceSpawnSpread;
+                var point = center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * layout.EntranceSpawnSpread;
                 var bottom = point + Vector3.up * (PotbellyRadius + FloorClearance);
                 var top = point + Vector3.up * (PotbellyHeight - PotbellyRadius + FloorClearance);
                 Assert.That(Physics.CheckCapsule(bottom, top, PotbellyRadius, Physics.AllLayers, QueryTriggerInteraction.Ignore),
@@ -262,7 +270,7 @@ namespace Game.Maps.Tests
         public void Route_FromEntrance1And2ToGate_IsCompleteAndNearPlannedLength(int index)
         {
             var length = RouteToGateMiddle(index);
-            var planned = LoadingDockLayout.PlannedRouteLengths[index];
+            var planned = PlannedRouteLengths[index];
             Assert.That(length, Is.InRange(planned * (1f - RouteLengthTolerance), planned * (1f + RouteLengthTolerance)));
         }
 
@@ -274,7 +282,7 @@ namespace Game.Maps.Tests
         public void Route_FromEntrance3ToGate_IsComplete_ShortestUsesCenterStairsNotPlanned1_5F()
         {
             var length = RouteToGateMiddle(2);
-            var planned = LoadingDockLayout.PlannedRouteLengths[2];
+            var planned = PlannedRouteLengths[2];
             Assert.That(length, Is.InRange(planned * (1f - RouteLengthTolerance), planned * (1f + RouteLengthTolerance)));
         }
 
@@ -287,8 +295,8 @@ namespace Game.Maps.Tests
         [TestCase(2)]
         public void Route_FromEachEntranceToGateEndsAndMiddle_IsComplete(int index)
         {
-            var start = Sample(InstancePoint($"Entrances/Entrance {LoadingDockLayout.Entrances[index].Number}"));
-            var gate = LoadingDockLayout.Gate;
+            var start = Sample(InstancePoint($"Entrances/Entrance {layout.Entrances[index].Number}"));
+            var gate = layout.Gate;
             foreach (var y in new[] { gate.MinY + GateEndInset, gate.CenterY, gate.MaxY - GateEndInset })
             {
                 var goal = GateDestination(y);
@@ -301,7 +309,7 @@ namespace Game.Maps.Tests
         [TestCase(2)]
         public void Route_FromRevivePointToEachEntrance_IsComplete(int index)
         {
-            var entrance = LoadingDockLayout.Entrances[index];
+            var entrance = layout.Entrances[index];
             var start = Sample(InstancePoint("RevivePoint"));
             var goal = Sample(InstancePoint($"Entrances/Entrance {entrance.Number}"));
 
@@ -312,9 +320,9 @@ namespace Game.Maps.Tests
         [Test]
         public void Stairs_Through1_5F_AreConnectedWithoutDetour()
         {
-            var upper = LoadingDockLayout.Ramps[1].Area;
-            var lower = LoadingDockLayout.Ramps[2].Area;
-            var level15 = LoadingDockLayout.Floors.Single(floor => floor.Top == LoadingDockLayout.Floor15).Area;
+            var upper = layout.Ramps.Single(ramp => ramp.Name == "Stairs 2F-1.5F").Area;
+            var lower = layout.Ramps.Single(ramp => ramp.Name == "Stairs 1.5F-1F").Area;
+            var level15 = layout.Floors.Single(floor => floor.Top == layout.Floor15).Area;
             var points = new[]
             {
                 MapPoint(upper.CenterX, upper.MinY - StairEdgeOffset),
@@ -333,11 +341,11 @@ namespace Game.Maps.Tests
 
         private float RouteToGateMiddle(int index)
         {
-            var entrance = LoadingDockLayout.Entrances[index];
+            var entrance = layout.Entrances[index];
             var start = Sample(InstancePoint($"Entrances/Entrance {entrance.Number}"));
-            var length = PathLength(start, GateDestination(LoadingDockLayout.Gate.CenterY));
+            var length = PathLength(start, GateDestination(layout.Gate.CenterY));
             Debug.Log($"하역장 입구 {entrance.Number} → 거점 NavMesh 경로 {length:0.0}m "
-                + $"(기획서 약 {LoadingDockLayout.PlannedRouteLengths[index]}m)");
+                + $"(기획서 약 {PlannedRouteLengths[index]}m)");
             return length;
         }
 
@@ -345,16 +353,16 @@ namespace Game.Maps.Tests
         private Vector3 GateDestination(float y)
         {
             var gate = instance.GetComponentInChildren<GateLink>().GetComponent<Collider>();
-            var front = MapPoint(LoadingDockLayout.Gate.MaxX + GateFrontDistance, y);
+            var front = MapPoint(layout.Gate.MaxX + GateFrontDistance, y);
             var closest = gate.ClosestPoint(front);
             Assert.That(NavMesh.SamplePosition(closest, out var hit, NavigatorSampleDistance, NavMesh.AllAreas), Is.True,
                 $"거점 {closest} 근처에 NavMesh가 없다.");
             return hit.position;
         }
 
-        private static Vector3 MapPoint(float x, float y)
+        private Vector3 MapPoint(float x, float y)
         {
-            return TestOffset + LoadingDockLayout.ToUnity(x, y, LoadingDockLayout.FloorAt(x, y));
+            return TestOffset + layout.ToUnity(x, y, layout.FloorAt(x, y));
         }
 
         private Vector3 InstancePoint(string path)

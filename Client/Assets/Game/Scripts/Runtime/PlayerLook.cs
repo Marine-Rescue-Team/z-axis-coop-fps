@@ -217,8 +217,9 @@ namespace Game.Runtime
             }
 
             // 누를 때가 아니라 뗄 때 잠근다. 누르는 동안은 잠기지 않았으므로 무기가 쏘지 않는다.
+            // 화면(결과 화면 등)이 커서를 쓰는 중이면(CursorClaims) 다시 잠그지 않는다. 되돌리는 일은 그 화면이 한다.
             var mouse = Mouse.current;
-            if (mouse != null && mouse.leftButton.wasReleasedThisFrame)
+            if (mouse != null && mouse.leftButton.wasReleasedThisFrame && !CursorClaims.IsClaimed)
             {
                 LockCursor(true);
             }

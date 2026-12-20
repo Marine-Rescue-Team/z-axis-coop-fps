@@ -107,7 +107,8 @@ namespace Game.Runtime.Tests
                 driver.Step(Frame);
                 motor.Step(Frame);
                 Assert.That(motor.IsCrouched, Is.False, "돌진 중에는 서 있다");
-                Assert.That(controller.height, Is.EqualTo(1.8f).Within(1e-4f));
+                // 캡슐 꼭대기가 원점에서 선 높이(1.8)다(#233).
+                Assert.That(controller.center.y + controller.height * 0.5f, Is.EqualTo(1.8f).Within(1e-4f));
             }
 
             // 끝까지(5m) 가고, 끝난 뒤에는 누르고 있던 앉기로 돌아간다.
@@ -116,7 +117,7 @@ namespace Game.Runtime.Tests
             driver.Step(Frame);
             motor.Step(Frame);
             Assert.That(motor.IsCrouched, Is.True);
-            Assert.That(controller.height, Is.EqualTo(1.2f).Within(1e-4f));
+            Assert.That(controller.center.y + controller.height * 0.5f, Is.EqualTo(1.2f).Within(1e-4f));
         }
 
         [Test]

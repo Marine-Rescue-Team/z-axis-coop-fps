@@ -13,7 +13,8 @@ namespace Game.Runtime.Tests
         private static CharacterAnimationSettings Settings => CharacterAnimationSettings.Default;
 
         private static CharacterAnimationInput Input(Vector3 velocity = default, bool charging = false, int shots = 0,
-            bool shotSourceChanged = false, bool hornCall = false, bool kitChanged = false, bool casting = false)
+            bool shotSourceChanged = false, bool hornCall = false, bool kitChanged = false, bool casting = false,
+            bool airborne = false, float verticalSpeed = 0f, bool crouched = false)
         {
             return new CharacterAnimationInput
             {
@@ -25,6 +26,9 @@ namespace Game.Runtime.Tests
                 HornCallActive = hornCall || casting,
                 HornCallCasting = casting,
                 KitSourceChanged = kitChanged,
+                Airborne = airborne,
+                VerticalSpeed = verticalSpeed,
+                Crouched = crouched,
             };
         }
 
@@ -97,7 +101,7 @@ namespace Game.Runtime.Tests
             Run(state, 1f, Input(new Vector3(0f, 0f, 5.5f)));
             Assert.That(state.PlaybackSpeed, Is.EqualTo(5.5f / settings.forwardClipSpeed).Within(0.01f));
 
-            // 앉아 걷기(절반 속도)는 같은 클립을 느리게 튼다.
+            // 서서 절반 속도로 가면 같은 클립을 느리게 튼다.
             Run(state, 1f, Input(new Vector3(0f, 0f, 2.75f)));
             Assert.That(state.PlaybackSpeed, Is.EqualTo(2.75f / settings.forwardClipSpeed).Within(0.01f));
 
@@ -361,6 +365,60 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void HornCall_CastCancelled_CutsGesture()
+        {
+            // 시전 중 쓰러지면 효과 없이 시전이 꺼진다. 팔 동작도 끝(1.3초)까지 두지 않고 내린다.
+            var settings = Settings;
+            var state = new CharacterAnimationState(settings);
+            state.Step(Dt, Input(kitChanged: true));
+            state.Step(Dt, Input(casting: true));
+            Run(state, 0.3f, Input(casting: true));
+            Assert.That(state.HornCallGesturePlaying, Is.True);
+            Assert.That(state.HornCallWeight, Is.GreaterThan(0.9f));
+
+            state.Step(Dt, Input());
+            Assert.That(state.HornCallGesturePlaying, Is.False);
+            Run(state, settings.hornCallBlendOutTime + 2f * Dt, Input());
+            Assert.That(state.HornCallWeight, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void HornCall_KitChanged_CutsGestureOfThePreviousKit()
+        {
+            // 호령 직후 재시작: 앞 판의 동작은 새 판의 것이 아니다.
+            var settings = Settings;
+            var state = new CharacterAnimationState(settings);
+            state.Step(Dt, Input(kitChanged: true));
+            state.Step(Dt, Input(casting: true));
+            Run(state, 0.3f, Input(casting: true));
+            Assert.That(state.HornCallGesturePlaying, Is.True);
+
+            state.Step(Dt, Input(kitChanged: true));
+            Assert.That(state.HornCallGesturePlaying, Is.False);
+            Run(state, settings.hornCallBlendOutTime + 2f * Dt, Input());
+            Assert.That(state.HornCallWeight, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void Air_At15Fps_ThreeAirborneFramesAreNotMoreThanFallDelay()
+        {
+            // 1/15초를 세 번 더하면 부동소수로 0.20000002다. 공중 0.2초는 fallDelay(0.2초) "넘게"가 아니므로 낙하를 틀지 않는다.
+            const float dt = 1f / 15f;
+            var settings = Settings;
+            Assert.That(settings.fallDelay, Is.EqualTo(0.2f));
+            var state = new CharacterAnimationState(settings);
+            state.Step(dt, Input());
+            for (var i = 0; i < 3; i++)
+            {
+                state.Step(dt, Input(airborne: true, verticalSpeed: -2f));
+                Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground), "frame " + i);
+            }
+
+            state.Step(dt, Input(airborne: true, verticalSpeed: -2f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Fall), "0.2초를 넘으면 낙하");
+        }
+
+        [Test]
         public void Step_IgnoresNonPositiveDeltaTime()
         {
             var state = new CharacterAnimationState(Settings);
@@ -371,6 +429,178 @@ namespace Game.Runtime.Tests
             Assert.That(state.TotalKicks, Is.EqualTo(0));
             state.Step(Dt, Input(shots: 3));
             Assert.That(state.KicksThisFrame, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void Crouch_UsesCrouchClipSpeeds_AndChargeClearsIt()
+        {
+            var settings = Settings;
+            var state = new CharacterAnimationState(settings);
+            Run(state, 0.5f, Input(crouched: true));
+            Assert.That(state.Crouched, Is.True);
+            Assert.That(state.PlaybackSpeed, Is.EqualTo(1f).Within(1e-3f));
+
+            // 앉은 이동 속도(5.5 × 0.5)를 앉은 이동 클립 속도로 맞춘다.
+            Run(state, 1f, Input(new Vector3(0f, 0f, 2.75f), crouched: true));
+            Assert.That(state.PlaybackSpeed, Is.EqualTo(2.75f / settings.crouchForwardClipSpeed).Within(0.01f));
+            Run(state, 1f, Input(new Vector3(0f, 0f, -2.75f), crouched: true));
+            Assert.That(state.PlaybackSpeed, Is.EqualTo(2.75f / settings.crouchBackwardClipSpeed).Within(0.01f));
+            Run(state, 1f, Input(new Vector3(2.75f, 0f, 0f), crouched: true));
+            Assert.That(state.PlaybackSpeed, Is.EqualTo(2.75f / settings.crouchSideClipSpeed).Within(0.01f));
+            Assert.That(state.Blend.x, Is.EqualTo(1f).Within(1e-3f));
+
+            Assert.That(state.ClipSpeed(Vector2.up, true), Is.EqualTo(settings.crouchForwardClipSpeed).Within(1e-4f));
+            Assert.That(state.ClipSpeed(Vector2.down, true), Is.EqualTo(settings.crouchBackwardClipSpeed).Within(1e-4f));
+            Assert.That(state.ClipSpeed(Vector2.left, true), Is.EqualTo(settings.crouchSideClipSpeed).Within(1e-4f));
+
+            // 돌진이 덮는다.
+            state.Step(Dt, Input(new Vector3(0f, 0f, 20f), charging: true, crouched: true));
+            Assert.That(state.Crouched, Is.False);
+
+            Run(state, 0.5f, Input());
+            Assert.That(state.Crouched, Is.False);
+        }
+
+        [Test]
+        public void Jump_PlaysJumpThenFall_ThenLandsAndReturnsToGround()
+        {
+            var settings = Settings;
+            var state = new CharacterAnimationState(settings);
+            Run(state, 0.2f, Input());
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+
+            // 뛰어오른 Step에 바로 점프 동작.
+            state.Step(Dt, Input(airborne: true, verticalSpeed: 6.8f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Jump));
+            Run(state, settings.jumpLength - 3f * Dt, Input(airborne: true, verticalSpeed: 3f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Jump));
+
+            // 점프 동작이 끝나면 공중인 동안 낙하.
+            Run(state, 4f * Dt, Input(airborne: true, verticalSpeed: -1f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Fall));
+            Run(state, 1f, Input(airborne: true, verticalSpeed: -8f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Fall));
+
+            // 땅에 닿으면 착지, landTime 뒤에 땅 위의 이동으로.
+            state.Step(Dt, Input());
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Land));
+            Run(state, settings.landTime - 3f * Dt, Input());
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Land));
+            Run(state, 4f * Dt, Input());
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+        }
+
+        [Test]
+        public void Jump_LandingBeforeJumpEnds_GoesStraightToLand()
+        {
+            var state = new CharacterAnimationState(Settings);
+            state.Step(Dt, Input(airborne: true, verticalSpeed: 7f));
+            Run(state, 0.1f, Input(airborne: true, verticalSpeed: 4f));
+            state.Step(Dt, Input());
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Land));
+        }
+
+        [Test]
+        public void Fall_JumpingAgainOnTheLandingStep_PlaysJumpAgain()
+        {
+            // 땅에 닿은 스텝에 바로 다시 뛰면 모터가 땅 위를 알리지 않아 공중이 이어진다. 위로 빠르면 점프로 다시 간다.
+            var state = new CharacterAnimationState(Settings);
+            state.Step(Dt, Input(airborne: true, verticalSpeed: 7f));
+            Run(state, 0.6f, Input(airborne: true, verticalSpeed: -5f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Fall));
+            state.Step(Dt, Input(airborne: true, verticalSpeed: 6.8f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Jump));
+
+            // 점프 중에는 위로 빨라도 처음부터 다시 틀지 않는다.
+            Run(state, 0.1f, Input(airborne: true, verticalSpeed: 5f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Jump));
+        }
+
+        [Test]
+        public void WalkingOffALedge_FallsAfterDelay_WithoutJump()
+        {
+            var settings = Settings;
+            var state = new CharacterAnimationState(settings);
+            Run(state, 0.2f, Input(new Vector3(0f, 0f, 5.5f)));
+            var sawJump = false;
+            for (var t = 0f; t < settings.fallDelay - 2f * Dt; t += Dt)
+            {
+                state.Step(Dt, Input(new Vector3(0f, 0f, 5.5f), airborne: true, verticalSpeed: -t * 20f));
+                sawJump |= state.AirPhase == CharacterAirPhase.Jump;
+                Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+            }
+
+            Run(state, 4f * Dt, Input(new Vector3(0f, 0f, 5.5f), airborne: true, verticalSpeed: -5f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Fall));
+            Assert.That(sawJump, Is.False);
+        }
+
+        [Test]
+        public void ShortDrops_LikeStairs_DoNotShowFallOrLand()
+        {
+            var settings = Settings;
+            var state = new CharacterAnimationState(settings);
+            for (var i = 0; i < 20; i++)
+            {
+                // 계단 한 단마다 몇 프레임 뜨고 다시 닿는다.
+                Run(state, settings.fallDelay * 0.5f, Input(new Vector3(0f, 0f, 5.5f), airborne: true, verticalSpeed: -2f));
+                Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+                Run(state, 3f * Dt, Input(new Vector3(0f, 0f, 5.5f)));
+                Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+            }
+
+            // 경사를 오르는 위 속도는 땅 위라 점프가 아니다.
+            Run(state, 0.5f, Input(new Vector3(0f, 0f, 5.5f), verticalSpeed: 3f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+        }
+
+        [Test]
+        public void Landing_WhileMoving_IsCutShort()
+        {
+            var settings = Settings;
+            var state = new CharacterAnimationState(settings);
+            var run = new Vector3(0f, 0f, 5.5f);
+            Run(state, 0.5f, Input(run));
+            state.Step(Dt, Input(run, airborne: true, verticalSpeed: 7f));
+            Run(state, 0.7f, Input(run, airborne: true, verticalSpeed: -5f));
+            state.Step(Dt, Input(run));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Land));
+            Run(state, settings.landMovingTime + 2f * Dt, Input(run));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+
+            // 착지 중에 다시 뛰면 바로 점프.
+            state.Step(Dt, Input(run, airborne: true, verticalSpeed: 7f));
+            Run(state, 0.7f, Input(run, airborne: true, verticalSpeed: -5f));
+            state.Step(Dt, Input());
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Land));
+            state.Step(Dt, Input(airborne: true, verticalSpeed: 7f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Jump));
+        }
+
+        [Test]
+        public void Charge_HoldsGroundPhase_AndFallsIfStillAirborneAfterwards()
+        {
+            var state = new CharacterAnimationState(Settings);
+            state.Step(Dt, Input(airborne: true, verticalSpeed: 7f));
+            Run(state, 0.5f, Input(airborne: true, verticalSpeed: -2f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Fall));
+
+            // 돌진 중에는 공중이어도 땅 위 단계(돌진 동작이 덮는다), 돌진 중에 닿아도 착지 동작을 틀지 않는다.
+            Run(state, 0.3f, Input(new Vector3(0f, 0f, 20f), charging: true, airborne: true));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+            Run(state, 0.1f, Input(new Vector3(0f, 0f, 20f), charging: true));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+            state.Step(Dt, Input());
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+
+            // 공중에서 돌진이 끝나면 기다리지 않고 낙하로.
+            Run(state, 0.3f, Input(new Vector3(0f, 0f, 20f), charging: true, airborne: true));
+            state.Step(Dt, Input(airborne: true, verticalSpeed: -1f));
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Fall));
+
+            state.Reset();
+            Assert.That(state.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
+            Assert.That(state.Crouched, Is.False);
         }
 
         [Test]
