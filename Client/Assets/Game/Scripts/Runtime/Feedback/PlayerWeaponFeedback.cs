@@ -169,11 +169,19 @@ namespace Game.Runtime.Feedback
         private bool CanSpawn => this != null && enabled && gameObject.activeInHierarchy;
 
         // 맞은 면을 향하게 한다. 맞은 콜라이더에 같은 레이를 다시 쏴 법선을 얻고, 못 얻으면 레이 반대 방향.
+        // 유닛의 몸(CharacterController)은 사격 판정과 같은 선언된 캡슐(BodyHitShape)에서 법선을 얻는다(#237).
         private static Quaternion ImpactRotation(PlayerShot shot)
         {
             if (shot.Direction == Vector3.zero)
             {
                 return Quaternion.identity;
+            }
+
+            var ray = new Ray(shot.Origin, shot.Direction);
+            if (shot.Collider is CharacterController body && body.enabled
+                && BodyHitShape.Raycast(body, ray, shot.Distance + 0.01f, out _, out var bodyNormal))
+            {
+                return Quaternion.LookRotation(bodyNormal);
             }
 
             if (shot.Collider != null

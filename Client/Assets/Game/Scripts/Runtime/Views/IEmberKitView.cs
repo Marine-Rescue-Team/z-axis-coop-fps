@@ -21,6 +21,9 @@ namespace Game.Runtime
         /// <summary>방울 호령 효과가 걸려 있는지. 시전이 끝나 효과가 걸린 순간부터 지속 시간 동안이다(누른 순간이 아니다).</summary>
         bool IsHornCallActive { get; }
 
+        /// <summary>방울 호령 효과가 걸린 횟수. 걸릴 때마다 1 는다(앞 효과가 남아 있는 채로 다시 걸려도 는다).</summary>
+        int HornCallApplyCount { get; }
+
         /// <summary>방울 호령이 엠버 자신에게 걸려 있는지.</summary>
         bool IsHornCallOnSelf { get; }
 
