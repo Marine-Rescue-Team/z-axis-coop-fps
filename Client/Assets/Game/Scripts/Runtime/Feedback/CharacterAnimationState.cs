@@ -84,6 +84,9 @@ namespace Game.Runtime.Feedback
         [Tooltip("재장전 진행(0~1) 중 무기에서 탄창이 빠져 떨어지는 순간. 클립 Ember_Reload에서 탄창이 미끄러져 나오기 시작하는 프레임이다.")]
         [Range(0f, 1f)] public float magazineReleaseProgress;
 
+        [Tooltip("재장전 진행(0~1) 중 내 1인칭 화면에서 탄창이 떨어지는 순간. 1인칭 클립 Ember_FirstPerson_Reload에서 탄창을 든 왼손이 화면 아래로 나가 가려진 동안이어야 한다.")]
+        [Range(0f, 1f)] public float firstPersonMagazineReleaseProgress;
+
         [Tooltip("재장전 진행(0~1) 중 새 탄창을 무기에 다시 보이는 순간. 왼손이 새 탄창을 탄창 자리에 밀어 넣는 프레임이다.")]
         [Range(0f, 1f)] public float magazineReseatProgress;
 
@@ -122,6 +125,9 @@ namespace Game.Runtime.Feedback
             // 클립 2~65프레임 @30fps(2.1초). 탄창은 10프레임에 무기에서 빠져 떨어지고(8/63), 새 탄창이 33프레임에 탄창 자리에 들어간다(31/63).
             magazineReleaseProgress = 8f / 63f,
             magazineReseatProgress = 31f / 63f,
+            // 1인칭 클립(0~63프레임)에서 탄창을 든 왼손은 16프레임에 화면 아래로 나가 28프레임에 다시 들어온다(FOV 60, 위·아래를 봐도 같다).
+            // 그 가운데의 21프레임에 떨어뜨려 화면 안에 탄창이 둘 보이지 않게 한다.
+            firstPersonMagazineReleaseProgress = 21f / 63f,
         };
     }
 
@@ -286,6 +292,9 @@ namespace Game.Runtime.Feedback
         /// <summary>이번 Step에 탄창이 무기에서 빠져 떨어지는지.</summary>
         public bool MagazineDropped { get; private set; }
 
+        /// <summary>이번 Step에 내 1인칭 화면의 탄창이 왼손에서 떨어지는지(firstPersonMagazineReleaseProgress를 넘은 Step).</summary>
+        public bool FirstPersonMagazineDropped { get; private set; }
+
         /// <summary>Reset 뒤 떨어뜨린 탄창 수. 확인용.</summary>
         public int TotalMagazineDrops { get; private set; }
 
@@ -331,6 +340,7 @@ namespace Game.Runtime.Feedback
             ReloadWeight = 0f;
             ReloadTime = 0f;
             MagazineDropped = false;
+            FirstPersonMagazineDropped = false;
             TotalMagazineDrops = 0;
             MagazineHidden = false;
             wasReloading = false;
@@ -345,6 +355,7 @@ namespace Game.Runtime.Feedback
             KicksThisFrame = 0;
             HornCallStarted = false;
             MagazineDropped = false;
+            FirstPersonMagazineDropped = false;
             if (!(dt > 0f))
             {
                 return;
@@ -416,6 +427,9 @@ namespace Game.Runtime.Feedback
                     MagazineDropped = true;
                     TotalMagazineDrops++;
                 }
+
+                FirstPersonMagazineDropped = from < settings.firstPersonMagazineReleaseProgress &&
+                                             progress >= settings.firstPersonMagazineReleaseProgress;
             }
 
             wasReloading = input.Reloading;

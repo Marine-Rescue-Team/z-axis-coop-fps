@@ -112,6 +112,7 @@ namespace Game.Core
             Owner = owner ?? throw new ArgumentNullException(nameof(owner));
             Definition = definition ?? throw new ArgumentNullException(nameof(definition));
             Ammo = definition.MagazineSize;
+            owner.Revived += OnOwnerRevived;
         }
 
         /// <summary>
@@ -190,7 +191,7 @@ namespace Game.Core
 
         /// <summary>
         /// 시간을 흘려 발사 간격, 재장전, 탄 퍼짐 회복을 진행한다. 0 이하나 NaN은 무시한다.
-        /// 재장전과 퍼짐 회복은 주인이 쓰러져도 멈추지 않는다.
+        /// 재장전과 퍼짐 회복은 주인이 쓰러져도 멈추지 않는다. 주인이 부활하면 재장전을 끝내고 탄창을 가득 채운다.
         /// </summary>
         public void Tick(float deltaTime)
         {
@@ -219,6 +220,15 @@ namespace Game.Core
                     Reloaded?.Invoke(this);
                 }
             }
+        }
+
+        // 부활하면 탄창이 가득 찬 채로 돌아온다(#257). 쓰러질 때 하던 재장전은 이어가지 않고 끝낸다.
+        // 재장전을 마친 것이 아니므로 Reloaded는 올리지 않는다. 탄창이 없는 공격이면 Ammo는 그대로 0이다.
+        private void OnOwnerRevived(Unit owner)
+        {
+            IsReloading = false;
+            reloadRemaining = 0f;
+            Ammo = Definition.MagazineSize;
         }
 
         /// <summary>

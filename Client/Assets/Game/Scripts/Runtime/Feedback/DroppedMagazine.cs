@@ -30,7 +30,7 @@ namespace Game.Runtime.Feedback
         [Tooltip("rad/s. 떨어지기 시작할 때의 각속도(탄창 자신의 축 기준). 선 채로 놓이지 않고 쓰러지게 한다.")]
         [SerializeField] private Vector3 spinOnDrop = new Vector3(5f, 0f, 3f);
 
-        private static readonly Collider[] Nearby = new Collider[32];
+        private static Collider[] nearby = new Collider[32];
         private Vector3 startScale;
         private bool hasStartScale;
         private float elapsed;
@@ -71,16 +71,24 @@ namespace Game.Runtime.Feedback
                 return;
             }
 
-            var count = Physics.OverlapSphereNonAlloc(transform.position, characterScanRadius, Nearby, Physics.AllLayers,
+            var count = Physics.OverlapSphereNonAlloc(transform.position, characterScanRadius, nearby, Physics.AllLayers,
                 QueryTriggerInteraction.Ignore);
+            while (count == nearby.Length)
+            {
+                // 가득 찼으면 빠진 콜라이더가 있을 수 있다. 늘려서 다시 모은다.
+                nearby = new Collider[nearby.Length * 2];
+                count = Physics.OverlapSphereNonAlloc(transform.position, characterScanRadius, nearby, Physics.AllLayers,
+                    QueryTriggerInteraction.Ignore);
+            }
+
             for (var i = 0; i < count; i++)
             {
-                if (Nearby[i] is CharacterController controller && !Physics.GetIgnoreCollision(ownCollider, controller))
+                if (nearby[i] is CharacterController controller && !Physics.GetIgnoreCollision(ownCollider, controller))
                 {
                     Physics.IgnoreCollision(ownCollider, controller, true);
                 }
 
-                Nearby[i] = null;
+                nearby[i] = null;
             }
         }
 

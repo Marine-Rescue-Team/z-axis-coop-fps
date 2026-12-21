@@ -101,6 +101,53 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void State_FirstPersonDrop_HasItsOwnPointAfterTheBodyDrop_OncePerReload()
+        {
+            var state = new CharacterAnimationState(Settings);
+            Assert.That(Settings.firstPersonMagazineReleaseProgress, Is.GreaterThan(Settings.magazineReleaseProgress));
+            var body = 0;
+            var firstPerson = 0;
+            var firstPersonAt = -1f;
+            for (var i = 0; i <= 120; i++)
+            {
+                var p = i / 120f;
+                state.Step(Dt, Reload(true, p));
+                body += state.MagazineDropped ? 1 : 0;
+                if (state.FirstPersonMagazineDropped)
+                {
+                    firstPerson++;
+                    firstPersonAt = p;
+                }
+            }
+
+            Assert.That(body, Is.EqualTo(1));
+            Assert.That(firstPerson, Is.EqualTo(1));
+            Assert.That(firstPersonAt, Is.GreaterThanOrEqualTo(Settings.firstPersonMagazineReleaseProgress));
+
+            // 그 전에 끊기면 1인칭 탄창은 떨어뜨리지 않는다(전신 동작은 이미 버렸어도).
+            state.Step(Dt, Reload(false, 0f));
+            Sweep(state, 0f, Settings.firstPersonMagazineReleaseProgress - 0.01f, 20);
+            state.Step(Dt, Reload(false, 0f));
+            state.Step(Dt, Reload(false, 0f));
+            Assert.That(state.FirstPersonMagazineDropped, Is.False);
+        }
+
+        [Test]
+        public void State_FirstPersonDrop_IsCountedOnlyOnTheCrossingStep()
+        {
+            var state = new CharacterAnimationState(Settings);
+            var p = Settings.firstPersonMagazineReleaseProgress;
+            state.Step(Dt, Reload(true, p - 0.01f));
+            Assert.That(state.FirstPersonMagazineDropped, Is.False);
+            state.Step(Dt, Reload(true, p));
+            Assert.That(state.FirstPersonMagazineDropped, Is.True);
+            state.Step(Dt, Reload(true, p + 0.01f));
+            Assert.That(state.FirstPersonMagazineDropped, Is.False);
+            state.Step(Dt, Reload(true, 0.9f, sourceChanged: true));
+            Assert.That(state.FirstPersonMagazineDropped, Is.False, "무기 뷰가 바뀐 Step은 기준만 잡는다");
+        }
+
+        [Test]
         public void State_ReloadCutBeforeTheReleasePoint_DoesNotDrop()
         {
             var state = new CharacterAnimationState(Settings);
@@ -352,6 +399,9 @@ namespace Game.Runtime.Tests
                 if (spawned == null && Spawned.Count > 0)
                 {
                     spawned = Spawned[0];
+                    // 전신 동작의 버리는 순간(8/63)이 아니라 1인칭 왼손이 화면 밖에 있는 순간에 떨어진다.
+                    Assert.That(attack.ReloadProgress, Is.GreaterThanOrEqualTo(Settings.firstPersonMagazineReleaseProgress));
+                    Assert.That(attack.ReloadProgress, Is.LessThan(Settings.firstPersonMagazineReleaseProgress + 0.05f));
                     Assert.That(Vector3.Distance(spawned.transform.position, firstPerson.transform.position), Is.LessThan(1e-4f));
                     Assert.That(Quaternion.Angle(spawned.transform.rotation, firstPerson.transform.rotation), Is.LessThan(0.01f));
                     Assert.That(spawned.transform.localScale.x, Is.EqualTo(0.1f).Within(1e-4f));
@@ -660,6 +710,26 @@ namespace Game.Runtime.Tests
 
             // 반경은 돌진 20 m/s가 긴 프레임(0.1초)에 오는 2m보다 크다.
             Assert.That(magazine.CharacterScanRadius, Is.GreaterThan(20f * 0.1f + 0.5f));
+        }
+
+        [Test]
+        public void DroppedMagazine_IgnoresEveryNearbyCharacter_EvenWhenMoreThanTheBufferHolds()
+        {
+            var (magazine, first) = NewMagazineOnFloor(characterBeforeMagazine: false);
+            var controllers = new List<CharacterController> { first };
+            for (var i = 0; i < 44; i++)
+            {
+                var gameObject = new GameObject("Crowd");
+                created.Add(gameObject);
+                var angle = i * Mathf.PI * 2f / 44f;
+                gameObject.transform.position = Away + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * (1.2f + (i % 4) * 0.45f);
+                controllers.Add(gameObject.AddComponent<CharacterController>());
+            }
+
+            Physics.SyncTransforms();
+            magazine.IgnoreNearbyCharacters();
+            var collider = magazine.GetComponent<Collider>();
+            Assert.That(controllers.Count(c => Physics.GetIgnoreCollision(collider, c)), Is.EqualTo(45));
         }
 
         [Test]

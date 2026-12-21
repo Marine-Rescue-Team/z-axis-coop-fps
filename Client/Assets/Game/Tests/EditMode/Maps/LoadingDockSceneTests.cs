@@ -21,12 +21,15 @@ namespace Game.Maps.Tests
     {
         private const float PositionTolerance = 1e-3f;
 
+        private MapLayout layout;
         private Scene scene;
         private bool openedHere;
 
         [OneTimeSetUp]
         public void OpenScene()
         {
+            layout = LoadingDockLayoutFile.Load();
+
             // 이미 열어 둔 씬이면 그대로 쓰고 닫지 않는다(편집 중인 내용을 잃지 않게).
             scene = SceneManager.GetSceneByPath(LoadingDockBuilder.ScenePath);
             openedHere = !scene.isLoaded;
@@ -63,17 +66,17 @@ namespace Game.Maps.Tests
 
             Assert.That(data.FindProperty("runner").objectReferenceValue, Is.SameAs(runner));
             Assert.That(data.FindProperty("pool").objectReferenceValue, Is.SameAs(Single<PoolService>()));
-            Assert.That(data.FindProperty("spawnSpread").floatValue, Is.EqualTo(LoadingDockLayout.EntranceSpawnSpread),
+            Assert.That(data.FindProperty("spawnSpread").floatValue, Is.EqualTo(layout.EntranceSpawnSpread),
                 "흩기 반경은 배치 데이터(프리팹 스폰 테스트가 쓰는 값)와 같다.");
             var entrances = data.FindProperty("entrances");
-            Assert.That(entrances.arraySize, Is.EqualTo(LoadingDockLayout.Entrances.Length));
+            Assert.That(entrances.arraySize, Is.EqualTo(layout.Entrances.Count));
             for (var i = 0; i < entrances.arraySize; i++)
             {
-                var layout = LoadingDockLayout.Entrances[i];
+                var planned = layout.Entrances[i];
                 var entrance = (Transform)entrances.GetArrayElementAtIndex(i).objectReferenceValue;
-                Assert.That(entrance, Is.Not.Null, $"입구 {layout.Number}");
-                var expected = LoadingDockLayout.ToUnity(LoadingDockLayout.EntranceSpawnX, layout.CenterY, layout.Floor);
-                Assert.That(Vector3.Distance(entrance.position, expected), Is.LessThan(PositionTolerance), $"입구 {layout.Number}");
+                Assert.That(entrance, Is.Not.Null, $"입구 {planned.Number}");
+                var expected = layout.ToUnity(layout.EntranceSpawnX, planned.CenterY, planned.Floor);
+                Assert.That(Vector3.Distance(entrance.position, expected), Is.LessThan(PositionTolerance), $"입구 {planned.Number}");
             }
         }
 
@@ -85,11 +88,11 @@ namespace Game.Maps.Tests
             Assert.That(round, Is.Not.Null);
             Assert.That(AssetDatabase.GetAssetPath(round), Is.EqualTo(LoadingDockBuilder.RoundPath));
             Assert.That(round.Validate(), Is.Empty);
-            Assert.That(round.EntranceCount, Is.EqualTo(LoadingDockLayout.Entrances.Length));
+            Assert.That(round.EntranceCount, Is.EqualTo(layout.Entrances.Count));
 
             // 표시(AllEntrances)가 아니라 실제로 펼친 스폰 일정에 입구 번호가 모두 나온다.
             var used = WaveSchedule.Build(round.ToDefinition()).Select(spawn => spawn.Entrance).Distinct().OrderBy(i => i);
-            Assert.That(used, Is.EqualTo(Enumerable.Range(0, LoadingDockLayout.Entrances.Length)));
+            Assert.That(used, Is.EqualTo(Enumerable.Range(0, layout.Entrances.Count)));
         }
 
         [Test]
@@ -122,8 +125,8 @@ namespace Game.Maps.Tests
         public void Player_StartsAndRevivesInRespawnZoneOn2F()
         {
             var runner = new SerializedObject(Single<MatchRunner>());
-            var expected = LoadingDockLayout.ToUnity(LoadingDockLayout.RespawnX, LoadingDockLayout.RespawnY,
-                LoadingDockLayout.Floor2);
+            var expected = layout.ToUnity(layout.RespawnX, layout.RespawnY,
+                layout.Floor2);
 
             Assert.That(Vector3.Distance(runner.FindProperty("playerSpawnPosition").vector3Value, expected),
                 Is.LessThan(PositionTolerance));
