@@ -76,5 +76,12 @@ namespace Game.Core
             ImmuneToStun = immuneToStun;
             ImmuneToPush = immuneToPush;
         }
+
+        /// <summary>최대 체력만 바꾼 새 정의. 나머지 값은 그대로다(인원별 보정의 보스 체력에 쓴다).</summary>
+        public UnitDefinition WithMaxHealth(int maxHealth)
+        {
+            return new UnitDefinition(maxHealth, RemoveOnDowned, AutoRevive, AutoReviveDelay, RevivePoint,
+                ReviveHealthRatio, Movement, ReviveInvincibleDuration, ImmuneToStun, ImmuneToPush);
+        }
     }
 }

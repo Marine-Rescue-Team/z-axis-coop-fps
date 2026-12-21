@@ -17,6 +17,12 @@ namespace Game.Characters.Editor
         /// 가운데를 기준으로 fit배 한 것. 몸통·머리처럼 모양이 뭉툭하거나 뿔처럼 뼈가 없는 부분이 붙은 뼈에 쓴다.
         /// </summary>
         MeshBox,
+
+        /// <summary>
+        /// 정해 둔 상자(BoxCenter, BoxSize, 뼈의 로컬 단위). 살 메시로 재면 안 되는 뼈에 쓴다.
+        /// 골반은 꼬리 정점까지 감싸면 꼬리가 바닥에 부딪치므로, 사람이 엉덩이까지만 덮게 정한 값을 그대로 쓴다.
+        /// </summary>
+        Box,
     }
 
     /// <summary>
@@ -34,6 +40,10 @@ namespace Game.Characters.Editor
         public float TipExtension;
         public float Radius;
         public float Fit = 1f;
+
+        /// <summary>Box 모양의 가운데와 크기(뼈의 로컬 단위). 프리팹에 저장된 값과 같은 float로 적는다(다시 돌려도 파일이 바뀌지 않게).</summary>
+        public Vector3 BoxCenter;
+        public Vector3 BoxSize;
         public float Mass;
         public bool BendForward = true;
         public float BendMin;
@@ -73,13 +83,20 @@ namespace Game.Characters.Editor
 
         /// <summary>
         /// 엠버 뼈대(CC_Base_*, 뼈 97개)의 래그돌 매핑. 11개 뼈: 골반(뿌리), 가슴, 머리(뿔 포함), 양 위팔·아래팔(손 포함), 양 허벅지·정강이(발 포함).
-        /// 허리·목·손·발·손가락·발가락·꼬임 뼈와 꼬리·주머니는 부모 뼈를 따라간다. 몸통·머리·정강이(발굽 포함)는 그 뼈가 맡는 살 메시를 감싸는 상자,
+        /// 허리·목·손·발·손가락·발가락·꼬임 뼈와 꼬리·주머니는 부모 뼈를 따라간다. 골반은 정해 둔 상자(꼬리는 빼고 엉덩이까지),
+        /// 가슴·머리·정강이(발굽 포함)는 그 뼈가 맡는 살 메시를 감싸는 상자,
         /// 팔·허벅지는 캡슐이고 반지름은 살 메시 두께(뼈 축에서 정점까지 거리의 중앙값 근처)에 맞췄다. 아래팔 캡슐은 손 너머까지 늘였다(주먹이 바닥을 뚫지 않게).
         /// 오른 아래팔에는 손에 든 소총(WeaponSocket) 상자를 하나 더 붙인다. 질량 합 58kg.
         /// </summary>
         internal static readonly RagdollBoneSpec[] EmberMapping =
         {
-            new RagdollBoneSpec { Bone = "CC_Base_Hip", Shape = RagdollShape.MeshBox, Fit = 0.85f, Mass = 12f },
+            // 골반 상자는 사람이 정한 값이다(꼬리는 충돌하지 않게 엉덩이까지만 덮는다). 살 메시로 다시 재지 않는다.
+            new RagdollBoneSpec
+            {
+                Bone = "CC_Base_Hip", Shape = RagdollShape.Box, Mass = 12f,
+                BoxCenter = new Vector3(-0.004689193f, 0.012629336f, 0.11908185f),
+                BoxSize = new Vector3(0.4717102f, 0.36355984f, 0.36795485f),
+            },
             new RagdollBoneSpec
             {
                 Bone = "CC_Base_Spine02", Parent = "CC_Base_Hip", Shape = RagdollShape.MeshBox, Fit = 0.85f, Mass = 12f,
@@ -195,9 +212,13 @@ namespace Game.Characters.Editor
             foreach (var spec in mapping)
             {
                 var bone = Find(spec.Bone);
-                Clear(bone);
+                if (spec.Parent == null)
+                {
+                    Single<CharacterJoint, Joint>(bone.gameObject, false);
+                }
+
                 bone.gameObject.layer = IgnoreRaycastLayer;
-                var body = bone.gameObject.AddComponent<Rigidbody>();
+                var body = Single<Rigidbody, Rigidbody>(bone.gameObject, true);
                 body.mass = spec.Mass;
                 body.isKinematic = true;
                 body.interpolation = RigidbodyInterpolation.None;
@@ -357,22 +378,23 @@ namespace Game.Characters.Editor
             return result;
         }
 
-        private static void Clear(Transform bone)
+        // gameObject의 TBase 컴포넌트를 T 하나만 남긴다(want가 false면 하나도 남기지 않는다). 이미 있는 T는 지우지 않고 다시 써서
+        // 같은 구성으로 다시 돌려도 프리팹 파일(fileID)이 바뀌지 않게 한다. 없으면 붙인다.
+        private static T Single<T, TBase>(GameObject gameObject, bool want) where T : TBase where TBase : Component
         {
-            foreach (var joint in bone.GetComponents<Joint>())
+            T kept = null;
+            foreach (var component in gameObject.GetComponents<TBase>())
             {
-                UnityEngine.Object.DestroyImmediate(joint, true);
+                if (want && kept == null && component.GetType() == typeof(T))
+                {
+                    kept = (T)component;
+                    continue;
+                }
+
+                UnityEngine.Object.DestroyImmediate(component, true);
             }
 
-            foreach (var collider in bone.GetComponents<Collider>())
-            {
-                UnityEngine.Object.DestroyImmediate(collider, true);
-            }
-
-            foreach (var body in bone.GetComponents<Rigidbody>())
-            {
-                UnityEngine.Object.DestroyImmediate(body, true);
-            }
+            return kept != null || !want ? kept : gameObject.AddComponent<T>();
         }
 
         private static void AddCollider(Transform bone, RagdollBoneSpec spec, Func<string, Transform> find,
@@ -386,12 +408,19 @@ namespace Game.Characters.Editor
                 var tipLocal = bone.InverseTransformPoint(find(spec.Tip).position);
                 var direction = tipLocal.normalized;
                 var end = tipLocal + direction * (spec.TipExtension * toLocal);
-                var capsule = bone.gameObject.AddComponent<CapsuleCollider>();
+                var capsule = Single<CapsuleCollider, Collider>(bone.gameObject, true);
                 capsule.direction = DominantAxis(direction);
                 capsule.radius = spec.Radius * toLocal;
                 capsule.center = end * 0.5f;
                 capsule.height = end.magnitude + capsule.radius * 2f;
                 collider = capsule;
+            }
+            else if (spec.Shape == RagdollShape.Box)
+            {
+                var box = Single<BoxCollider, Collider>(bone.gameObject, true);
+                box.center = spec.BoxCenter;
+                box.size = spec.BoxSize;
+                collider = box;
             }
             else
             {
@@ -406,7 +435,7 @@ namespace Game.Characters.Editor
                     bounds.Encapsulate(bone.InverseTransformPoint(point));
                 }
 
-                var box = bone.gameObject.AddComponent<BoxCollider>();
+                var box = Single<BoxCollider, Collider>(bone.gameObject, true);
                 box.center = bounds.center;
                 box.size = bounds.size * spec.Fit;
                 collider = box;
@@ -422,11 +451,6 @@ namespace Game.Characters.Editor
             if (attachment.GetComponentInParent<Rigidbody>(true) != bone.GetComponent<Rigidbody>())
             {
                 throw new InvalidOperationException("RagdollBuilder: '" + attachment.name + "'이(가) '" + bone.name + "' 아래에 있지 않다.");
-            }
-
-            foreach (var old in attachment.GetComponents<Collider>())
-            {
-                UnityEngine.Object.DestroyImmediate(old, true);
             }
 
             attachment.gameObject.layer = IgnoreRaycastLayer;
@@ -463,7 +487,7 @@ namespace Game.Characters.Editor
                 throw new InvalidOperationException("RagdollBuilder: '" + attachment.name + "' 아래에 메시가 없다.");
             }
 
-            var box = attachment.gameObject.AddComponent<BoxCollider>();
+            var box = Single<BoxCollider, Collider>(attachment.gameObject, true);
             box.center = bounds.center;
             box.size = bounds.size;
             box.enabled = false;
@@ -494,7 +518,7 @@ namespace Game.Characters.Editor
             bend = Vector3.ProjectOnPlane(bend, boneDirection).normalized;
             var hinge = Vector3.Cross(boneDirection, bend).normalized;
 
-            var joint = bone.gameObject.AddComponent<CharacterJoint>();
+            var joint = Single<CharacterJoint, Joint>(bone.gameObject, true);
             joint.connectedBody = parentBody;
             joint.autoConfigureConnectedAnchor = false;
             joint.anchor = Vector3.zero;

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Game.Runtime
@@ -45,6 +46,54 @@ namespace Game.Runtime
         private static void ResetLocalAbilities()
         {
             LocalAbilities = null;
+        }
+
+        /// <summary>
+        /// 지금 판의 상태(진행 중, 승리, 패배. #202). 판이 없으면 null. 지금은 MatchRunner가 새 판마다 넣고,
+        /// 파괴될 때 자기가 넣은 뷰가 그대로 있으면 비운다. 결과 화면과 HUD가 판이 끝났는지 여기서 그릴 때마다 읽는다.
+        /// 멀티플레이의 클라에서는 네트워크 쪽이 서버가 보낸 판 상태로 채운다. 그때 그 PC에서 로컬 MatchRunner가 돌면
+        /// 새 판마다 이 값과 Requests를 자기 것으로 덮어쓰므로, 클라에서는 MatchRunner가 돌지 않아야 한다.
+        /// </summary>
+        public static IMatchStateView Match { get; set; }
+
+        /// <summary>
+        /// 결과 화면의 버튼과 재시작 키(MatchRestartInput)가 보내는 요청(재시작, 메인으로. #202). 없으면 null(버튼이 보이지 않는다).
+        /// 지금은 MatchRunner가 새 판마다 자신을 넣는다. 멀티플레이에서는 클라의 네트워크 쪽이 서버에 요청하는 구현을 넣는다
+        /// (Match와 같이 그때는 로컬 MatchRunner가 돌지 않아야 한다).
+        /// </summary>
+        public static IMatchRequests Requests { get; set; }
+
+        private static readonly ITeammateView[] NoTeammates = new ITeammateView[0];
+        private static IReadOnlyList<ITeammateView> teammates = NoTeammates;
+
+        /// <summary>
+        /// 내 플레이어를 뺀 팀원 목록(#202). 없으면 빈 목록(null을 넣어도 빈 목록이 된다).
+        /// 혼자 하는 판에서는 아무도 채우지 않는다. 멀티플레이에서는 클라의 네트워크 쪽이 서버가 보낸 값으로 채운다.
+        /// 판 중간에 바뀔 수 있으므로(접속 끊김) HUD는 그릴 때마다 읽는다.
+        /// </summary>
+        public static IReadOnlyList<ITeammateView> Teammates
+        {
+            get => teammates;
+            set => teammates = value ?? NoTeammates;
+        }
+
+        // ResetStatics와 같은 이유로 비운다.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetMatchResult()
+        {
+            Match = null;
+            Requests = null;
+            Teammates = null;
+        }
+
+        /// <summary>
+        /// 모든 항목을 비운다. EditMode 테스트처럼 OnDestroy가 불리지 않아 채운 쪽이 스스로 비우지 못하는 곳에서 쓴다.
+        /// </summary>
+        public static void Clear()
+        {
+            ResetStatics();
+            ResetLocalAbilities();
+            ResetMatchResult();
         }
     }
 }

@@ -617,6 +617,7 @@ MonoBehaviour:
     reloadBlendInTime: 0.12
     reloadBlendOutTime: 0.2
     magazineReleaseProgress: 0.12698413
+    firstPersonMagazineReleaseProgress: 0.33333334
     magazineReseatProgress: 0.4920635
 --- !u!114 &916324356932505078
 MonoBehaviour:
@@ -815,6 +816,9 @@ MonoBehaviour:
   restSpeed: 0.3
   restHoldTime: 0.5
   maxFallTime: 5
+  uprightHipRatio: 0.7
+  collapsePush: 10
+  maxStuckTime: 6
 --- !u!114 &5302874401958372265
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1232,8 +1236,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 0
   serializedVersion: 3
-  m_Size: {x: 0.47171023, y: 0.36355978, z: 0.6197767}
-  m_Center: {x: -0.004689187, y: 0.01262933, z: -0.006829202}
+  m_Size: {x: 0.4717102, y: 0.36355984, z: 0.36795485}
+  m_Center: {x: -0.004689193, y: 0.012629336, z: 0.11908185}
 --- !u!1 &715086876258021775 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: -9204959871440307886, guid: 3e3cc13051382bc469ceaf9161030332, type: 3}

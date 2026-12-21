@@ -142,6 +142,12 @@ namespace Game.Runtime
         }
 
         /// <summary>
+        /// 지금 유닛에 연결된 오브젝트들(사격의 몸 판정이 후보를 훑을 때, #237). 파괴된 오브젝트(null)가 섞일 수 있어 쓰는 쪽이 거른다.
+        /// 훑는 동안 Bind·Unbind를 부르지 않는다.
+        /// </summary>
+        internal static Dictionary<Unit, UnitLink>.ValueCollection Linked => LinksByUnit.Values;
+
+        /// <summary>
         /// 콜라이더(자식 콜라이더 포함)에서 피해 대상을 찾는다. 부모 쪽으로 IDamageableSource를 찾고,
         /// 없거나 아직 연결 전이면 false.
         /// </summary>
