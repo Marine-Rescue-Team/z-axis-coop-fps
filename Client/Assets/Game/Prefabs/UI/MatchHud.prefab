@@ -11,6 +11,7 @@ GameObject:
   - component: {fileID: 7493627007312856176}
   - component: {fileID: 6202662738806025775}
   - component: {fileID: 4815162342108765432}
+  - component: {fileID: 7952941796127462289}
   m_Layer: 0
   m_Name: MatchHud
   m_TagString: Untagged
@@ -50,8 +51,14 @@ MonoBehaviour:
   playerBarSize: {x: 380, y: 40}
   baseBarSize: {x: 640, y: 40}
   waveBoxSize: {x: 280, y: 48}
+  roundBoxSize: {x: 280, y: 48}
+  announcementFontSize: 44
+  announcementSize: {x: 720, y: 150}
   playerColor: {r: 0.3, g: 0.75, b: 0.35, a: 1}
   baseColor: {r: 0.85, g: 0.6, b: 0.2, a: 1}
+  teammateRowSize: {x: 380, y: 36}
+  teammateFontSize: 22
+  teammateColor: {r: 0.3, g: 0.6, b: 0.85, a: 1}
 --- !u!114 &4815162342108765432
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -72,3 +79,24 @@ MonoBehaviour:
   activeColor: {r: 0.95, g: 0.75, b: 0.2, a: 1}
   cooldownColor: {r: 0.45, g: 0.45, b: 0.5, a: 1}
   chargingColor: {r: 0.75, g: 0.3, b: 0.3, a: 1}
+--- !u!114 &7952941796127462289
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6506797187045014379}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1f3dfd7b027cfdc4f960cba0e08584be, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Hud::Game.Hud.MatchResultScreen
+  panelSize: {x: 720, y: 380}
+  buttonSize: {x: 260, y: 80}
+  buttonGap: 32
+  titleFontSize: 96
+  buttonFontSize: 30
+  wonColor: {r: 0.95, g: 0.8, b: 0.3, a: 1}
+  lostColor: {r: 0.9, g: 0.3, b: 0.25, a: 1}
+  buttonColor: {r: 0.25, g: 0.25, b: 0.3, a: 0.95}
+  buttonHoverColor: {r: 0.4, g: 0.4, b: 0.5, a: 0.95}

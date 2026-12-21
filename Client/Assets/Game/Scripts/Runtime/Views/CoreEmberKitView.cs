@@ -29,6 +29,8 @@ namespace Game.Runtime
 
         public bool IsHornCallActive => kit.IsHornCallActive;
 
+        public int HornCallApplyCount => kit.HornCallApplyCount;
+
         public bool IsHornCallOnSelf => IsHornCallActive && Contains(kit.HornCallTargets, kit.Hero);
 
         public bool IsFrenzyActive => kit.Hero.Abilities.Get(AbilitySlot.Ultimate).IsActive;

@@ -29,8 +29,9 @@ namespace Game.Runtime.Feedback
     /// Reload 상태의 위치(Motion Time 파라미터 ReloadTime)를 맞춘다. 탄창을 버리는 동안 손에 든 무기의 탄창(weaponMagazine)을 숨기고,
     /// 버리는 순간 그 자리에 droppedMagazine을 띄워 물리로 떨어뜨린다. 띄운 탄창은 스스로 사라지고, 이 몸이 띄운 것이 maxDroppedMagazines를
     /// 넘으면 오래된 것부터 지운다. 버린 탄창은 화면에 보이는 무기의 탄창 자리에서 떨어진다(재장전마다 하나):
-    /// 내 캐릭터(PlayerLocality.IsLocalPlayer)이고 1인칭 무기가 보이면 1인칭 무기의 탄창(firstPersonMagazine) 자리에서 떨어진다.
-    /// 1인칭 클립(Ember_FirstPerson_Reload)은 탄창을 버리지 않고 빼서 다시 끼우므로 1인칭 무기의 탄창은 숨기지 않는다.
+    /// 내 캐릭터(PlayerLocality.IsLocalPlayer)이고 1인칭 무기가 보이면 1인칭 무기의 탄창(firstPersonMagazine, 왼손이 빼서 든다) 자리에서
+    /// 떨어진다. 시점은 전신 동작과 따로, 탄창을 든 왼손이 화면 아래로 나가 있는 진행 값(settings.firstPersonMagazineReleaseProgress)이다.
+    /// 1인칭 클립(Ember_FirstPerson_Reload)은 탄창을 버리지 않고 빼서 다시 끼우므로 1인칭 무기의 탄창은 숨기지 않는다(다시 올라올 때 새 탄창으로 읽힌다).
     /// 남의 캐릭터와, 1인칭 무기가 꺼진 내 캐릭터(개발용 3인칭 보기)는 3인칭 몸의 무기 탄창 자리에서 떨어진다.
     /// 떨어지는 탄창의 모양·재질·크기는 떨어진 자리의 탄창 렌더러를 그대로 따른다. 그래픽이 없는 실행(전용 서버)은 띄우지 않는다.
     /// 루트 모션은 쓰지 않는다(이동은 UnitMotorDriver가 한다).
@@ -246,9 +247,14 @@ namespace Game.Runtime.Feedback
                 return;
             }
 
-            if (State.MagazineDropped && droppedMagazine != null && HasGraphics())
+            if (droppedMagazine != null && HasGraphics())
             {
-                SpawnDroppedMagazine(DropSource());
+                // 1인칭 탄창은 1인칭 클립에서 왼손이 화면 밖에 있는 순간에, 3인칭 탄창은 전신 동작에서 버리는 순간에 떨어진다.
+                var source = DropSource();
+                if (source == firstPersonMagazine ? State.FirstPersonMagazineDropped : State.MagazineDropped)
+                {
+                    SpawnDroppedMagazine(source);
+                }
             }
 
             weaponMagazine.enabled = !State.MagazineHidden;
