@@ -9,7 +9,8 @@ namespace Game.Runtime
     /// 콜라이더를 쓰지 않는 이유: 자식 콜라이더는 물리 위치가 움직이는 몸(CharacterController.Move)을 1~2프레임 늦게 따라와
     /// 머리가 없던 자리를 맞히는 오판정이 나고, 단단한 콜라이더라 돌진·겹친 자리 빠져나오기 같은 이동도 막았다(#99 검증).
     /// 구는 쏘는 순간의 transform에서 계산하므로 늦지 않고, 물리에 아무 영향이 없다(이동, 돌진, 상자 재생성 자리 검사, 쓰러진 몸 규칙과 무관).
-    /// 머리 구는 몸 콜라이더 안에 둔다. 그러면 머리를 지나는 레이는 늘 몸에 먼저 맞으므로, 몸을 맞힌 레이만 보면 된다.
+    /// 머리 구는 몸 안에 둔다. 그러면 머리를 지나는 레이는 늘 몸에 먼저 맞으므로, 몸을 맞힌 레이만 보면 된다.
+    /// 몸은 CharacterController에 선언된 캡슐이다(PlayerWeapon.FindHit, BodyHitShape, #237). 물리 모양(약 0.8배)이 아니다.
     /// 쓰러진 적·플레이어는 몸 콜라이더가 꺼져(DownedBodyColliders) 레이가 몸을 맞히지 않으므로 머리도 맞지 않는다.
     /// 범위 공격은 부위를 보지 않는다(Attack.ApplyHit(target, distance)는 몸). 사용법은 README_HeadHitbox.md.
     /// </summary>
@@ -21,7 +22,7 @@ namespace Game.Runtime
         [Tooltip("구의 중심. 이 오브젝트 기준(로컬) 위치.")]
         [SerializeField] private Vector3 center;
 
-        [Tooltip("구의 반경, m(이 오브젝트의 크기 배율이 곱해진다). 몸 콜라이더 안에 들어가게 둔다.")]
+        [Tooltip("구의 반경, m(이 오브젝트의 크기 배율이 곱해진다). 몸(CharacterController 캡슐) 안에 들어가게 둔다.")]
         [SerializeField, Min(0.01f)] private float radius = 0.3f;
 
         /// <summary>구의 중심(로컬).</summary>

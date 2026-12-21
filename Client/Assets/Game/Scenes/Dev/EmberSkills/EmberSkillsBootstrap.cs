@@ -24,6 +24,8 @@ namespace Game.Dev.EmberSkills
         [Tooltip("레이캐스트 최대 거리, m. 사거리보다 길게 둬서 사거리 밖 명중도 코어가 거르게 한다.")]
         [SerializeField] private float rayLength = 200f;
 
+        private readonly RaycastHit[] shotHits = new RaycastHit[16];
+
         private const int IgnoreRaycastLayer = 2;
         private static readonly Vector3 EmberStartPosition = new Vector3(0f, 1f, -10f);
         private static readonly Vector3 CameraOffset = new Vector3(0f, 3f, -6f);
@@ -207,22 +209,24 @@ namespace Game.Dev.EmberSkills
 
         private void Shoot(Vector2 screenPosition)
         {
+            // 플레이어 무기와 같은 판정(유닛의 몸은 선언된 캡슐, #237).
             var ray = viewCamera.ScreenPointToRay(screenPosition);
-            if (!Physics.Raycast(ray, out var hit, rayLength))
+            if (!PlayerWeapon.FindHit(ray, rayLength, Physics.DefaultRaycastLayers, emberObject.transform, shotHits,
+                    out var hitCollider, out var hitPoint, out _))
             {
                 lastResult = "miss";
                 return;
             }
 
-            var target = hit.collider.GetComponent<EmberSkillsTarget>();
+            var target = hitCollider.GetComponent<EmberSkillsTarget>();
             if (target == null || target.Unit == null)
             {
-                lastResult = "miss (" + hit.collider.name + ")";
+                lastResult = "miss (" + hitCollider.name + ")";
                 return;
             }
 
             // 사거리는 카메라가 아니라 엠버에서 잰다.
-            var distance = Vector3.Distance(emberObject.transform.position, hit.point);
+            var distance = Vector3.Distance(emberObject.transform.position, hitPoint);
             var result = ember.Attack.ApplyHit(target.Unit, distance);
             lastResult = result + " " + target.name + " at " + distance.ToString("0.0") + "m";
         }
