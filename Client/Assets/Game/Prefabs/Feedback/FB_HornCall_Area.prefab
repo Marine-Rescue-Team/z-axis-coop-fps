@@ -148,4 +148,4 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 550899d4ffe48e0459e5aceaea58a01d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.FeedbackLifetime
-  lifetime: 0
+  lifetime: 0.6

@@ -63,14 +63,15 @@ namespace Game.MatchScene.Tests
         }
 
         // 한 판 전체의 흐름(#196): MatchRunner의 판 계획이 라운드를 정하고, 스포너의 단일 웨이브 구성과 반복(#129)은 쓰지 않는다.
+        // 어느 계획을 쓰는지는 기획자가 웨이브 툴(#203)로 바꾸므로 경로는 보지 않고, 지정돼 있고 게임이 읽을 수 있는지만 본다.
         [Test]
-        public void MatchRunner_UsesPlaceholderPlan_AndSpawnerDoesNotRepeatOneRound()
+        public void MatchRunner_UsesReadablePlan_AndSpawnerDoesNotRepeatOneRound()
         {
             var plan = Single<MatchRunner>().Plan;
             var spawnerData = new SerializedObject(Single<WaveSpawner>());
 
             Assert.That(plan, Is.Not.Null);
-            Assert.That(AssetDatabase.GetAssetPath(plan), Is.EqualTo(MatchPlanPath));
+            Assert.That(plan.ToRounds(), Is.Not.Empty);
             Assert.That(spawnerData.FindProperty("repeatRound").boolValue, Is.False);
             Assert.That(spawnerData.FindProperty("round").objectReferenceValue, Is.Null);
         }
@@ -119,6 +120,19 @@ namespace Game.MatchScene.Tests
 
             Assert.That(input.gameObject, Is.SameAs(runner.gameObject));
             Assert.That(new SerializedObject(input).FindProperty("runner").objectReferenceValue, Is.SameAs(runner));
+        }
+
+        // 개발용 키(#258): 씬에 저장된 건너뛰기 입력에서도 F9(건너뛰기)와 F10(플레이어 쓰러뜨리기)이 잡혀 있다.
+        // F10 칸은 씬 파일에 없어도 필드 초기값으로 채워진다. 이 어셈블리는 입력 시스템을 참조하지 않아 직렬화된 값으로 본다.
+        [TestCase("skipAction", "<Keyboard>/f9")]
+        [TestCase("downPlayerAction", "<Keyboard>/f10")]
+        public void RoundSkipInput_ActionIsBoundInScene(string action, string path)
+        {
+            var bindings = new SerializedObject(Single<RoundSkipInput>()).FindProperty(action + ".m_SingletonActionBindings");
+
+            Assert.That(bindings, Is.Not.Null);
+            Assert.That(bindings.arraySize, Is.EqualTo(1));
+            Assert.That(bindings.GetArrayElementAtIndex(0).FindPropertyRelative("m_Path").stringValue, Is.EqualTo(path));
         }
 
         [Test]
@@ -248,12 +262,13 @@ namespace Game.MatchScene.Tests
             var map = Map().transform;
             var data = new SerializedObject(Single<WaveSpawner>());
             var entrances = data.FindProperty("entrances");
+            var layout = LoadingDockLayoutFile.Load();
 
-            Assert.That(data.FindProperty("spawnSpread").floatValue, Is.EqualTo(LoadingDockLayout.EntranceSpawnSpread));
-            Assert.That(entrances.arraySize, Is.EqualTo(LoadingDockLayout.Entrances.Length));
+            Assert.That(data.FindProperty("spawnSpread").floatValue, Is.EqualTo(layout.EntranceSpawnSpread));
+            Assert.That(entrances.arraySize, Is.EqualTo(layout.Entrances.Count));
             for (var i = 0; i < entrances.arraySize; i++)
             {
-                var number = LoadingDockLayout.Entrances[i].Number;
+                var number = layout.Entrances[i].Number;
                 Assert.That(entrances.GetArrayElementAtIndex(i).objectReferenceValue,
                     Is.SameAs(map.Find($"Entrances/Entrance {number}")), $"입구 {number}");
             }
