@@ -162,26 +162,56 @@ namespace Game.Runtime.Tests
                 Assert.That(renderer.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), renderer.name);
             }
 
-            // 3인칭 몸에는 총 모델이 없다(소총은 나중에 WeaponSocket에 붙인다).
-            Assert.That(renderers.All(r => r is SkinnedMeshRenderer), Is.True);
+            // 3인칭 몸의 렌더러는 몸(스킨)과 WeaponSocket 아래의 무기뿐이다(#236).
+            var socket = animator.GetComponentsInChildren<Transform>(true).Single(t => t.name == "WeaponSocket");
+            Assert.That(renderers.Where(r => !(r is SkinnedMeshRenderer)).All(r => r.transform.IsChildOf(socket)), Is.True);
 
             var camera = Prefab.GetComponentInChildren<Camera>(true);
             Assert.That(camera.cullingMask & (1 << layer), Is.EqualTo(0));
             Assert.That(camera.cullingMask & (1 << PlayerLocality.OtherBodyLayer), Is.Not.EqualTo(0), "남의 몸은 내 카메라에 보인다");
-            // 1인칭 무기 상자는 그대로 내 카메라에 보인다.
-            foreach (var renderer in camera.GetComponentsInChildren<Renderer>(true))
+            // 1인칭 무기는 그대로 내 카메라에 보인다.
+            var firstPerson = camera.GetComponentsInChildren<Renderer>(true);
+            Assert.That(firstPerson, Is.Not.Empty);
+            foreach (var renderer in firstPerson)
             {
                 Assert.That(camera.cullingMask & (1 << renderer.gameObject.layer), Is.Not.EqualTo(0), renderer.name);
             }
         }
 
         [Test]
-        public void WeaponSocket_IsAnEmptyChildOfTheRightHand()
+        public void WeaponSocket_IsAChildOfTheRightHand_HoldingTheRifleOnTheBodyLayer()
         {
             var animator = Prefab.GetComponent<CharacterAnimationDriver>().Animator;
             var socket = animator.GetComponentsInChildren<Transform>(true).Single(t => t.name == "WeaponSocket");
             Assert.That(socket.parent.name, Is.EqualTo("CC_Base_R_Hand"));
-            Assert.That(socket.GetComponentsInChildren<Component>(true).All(c => c is Transform), Is.True);
+
+            // 소켓 아래의 무기(#236): 렌더러가 있고, 몸과 같이 프리팹에서는 누구의 것도 아니다(Default).
+            // 내 캐릭터의 것만 실행 중에 PlayerLocality가 몸과 함께 LocalBody로 옮긴다(PlayerLocalityTests).
+            Assert.That(socket.GetComponentsInChildren<MeshRenderer>(true), Is.Not.Empty);
+            foreach (var t in socket.GetComponentsInChildren<Transform>(true))
+            {
+                Assert.That(t.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), t.name);
+            }
+        }
+
+        [Test]
+        public void FirstPersonRifle_MuzzleIsWiredToWeaponFeedback()
+        {
+            // 1인칭 무기(#236): WeaponModel 아래 무기의 Muzzle이 총구 표시의 시작점이고, 재장전·폭주 표시는 WeaponModel에 붙는다.
+            var camera = Prefab.GetComponentInChildren<Camera>(true);
+            var weaponModel = camera.transform.Find("WeaponModel");
+            Assert.That(weaponModel, Is.Not.Null);
+            Assert.That(weaponModel.GetComponentsInChildren<MeshRenderer>(true), Is.Not.Empty);
+
+            var feedback = new SerializedObject(Prefab.GetComponent<PlayerWeaponFeedback>());
+            var muzzle = (Transform)feedback.FindProperty("muzzle").objectReferenceValue;
+            Assert.That(muzzle, Is.Not.Null);
+            Assert.That(muzzle.name, Is.EqualTo("Muzzle"));
+            Assert.That(muzzle.IsChildOf(weaponModel), Is.True);
+            Assert.That(muzzle.parent, Is.Not.EqualTo(weaponModel), "총구는 무기 모델 프리팹 안의 Muzzle이다.");
+            Assert.That(feedback.FindProperty("weaponAnchor").objectReferenceValue, Is.EqualTo(weaponModel));
+            Assert.That(new SerializedObject(Prefab.GetComponent<EmberKitFeedback>()).FindProperty("weaponAnchor").objectReferenceValue,
+                Is.EqualTo(weaponModel));
         }
 
         [Test]
