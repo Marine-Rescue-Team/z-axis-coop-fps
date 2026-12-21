@@ -57,6 +57,9 @@ namespace Game.Core
         /// <summary>방울 호령 효과가 걸려 있는지. 건 순간부터 지속 시간이 끝날 때까지(남은 대상이 없어도 켜져 있다).</summary>
         public bool IsHornCallActive { get; private set; }
 
+        /// <summary>방울 호령 효과를 건 횟수. 걸 때마다 1 는다. 앞 효과가 남아 있는 채로 다시 걸린 것(IsHornCallActive가 끊기지 않음)을 바깥 계층이 알아보는 데 쓴다.</summary>
+        public int HornCallApplyCount { get; private set; }
+
         /// <summary>방울 호령 효과의 남은 시간, 초. 걸려 있지 않으면 0.</summary>
         public float HornCallRemaining { get; private set; }
 
@@ -392,6 +395,7 @@ namespace Game.Core
             }
 
             StartHornCall();
+            HornCallApplyCount++;
             IsHornCallActive = true;
             HornCallRemaining = hornCall.Definition.Duration;
             if (!(HornCallRemaining > 0f))

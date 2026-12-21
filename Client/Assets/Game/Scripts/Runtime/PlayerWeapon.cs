@@ -9,8 +9,8 @@ namespace Game.Runtime
     /// <summary>
     /// 플레이어 무기. UnitLink가 연결되면 그 유닛의 Attack을 만들고, Fire·Reload 입력으로 쏘고 재장전한다.
     /// 스킬이 있는 캐릭터는 스킬 묶음이 가진 Attack(Hero.Attack)을 SetAttack으로 넘겨 그걸 쓴다. 그래야 스킬 배율이 실제 사격에 걸린다.
-    /// 쏠 수 있는지, 탄 퍼짐의 크기, 피해량은 코어의 Attack이 정하고, 여기서는 화면 중앙에서 그 퍼짐 안으로 흩뜨린 레이캐스트로
-    /// 누구를 어느 부위(머리 판정 HeadHitbox)에 맞혔는지만 정한다.
+    /// 쏠 수 있는지, 탄 퍼짐의 크기, 피해량은 코어의 Attack이 정하고, 여기서는 화면 중앙에서 그 퍼짐 안으로 흩뜨린 레이로
+    /// 누구를(FindHit: 유닛의 몸은 선언된 캡슐) 어느 부위(머리 판정 HeadHitbox)에 맞혔는지만 정한다.
     /// 시간: 이 컴포넌트의 Update가 지금 Attack의 Tick을 부르는 유일한 곳이다. 다른 곳에서 같은 Attack을 Tick하지 않는다.
     /// 이동 드라이버(실행 순서 0)가 몸을 옮긴 뒤에 조준하도록 늦게 돈다.
     /// </summary>
@@ -39,7 +39,7 @@ namespace Game.Runtime
         [Tooltip("PlayerControls의 Player/Reload (버튼).")]
         [SerializeField] private InputActionReference reload;
 
-        // 한 레이에 겹쳐 맞는 콜라이더 수의 상한. 자기 콜라이더를 건너뛰고 남는 만큼만 있으면 된다.
+        // 한 레이에 겹쳐 맞는 콜라이더 수의 상한. 자기 콜라이더를 건너뛰고 남는 만큼만 있으면 된다(유닛의 몸은 FindHit이 따로 본다).
         private readonly RaycastHit[] hitBuffer = new RaycastHit[16];
 
         private UnitLink link;
@@ -144,6 +144,10 @@ namespace Game.Runtime
         {
             fireAction?.Disable();
             reloadAction?.Disable();
+
+            // 꺼진 동안 커서가 풀렸다 잠겨도(예: 결과 화면 뒤 재시작) 다시 켜진 첫 프레임을 "방금 잠김"으로 보게 한다.
+            // 그러지 않으면 켜지기 전의 잠김이 남아 다시 켜진 첫 프레임의 클릭이 바로 쏜다(#202).
+            wasLockedLastFrame = false;
         }
 
         private void Update()
@@ -195,26 +199,23 @@ namespace Game.Runtime
             var direction = SpreadDirection(center.direction, viewCamera.transform.up, attack.LastShotSpread,
                 UnityEngine.Random.value, UnityEngine.Random.value);
             var ray = new Ray(center.origin, direction);
-            var count = Physics.RaycastNonAlloc(ray, hitBuffer, rayLength, hitLayers, QueryTriggerInteraction.Ignore);
-
-            var nearest = FindNearest(hitBuffer, count, transform);
-            if (nearest < 0)
+            if (!FindHit(ray, rayLength, hitLayers, transform, hitBuffer, out var hitCollider, out var hitPoint,
+                    out var hitDistance))
             {
                 Shot?.Invoke(this, new PlayerShot(ray.origin, ray.direction, null, null, 0f, null));
                 return;
             }
 
-            var hit = hitBuffer[nearest];
             AttackHitResult? result = null;
             var zone = HitZone.Body;
-            if (UnitLink.TryGetDamageable(hit.collider, out var damageable))
+            if (UnitLink.TryGetDamageable(hitCollider, out var damageable))
             {
-                zone = ResolveZone(ray, hit.collider, hit.distance);
+                zone = ResolveZone(ray, hitCollider, hitDistance);
                 // 총알이 날아온 방향(사격 방향)으로 민다(#267, 쓰러지는 방향 표시).
-                result = attack.ApplyHit(damageable, hit.distance, zone, ray.direction.ToNumerics());
+                result = attack.ApplyHit(damageable, hitDistance, zone, ray.direction.ToNumerics());
             }
 
-            Shot?.Invoke(this, new PlayerShot(ray.origin, ray.direction, hit.point, hit.collider, hit.distance, result,
+            Shot?.Invoke(this, new PlayerShot(ray.origin, ray.direction, hitPoint, hitCollider, hitDistance, result,
                 zone));
         }
 
@@ -241,32 +242,89 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// 레이캐스트 결과에서 자기(owner와 자식)의 콜라이더를 뺀 가장 가까운 것의 번호. 없으면 -1. 결과는 거리순이 아니다.
+        /// 사격 레이(원점에서 maxDistance 안, layers)가 처음 맞히는 것. 자기(owner와 자식)는 맞지 않는다. 아무것도 없으면 false.
+        /// 유닛의 몸(UsesDeclaredBody인 CharacterController)은 물리 모양이 아니라 선언된 캡슐(BodyHitShape)로 판정한다(#237).
+        /// 물리 레이캐스트는 그 밖의 것(지형, 상자, 거점, 유닛의 다른 콜라이더)까지의 거리를 정하고, 레이가 그보다 가까이에서
+        /// 선언된 캡슐에 들어가는 유닛이 있으면 그 가운데 가장 가까운 것이 맞는다. 그래서 엄폐물 뒤의 적은 맞지 않고,
+        /// 겹친 적은 가까운 쪽이 맞으며, 쓰러진 적(몸 콜라이더가 꺼짐, DownedBodyColliders)은 지금처럼 맞지 않는다.
+        /// 몸 후보는 연결된 유닛 전체(UnitLink.Linked)와 레이가 물리로 맞힌 몸이다. 맞은 지점은 캡슐에 들어간 곳이고,
+        /// 원점이 캡슐 안이면(붙어서 쏠 때) 거리 0이다. hits는 물리 결과를 담을 버퍼다(가득 차면 넘친 것은 보지 않는다).
+        /// 무기 밖에서 같은 판정으로 쏘는 곳(시험 씬)도 이걸 부른다.
         /// </summary>
-        internal static int FindNearest(RaycastHit[] hits, int count, Transform owner)
+        public static bool FindHit(Ray ray, float maxDistance, LayerMask layers, Transform owner, RaycastHit[] hits,
+            out Collider collider, out Vector3 point, out float distance)
         {
-            var nearest = -1;
+            collider = null;
+            point = default;
+            distance = maxDistance;
+            var found = false;
+            var count = Physics.RaycastNonAlloc(ray, hits, maxDistance, layers, QueryTriggerInteraction.Ignore);
             for (var i = 0; i < count; i++)
             {
-                if (hits[i].collider.transform.IsChildOf(owner))
+                var hit = hits[i];
+                hits[i] = default;
+                if (hit.collider == null || hit.collider.transform.IsChildOf(owner))
                 {
                     continue;
                 }
 
-                if (nearest < 0 || hits[i].distance < hits[nearest].distance)
+                if (UsesDeclaredBody(hit.collider, layers))
                 {
-                    nearest = i;
+                    // 물리 모양은 선언된 캡슐보다 작다. 몸은 아래에서 선언된 캡슐로 본다.
+                    TryBody((CharacterController)hit.collider, ref collider, ref point, ref distance, ref found);
+                    continue;
+                }
+
+                if (!found || hit.distance < distance)
+                {
+                    found = true;
+                    collider = hit.collider;
+                    point = hit.point;
+                    distance = hit.distance;
                 }
             }
 
-            return nearest;
+            foreach (var link in UnitLink.Linked)
+            {
+                if (link != null && link.TryGetComponent<CharacterController>(out var body)
+                    && UsesDeclaredBody(body, layers) && !link.transform.IsChildOf(owner))
+                {
+                    TryBody(body, ref collider, ref point, ref distance, ref found);
+                }
+            }
+
+            return found;
+
+            void TryBody(CharacterController body, ref Collider nearest, ref Vector3 nearestPoint,
+                ref float nearestDistance, ref bool any)
+            {
+                if (BodyHitShape.Raycast(body, ray, nearestDistance, out var entry, out _)
+                    && (!any || entry < nearestDistance))
+                {
+                    any = true;
+                    nearest = body;
+                    nearestDistance = entry;
+                    nearestPoint = ray.origin + ray.direction.normalized * entry;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 사격이 선언된 캡슐로 판정하는 몸인지: 켜져 있고 활성인 CharacterController로, 사격 레이어에 들고,
+        /// 같은 오브젝트의 UnitLink가 유닛에 연결돼 있다. 그 밖의 콜라이더는 물리 모양 그대로 맞는다.
+        /// </summary>
+        internal static bool UsesDeclaredBody(Collider collider, LayerMask layers)
+        {
+            return collider is CharacterController && collider.enabled && collider.gameObject.activeInHierarchy
+                && (layers.value & (1 << collider.gameObject.layer)) != 0
+                && collider.TryGetComponent<UnitLink>(out var link) && link.Unit != null;
         }
 
         /// <summary>
         /// 레이가 맞힌 콜라이더(hitCollider, 거리 hitDistance)가 유닛(UnitLink)의 것일 때, 그 유닛의 어느 부위를 맞혔는지.
         /// 같은 레이가 그 유닛의 머리 구(HeadHitbox)를 지나면 Head, 아니면 Body. 유닛이 아니면(거점, 상자 등) Body.
-        /// 머리 구는 몸 콜라이더 안에 두므로 머리를 지나는 레이는 늘 몸에 먼저 맞는다. 그래서 몸에 들어간 곳에서
-        /// 머리 지름만큼 더 간 곳까지만 본다(몸을 지나 뒤에 있는 다른 것의 머리는 보지 않는다).
+        /// 머리 구는 몸(CharacterController면 선언된 캡슐, FindHit) 안에 두므로 머리를 지나는 레이는 늘 몸에 먼저 맞는다.
+        /// 그래서 몸에 들어간 곳에서 몸 크기만큼 더 간 곳까지만 본다(몸을 지나 뒤에 있는 다른 것의 머리는 보지 않는다).
         /// 머리 구는 쏘는 순간의 transform으로 계산하므로 같은 프레임에 움직인 적도 지금 자리로 판정한다.
         /// </summary>
         internal static HitZone ResolveZone(Ray ray, Collider hitCollider, float hitDistance)
@@ -278,7 +336,9 @@ namespace Game.Runtime
 
             var owner = hitCollider.GetComponentInParent<UnitLink>();
             // 맞힌 몸에서 이만큼 더 들어간 곳까지 머리를 본다. 몸 안의 머리라면 몸 표면 뒤 몸 지름 안에 있다.
-            var reach = hitDistance + hitCollider.bounds.size.magnitude;
+            var reach = hitDistance + (hitCollider is CharacterController body
+                ? BodyHitShape.Extent(body)
+                : hitCollider.bounds.size.magnitude);
             return HeadHitbox.RayHitsHeadOf(owner, ray, reach) ? HitZone.Head : HitZone.Body;
         }
 

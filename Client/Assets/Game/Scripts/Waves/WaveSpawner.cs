@@ -24,7 +24,12 @@ namespace Game.Waves
     /// HUD: 웨이브 진행(Runner)이 바뀔 때마다 그 뷰를 MatchViews.Waves에 넣는다. 진행이 없어지면(파괴 포함) 자기가 넣은 뷰가 그대로 있을 때만 비운다.
     /// 라운드 진행(#196): MatchRunner에 판 계획이 있으면 그 판의 RoundFlow를 흘리고, 라운드마다 바뀌는 WaveRunner의 생성 요청과
     /// 보스 구간의 보스 생성 요청을 받아 적을 내보낸다. 내보낸 보스는 RoundFlow.TrackBoss로 알려 준다.
+    /// 보스 구간 구성이 있으면(#254) 보스 구간에 RoundFlow.Waves가 그 WaveRunner로 바뀌고, 일반 적과 같은 길로 내보낸다.
     /// 이때 round와 repeatRound는 쓰지 않는다. 판 계획이 없으면(개발 씬) 전처럼 round 하나를 돌린다.
+    /// </para>
+    /// <para>
+    /// 인원별 보정(#197): 판 계획이 있으면 일반 적의 수는 RoundFlow가 보정한 WaveRunner에서 이미 줄어 있고,
+    /// 보스의 최대 체력은 여기서 RoundFlow.PlayerScale로 줄인다(PlayerCountScaling.ScaleBoss). 판 계획이 없으면 보정하지 않는다.
     /// </para>
     /// </summary>
     [DisallowMultipleComponent]
@@ -415,6 +420,12 @@ namespace Game.Waves
                 {
                     WarnProblems(roundAsset);
                 }
+
+                var bossWavesAsset = plan.GetBossWaves(index);
+                if (bossWavesAsset != null)
+                {
+                    WarnProblems(bossWavesAsset);
+                }
             }
 
             SetRunner(flow.Waves);
@@ -448,7 +459,9 @@ namespace Game.Waves
             }
         }
 
-        /// <summary>새 라운드가 시작되면 그 라운드의 WaveRunner로 바꾼다. 남아 있는 적은 그대로 둔다.</summary>
+        /// <summary>
+        /// 새 라운드가 시작되거나 보스 구간 구성이 있는 보스 구간이 시작되면(#254) 그 WaveRunner로 바꾼다. 남아 있는 적은 그대로 둔다.
+        /// </summary>
         private void OnSectionChanged(RoundFlow source)
         {
             if (source != flow || ReferenceEquals(source.Waves, Runner))
@@ -467,7 +480,7 @@ namespace Game.Waves
                 return;
             }
 
-            var unit = SpawnEnemy(source, boss.EnemyId, boss.Entrance);
+            var unit = SpawnEnemy(source, boss.EnemyId, boss.Entrance, source.PlayerScale);
             if (unit != null && source == flow)
             {
                 source.TrackBoss(unit);
@@ -489,7 +502,8 @@ namespace Game.Waves
         /// 적 하나를 입구에서 꺼내 지금 판의 유닛에 잇는다. 이은 유닛을 돌려주고, 내보내지 못했으면 null.
         /// source는 요청한 쪽(WaveRunner 또는 RoundFlow)이다. 알림 안에서 새 판이 시작돼 지금 것이 아니게 되면 멈춘다.
         /// </summary>
-        private Unit SpawnEnemy(object source, string enemyId, int entranceIndex)
+        /// <param name="healthScale">최대 체력에 곱할 인원별 보정. 보스만 넘기고, 일반 적은 1.</param>
+        private Unit SpawnEnemy(object source, string enemyId, int entranceIndex, float healthScale = 1f)
         {
             var currentMatch = match;
             if (!IsCurrentSource(source) || currentMatch?.State != MatchState.InProgress)
@@ -530,6 +544,8 @@ namespace Game.Waves
             {
                 return null;
             }
+
+            definition = PlayerCountScaling.ScaleBoss(definition, healthScale);
 
             var entrance = entrances[entranceIndex];
             var position = entrance.position + SpawnOffset(spawnIndex);
