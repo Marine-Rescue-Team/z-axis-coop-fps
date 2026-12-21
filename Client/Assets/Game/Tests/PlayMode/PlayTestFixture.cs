@@ -94,6 +94,9 @@ namespace Game.PlayMode.Tests
                 MatchViews.Waves = null;
                 MatchViews.Rounds = null;
                 MatchViews.LocalAbilities = null;
+                MatchViews.Match = null;
+                MatchViews.Requests = null;
+                MatchViews.Teammates = null;
                 Time.captureDeltaTime = savedCaptureDeltaTime;
                 Time.timeScale = savedTimeScale;
                 heldKeys.Clear();
