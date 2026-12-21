@@ -39,8 +39,11 @@ namespace Game.Core
         /// <summary>지금 도는 회차 번호. 처음 회차는 0이고, 처음부터 다시 돌 때마다 1씩 는다.</summary>
         public int Cycle { get; private set; }
 
-        /// <summary>지금 회차의 모든 웨이브가 시작되었고 모든 생성 요청을 내보냈다.</summary>
-        public bool IsFinished => CurrentWave == WaveCount && SpawnedCount == TotalSpawnCount;
+        /// <summary>
+        /// 지금 회차의 모든 웨이브가 시작되었고 모든 생성 요청을 내보냈으며, 회차의 끝 시각이 지났다.
+        /// 끝 시각은 마지막 웨이브 시작 또는 생성 요청 시각이고, 만들 때 더 늦은 끝 시각을 받았으면 그 시각이다.
+        /// </summary>
+        public bool IsFinished => CurrentWave == WaveCount && SpawnedCount == TotalSpawnCount && GetDueTime() >= cycleLength;
 
         /// <summary>웨이브 시작 시각에 불린다. 인자는 0부터인 웨이브 인덱스.</summary>
         public event Action<WaveRunner, int> WaveStarted;
@@ -56,10 +59,29 @@ namespace Game.Core
         public event Action<WaveRunner, int> Repeated;
 
         public WaveRunner(RoundWaveDefinition round)
+            : this(round, 0d)
+        {
+        }
+
+        /// <param name="minimumEndTime">
+        /// 회차의 끝 시각을 이보다 이르게 잡지 않는다. 인원별 보정(#197)으로 줄인 구성표를 보정 전 구성표의 끝 시각에 끝내려고 쓴다.
+        /// </param>
+        internal WaveRunner(RoundWaveDefinition round, double minimumEndTime)
         {
             this.round = round ?? throw new ArgumentNullException(nameof(round));
             schedule = WaveSchedule.Build(round);
-            cycleLength = GetCycleLength(this.round, schedule);
+            cycleLength = Math.Max(GetCycleLength(this.round, schedule), minimumEndTime);
+        }
+
+        /// <summary>구성표의 끝 시각: 마지막 웨이브 시작 또는 생성 시각.</summary>
+        internal static double GetEndTime(RoundWaveDefinition round)
+        {
+            if (round == null)
+            {
+                throw new ArgumentNullException(nameof(round));
+            }
+
+            return GetCycleLength(round, WaveSchedule.Build(round));
         }
 
         public void Tick(float deltaTime)
