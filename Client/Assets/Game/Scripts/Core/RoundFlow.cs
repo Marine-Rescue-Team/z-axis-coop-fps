@@ -12,6 +12,10 @@ namespace Game.Core
     /// 일반 구간: 그 라운드의 WaveRunner를 흘린다. 일반 적이 모두 나오면(WaveRunner.IsFinished) 보스 구간으로 넘어간다.
     /// 보스 구간: 들어갈 때 보스마다 BossSpawnRequested를 올린다. 내보내는 쪽은 만든 유닛을 TrackBoss로 알려 준다.
     /// 알려 준 보스가 모두 쓰러지거나 빠지면 끝난다. 알려 준 보스가 없으면 다음 Tick에 바로 끝난다(멈춰 있지 않게).
+    /// 보스 구간의 일반 적(#254): 계획에 보스 구간 구성(RoundPlan.BossWaves)이 있으면 보스 구간에 들어갈 때 그 구성의 새 WaveRunner로
+    /// Waves를 바꾸고(SectionChanged 전에), 보스 구간 동안 흘린다. 시각은 보스 구간 시작부터 잰다. 인원별 보정은 일반 구간과 같다.
+    /// 보스를 모두 처치해 구간이 끝나면 아직 나오지 않은 적은 더 나오지 않고(그 Tick에는 웨이브를 흘리지 않는다), 이미 나온 적은 그대로 둔다.
+    /// 구성이 다 나와도 반복하지 않는다. 구성이 없으면 Waves는 일반 구간의 것 그대로이고 보스 구간 동안 흐르지 않는다.
     /// 전환: TransitionDuration초 뒤 다음 라운드의 일반 구간을 새 WaveRunner로 시작한다. 남은 일반 적은 그대로 둔다.
     /// </para>
     /// <para>
@@ -36,6 +40,9 @@ namespace Game.Core
         private double transitionElapsed;
         private bool busy;
 
+        // 이번 보스 구간에 보스 구간 구성의 WaveRunner(Waves)를 흘리는 중이다.
+        private bool bossWavesRunning;
+
         /// <summary>라운드 수. 마지막 라운드가 최종전이다.</summary>
         public int RoundCount => rounds.Length;
 
@@ -58,7 +65,10 @@ namespace Game.Core
         /// <summary>지금 라운드의 계획.</summary>
         public RoundPlan CurrentPlan => rounds[Round - 1];
 
-        /// <summary>지금 라운드의 웨이브 진행. 라운드가 바뀔 때 새것으로 바뀐다(전환 중에는 끝난 라운드의 것).</summary>
+        /// <summary>
+        /// 지금 구간의 웨이브 진행. 라운드가 바뀔 때 새것으로 바뀌고, 보스 구간 구성이 있으면 보스 구간에 들어갈 때도 바뀐다.
+        /// 전환 중에는 끝난 라운드의 마지막 것(보스 구간 구성이 있었으면 그것)이다.
+        /// </summary>
         public WaveRunner Waves { get; private set; }
 
         /// <summary>전환이 끝나기까지 남은 시간, 초. 전환 중이 아니면 0.</summary>
@@ -108,7 +118,7 @@ namespace Game.Core
             this.rounds = copy;
             Round = 1;
             Section = RoundSection.Normal;
-            Waves = CreateWaves(copy[0]);
+            Waves = CreateWaves(copy[0].Waves);
         }
 
         public void Tick(float deltaTime)
@@ -132,9 +142,14 @@ namespace Game.Core
 
                         break;
                     case RoundSection.Boss:
+                        // 보스를 먼저 본다. 모두 처치했으면 이번 Tick에는 보스 구간의 일반 적을 더 내보내지 않는다.
                         if (AliveBossCount == 0)
                         {
                             FinishBoss();
+                        }
+                        else if (bossWavesRunning)
+                        {
+                            Waves.Tick(deltaTime);
                         }
 
                         break;
@@ -173,6 +188,7 @@ namespace Game.Core
         /// 개발용 건너뛰기. 지금 구간을 바로 끝내고 다음 구간으로 넘어간다.
         /// 일반 구간 → 남은 일반 적을 내보내지 않고 보스 구간, 보스 구간 → 살아 있는 보스를 쓰러뜨리고 전환(최종전이면 Cleared),
         /// 전환 → 다음 라운드. Cleared이거나 Tick 또는 알림 도중이면 아무 일도 하지 않고 false.
+        /// 보스가 아닌 적은 건드리지 않는다. 개발용 키(RoundSkipInput)는 이것을 부르기 전에 나와 있는 적을 모두 쓰러뜨린다.
         /// </summary>
         public bool SkipSection()
         {
@@ -224,6 +240,12 @@ namespace Game.Core
         {
             Section = RoundSection.Boss;
             bosses.Clear();
+            bossWavesRunning = CurrentPlan.HasBossWaves;
+            if (bossWavesRunning)
+            {
+                Waves = CreateWaves(CurrentPlan.BossWaves);
+            }
+
             SectionChanged?.Invoke(this);
             foreach (var boss in CurrentPlan.Bosses)
             {
@@ -234,6 +256,7 @@ namespace Game.Core
         private void FinishBoss()
         {
             bosses.Clear();
+            bossWavesRunning = false;
             transitionElapsed = 0d;
             Section = IsFinalRound ? RoundSection.Cleared : RoundSection.Transition;
             SectionChanged?.Invoke(this);
@@ -244,14 +267,14 @@ namespace Game.Core
             Round = round;
             Section = RoundSection.Normal;
             transitionElapsed = 0d;
-            Waves = CreateWaves(rounds[round - 1]);
+            Waves = CreateWaves(rounds[round - 1].Waves);
             SectionChanged?.Invoke(this);
         }
 
-        private WaveRunner CreateWaves(RoundPlan plan)
+        private WaveRunner CreateWaves(RoundWaveDefinition waves)
         {
             // 보정으로 적이 줄어도 일반 구간이 끝나는 시각(보스 등장)은 보정 전 구성표와 같게 한다.
-            return new WaveRunner(PlayerCountScaling.ScaleWaves(plan.Waves, PlayerScale), WaveRunner.GetEndTime(plan.Waves));
+            return new WaveRunner(PlayerCountScaling.ScaleWaves(waves, PlayerScale), WaveRunner.GetEndTime(waves));
         }
 
         private static bool IsAlive(Unit unit)

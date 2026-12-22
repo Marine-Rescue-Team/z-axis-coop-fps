@@ -27,7 +27,8 @@ namespace Game.Runtime
         [Tooltip("위아래로 볼 수 있는 최대 각도, 도.")]
         [SerializeField, Range(0f, 89f)] private float pitchLimit = 85f;
 
-        [Tooltip("앉았을 때 cameraPivot의 높이(몸 기준, m). 임시 값(#98). 서 있는 눈높이는 cameraPivot의 처음 높이(1.6)다.")]
+        [Tooltip("앉았을 때 cameraPivot의 높이(몸 기준, m). 서 있는 눈높이는 cameraPivot의 처음 높이다. " +
+            "엠버 프리팹은 기획서 캐릭터 크기 표대로 서서 1.65, 앉아서 1.18이다(#235).")]
         [SerializeField, Min(0f)] private float crouchEyeHeight = 1.0f;
 
         [Tooltip("앉고 설 때 눈높이가 움직이는 빠르기(m/s). 0이면 바로 바뀐다. 임시 값(#98): 0.6m를 0.1초에.")]
@@ -217,8 +218,9 @@ namespace Game.Runtime
             }
 
             // 누를 때가 아니라 뗄 때 잠근다. 누르는 동안은 잠기지 않았으므로 무기가 쏘지 않는다.
+            // 화면(결과 화면 등)이 커서를 쓰는 중이면(CursorClaims) 다시 잠그지 않는다. 되돌리는 일은 그 화면이 한다.
             var mouse = Mouse.current;
-            if (mouse != null && mouse.leftButton.wasReleasedThisFrame)
+            if (mouse != null && mouse.leftButton.wasReleasedThisFrame && !CursorClaims.IsClaimed)
             {
                 LockCursor(true);
             }

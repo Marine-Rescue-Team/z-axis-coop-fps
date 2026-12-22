@@ -25,7 +25,11 @@ namespace Game.Runtime
 
         public bool IsCharging => kit.IsCharging;
 
-        public bool IsHornCallActive => kit.Hero.Abilities.Get(AbilitySlot.Skill2).IsActive;
+        public bool IsHornCallCasting => kit.IsHornCallCasting;
+
+        public bool IsHornCallActive => kit.IsHornCallActive;
+
+        public int HornCallApplyCount => kit.HornCallApplyCount;
 
         public bool IsHornCallOnSelf => IsHornCallActive && Contains(kit.HornCallTargets, kit.Hero);
 

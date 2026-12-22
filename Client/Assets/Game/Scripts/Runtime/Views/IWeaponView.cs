@@ -10,5 +10,11 @@ namespace Game.Runtime
 
         /// <summary>다음 발의 탄 퍼짐, 도.</summary>
         float CurrentSpread { get; }
+
+        /// <summary>
+        /// 이 뷰가 생긴 뒤 쏜 발 수. 쏠 때마다 1씩 는다. 표시(CharacterAnimationDriver)가 값이 바뀌는 것을 보고 쏘는 동작을 켠다.
+        /// 뷰가 바뀌면(새 Attack) 0부터 다시 센다.
+        /// </summary>
+        int ShotCount { get; }
     }
 }

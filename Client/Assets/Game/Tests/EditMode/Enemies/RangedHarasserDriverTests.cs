@@ -346,7 +346,7 @@ namespace Game.Enemies.Tests
             Assert.That(driver.LastIntent.Direction, Is.EqualTo(-System.Numerics.Vector3.UnitX));
         }
 
-        // 키다리(빌더와 같은 높이 2.8m 몸)의 손 높이(약 2.38m)에서 본다. 0.6m 벽은 발 높이만 가리고,
+        // 높이 2.8m 몸(손 높이 규칙을 보는 시험 치수. 키다리 프리팹은 2.0m다, #235)의 손 높이(약 2.38m)에서 본다. 0.6m 벽은 발 높이만 가리고,
         // 0.9m 벽은 몸 중심(1.4m)에서 본 시야까지 가리지만 손 높이는 가리지 않는다. 3m 벽은 손 높이까지 가린다.
         [TestCase(0.6f, 1)]
         [TestCase(0.9f, 1)]

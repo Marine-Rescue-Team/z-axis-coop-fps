@@ -25,6 +25,11 @@ namespace Game.Core
     /// 돌진 중에는 점프할 수 없다(CanJump).
     /// 돌진은 서서 한다(#98): 돌진 중에는 앉을 수 없고(CanCrouch), 일어설 수 없는 자리에서는 돌진을 쓸 수 없다(CanStand, TryCharge).
     /// 스킬 2 방울 호령: 지속 시간 동안 반경 안 아군(엠버 포함)의 이동 속도와 재장전 속도를 올린다.
+    /// 쓰면 시전(IsHornCallCasting)이 시작되고, 바깥 계층이 ReleaseHornCall을 부르는 순간(호령 동작에서 팔이 내려오는 애니메이션 이벤트)
+    /// 그때의 위치로 대상을 정해 효과를 건다(IsHornCallActive). 최대 시전 시간(Definition.HornCallWindUp) 안에 부르지 않으면 그 시간이
+    /// 지난 Tick에 스스로 건다. 효과는 건 순간부터 지속 시간(HornCall.Duration) 동안이다. 재사용 대기와 공용 간격은 스킬의 것(Ability)이라
+    /// 지금처럼 누른 순간을 기준으로 간다(스킬의 지속은 누른 순간부터 세므로 효과보다 시전 시간만큼 먼저 끝난다).
+    /// 시전 중 엠버가 쓰러지거나 빠지면 시전을 버린다(효과를 걸지 않는다).
     /// 궁극기 붉은 코 폭주: 지속 시간 동안 엠버 무기의 피해와 연사를 올리고, 쏴도 탄창의 탄을 쓰지 않는다.
     /// 배율은 효과가 켜질 때 곱하고 꺼질 때 같은 값으로 나눈다. 탄을 쓰지 않는 효과(Attack.AmmoFreeCount)도 켜질 때 1 올리고 꺼질 때 1 내린다.
     /// 호령과 폭주가 대상에게 거는 효과는 대상 유닛의 효과(Unit.AddEffect)로 등록해 되돌린다. 대상이 쓰러지거나 빠지면 그 대상의 효과만
@@ -45,6 +50,18 @@ namespace Game.Core
         /// 도중에 쓰러지거나 빠진 대상은 그때 되돌리고 뺀다.
         /// </summary>
         public IReadOnlyList<Hero> HornCallTargets => hornCallTargets;
+
+        /// <summary>방울 호령을 시전하는 중인지. 쓴 순간부터 효과가 걸리거나(ReleaseHornCall, 최대 시전 시간) 버려질 때까지.</summary>
+        public bool IsHornCallCasting { get; private set; }
+
+        /// <summary>방울 호령 효과가 걸려 있는지. 건 순간부터 지속 시간이 끝날 때까지(남은 대상이 없어도 켜져 있다).</summary>
+        public bool IsHornCallActive { get; private set; }
+
+        /// <summary>방울 호령 효과를 건 횟수. 걸 때마다 1 는다. 앞 효과가 남아 있는 채로 다시 걸린 것(IsHornCallActive가 끊기지 않음)을 바깥 계층이 알아보는 데 쓴다.</summary>
+        public int HornCallApplyCount { get; private set; }
+
+        /// <summary>방울 호령 효과의 남은 시간, 초. 걸려 있지 않으면 0.</summary>
+        public float HornCallRemaining { get; private set; }
 
         /// <summary>돌진 중인지. 돌진 Ability의 효과가 켜져 있는 동안이다.</summary>
         public bool IsCharging => charge.IsActive;
@@ -175,6 +192,9 @@ namespace Game.Core
         private float chargeTickSpeed = 1f;
         private float chargeTickHitDistance;
 
+        // 방울 호령 시전이 시작된 뒤 흐른 시간, 초. 최대 시전 시간에 닿으면 스스로 건다.
+        private float hornCallCastElapsed;
+
         /// <param name="heroes">방울 호령 대상 후보(판의 플레이어 캐릭터들). 쓸 때마다 부른다. 엠버는 없어도 늘 후보다.</param>
         public EmberKit(UnitRegistry registry, Unit unit, AttackDefinition weapon, EmberKitDefinition definition,
             Func<IEnumerable<Hero>> heroes)
@@ -195,12 +215,13 @@ namespace Game.Core
 
             // 쓰러지거나 빠지는 즉시 돌진을 끝낸다. Tick을 기다리지 않으므로 그 프레임의 이동부터 돌진이 멈춘다.
             // 끌고 가던 적은 밀지 않고 그 자리에 놓는다.
+            // 호령 시전도 버린다(효과를 걸지 않는다).
             unit.Downed += _ => StopByEmberLoss();
             unit.Removed += _ => StopByEmberLoss();
 
             // 호령과 폭주의 효과는 대상 유닛의 효과로 걸어, 쓰러지거나 빠지면 Unit이 끝낸다.
-            hornCall.Started += _ => StartHornCall();
-            hornCall.Ended += _ => EndHornCall();
+            // 호령은 쓰면 시전만 시작하고, 효과는 ReleaseHornCall이나 최대 시전 시간에 건다. 효과의 끝은 Tick이 센다(스킬의 Ended가 아니다).
+            hornCall.Started += _ => BeginHornCall();
             frenzy.Started += _ => StartFrenzy();
             frenzy.Ended += _ => frenzyEffect?.End();
         }
@@ -300,7 +321,87 @@ namespace Game.Core
                 }
             }
 
+            TickHornCall(deltaTime);
             Hero.Abilities.Tick(deltaTime);
+        }
+
+        /// <summary>
+        /// 방울 호령 시전 중이면 지금 효과를 건다(대상은 이 순간의 위치로 정한다). 그러면 true.
+        /// 시전 중이 아니면(최대 시전 시간이 지나 이미 걸었거나, 시전 시간이 0이라 쓰는 순간 걸었거나, 버렸거나, 쓰지 않았으면)
+        /// 아무 일도 하지 않고 false라, 같은 시전이 두 번 걸리지 않는다. 바깥 계층이 엠버 몸의 호령 동작에서 팔이 내려오는 순간
+        /// (애니메이션 이벤트) 부른다.
+        /// </summary>
+        public bool ReleaseHornCall()
+        {
+            if (!IsHornCallCasting)
+            {
+                return false;
+            }
+
+            var unit = Hero.Unit;
+            if (unit.State != UnitLifeState.Alive || unit.IsRemoved)
+            {
+                // Downed 이벤트 없이 상태가 바뀐 경우까지 막는 안전장치.
+                IsHornCallCasting = false;
+                return false;
+            }
+
+            ApplyHornCall();
+            return true;
+        }
+
+        // 걸려 있는 호령 효과의 남은 시간을 줄여 끝나면 되돌리고, 시전 중이면 최대 시전 시간이 지났을 때 스스로 건다.
+        // 이 Tick에 건 효과는 이 Tick에 줄지 않는다(건 순간부터 지속 시간 전체).
+        private void TickHornCall(float deltaTime)
+        {
+            if (IsHornCallActive)
+            {
+                HornCallRemaining = Math.Max(0f, HornCallRemaining - deltaTime);
+                if (HornCallRemaining <= 0f)
+                {
+                    EndHornCall();
+                }
+            }
+
+            if (IsHornCallCasting)
+            {
+                hornCallCastElapsed += deltaTime;
+                if (hornCallCastElapsed >= Definition.HornCallWindUp)
+                {
+                    ReleaseHornCall();
+                }
+            }
+        }
+
+        // 호령을 썼다. 시전을 시작하고, 최대 시전 시간이 0이면 바로 건다.
+        private void BeginHornCall()
+        {
+            IsHornCallCasting = true;
+            hornCallCastElapsed = 0f;
+            if (!(Definition.HornCallWindUp > 0f))
+            {
+                ReleaseHornCall();
+            }
+        }
+
+        // 시전을 마치고 효과를 건다. 앞 효과가 아직 걸려 있으면(재사용 대기를 0으로 둔 시험 등) 먼저 되돌린다.
+        // 지속 시간이 0이면 걸자마자 되돌린다.
+        private void ApplyHornCall()
+        {
+            IsHornCallCasting = false;
+            if (IsHornCallActive)
+            {
+                EndHornCall();
+            }
+
+            StartHornCall();
+            HornCallApplyCount++;
+            IsHornCallActive = true;
+            HornCallRemaining = hornCall.Definition.Duration;
+            if (!(HornCallRemaining > 0f))
+            {
+                EndHornCall();
+            }
         }
 
         /// <summary>
@@ -546,11 +647,12 @@ namespace Game.Core
             pushBlocked.Clear();
         }
 
-        // 엠버가 쓰러지거나 빠졌다. 돌진을 끝내고 끌고 가던 적은 밀지 않고 놓는다.
+        // 엠버가 쓰러지거나 빠졌다. 돌진을 끝내고 끌고 가던 적은 밀지 않고 놓는다. 호령 시전은 버린다.
         private void StopByEmberLoss()
         {
             charge.Cancel();
             EndCarry(false);
+            IsHornCallCasting = false;
         }
 
         private void DetectChargeHits()
@@ -756,6 +858,9 @@ namespace Game.Core
 
         private void EndHornCall()
         {
+            IsHornCallActive = false;
+            HornCallRemaining = 0f;
+
             // 남은 대상(도중에 멀어진 대상 포함)을 켤 때 올린 만큼 되돌린다. 쓰러지거나 빠진 대상은 이미 되돌리고 뺐다.
             while (hornCallEffects.Count > 0)
             {
