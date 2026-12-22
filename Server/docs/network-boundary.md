@@ -178,7 +178,9 @@ flowchart BT
 
 - `Game.Core`는 바꾸지 않는다. 이미 엔진 없이 돌고 `Tick(dt)`로만 시간이 흐르므로 서버에서 그대로 쓴다.
 - Mirror를 참조하는 코드는 새 어셈블리(`Game.Net`, `Game.Server`)에만 둔다. 지금 어셈블리에는 Mirror 참조를 넣지 않는다. 그래야 네트워크 없는 시험 씬(`Scenes/Dev/*`)과 EditMode 테스트가 그대로 돈다.
-- 서버 전용 코드는 `UNITY_SERVER`일 때만 컴파일되게 할 수 있다. 다만 에디터에서 서버를 띄워 시험하려면 에디터에서도 컴파일돼야 하므로, 처음에는 조건 없이 두고 실행 시 `NetworkServer.active`로 나눈다.
+- 클라 전용 로비 요청 코드(`Game.Lobby`: `LobbyClient`, `RoomFinder`)는 `Game.Net`과 `Game.Server`가 참조하지 않는다. 둘이 함께 쓰는 형식(방 정보, API 경로, 로비 주소 형식)은 `Shared/`의 `Game.Shared`에 둔다. 로비에서 받은 방에 접속하는 연결(`RoomJoiner`)은 클라 화면 쪽에 둔다.
+- `Game.Server`는 에디터와 서버 빌드에서만 컴파일한다(`defineConstraints: UNITY_SERVER || UNITY_EDITOR`). 일반 클라 빌드에는 들어가지 않으므로 클라 실행 파일이 방 서버로 동작하지 않는다. 에디터에서는 컴파일되므로 에디터에서 서버를 띄워 시험할 수 있다.
+- 그래서 장면에 `Game.Server` 컴포넌트를 붙이면 클라 빌드에서 빠진 스크립트가 된다. 지금은 개발용 `Scenes/Dev/Lobby`에만 붙어 있다. 게임 장면에 서버를 붙일 때(7절 2번)는 장면에 두지 않고 `Game.Server`가 실행 시 스스로 만든다.
 
 ## 5. 시간과 실행 순서
 
