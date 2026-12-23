@@ -355,16 +355,21 @@ namespace Game.MatchFlow
             Waiting = match;
         }
 
-        // 자리에 대기 중인 판의 새 유닛을 넣는다.
-        private void Place(Seat seat, int spawnIndex)
+        /// <summary>인스펙터 값으로 만든 플레이어 유닛의 정의. 판을 돌리지 않는 PC의 복제 캐릭터도 이동 수치를 여기서 읽는다(#194).</summary>
+        internal UnitDefinition CreatePlayerDefinition()
         {
-            var definition = playerDefinition != null
+            return playerDefinition != null
                 ? playerDefinition.ToDefinition()
                 : new UnitDefinition(playerMaxHealth, removeOnDowned: false, autoRevive: true,
                     autoReviveDelay: playerReviveDelay, revivePoint: RevivePointRule.TeamRevivePoint,
                     reviveHealthRatio: playerReviveHealthRatio,
                     reviveInvincibleDuration: playerReviveInvincibleDuration);
-            seat.Unit = Waiting.AddPlayer(definition, ToNumerics(SpawnPosition(spawnIndex)));
+        }
+
+        // 자리에 대기 중인 판의 새 유닛을 넣는다.
+        private void Place(Seat seat, int spawnIndex)
+        {
+            seat.Unit = Waiting.AddPlayer(CreatePlayerDefinition(), ToNumerics(SpawnPosition(spawnIndex)));
             seat.SpawnIndex = spawnIndex;
             seat.Hero = null;
         }

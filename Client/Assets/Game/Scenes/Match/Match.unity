@@ -404,6 +404,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Game.MatchFlow::Game.MatchFlow.Dev.ExtraEmbers
   extraCount: 0
+  showReplicas: 0
+  replicaOffset: {x: 0, y: 0, z: -3}
   emberPrefab: {fileID: 4253616878096611114, guid: e7379f56ccffc5547a7b6c8a05591c5a, type: 3}
 --- !u!1 &595780557
 GameObject:
