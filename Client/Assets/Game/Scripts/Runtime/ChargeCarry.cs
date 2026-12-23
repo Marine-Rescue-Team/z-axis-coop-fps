@@ -68,8 +68,6 @@ namespace Game.Runtime
                 return;
             }
 
-            var detectCollisions = ember.detectCollisions;
-            ember.detectCollisions = detectCollisions && !movedFrom.HasValue;
             Plan(kit, ember, deltaTime, movedFrom);
             for (var pass = 0; pass < MaxChainPasses && AddTouched(kit); pass++)
             {
@@ -77,6 +75,11 @@ namespace Game.Runtime
             }
 
             moves.Sort((a, b) => b.Forward.CompareTo(a.Forward));
+            if (movedFrom.HasValue)
+            {
+                IgnoreEmber(ember, true);
+            }
+
             var wallBlocked = false;
             foreach (var move in moves)
             {
@@ -120,8 +123,50 @@ namespace Game.Runtime
                 }
             }
 
+            if (movedFrom.HasValue)
+            {
+                IgnoreEmber(ember, false);
+            }
+
             moves.Clear();
-            ember.detectCollisions = detectCollisions;
+        }
+
+        // CharacterController.detectCollisions는 같은 프레임의 이동에 바로 듣지 않아 쓰지 않는다.
+        private void IgnoreEmber(CharacterController ember, bool ignore)
+        {
+            foreach (var move in moves)
+            {
+                if (move.Controller != null)
+                {
+                    Physics.IgnoreCollision(ember, move.Controller, ignore);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 다른 PC가 옮기는 엠버가 상자에 닿았다는 보고를 받았을 때(#195): 상자를 부수기 전에, 엠버가 닿은 자리까지 displacement만큼 함께 갔다면
+        /// 끌고 가는 적이 먼저 그 상자에 막혔을지 본다. 그러면 혼자 하는 판처럼 그 적(가장 앞의 것)이 부순 것으로 kit에 알린다. 옮기지는 않는다.
+        /// </summary>
+        public void BreakByCarried(EmberKit kit, Vector3 displacement, DestructibleLink crate)
+        {
+            displacement.y = 0f;
+            var forward = kit.ChargeDirection;
+            Unit first = null;
+            foreach (var unit in kit.Carried)
+            {
+                if (UnitLink.TryFind(unit, out var link) && link.TryGetComponent<CharacterController>(out var controller)
+                    && controller.enabled && Knockback.TryFindBlocker(controller, displacement, out var blocker, true)
+                    && blocker.collider.GetComponentInParent<DestructibleLink>() == crate
+                    && (first == null || System.Numerics.Vector3.Dot(unit.Position - first.Position, forward) > 0f))
+                {
+                    first = unit;
+                }
+            }
+
+            if (first != null)
+            {
+                kit.TryCarryBlocked(first, crate.Destructible);
+            }
         }
 
         /// <summary>

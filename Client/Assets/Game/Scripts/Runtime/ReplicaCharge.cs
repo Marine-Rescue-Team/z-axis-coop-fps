@@ -109,7 +109,8 @@ namespace Game.Runtime
 
         private void Pass(CharacterController controller, Collider other)
         {
-            if (controller != null && !passing.Contains(other))
+            // 바깥에서 이미 꺼 둔 충돌은 맡지 않는다. 돌진이 끝나도 되돌리지 않는다.
+            if (controller != null && !passing.Contains(other) && !Physics.GetIgnoreCollision(controller, other))
             {
                 Physics.IgnoreCollision(controller, other, true);
                 passing.Add(other);

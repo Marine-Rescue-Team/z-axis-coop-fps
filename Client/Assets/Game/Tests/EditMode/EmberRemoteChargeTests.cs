@@ -83,6 +83,29 @@ namespace Game.Core.Tests
             Assert.AreEqual(TestDefinitions.ChargeCooldown, kit.Hero.Abilities.Get(AbilitySlot.Skill1).CooldownRemaining);
         }
 
+        // 이동이 없는 돌진의 멈춤을 셈하다 0으로 나누지 않는다. 멈춤은 옮기는 PC가 셈하므로 끊긴 뒤에도 남지 않는다.
+        [Test]
+        public void BreakingACrate_KeepsTheStepFinite_AndTheRestIsMovedAfterDisconnect()
+        {
+            kit.TryCharge(Vector3.UnitZ);
+            kit.BeginRemoteCharge(Vector3.Zero);
+            Tick(0.1f);
+            Assert.IsTrue(kit.Breaker.TryBreak(new Destructible(1), 0f));
+            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
+            Tick(0.1f);
+            Assert.AreEqual(Vector3.Zero, kit.ChargeStep);
+
+            kit.ChargeMovedRemotely = false;
+            var distance = 0f;
+            for (var i = 0; i < 20; i++)
+            {
+                kit.Tick(Dt);
+                distance += kit.ChargeStep.Length();
+            }
+
+            Assert.AreEqual(TestDefinitions.ChargeSpeed * (TestDefinitions.ChargeDuration - 0.2f), distance, 1e-2f);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void MoverNeverReportsTheEnd_ChargeEndsByItself(bool begun)

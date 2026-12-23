@@ -13,7 +13,7 @@ namespace Game.Core
         /// <summary>허락받은 돌진의 이동을 시작했다. Vector는 시작한 자리다.</summary>
         ChargeBegan,
 
-        /// <summary>돌진이 상자에 닿았다. 상자는 네트워크가 netId로 함께 보낸다(EmberKitDriver.Reported의 둘째 인자).</summary>
+        /// <summary>돌진이 상자에 닿았다. Vector는 닿은 순간의 엠버 자리다. 상자는 네트워크가 netId로 함께 보낸다(EmberKitDriver.Reported의 둘째 인자).</summary>
         ChargeHitCrate,
 
         /// <summary>돌진이 벽에 정면으로 막혔다. Vector는 표시할 지점, Normal은 벽면의 법선이다.</summary>

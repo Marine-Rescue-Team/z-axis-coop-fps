@@ -242,7 +242,7 @@ namespace Game.Runtime
                     var crate = target != null ? target.GetComponentInParent<DestructibleLink>() : null;
                     if (crate != null && crate.Destructible != null && IsOnChargePath(crate))
                     {
-                        Kit.Breaker.TryBreak(crate.Destructible, 0f);
+                        BreakReportedCrate(crate, report.Vector.ToUnity());
                     }
 
                     break;
@@ -396,7 +396,7 @@ namespace Game.Runtime
                 return false;
             }
 
-            Report(SkillAction.ChargeHitCrate, target: crate);
+            Report(SkillAction.ChargeHitCrate, transform.position + replicaCharge.ChargeDirection.ToUnity() * distance, target: crate);
             return true;
         }
 
@@ -457,6 +457,19 @@ namespace Game.Runtime
             wallHit ??= RaiseWallHit;
             carry.Step(Kit, controller, dt, wallHit, Kit.ChargeMovedRemotely ? carriedFrom : (Vector3?)null);
             carriedFrom = transform.position;
+        }
+
+        // 다른 PC가 옮기는 돌진이 contact에서 상자에 닿았다. 혼자 하는 판처럼, 끌고 가던 적이 앞에 있으면 그 적이 먼저 부딪힌다.
+        private void BreakReportedCrate(DestructibleLink crate, Vector3 contact)
+        {
+            if (Kit.ChargeMovedRemotely && motor && Vector3.Distance(contact, transform.position) <= ReportSlack)
+            {
+                Kit.DetectLastChargeHits();
+                MoveCarried(0f);
+                carry.BreakByCarried(Kit, contact - transform.position, crate);
+            }
+
+            Kit.Breaker.TryBreak(crate.Destructible, 0f);
         }
 
         // 다른 PC가 옮긴 돌진이 보고로 끝났다. 끌던 적을 마지막 자리까지 함께 옮긴 뒤 놓고 민다.

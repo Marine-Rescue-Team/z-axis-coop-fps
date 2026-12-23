@@ -246,8 +246,7 @@ namespace Game.Core
             var gauge = new UltimateGauge(registry, unit, definition.UltimateMax);
             this.registry = registry;
             charge = new Ability(definition.Charge);
-            Breaker = new ChargeBreaker(() => IsCharging || motion.Moved,
-                distance => motion.PauseAt(distance, Definition.ChargeCrateHitPause));
+            Breaker = new ChargeBreaker(() => IsCharging || motion.Moved, PauseAtCrate);
             hornCall = new Ability(definition.HornCall);
             frenzy = new Ability(definition.Frenzy);
             var abilities = new AbilitySet(unit, gauge, charge, hornCall, frenzy, definition.SharedGap);
@@ -571,7 +570,11 @@ namespace Game.Core
 
             if (obstacle != null)
             {
-                motion.PauseNext(Definition.ChargeCrateHitPause);
+                if (!chargeMovedRemotely)
+                {
+                    motion.PauseNext(Definition.ChargeCrateHitPause);
+                }
+
                 TryPushBlocked(target, obstacle);
                 return true;
             }
@@ -686,6 +689,15 @@ namespace Game.Core
             return target != null && pushScales.TryGetValue(target, out var scale) ? scale : 1f;
         }
 
+        // 상자를 부쉈다. 다른 PC가 옮기는 돌진이면 멈춤도 그 PC가 셈한다(여기서는 이동이 없어 셈할 것이 없다).
+        private void PauseAtCrate(float distance)
+        {
+            if (!chargeMovedRemotely)
+            {
+                motion.PauseAt(distance, Definition.ChargeCrateHitPause);
+            }
+        }
+
         private void StartCharge()
         {
             // 앞 돌진의 적이 아직 남아 있으면(FinishCarry 없이 바로 다시 쓴 경우) 앞 돌진의 기준으로 마저 민다.
@@ -762,10 +774,13 @@ namespace Game.Core
             return lastChargePosition + path * Math.Clamp(t, 0f, 1f);
         }
 
-        // 다른 PC가 옮긴 돌진을 끝내기 직전에, 마지막으로 살핀 뒤 온 길을 마저 살핀다.
-        private void DetectLastChargeHits()
+        /// <summary>
+        /// 다른 PC가 옮기는 돌진에서, 마지막으로 살핀 뒤 온 길에 닿은 적을 지금 살핀다. 돌진이 끝나거나 상자를 부수기 직전에 쓴다.
+        /// 그런 돌진이 아니면 아무 일도 하지 않는다.
+        /// </summary>
+        public void DetectLastChargeHits()
         {
-            if (chargeMovedRemotely && IsChargeBegun)
+            if (chargeMovedRemotely && IsCharging && IsChargeBegun)
             {
                 DetectChargeHits();
             }

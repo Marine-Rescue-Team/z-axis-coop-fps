@@ -27,6 +27,7 @@ namespace Game.MatchFlow.Dev
         private readonly EmberKitDriver clientKit;
         private readonly EmberKitDriver serverKit;
         private readonly UnitMotorDriver serverMotor;
+        private readonly List<Unit> enemies = new List<Unit>();
         private PlayerSnapshot sent;
         private EmberKitSnapshot sentSkills;
 
@@ -94,6 +95,7 @@ namespace Game.MatchFlow.Dev
                 SendPosition();
             }
 
+            PassServerEnemies();
             toServer.Deliver(now);
             toClient.Deliver(now);
         }
@@ -110,6 +112,27 @@ namespace Game.MatchFlow.Dev
             toClient.Clear();
             serverWeapon.ResetReports();
             serverMotor.MovedRemotely = false;
+        }
+
+        // 여기서는 서버의 적이 내 엠버와 한 씬에 있다. 서버 엠버에 늦게 끌려오는 적이 이미 앞에 가 있는 내 엠버의 몸에 걸리지 않게 둘의 충돌만 끈다.
+        // 사격과 적의 공격 판정은 그대로다. 밀리지 않는 적(보스)에는 막힌다. 적이 새로 나오고 컨트롤러가 꺼졌다 켜지므로 매번 맞춘다.
+        private void PassServerEnemies()
+        {
+            if (server.Match == null)
+            {
+                return;
+            }
+
+            var body = client.GetComponent<CharacterController>();
+            server.Match.Registry.GetUnits(Team.Enemy, UnitLifeState.Alive, enemies);
+            foreach (var unit in enemies)
+            {
+                if (!unit.Definition.ImmuneToPush && UnitLink.TryFind(unit, out var link)
+                    && link.TryGetComponent<CharacterController>(out var enemy))
+                {
+                    Physics.IgnoreCollision(body, enemy);
+                }
+            }
         }
 
         private float ArrivalTime()

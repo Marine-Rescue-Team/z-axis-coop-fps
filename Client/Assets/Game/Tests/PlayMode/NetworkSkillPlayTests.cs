@@ -218,9 +218,114 @@ namespace Game.PlayMode.Tests
             Assert.That(pushedOnClient, Is.EqualTo(2));
             Assert.That(pushedOnWatcher, Is.EqualTo(2));
             yield return AssertSettledTogether();
+        }
 
-            // 돌진이 끝나 떨어진 적에는 다시 막힌다.
-            Assert.That(Physics.GetIgnoreCollision(client.GetComponent<CharacterController>(), enemy.GetComponent<CharacterController>()), Is.False);
+        // 돌진하는 동안만 적을 지나가고, 끝나 떨어지면 다시 막힌다. 통로가 끄는 충돌과 섞이지 않게 통로를 끊고 값만 넣어 본다.
+        [UnityTest]
+        public IEnumerator Charge_PassesEnemiesOnlyWhileCharging()
+        {
+            yield return Open();
+            Disconnect();
+            var enemy = TestStage.Enemy(runner, new Vector3(6f, 0f, 2f)).GetComponent<CharacterController>();
+            var body = client.GetComponent<CharacterController>();
+            Assert.That(server.GetComponent<EmberKitDriver>().UseSkill1(Vector3.forward), Is.True);
+            client.ApplySkills(server.CaptureSkills());
+            yield return null;
+            yield return null;
+            Assert.That(clientKit.View.IsCharging, Is.True);
+            Assert.That(Physics.GetIgnoreCollision(body, enemy), Is.True);
+            yield return WaitSeconds(definition.Charge.Duration + 0.2f);
+            Assert.That(clientKit.View.IsCharging, Is.False);
+            Assert.That(Physics.GetIgnoreCollision(body, enemy), Is.False);
+        }
+
+        // 상자와 적이 함께 있는 길. 서버의 적은 혼자 하는 판과 같은 피해를 받고 같은 자리까지 끌려가 밀린다.
+        [UnityTest]
+        public IEnumerator Charge_WithACrateAndAnEnemy_EndsLikeAlone([Values(5.2f, 1.6f)] float enemyZ, [Values(60f, 15f)] float frameRate)
+        {
+            const float crateZ = 3f;
+            DestructibleLink Crate()
+            {
+                var crate = TestStage.Box("Crate", new Vector3(0f, 1f, crateZ), new Vector3(2f, 2f, 1f)).AddComponent<DestructibleLink>();
+                crate.ResetNew();
+                Physics.SyncTransforms();
+                return crate;
+            }
+
+            // 혼자 하는 판.
+            TestStage.Floor();
+            yield return SpawnEmber(Vector3.zero);
+            var alone = TestStage.Enemy(Runner, new Vector3(0f, 0f, enemyZ));
+            yield return Settle(alone.transform, alone.GetComponent<UnitMotorDriver>());
+            Crate();
+            SetFrameRate(frameRate);
+            yield return null;
+            Assert.That(Ember.GetComponent<EmberKitDriver>().UseSkill1(Vector3.forward), Is.True);
+            yield return WaitSeconds(2.5f);
+            var expected = alone.transform.position;
+            var expectedDamage = alone.Unit.MaxHealth - alone.Unit.CurrentHealth;
+            SetFrameRate(DefaultFrameRate);
+            foreach (var root in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects())
+            {
+                if (root.GetComponentInChildren<EmberPlayer>() != null || root.GetComponentInChildren<MatchRunner>() != null
+                    || root.GetComponentInChildren<UnitLink>() != null || root.GetComponentInChildren<DestructibleLink>() != null
+                    || root.name == "Floor")
+                {
+                    Object.Destroy(root);
+                }
+            }
+
+            yield return null;
+            yield return Open();
+            var enemy = TestStage.Enemy(runner, new Vector3(0f, 0f, enemyZ));
+            yield return Settle(enemy.transform, enemy.GetComponent<UnitMotorDriver>());
+            var crate = Crate();
+            SetFrameRate(frameRate);
+            yield return null;
+            yield return Tap(Key.LeftShift);
+            for (var i = 0; i < FramesFor(3f); i++)
+            {
+                AssertFinite(server.Kit.ChargeStep);
+                yield return null;
+            }
+
+            var damage = enemy.Unit.MaxHealth - enemy.Unit.CurrentHealth;
+            TestContext.WriteLine("alone=" + expected.ToString("F2") + " -" + expectedDamage + " net=" +
+                                  enemy.transform.position.ToString("F2") + " -" + damage + " " + Info());
+            Assert.That(crate.Destructible.IsBroken, Is.True);
+            Assert.That(damage, Is.EqualTo(expectedDamage));
+            // 15fps에서는 돌진 한 프레임이 1.33m라, 위치가 몰려 오는 때에 따라 자리 보정이 조금 다르다.
+            Assert.That(enemy.transform.position.z, Is.EqualTo(expected.z).Within(frameRate < 30f ? 0.7f : 0.3f));
+            Assert.That(enemy.Unit.IsHeld, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator Disconnect_RightAfterACrate_TheServerFinishesTheRest()
+        {
+            yield return Open();
+            var crate = TestStage.Box("Crate", new Vector3(0f, 1f, 2f), new Vector3(2f, 2f, 1f)).AddComponent<DestructibleLink>();
+            crate.ResetNew();
+            Physics.SyncTransforms();
+            yield return Tap(Key.LeftShift);
+            yield return WaitUntil(() => server.transform.position.z > 2f, 2f, "상자를 지남");
+            Assert.That(crate.Destructible.IsBroken, Is.True);
+            Assert.That(server.Kit.IsCharging, Is.True);
+            Disconnect(destroyClient: true);
+            for (var i = 0; i < FramesFor(1f); i++)
+            {
+                AssertFinite(server.Kit.ChargeStep);
+                yield return null;
+            }
+
+            TestContext.WriteLine("server=" + server.transform.position.ToString("F2"));
+            Assert.That(server.Kit.IsCharging, Is.False);
+            // 위치가 몰려 온 만큼 서버의 돌진 시간은 조금 어긋날 수 있다.
+            Assert.That(server.transform.position.z, Is.EqualTo(definition.ChargeSpeed * definition.Charge.Duration).Within(2f));
+        }
+
+        private static void AssertFinite(System.Numerics.Vector3 step)
+        {
+            Assert.That(float.IsNaN(step.LengthSquared()) || float.IsInfinity(step.LengthSquared()), Is.False, "ChargeStep=" + step);
         }
 
         [UnityTest]
