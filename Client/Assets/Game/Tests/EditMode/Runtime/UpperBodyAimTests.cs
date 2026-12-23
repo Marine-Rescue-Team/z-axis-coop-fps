@@ -133,9 +133,12 @@ namespace Game.Runtime.Tests
             var ember = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath));
             created.Add(ember);
             var driver = ember.GetComponent<CharacterAnimationDriver>();
-            typeof(CharacterAnimationDriver).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(driver, null);
+            Invoke(driver, "Awake");
             return driver;
         }
+
+        private static void Invoke(object target, string method) =>
+            target.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(target, null);
 
         private static Transform Bone(CharacterAnimationDriver driver, string name) =>
             driver.Animator.GetComponentsInChildren<Transform>(true).First(bone => bone.name == name);
@@ -188,6 +191,30 @@ namespace Game.Runtime.Tests
             driver.Animator.enabled = true;
             aim.Apply(Settings.blendInTime * 0.25f);
             Assert.That(aim.Weight, Is.EqualTo(0.25f).Within(1e-3f));
+        }
+
+        // 플레이 중인 엠버를 복제한 것: 보정이 이미 붙어 있고, 골반은 기본 자세가 아니다.
+        [Test]
+        public void CloneOfAPosedEmber_IsCorrectedLikeTheOriginal()
+        {
+            var driver = NewEmber();
+            var clip = driver.Animator.runtimeAnimatorController.animationClips.First(c => c.name == "Ember_Left");
+            clip.SampleAnimation(driver.Animator.gameObject, 0f);
+            var copy = Object.Instantiate(driver.gameObject);
+            created.Add(copy);
+            var copyDriver = copy.GetComponent<CharacterAnimationDriver>();
+            Invoke(copyDriver, "Awake");
+            Assert.That(copy.GetComponents<UpperBodyAim>(), Has.Length.EqualTo(1));
+
+            foreach (var one in new[] { driver, copyDriver })
+            {
+                // 쏘기 층의 무게만 1로 두고 보정한다.
+                typeof(CharacterAnimationState).GetProperty("FireWeight").SetValue(one.State, 1f);
+                one.GetComponent<UpperBodyAim>().Apply(1f);
+            }
+
+            Assert.That(Quaternion.Angle(Bone(copyDriver, "CC_Base_Spine02").rotation, Bone(driver, "CC_Base_Spine02").rotation),
+                Is.LessThan(0.1f));
         }
 
         [Test]

@@ -202,7 +202,13 @@ namespace Game.Runtime.Feedback
 
             if (HasGraphics())
             {
-                gameObject.AddComponent<UpperBodyAim>().Initialize(this);
+                // 플레이 중인 캐릭터를 복제하면 이미 붙어 있다.
+                if (!TryGetComponent<UpperBodyAim>(out var upperBody))
+                {
+                    upperBody = gameObject.AddComponent<UpperBodyAim>();
+                }
+
+                upperBody.Initialize(this);
             }
         }
 

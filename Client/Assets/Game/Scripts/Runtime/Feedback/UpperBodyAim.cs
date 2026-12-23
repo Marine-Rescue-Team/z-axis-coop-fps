@@ -41,7 +41,7 @@ namespace Game.Runtime.Feedback
         /// <summary>돌진과 래그돌에서 빠지고 들어오는 정도, 0~1. 확인용.</summary>
         internal float Weight { get; private set; }
 
-        /// <summary>뼈를 찾고 골반의 기본 자세를 기억한다. 애니메이터가 처음 자세를 쓰기 전에(Awake) 부른다.</summary>
+        /// <summary>뼈를 찾고 골반의 기본 자세를 스킨 메시의 바인드 자세에서 얻는다(지금 자세와 상관없다).</summary>
         internal void Initialize(CharacterAnimationDriver animationDriver)
         {
             driver = animationDriver;
@@ -54,12 +54,15 @@ namespace Game.Runtime.Feedback
             var all = root.GetComponentsInChildren<Transform>(true);
             hip = all.FirstOrDefault(bone => bone.name == HipName);
             var found = BoneNames.Select(name => all.FirstOrDefault(bone => bone.name == name)).ToArray();
-            if (hip == null || found.Contains(null))
+            var skin = root.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                .FirstOrDefault(part => part.sharedMesh != null && part.bones.Contains(hip));
+            if (hip == null || skin == null || found.Contains(null))
             {
                 return;
             }
 
-            hipRest = Quaternion.Inverse(root.rotation) * hip.rotation;
+            var bind = skin.sharedMesh.bindposes[System.Array.IndexOf(skin.bones, hip)];
+            hipRest = Quaternion.Inverse(root.rotation) * skin.transform.rotation * bind.inverse.rotation;
             bones = found;
             clipPose = new Quaternion[bones.Length];
             writtenPose = new Quaternion[bones.Length];
