@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using Game.Core;
 using Game.Runtime.Feedback;
 using NUnit.Framework;
 using UnityEditor;
@@ -217,6 +218,33 @@ namespace Game.Runtime.Tests
                 aim.Apply(1f);
                 Assert.That(Quaternion.Angle(chest.rotation, world), Is.LessThan(0.01f));
             }
+        }
+
+        // 쓰러뜨린 피해를 받으면 래그돌이 자세를 가져가기 전에 숙임을 30°까지 줄인다. 덜 숙였거나 젖힌 자세는 그대로다.
+        [TestCase(80f, 30f)]
+        [TestCase(20f, 20f)]
+        [TestCase(-60f, -60f)]
+        public void DowningDamage_LeavesOnlyAShallowBend(float look, float left)
+        {
+            Quaternion Head(float pitch, bool down)
+            {
+                var driver = NewEmber();
+                driver.SetRemotePose(true, false, pitch);
+                var definition = new UnitDefinition(100, removeOnDowned: false, autoRevive: false, autoReviveDelay: 0f,
+                    revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+                var unit = new UnitRegistry().Create(definition, Team.Player, System.Numerics.Vector3.Zero);
+                driver.GetComponent<UnitLink>().Bind(unit);
+                driver.GetComponent<UpperBodyAim>().Apply(1f);
+                if (down)
+                {
+                    unit.TakeDamage(new DamageInfo(100, DamageKind.NormalAttack));
+                    Assert.That(unit.State, Is.EqualTo(UnitLifeState.Downed));
+                }
+
+                return Bone(driver, "CC_Base_Head").rotation;
+            }
+
+            Assert.That(Quaternion.Angle(Head(look, true), Head(left, false)), Is.LessThan(0.1f));
         }
 
         // 플레이 중인 엠버를 복제한 것: 보정이 이미 붙어 있고, 골반은 기본 자세가 아니다.

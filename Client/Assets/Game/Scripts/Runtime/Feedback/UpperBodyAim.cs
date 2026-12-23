@@ -10,6 +10,8 @@ namespace Game.Runtime.Feedback
     /// 두 층의 무게만큼 골반이 실제로 돈 회전을 되돌린다. 층이 없으면(걷기만 하면) 클립 그대로다.</item>
     /// <item>위아래: 보는 각도(CharacterAnimationDriver.LookPitch)만큼 기울인다.</item>
     /// <item>돌진 중에는 뺀다. 호령 층은 그 무게만큼 뺀다. 애니메이터가 꺼진 동안(쓰러짐의 래그돌)은 뼈를 건드리지 않고, 다시 켜지면 0에서 들어온다.</item>
+    /// <item>쓰러지는 순간에는 숙인 각도를 MaxDownedPitch까지만 남긴다. 깊이 숙인 채 래그돌이 되면 두 다리와 머리·손으로 버티고 선 채 굳는다.
+    /// 래그돌은 Downed에서 자세를 가져가므로, 그보다 늘 먼저 오는 Damaged(이미 쓰러진 상태)에서 고친다.</item>
     /// </list>
     /// CharacterAnimationDriver가 켜질 때 붙인다(그래픽이 없는 서버에는 붙이지 않는다). 엠버 뼈를 찾지 못하면 아무 일도 하지 않는다.
     /// 다른 LateUpdate가 모두 보정된 자세를 읽도록 먼저 돈다. 복제 엠버는 LateUpdate에서 받은 값으로 쓰러지기도 하는데, 그때도 보이던 자세에서 무너진다.
@@ -22,6 +24,9 @@ namespace Game.Runtime.Feedback
     {
         private const string HipName = "CC_Base_Hip";
         private const int SpineCount = 3;
+
+        // 도. 쓰러지는 순간 남기는 숙임. 45°까지는 저절로 눕고 50°부터 선 채로 굳는 일이 있어(#300에서 잼) 여유를 두었다.
+        private const float MaxDownedPitch = 30f;
 
         // 부모에서 자식 순서. 앞의 셋이 척추, 뒤의 셋이 목과 머리다.
         private static readonly string[] BoneNames =
@@ -37,6 +42,15 @@ namespace Game.Runtime.Feedback
         private Quaternion[] clipPose;
         private Quaternion[] writtenPose;
         private bool written;
+
+        // 마지막으로 쓴 보정의 입력. 쓰러지는 순간 숙임만 줄여 다시 쓴다.
+        private float writtenFire;
+        private float writtenReload;
+        private float writtenPitch;
+        private float writtenWeight;
+
+        private UnitLink link;
+        private IUnitView view;
 
         /// <summary>돌진과 래그돌에서 빠지고 들어오는 정도, 0~1. 확인용.</summary>
         internal float Weight { get; private set; }
@@ -66,6 +80,66 @@ namespace Game.Runtime.Feedback
             bones = found;
             clipPose = new Quaternion[bones.Length];
             writtenPose = new Quaternion[bones.Length];
+            Listen();
+        }
+
+        private void Listen()
+        {
+            OnDestroy();
+            link = GetComponent<UnitLink>();
+            if (link == null)
+            {
+                return;
+            }
+
+            link.Bound += OnLinkBound;
+            link.Unbound += OnLinkUnbound;
+            if (link.View != null)
+            {
+                OnLinkBound(link);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (link != null)
+            {
+                link.Bound -= OnLinkBound;
+                link.Unbound -= OnLinkUnbound;
+                OnLinkUnbound(link);
+            }
+        }
+
+        private void OnLinkBound(UnitLink boundLink)
+        {
+            OnLinkUnbound(boundLink);
+            view = boundLink.View;
+            view.Damaged += OnDamaged;
+        }
+
+        private void OnLinkUnbound(UnitLink unboundLink)
+        {
+            if (view != null)
+            {
+                view.Damaged -= OnDamaged;
+            }
+
+            view = null;
+        }
+
+        private void OnDamaged()
+        {
+            if (view.State != Game.Core.UnitLifeState.Downed || writtenPitch * writtenWeight <= MaxDownedPitch || !IsStillWritten())
+            {
+                return;
+            }
+
+            for (var i = 0; i < bones.Length; i++)
+            {
+                bones[i].localRotation = clipPose[i];
+            }
+
+            Write(writtenFire, writtenReload, MaxDownedPitch / writtenWeight, writtenWeight);
         }
 
         private void LateUpdate()
@@ -100,15 +174,24 @@ namespace Game.Runtime.Feedback
             }
 
             written = applied > 0f;
-            if (!written)
+            if (written)
             {
-                return;
+                Write(state.FireWeight, state.ReloadWeight, driver.LookPitch, applied);
             }
+        }
 
+        // 지금 뼈의 자세(클립)를 기억하고 그 위에 보정을 쓴다.
+        private void Write(float fire, float reload, float pitch, float weight)
+        {
+            writtenFire = fire;
+            writtenReload = reload;
+            writtenPitch = pitch;
+            writtenWeight = weight;
+            var settings = driver.AimSettings;
             var root = driver.Animator.transform.rotation;
             var toRoot = Quaternion.Inverse(root);
             var hipTurn = toRoot * hip.rotation * Quaternion.Inverse(hipRest);
-            var pose = UpperBodyAimPose.Solve(settings, hipTurn, state.FireWeight, state.ReloadWeight, driver.LookPitch, applied);
+            var pose = UpperBodyAimPose.Solve(settings, hipTurn, fire, reload, pitch, weight);
             for (var i = 0; i < bones.Length; i++)
             {
                 clipPose[i] = bones[i].localRotation;

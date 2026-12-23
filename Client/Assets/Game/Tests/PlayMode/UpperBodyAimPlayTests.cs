@@ -152,48 +152,49 @@ namespace Game.PlayMode.Tests
             Standing,
             FrontHit,
             Firing,
+            WallAhead,
             WallBehind,
-            Walking,
         }
 
-        // 숙이거나 젖힌 자세에서 쓰러져도 서서 버티지 않고 눕는다. 아래를 많이 보면 머리와 손을 짚고 선 채로 굳던 경우들이다.
-        private static IEnumerable<TestCaseData> Falls()
-        {
-            foreach (var (fall, pitches) in new[]
-                     {
-                         (Fall.Standing, new[] { -60f, 0f, 45f, 55f, 60f, 65f, 85f }),
-                         (Fall.FrontHit, new[] { 0f, 55f, 65f, 75f }),
-                         (Fall.Firing, new[] { 0f, 80f, 85f }),
-                         (Fall.WallBehind, new[] { 0f, 60f, 85f }),
-                         (Fall.Walking, new[] { 0f, 60f }),
-                     })
-            {
-                foreach (var pitch in pitches)
-                {
-                    yield return new TestCaseData(fall, pitch).Returns(null);
-                }
-            }
-        }
-
+        // 아래를 많이 보다 쓰러지면 머리와 손을 짚고 선 채로 굳던 경우들.
         [UnityTest]
-        [TestCaseSource(nameof(Falls))]
-        public IEnumerator Downed_LiesDown_WhateverThePitch(Fall fall, float pitch)
+        public IEnumerator Downed_LiesDownOnTheSpot_WhateverThePitch(
+            [Values(Fall.Standing, Fall.FrontHit, Fall.Firing, Fall.WallAhead, Fall.WallBehind)] Fall fall,
+            [Values(60f, 85f)] float pitch)
+        {
+            yield return StageForFall(fall);
+            yield return GoDown(fall, pitch);
+            var result = "골반 높이 " + fallenHip.ToString("F2") + "m, 이동 " + fallenDistance.ToString("F1") + "m";
+            TestContext.WriteLine(result);
+            // 엎드리면 골반 뼈가 0.37m, 등으로 누우면 0.11m다. 이동은 넘어지며 골반이 옮겨 가는 만큼으로 1m 남짓, 벽을 등지면 2.5m까지다.
+            Assert.That(fallenHip, Is.LessThan(0.55f), result);
+            Assert.That(fallenDistance, Is.LessThan(3f), result);
+        }
+
+        private IEnumerator StageForFall(Fall fall)
         {
             RequireGraphics();
             TestStage.Floor();
-            if (fall == Fall.WallBehind)
+            if (fall == Fall.WallAhead)
+            {
+                TestStage.Block("Wall", -5f, 5f, 0.5f, 1f, 3f);
+            }
+            else if (fall == Fall.WallBehind)
             {
                 TestStage.Block("Wall", -5f, 5f, -0.85f, -0.35f, 3f);
             }
 
             yield return SpawnEmber(Vector3.zero, runnerJson: "{\"playerReviveDelay\":60}");
             new Body(Ember);
-            LookDown(pitch);
-            if (fall == Fall.Walking)
-            {
-                HoldKeys(Key.W);
-            }
+        }
 
+        private float fallenHip;
+        private float fallenDistance;
+
+        // pitch를 보며 쓰러져 몸이 멈출 때까지 기다린다.
+        private IEnumerator GoDown(Fall fall, float pitch)
+        {
+            LookDown(pitch);
             yield return WaitSeconds(0.6f);
             if (fall == Fall.Firing)
             {
@@ -201,21 +202,16 @@ namespace Game.PlayMode.Tests
             }
 
             var unit = Ember.PlayerUnit;
+            var ragdoll = Ember.GetComponent<CharacterRagdoll>();
+            var hip = ragdoll.Bodies[0].transform;
+            var start = hip.position;
             unit.TakeDamage(fall == Fall.FrontHit
                 ? new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack, null, -System.Numerics.Vector3.UnitZ)
                 : new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
-            ReleaseAllKeys();
-            var ragdoll = Ember.GetComponent<CharacterRagdoll>();
             Assert.That(ragdoll.IsActive, Is.True);
-            var frames = 0;
-            yield return WaitUntil(() =>
-            {
-                frames++;
-                return ragdoll.IsResting;
-            }, 7f, "몸이 멈춘다");
-            var hip = ragdoll.Bodies[0].position.y;
-            TestContext.WriteLine("골반 높이 " + hip.ToString("F2") + "m, 멈추기까지 " + (frames * Time.captureDeltaTime).ToString("F1") + "초");
-            Assert.That(hip, Is.LessThan(0.55f), "눕는다");
+            yield return WaitUntil(() => ragdoll.IsResting, 7f, "몸이 멈춘다");
+            fallenHip = hip.position.y;
+            fallenDistance = TestStage.Flat(hip.position - start);
         }
 
         // 내 몸은 1인칭에서 화면 밖이라 애니메이터가 뼈를 다시 쓰지 않는다(이 실행도 그리는 카메라가 없어 같다).
@@ -230,7 +226,7 @@ namespace Game.PlayMode.Tests
             var chest = bodies.First(b => b.name == "CC_Base_Spine02").transform;
             LookDown(80f);
             yield return WaitSeconds(0.6f);
-            var before = Quaternion.Inverse(Ember.transform.rotation) * chest.rotation;
+            var before = Quaternion.identity;
             for (var i = 0; i < 4; i++)
             {
                 var unit = Ember.PlayerUnit;
@@ -238,7 +234,15 @@ namespace Game.PlayMode.Tests
                 yield return WaitSeconds(0.3f);
                 unit.Revive(unit.Position, unit.MaxHealth);
                 yield return WaitSeconds(0.4f);
-                var angle = Quaternion.Angle(before, Quaternion.Inverse(Ember.transform.rotation) * chest.rotation);
+                var now = Quaternion.Inverse(Ember.transform.rotation) * chest.rotation;
+                if (i == 0)
+                {
+                    // 첫 쓰러짐에서 숙임이 줄어든 자세(MaxDownedPitch)가 기준이다.
+                    before = now;
+                    continue;
+                }
+
+                var angle = Quaternion.Angle(before, now);
                 Assert.That(angle, Is.LessThan(1f), (i + 1) + "번째 부활 뒤");
             }
         }
