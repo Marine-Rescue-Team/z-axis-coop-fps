@@ -123,8 +123,8 @@ namespace Game.Core.Tests
         public const float ChargeCrateHitPause = 0.03f;
 
         /// <summary>
-        /// 엠버 스킬: 기획서 v0.9.1 수치. 공용 간격, 폭주 중 게이지 충전, 돌진 피해, 폭주 재사용 대기, 호령 최대 시전 시간만 바꿀 수 있다.
-        /// 호령 최대 시전 시간의 기본은 0(누르는 순간 건다)이다.
+        /// 엠버 스킬: 기획서 v0.9.1 수치. 공용 간격, 폭주 중 게이지 충전, 돌진 피해, 폭주 재사용 대기, 호령 시전 시간만 바꿀 수 있다.
+        /// 호령 시전 시간의 기본은 0(누르는 순간 건다)이다.
         /// </summary>
         public static EmberKitDefinition EmberKit(float sharedGap = EmberSharedGap, bool frenzyChargesGauge = false,
             int chargeDamage = ChargeDamage, float frenzyCooldown = FrenzyCooldown,

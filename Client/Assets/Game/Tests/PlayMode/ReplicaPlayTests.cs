@@ -109,7 +109,7 @@ namespace Game.PlayMode.Tests
             Assert.That(replicas.Select(replica => replica.PlayerUnit.State),
                 Is.EqualTo(new[] { UnitLifeState.Alive, UnitLifeState.Downed, UnitLifeState.Downed }));
             var sawRevive = false;
-            var stood = replicas[1].transform.position;
+            var offset = replicas[1].transform.position - reals[1].transform.position;
             for (var i = 0; i < FramesFor(6f); i++)
             {
                 AssertAll("프레임 " + i);
@@ -119,7 +119,8 @@ namespace Game.PlayMode.Tests
 
             Assert.That(sawRevive, Is.True);
             Assert.That(replicas[1].PlayerUnit.IsInvincible, Is.False, "받은 뒤 스스로 줄어 끝난다");
-            Assert.That(TestStage.Flat(replicas[1].transform.position - stood), Is.LessThan(0.05f));
+            Assert.That(Vector3.Distance(replicas[1].transform.position - reals[1].transform.position, offset), Is.LessThan(0.05f),
+                "부활한 자리도 원본의 옆이다");
 
             // 쓰러진 채 재시작.
             yield return TapAndSend(Key.F11);
