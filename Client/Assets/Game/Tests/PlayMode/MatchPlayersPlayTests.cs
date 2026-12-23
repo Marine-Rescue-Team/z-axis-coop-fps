@@ -153,9 +153,9 @@ namespace Game.PlayMode.Tests
             }
         }
 
-        // 호령을 쓴 캐릭터의 오브젝트만 먼저 파괴돼도(유닛은 판에 남음) 남에게 건 효과가 남지 않는다.
+        // 호령을 쓴 캐릭터의 오브젝트가 파괴돼도 남에게 건 효과는 원래 지속 시간에 끝난다.
         [UnityTest]
-        public IEnumerator HornCall_EndsOnOthers_WhenCasterObjectIsDestroyed()
+        public IEnumerator HornCall_LastsItsDurationOnOthers_WhenCasterObjectIsDestroyed()
         {
             TestStage.Floor();
             var extras = NewMatch(1, out var runner);
@@ -164,17 +164,105 @@ namespace Game.PlayMode.Tests
             yield return null;
             yield return null;
             var caster = extras.Extras[0];
-            var unit = caster.PlayerUnit;
+            var duration = caster.Kit.Definition.HornCall.Duration;
             Assert.That(caster.GetComponent<EmberKitDriver>().UseSkill2(), Is.True);
             yield return WaitUntil(() => mine.Kit.Hero.MoveSpeedMultiplier > 1f, 2f, "호령이 나에게 걸린다");
 
             Object.Destroy(caster.gameObject);
-            yield return null;
-            yield return null;
+            yield return WaitSeconds(duration - 0.2f);
+            Assert.That(mine.Kit.Hero.MoveSpeedMultiplier, Is.GreaterThan(1f));
 
-            Assert.That(runner.Current.IsConnectedPlayer(unit), Is.True);
+            yield return WaitSeconds(0.4f);
             Assert.That(mine.Kit.Hero.MoveSpeedMultiplier, Is.EqualTo(1f).Within(1e-5f));
             Assert.That(mine.Kit.Hero.Attack.ReloadSpeedMultiplier, Is.EqualTo(1f).Within(1e-5f));
+        }
+
+        // 진행 중에 접속이 끊긴 플레이어(서버): 어느 캐릭터도 내 것이 아니고 입력이 없다. 하던 일은 제때 끝나고,
+        // 맞고 쓰러지고 부활하며, 재시작과 재접속 뒤에도 같은 캐릭터로 이어진다.
+        [UnityTest]
+        public IEnumerator DisconnectedPlayer_StaysInTheMatch_LikeAPlayerWithoutInput()
+        {
+            TestStage.Floor();
+            var extras = NewMatch(1, out var runner);
+            var revivePoint = new Vector3(-2f, TestStage.DropHeight, -2f);
+            SetField(runner, "playerRevivePoint", revivePoint);
+            SetField(runner, "playerReviveDelay", 1f);
+            runner.gameObject.SetActive(true);
+            var ember = NewLocalEmber();
+            yield return null;
+            yield return null;
+            yield return Settle(ember.transform, ember.GetComponent<UnitMotorDriver>());
+            var other = extras.Extras[0];
+            var driver = ember.GetComponent<EmberKitDriver>();
+            var locality = ember.GetComponent<PlayerLocality>();
+            var kit = ember.Kit;
+            var unit = ember.PlayerUnit;
+            var attack = kit.Hero.Attack;
+            var actions = SharedActions(ember);
+
+            // 걸으면서 재장전, 호령, 폭주, 돌진(적을 끌고 감)을 모두 하는 중에 끊긴다.
+            HoldKeys(Key.W);
+            Assert.That(driver.UseSkill2(), Is.True);
+            yield return WaitUntil(() => kit.IsHornCallActive, 2f, "호령이 걸린다");
+            kit.Hero.Gauge.Charge(new DamageInfo(kit.Hero.Gauge.Max, DamageKind.NormalAttack, unit));
+            Assert.That(driver.UseUltimate(), Is.True);
+            Assert.That(attack.TryFire(), Is.True);
+            attack.StartReload();
+            var enemy = runner.Current.Registry.Create(new UnitDefinition(1000, removeOnDowned: true, autoRevive: false,
+                autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f), Team.Enemy,
+                unit.Position + System.Numerics.Vector3.UnitZ * 0.8f);
+            Assert.That(driver.UseSkill1(Vector3.forward), Is.True);
+            yield return WaitUntil(() => enemy.IsHeld, 0.3f, "적을 끌고 간다");
+
+            locality.IsLocalPlayer = false;
+
+            Assert.That(actions.Select(action => action.enabled), Has.All.False);
+            Assert.That(ember.PlayerUnit, Is.SameAs(unit));
+            Assert.That(ember.Kit, Is.SameAs(kit));
+            yield return WaitUntil(() => !kit.IsCharging && !enemy.IsHeld, 1f, "돌진이 끝나고 적을 놓는다");
+            enemy.Remove();
+            yield return WaitSeconds(0.5f);
+            var stopped = ember.transform.position;
+            yield return WaitUntil(() => !attack.IsReloading, 5f, "재장전이 끝난다");
+            Assert.That(TestStage.Flat(ember.transform.position - stopped), Is.LessThan(0.01f), "누르던 키로 계속 걷지 않는다");
+            yield return WaitUntil(() => !kit.IsHornCallActive && other.Kit.Hero.MoveSpeedMultiplier == 1f,
+                kit.Definition.HornCall.Duration, "호령이 끝난다");
+            yield return WaitUntil(() => attack.AmmoFreeCount == 0, kit.Definition.Frenzy.Duration, "폭주가 끝난다");
+            ReleaseAllKeys();
+
+            // 맞고, 쓰러지고, 부활 지점에서 부활하고, 남의 호령을 받는다.
+            unit.TakeDamage(new DamageInfo(10, DamageKind.NormalAttack));
+            Assert.That(unit.CurrentHealth, Is.EqualTo(unit.MaxHealth - 10));
+            unit.TakeDamage(new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
+            Assert.That(unit.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(runner.Current.State, Is.EqualTo(MatchState.InProgress));
+            yield return WaitUntil(() => unit.State == UnitLifeState.Alive, 1.2f, "부활한다");
+            yield return null;
+            Assert.That(TestStage.Flat(ember.transform.position - revivePoint), Is.LessThan(0.1f));
+            Assert.That(unit.IsInvincible, Is.True);
+            Assert.That(unit.CurrentHealth, Is.EqualTo(unit.MaxHealth));
+
+            Assert.That(other.GetComponent<EmberKitDriver>().UseSkill2(), Is.True);
+            yield return WaitUntil(() => kit.Hero.MoveSpeedMultiplier > 1f, 2f, "남의 호령을 받는다");
+
+            // 재시작해도 자리가 남고, 끊긴 사람도 패배 판정에 든다.
+            runner.Restart();
+            yield return null;
+            Assert.That(runner.Current.ConnectedPlayerCount, Is.EqualTo(2));
+            Assert.That(ember.Match, Is.SameAs(runner.Current));
+            Assert.That(actions.Select(action => action.enabled), Has.All.False);
+            var restarted = ember.PlayerUnit;
+            other.PlayerUnit.TakeDamage(new DamageInfo(other.PlayerUnit.MaxHealth, DamageKind.NormalAttack));
+            Assert.That(runner.Current.State, Is.EqualTo(MatchState.InProgress), "끊긴 사람이 아직 서 있다");
+
+            // 재접속하면 같은 캐릭터를 다시 조작한다.
+            locality.IsLocalPlayer = true;
+            Assert.That(ember.PlayerUnit, Is.SameAs(restarted));
+            Assert.That(actions.Select(action => action.enabled), Has.All.True);
+
+            locality.IsLocalPlayer = false;
+            restarted.TakeDamage(new DamageInfo(restarted.MaxHealth, DamageKind.NormalAttack));
+            Assert.That(runner.Current.EndReason, Is.EqualTo(MatchEndReason.AllPlayersDowned));
         }
 
         // 헤드리스 서버처럼 내 캐릭터가 하나도 없는 판. 아무도 공유 입력 액션을 켜지 않는다.

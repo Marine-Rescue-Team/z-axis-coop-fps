@@ -402,34 +402,39 @@ namespace Game.MatchFlow.Tests
             Assert.That(embers[0].Kit.HornCallTargets, Is.EquivalentTo(new[] { embers[0].Kit.Hero, embers[1].Kit.Hero }));
         }
 
-        // 쓴 사람의 Kit이 더 흐르지 않게 되는 모든 길에서 남에게 건 효과가 끝난다: 나감, 연결 해제(오브젝트 파괴도 이 길), 재시작.
-        [TestCase("remove")]
-        [TestCase("unbind")]
-        [TestCase("restart")]
-        public void HornCall_EndsOnOthers_WhenCastersKitIsReleased(string how)
+        // 쓴 사람의 Kit이 더 흐르지 않게 돼도(완전히 빠짐, 연결 해제. 오브젝트 파괴도 이 길) 남에게 건 효과는 원래 지속 시간에 끝난다.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HornCall_LastsItsDurationOnOthers_WhenCastersKitIsReleased(bool removed)
         {
             var embers = OpenWithEmbers(3);
             runner.StartMatch();
+            var caster = embers[1].Kit;
             UseHornCall(embers[1]);
+            var duration = caster.Definition.HornCall.Duration;
+            caster.Tick(duration * 0.25f);
             var other = embers[0].Kit.Hero;
-            Assert.That(other.MoveSpeedMultiplier, Is.GreaterThan(1f));
+            var buffed = other.MoveSpeedMultiplier;
+            Assert.That(buffed, Is.GreaterThan(1f));
 
-            switch (how)
+            if (removed)
             {
-                case "remove":
-                    runner.RemovePlayer(embers[1].PlayerUnit);
-                    break;
-                case "unbind":
-                    embers[1].GetComponent<EmberKitDriver>().Unbind();
-                    break;
-                default:
-                    runner.Restart();
-                    break;
+                runner.RemovePlayer(embers[1].PlayerUnit);
+            }
+            else
+            {
+                embers[1].GetComponent<EmberKitDriver>().Unbind();
             }
 
+            runner.Current.Tick(duration * 0.74f);
+            Assert.That(other.MoveSpeedMultiplier, Is.EqualTo(buffed));
+            Assert.That(other.Attack.ReloadSpeedMultiplier, Is.GreaterThan(1f));
+
+            runner.Current.Tick(duration * 0.02f);
             Assert.That(other.MoveSpeedMultiplier, Is.EqualTo(1f).Within(1e-5f));
             Assert.That(other.Attack.ReloadSpeedMultiplier, Is.EqualTo(1f).Within(1e-5f));
-            Assert.That(embers[0].Kit.Hero.MoveSpeedMultiplier, Is.EqualTo(1f).Within(1e-5f));
+            runner.Current.Tick(duration);
+            Assert.That(other.MoveSpeedMultiplier, Is.EqualTo(1f).Within(1e-5f), "두 번 되돌리지 않는다");
         }
 
         [Test]

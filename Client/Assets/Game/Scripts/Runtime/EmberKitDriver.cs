@@ -234,7 +234,7 @@ namespace Game.Runtime
 
         /// <summary>
         /// 연결을 푼다. Kit이 null이 된다. 연결돼 있지 않으면 아무 일도 하지 않는다.
-        /// 끌고 가던 적은 밀지 않고 놓고, 방울 호령은 다른 사람에게 건 효과까지 끝낸다. 이미 시작한 밀어내기는 대상 쪽 Knockback의 것이라 그대로 간다
+        /// 끌고 가던 적은 밀지 않고 놓고, 걸려 있는 방울 호령은 지속 시간까지 간다. 이미 시작한 밀어내기는 대상 쪽 Knockback의 것이라 그대로 간다
         /// (대상이 쓰러지거나 빠지거나 연결이 풀리면 Knockback이 버린다).
         /// </summary>
         public void Unbind()
@@ -263,8 +263,7 @@ namespace Game.Runtime
                 }
 
                 Kit.ReleaseCarry();
-                // 놓은 Kit은 더 Tick하지 않는다. 다른 사람에게 건 호령이 남지 않게 끝낸다.
-                Kit.CancelHornCall();
+                Kit.HandOverHornCall();
             }
 
             if (motor)
