@@ -30,7 +30,7 @@ namespace Game.Core
         /// <summary>거절: 재장전할 수 없다(이미 가득 찼거나 재장전 중).</summary>
         CannotReload,
 
-        /// <summary>거절: 값이 잘못됐다(NaN, 무한대).</summary>
+        /// <summary>거절: 값이 잘못됐다(NaN, 무한대, 없는 동작).</summary>
         Invalid,
     }
 

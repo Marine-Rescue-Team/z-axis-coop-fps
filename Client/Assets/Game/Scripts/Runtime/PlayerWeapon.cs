@@ -256,7 +256,7 @@ namespace Game.Runtime
 
             if (acting)
             {
-                attack.Tick(deltaTime);
+                attack.Tick(deltaTime * authority.TimeRate);
             }
 
             var eye = viewCamera != null ? viewCamera.transform.position : transform.position;

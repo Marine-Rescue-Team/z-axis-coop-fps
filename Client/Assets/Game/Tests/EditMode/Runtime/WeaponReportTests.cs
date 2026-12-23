@@ -94,7 +94,7 @@ namespace Game.Runtime.Tests
             verdicts.Clear();
 
             Run(server, 1f);
-            Assert.That(verdicts.Count, Is.InRange(10, 11));
+            Assert.That(verdicts.Count, Is.InRange(10, 12), "밀려 있는 동안의 1.1배까지다");
             Run(server, 5f);
             Assert.That(verdicts, Has.Count.EqualTo(WeaponAuthority.Capacity));
             Assert.That(server.CaptureState().SettledNumber, Is.EqualTo(100), "거절한 번호까지 모두 정리됐다");
@@ -246,6 +246,84 @@ namespace Game.Runtime.Tests
             Assert.That(verdicts.Select(verdict => verdict.Outcome), Is.EqualTo(new[] { WeaponOutcome.Invalid, WeaponOutcome.Invalid }));
             Assert.That(verdicts.Select(verdict => verdict.Report.IsFinite), Has.All.True);
             Assert.That(server.Attack.Ammo, Is.EqualTo(Magazine));
+        }
+
+        [Test]
+        public void UnknownAction_IsRejected_AndNeverDealsDamage()
+        {
+            server.ReceiveReport(Hit(1), enemyLink);
+            server.ReceiveReport(new WeaponReport(2, WeaponAction.Reload), null);
+            Run(server, 0.1f);
+            Assert.That(server.Attack.IsReloading, Is.True);
+            verdicts.Clear();
+            foreach (var action in new[] { 2, 99, -1 })
+            {
+                server.ReceiveReport(new WeaponReport(3, (WeaponAction)action, NVector3.Zero, NVector3.UnitZ, true, NVector3.UnitZ), enemyLink);
+                server.TickRemote(Step, true);
+            }
+
+            Assert.That(verdicts.Select(verdict => verdict.Outcome), Is.EqualTo(Enumerable.Repeat(WeaponOutcome.Invalid, 3)));
+            Assert.That(enemy.CurrentHealth, Is.EqualTo(990));
+            Assert.That(server.Attack.IsReloading, Is.True);
+        }
+
+        // 쉬지 않고 5분 동안 쏜다(탄창을 비우면 바로 재장전). 서버가 프레임 때문에 잃는 시간과 멈춘 시간이 쌓이지 않아야 한다.
+        [TestCase(144, 30, 0f)]
+        [TestCase(237, 20, 0f)]
+        [TestCase(60, 60, 1f)]
+        public void ContinuousFire_ServerDelayDoesNotGrow(int clientFps, int serverFps, float stallEvery20Seconds)
+        {
+            const double seconds = 300.0;
+            var definition = new AttackDefinition(1, 0.125f, 60f, 30, 2f);
+            var target = NewTarget(NewUnit(Team.Enemy, 100000), new Vector3(0f, 0f, 10f));
+            server.SetAttack(new Attack(serverUnit, definition));
+            client.SetAttack(new Attack(client.Attack.Owner, definition));
+            var sentAt = new Dictionary<int, double>();
+            var now = 0.0;
+            var lag = 0.0;
+            var settledLags = new List<double>();
+            client.Reported += (report, _) =>
+            {
+                sentAt[report.Number] = now;
+                server.ReceiveReport(report, target);
+            };
+            server.Judged += verdict =>
+            {
+                lag = now - sentAt[verdict.Report.Number];
+                client.ApplyVerdict(verdict);
+
+                // 멈춤은 20초마다 처음 1초다. 되찾을 시간을 준 뒤(15초부터)를 본다.
+                if (now % 20.0 >= 15.0)
+                {
+                    settledLags.Add(lag);
+                }
+            };
+            for (double nextClient = 0.0, nextServer = 0.003; now < seconds;)
+            {
+                if (nextClient <= nextServer)
+                {
+                    now = nextClient;
+                    nextClient += 1.0 / clientFps;
+                    client.Attack.Tick(1f / clientFps);
+                    if (client.Attack.TryFire())
+                    {
+                        client.Shoot(client.Attack);
+                    }
+                }
+                else
+                {
+                    now = nextServer;
+                    nextServer += 1.0 / serverFps;
+                    if (now % 20.0 >= stallEvery20Seconds)
+                    {
+                        server.TickRemote(1f / serverFps, true);
+                    }
+                }
+            }
+
+            TestContext.Out.WriteLine("최대 지연(회복 뒤) " + settledLags.Max().ToString("F2") + "초, 마지막 " + lag.ToString("F2") + "초");
+            Assert.That(verdicts.Select(verdict => verdict.IsRejected), Has.All.False);
+            Assert.That(settledLags.Max(), Is.LessThan(0.8));
         }
 
         [Test]

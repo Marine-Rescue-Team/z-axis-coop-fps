@@ -19,6 +19,10 @@ namespace Game.Runtime
         /// <summary>사거리 확인의 여유, m. 쏜 사람과 대상의 위치가 쏜 PC에서 보던 것과 동기화 지연만큼 다르다.</summary>
         internal const float RangeSlack = 3f;
 
+        // 이보다 많이 밀려 있으면(초당 8발이면 약 0.5초) 따라잡는다. 그 아래는 도착 간격이 들쭉날쭉한 정도다.
+        private const int CatchUpBacklog = 4;
+        private const float CatchUpRate = 1.1f;
+
         private static readonly List<Collider> TargetColliders = new List<Collider>();
 
         private readonly Queue<Entry> queue = new Queue<Entry>();
@@ -30,6 +34,12 @@ namespace Game.Runtime
         /// <summary>쌓여 있는 보고 수. 테스트용.</summary>
         public int QueuedCount => queue.Count;
 
+        /// <summary>
+        /// Attack의 시간을 흘릴 빠르기. 보통 1이고, 보고가 많이 밀려 있는 동안만 조금 빠르다. 서버 프레임이 낮거나 멈췄다 풀려 잃은 시간을
+        /// 쉬지 않고 쏘는 동안에도 되찾게 한다. 너무 빨리 쏘는 PC가 얻는 이득도 이 배율까지다.
+        /// </summary>
+        public float TimeRate => queue.Count > CatchUpBacklog ? CatchUpRate : 1f;
+
         /// <summary>몇 번 동작까지 처리했는지(WeaponState.SettledNumber).</summary>
         public int SettledNumber => queue.Count > 0 ? queue.Peek().Report.Number - 1 : lastReceived;
 
@@ -37,7 +47,7 @@ namespace Game.Runtime
         public void Receive(Attack attack, WeaponReport report, Component target, Action<WeaponVerdict> judged)
         {
             lastReceived = report.Number;
-            if (!report.IsFinite)
+            if (!report.IsFinite || (report.Action != WeaponAction.Shot && report.Action != WeaponAction.Reload))
             {
                 // 잘못된 값은 다른 PC로 퍼뜨리지 않는다.
                 Reject(attack, new WeaponReport(report.Number, report.Action), WeaponOutcome.Invalid, judged);
@@ -91,9 +101,12 @@ namespace Game.Runtime
                     {
                         outcome = WeaponOutcome.NoAmmo;
                     }
+                    else if (!attack.TryFire())
+                    {
+                        outcome = WeaponOutcome.CannotAct;
+                    }
                     else
                     {
-                        attack.TryFire();
                         outcome = ApplyHit(attack, entry, eye, out damage, out killed);
                     }
                 }
