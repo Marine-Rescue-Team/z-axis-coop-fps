@@ -333,6 +333,25 @@ public sealed class RoomService
         return toClose.Count;
     }
 
+    /// <summary>
+    /// 모든 방을 끝낸다. 로비 서버가 꺼질 때 불러, 띄운 방 서버 프로세스가 남지 않게 한다. 끝낸 방 수를 돌려준다.
+    /// </summary>
+    public int CloseAll(string reason)
+    {
+        List<Room> all;
+        lock (gate)
+        {
+            all = registry.Snapshot();
+        }
+
+        foreach (var room in all)
+        {
+            Close(room, reason);
+        }
+
+        return all.Count;
+    }
+
     /// <summary>새 입장을 막고 방 서버를 끝낸다. 표에서 빼는 일은 프로세스 종료에서 한다.</summary>
     private void Close(Room room, string reason)
     {
