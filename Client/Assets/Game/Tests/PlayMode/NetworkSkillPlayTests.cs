@@ -15,15 +15,15 @@ using UnityEngine.TestTools;
 namespace Game.PlayMode.Tests
 {
     /// <summary>
-    /// 스킬 요청과 상태 복제(#195)를 지연과 지터가 있는 통로로 확인한다. 개발용 ExtraEmbers의 loopback과 showReplicas로 연다:
+    /// 스킬 요청과 상태 복제(#195), 내 PC의 예측(#298)을 지연과 지터가 있는 통로로 확인한다. 개발용 ExtraEmbers의 loopback과 showReplicas로 연다:
     /// 내 PC(client, 복제), 서버의 진짜 엠버(server, 위치도 늦게 따라온다), 남의 PC에서 보는 내 엠버(watcher, 옆자리의 복제).
     /// 적과 상자는 서버의 것 하나를 함께 본다.
     /// </summary>
     public class NetworkSkillPlayTests : PlayTestFixture
     {
-        private const float Delay = 0.1f;
-        private const float Jitter = 0.1f;
-        private const float MaxRoundTrip = (Delay + Jitter) * 2f + 0.1f;
+        private float Delay = 0.1f;
+        private float Jitter = 0.1f;
+        private float MaxRoundTrip => (Delay + Jitter) * 2f + 0.1f;
 
         private MatchRunner runner;
         private ExtraEmbers extras;
@@ -131,49 +131,150 @@ namespace Game.PlayMode.Tests
         // ---- 뿔 들이받기 ----
 
         [UnityTest]
-        public IEnumerator Charge_StartsAfterTheServerAllows_MovesTheFullDistance_AndEveryoneSeesIt()
+        public IEnumerator Charge_MovesInThePressedFrame_TheFullDistance_Once(
+            [Values(0f, 0.15f)] float delay, [Values(0f, 0.1f)] float jitter, [Values(60f, 15f)] float frameRate)
         {
+            Delay = delay;
+            Jitter = jitter;
             yield return Open();
+            SetFrameRate(frameRate);
+            yield return null;
             var start = client.transform.position;
             var watcherView = watcher.GetComponent<EmberKitDriver>().View;
-            yield return Tap(Key.LeftShift);
-            var startedAfter = -1f;
-            var watcherCharged = false;
-            var watcherMovedBeforeCharging = 0f;
             var watcherStart = watcher.transform.position;
-            for (var i = 0; i < FramesFor(1.5f); i++)
-            {
-                if (startedAfter < 0f && clientKit.View.IsCharging)
-                {
-                    startedAfter = i * Time.captureDeltaTime;
-                    Assert.That(TestStage.Flat(client.transform.position - start), Is.LessThan(0.5f), "허락받기 전에는 움직이지 않는다");
-                    Assert.That(MatchViews.LocalAbilities.Get(AbilitySlot.Skill1).IsActive, Is.True);
-                }
+            var watcherMovedBeforeCharging = -1f;
+            var starts = 0;
+            var was = false;
+            var last = start.z;
+            var back = 0f;
 
-                if (!watcherCharged)
+            // 키는 이 프레임의 Update가 읽는다. 다음 yield 뒤에는 그 프레임의 이동까지 끝나 있다.
+            HoldKeys(Key.LeftShift);
+            yield return null;
+            var firstStep = client.transform.position.z - start.z;
+            Assert.That(clientKit.View.IsCharging, Is.True);
+            Assert.That(firstStep, Is.EqualTo(definition.ChargeSpeed / frameRate).Within(0.05f), "누른 프레임에 움직인다");
+            Assert.That(MatchViews.LocalAbilities.Get(AbilitySlot.Skill1).IsActive, Is.True);
+            ReleaseAllKeys();
+            for (var i = 0; i < FramesFor(2f); i++)
+            {
+                starts += clientKit.View.IsCharging && !was ? 1 : 0;
+                was = clientKit.View.IsCharging;
+                back = Mathf.Max(back, last - client.transform.position.z);
+                last = client.transform.position.z;
+                if (watcherMovedBeforeCharging < 0f && watcherView.IsCharging)
                 {
                     watcherMovedBeforeCharging = TestStage.Flat(watcher.transform.position - watcherStart);
-                    watcherCharged = watcherView.IsCharging;
                 }
 
                 yield return null;
             }
 
-            var moved = client.transform.position - start;
             var distance = definition.ChargeSpeed * definition.Charge.Duration;
-            TestContext.WriteLine("started after " + startedAfter + " moved " + moved.ToString("F2"));
-            Assert.That(startedAfter, Is.GreaterThanOrEqualTo(Delay * 2f - 0.05f).And.LessThan(MaxRoundTrip));
-            Assert.That(moved.z, Is.EqualTo(distance).Within(0.1f));
-            Assert.That(watcherCharged, Is.True);
-            Assert.That(watcherMovedBeforeCharging, Is.LessThan(2.5f), "남의 화면에서 동작과 이동이 함께 시작한다");
-            Assert.That(watcherView.IsCharging, Is.False);
+            Assert.That(client.transform.position.z - start.z, Is.EqualTo(distance).Within(0.1f));
+            Assert.That(back, Is.LessThan(0.01f), "뒤로 튀지 않는다");
+            Assert.That(starts, Is.EqualTo(1));
+            Assert.That(server.Kit.ChargeCount, Is.EqualTo(1));
+            Assert.That(watcherMovedBeforeCharging, Is.InRange(0f, 3f), "남의 화면에서 동작과 이동이 함께 시작한다");
             yield return AssertSettledTogether();
 
-            // 대기 중에는 거절되고 아무 일도 일어나지 않는다.
+            // 대기 중에는 아무 일도 일어나지 않는다.
             yield return Tap(Key.LeftShift);
             yield return WaitSeconds(MaxRoundTrip + 0.5f);
             Assert.That(server.Kit.ChargeCount, Is.EqualTo(1));
             Assert.That(client.transform.position.z, Is.EqualTo(start.z + distance).Within(0.1f));
+        }
+
+        // 서버가 거절하면(여기서는 내 PC가 아직 모르는 재사용 대기) 그 자리에서 멈추고 막힘과 표시가 풀린다.
+        [UnityTest]
+        public IEnumerator Rejected_TheChargeStopsWhereItIs()
+        {
+            Delay = 0.1f;
+            Jitter = 0f;
+            yield return Open();
+            Assert.That(server.GetComponent<EmberKitDriver>().UseSkill1(Vector3.forward), Is.True);
+            server.Kit.EndRemoteCharge();
+            yield return Tap(Key.LeftShift);
+            yield return Tap(Key.E);
+            Assert.That(clientKit.View.IsCharging, Is.True);
+            var last = client.transform.position.z;
+            var stoppedAt = -1f;
+            for (var i = 0; i < FramesFor(1f); i++)
+            {
+                Assert.That(client.transform.position.z, Is.GreaterThanOrEqualTo(last - 0.01f));
+                last = client.transform.position.z;
+                if (stoppedAt < 0f && !clientKit.View.IsCharging)
+                {
+                    stoppedAt = last;
+                }
+
+                yield return null;
+            }
+
+            var motor = client.GetComponent<UnitMotorDriver>();
+            Assert.That(stoppedAt, Is.InRange(1f, 6f), "답이 온 때 멈춘다");
+            Assert.That(last, Is.EqualTo(stoppedAt).Within(0.4f));
+            Assert.That(motor.JumpBlocked || motor.CrouchBlocked, Is.False);
+            Assert.That(server.Kit.ChargeCount, Is.EqualTo(1));
+            Assert.That(server.Kit.IsHornCallCasting || server.Kit.IsHornCallActive, Is.True, "호령은 받아들여졌다");
+            yield return AssertSettledTogether();
+        }
+
+        // 돌진하면서 호령과 폭주를 모두 쓴다. 답이 오기 전에도 함께 돌고, 끝에는 서버와 같다.
+        [UnityTest]
+        public IEnumerator AllThreeAtOnce_ThenDownedAndRevived_LeavesNothing()
+        {
+            yield return Open();
+            FillGauge();
+            yield return WaitSeconds(MaxRoundTrip);
+            yield return Tap(Key.LeftShift);
+            yield return Tap(Key.E);
+            yield return Tap(Key.Q);
+            var view = clientKit.View;
+            Assert.That((view.IsCharging, view.IsHornCallCasting, view.IsFrenzyActive), Is.EqualTo((true, true, true)));
+            Assert.That(server.Kit.IsCharging, Is.False, "서버는 아직 모른다");
+            yield return WaitUntil(() => server.Kit.IsCharging && server.Kit.IsHornCallCasting, MaxRoundTrip, "서버도 쓴다");
+            server.PlayerUnit.TakeDamage(new DamageInfo(100000, DamageKind.NormalAttack));
+            yield return WaitSeconds(MaxRoundTrip);
+            Assert.That(client.PlayerUnit.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That((view.IsCharging, view.IsHornCallCasting, view.IsHornCallActive, view.IsFrenzyActive),
+                Is.EqualTo((false, false, false, false)));
+            var motor = client.GetComponent<UnitMotorDriver>();
+            Assert.That(motor.JumpBlocked || motor.CrouchBlocked, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator HornCall_MyGestureAndAreaStartWithoutWaiting_AndOnlyOnce()
+        {
+            Delay = 0.15f;
+            Jitter = 0f;
+            yield return Open();
+            var arms = client.GetComponent<FirstPersonAnimationDriver>();
+            var body = client.GetComponent<CharacterAnimationDriver>();
+            var motor = client.GetComponent<UnitMotorDriver>();
+            HoldKeys(Key.E);
+            yield return null;
+            Assert.That(arms.IsHornCallGesturePlaying, Is.True, "누른 프레임에 동작을 시작한다");
+            ReleaseAllKeys();
+            var areaAt = -1f;
+            var buffAt = -1f;
+            var counts = 0;
+            var lastCount = clientKit.View.HornCallApplyCount;
+            for (var i = 1; i < FramesFor(3f); i++)
+            {
+                yield return null;
+                counts += clientKit.View.HornCallApplyCount != lastCount ? 1 : 0;
+                lastCount = clientKit.View.HornCallApplyCount;
+                areaAt = areaAt < 0f && clientKit.View.IsHornCallActive ? i * Time.captureDeltaTime : areaAt;
+                buffAt = buffAt < 0f && motor.SpeedMultiplier > 1f ? i * Time.captureDeltaTime : buffAt;
+            }
+
+            TestContext.WriteLine("area " + areaAt + " buff " + buffAt);
+            Assert.That(areaAt, Is.EqualTo(definition.HornCallWindUp).Within(0.04f), "내 화면에서 팔을 내리칠 때 범위가 뜬다");
+            Assert.That(buffAt, Is.EqualTo(definition.HornCallWindUp + Delay * 2f).Within(0.07f), "버프는 서버 값이 올 때 걸린다");
+            Assert.That(counts, Is.EqualTo(1));
+            Assert.That(body.HornCallCount, Is.EqualTo(1));
+            yield return AssertSettledTogether();
         }
 
         [UnityTest]
@@ -228,8 +329,7 @@ namespace Game.PlayMode.Tests
             Disconnect();
             var enemy = TestStage.Enemy(runner, new Vector3(6f, 0f, 2f)).GetComponent<CharacterController>();
             var body = client.GetComponent<CharacterController>();
-            Assert.That(server.GetComponent<EmberKitDriver>().UseSkill1(Vector3.forward), Is.True);
-            client.ApplySkills(server.CaptureSkills());
+            Assert.That(clientKit.UseSkill1(Vector3.forward), Is.True);
             yield return null;
             yield return null;
             Assert.That(clientKit.View.IsCharging, Is.True);
@@ -241,7 +341,8 @@ namespace Game.PlayMode.Tests
 
         // 상자와 적이 함께 있는 길. 서버의 적은 혼자 하는 판과 같은 피해를 받고 같은 자리까지 끌려가 밀린다.
         [UnityTest]
-        public IEnumerator Charge_WithACrateAndAnEnemy_EndsLikeAlone([Values(5.2f, 1.6f)] float enemyZ, [Values(60f, 15f)] float frameRate)
+        public IEnumerator Charge_WithACrateAndAnEnemy_EndsLikeAlone([Values(5.2f, 1.6f)] float enemyZ, [Values(60f, 15f)] float frameRate,
+            [Values(0f, 0.15f)] float delay)
         {
             const float crateZ = 3f;
             DestructibleLink Crate()
@@ -276,6 +377,7 @@ namespace Game.PlayMode.Tests
             }
 
             yield return null;
+            Delay = delay;
             yield return Open();
             var enemy = TestStage.Enemy(runner, new Vector3(0f, 0f, enemyZ));
             yield return Settle(enemy.transform, enemy.GetComponent<UnitMotorDriver>());
@@ -329,9 +431,13 @@ namespace Game.PlayMode.Tests
         }
 
         [UnityTest]
-        public IEnumerator Charge_BreaksCratesOnTheServer_AndPassesThem()
+        public IEnumerator Charge_BreaksCratesOnTheServer_AndPassesThem(
+            [Values(0f, 0.15f)] float delay, [Values(0f, 0.1f)] float jitter, [Values(60f, 15f)] float frameRate)
         {
+            Delay = delay;
+            Jitter = jitter;
             yield return Open();
+            SetFrameRate(frameRate);
             var crate = TestStage.Box("Crate", new Vector3(0f, 1f, 4f), Vector3.one * 2f).AddComponent<DestructibleLink>();
             var beside = TestStage.Box("Beside", new Vector3(5f, 1f, 4f), Vector3.one * 2f).AddComponent<DestructibleLink>();
             crate.ResetNew();
@@ -351,10 +457,14 @@ namespace Game.PlayMode.Tests
         }
 
         [UnityTest]
-        public IEnumerator Charge_IntoAWall_StopsThere_AndEveryoneSeesTheHitOnce()
+        public IEnumerator Charge_IntoAWall_StopsThere_AndEveryoneSeesTheHitOnce(
+            [Values(0f, 0.15f)] float delay, [Values(0f, 0.1f)] float jitter, [Values(60f, 15f)] float frameRate)
         {
             const float wallZ = 4f;
+            Delay = delay;
+            Jitter = jitter;
             yield return Open();
+            SetFrameRate(frameRate);
             TestStage.Block("Wall", -5f, 5f, wallZ, wallZ + 0.5f, 3f);
             TestStage.Block("WatcherWall", -25f, -15f, wallZ, wallZ + 0.5f, 3f);
             Physics.SyncTransforms();
@@ -375,14 +485,13 @@ namespace Game.PlayMode.Tests
 
         // 끊기면 옮길 PC가 없다. 서버가 남은 돌진을 직접 하고 제때 끝내며 적을 놓는다.
         [UnityTest]
-        public IEnumerator Disconnect_DuringACharge_TheServerFinishesIt([Values(true, false)] bool beforeItBegan)
+        public IEnumerator Disconnect_DuringACharge_TheServerFinishesIt([Values(true, false)] bool atTheStart)
         {
             yield return Open();
             var enemy = TestStage.Enemy(runner, new Vector3(0f, 0f, 2.5f));
             yield return Settle(enemy.transform, enemy.GetComponent<UnitMotorDriver>());
             yield return Tap(Key.LeftShift);
-            yield return WaitUntil(() => beforeItBegan ? server.Kit.IsCharging : enemy.Unit.IsHeld, 1f, "돌진 중");
-            Assert.That(server.Kit.IsChargeBegun, Is.EqualTo(!beforeItBegan));
+            yield return WaitUntil(() => atTheStart ? server.Kit.IsCharging : enemy.Unit.IsHeld, 1f, "돌진 중");
 
             Disconnect(destroyClient: true);
             yield return WaitSeconds(definition.Charge.Duration + 0.05f);
@@ -427,7 +536,7 @@ namespace Game.PlayMode.Tests
             var gestureLayer = body.GetLayerIndex(animation.GestureLayer);
             yield return WaitUntil(() => body.GetCurrentAnimatorStateInfo(gestureLayer).IsName("HornCall") && body.GetLayerWeight(gestureLayer) > 0.5f,
                 Jitter + 0.4f, "옆의 복제의 몸이 호령 동작을 한다");
-            yield return WaitUntil(() => clientKit.View.IsHornCallActive, definition.HornCallWindUp + Jitter + 0.1f, "효과");
+            yield return WaitUntil(() => clientKit.View.IsHornCallOnSelf, definition.HornCallWindUp + MaxRoundTrip, "효과");
             yield return AssertSettledTogether();
             Assert.That(motor.SpeedMultiplier, Is.EqualTo(one * one).Within(1e-4f));
             Assert.That(clientKit.View.IsHornCallOnSelf, Is.True);
@@ -447,7 +556,7 @@ namespace Game.PlayMode.Tests
             yield return WaitSeconds(MaxRoundTrip);
             Assert.That(MatchViews.LocalAbilities.Get(AbilitySlot.Ultimate).CanUse, Is.True);
             yield return Tap(Key.Q);
-            yield return WaitUntil(() => clientKit.View.IsFrenzyActive, MaxRoundTrip, "폭주");
+            Assert.That(clientKit.View.IsFrenzyActive, Is.True, "바로 시작한다");
             Assert.That(MatchViews.LocalAbilities.GaugeCurrent, Is.Zero);
             var weapon = client.GetComponent<PlayerWeapon>();
             var rejected = 0;
@@ -468,6 +577,43 @@ namespace Game.PlayMode.Tests
             yield return WaitSeconds(definition.Frenzy.Duration);
             yield return AssertSettledTogether();
             Assert.That(weapon.Attack.AmmoFreeCount, Is.Zero);
+        }
+
+        // 폭주의 시작과 끝에 걸쳐 계속 쏴도 내 탄 수가 서버 값에 끌려 되돌아가지 않는다.
+        [UnityTest]
+        public IEnumerator Frenzy_WhileFiring_AmmoDoesNotJump()
+        {
+            Delay = 0.15f;
+            Jitter = 0f;
+            yield return Open();
+            var mouse = InputSystem.AddDevice<Mouse>();
+            FillGauge();
+            yield return WaitSeconds(MaxRoundTrip);
+            var attack = client.GetComponent<PlayerWeapon>().Attack;
+            var rejected = 0;
+            server.GetComponent<PlayerWeapon>().Judged += verdict => rejected += verdict.IsRejected ? 1 : 0;
+            InputSystem.QueueStateEvent(mouse, new MouseState().WithButton(MouseButton.Left));
+            yield return WaitSeconds(0.5f);
+            yield return Tap(Key.Q);
+            var last = attack.Ammo;
+            var up = 0;
+            var worstDrop = 0;
+            for (var i = 0; i < FramesFor(definition.Frenzy.Duration + 1f); i++)
+            {
+                yield return null;
+                up += attack.Ammo > last ? 1 : 0;
+                worstDrop = Mathf.Max(worstDrop, last - attack.Ammo);
+                last = attack.Ammo;
+            }
+
+            InputSystem.QueueStateEvent(mouse, new MouseState());
+            yield return WaitSeconds(MaxRoundTrip + 0.5f);
+            TestContext.WriteLine("up=" + up + " worstDrop=" + worstDrop + " rejected=" + rejected + " ammo=" + attack.Ammo + "/" +
+                                  server.GetComponent<PlayerWeapon>().Attack.Ammo);
+            Assert.That(up, Is.LessThanOrEqualTo(1));
+            Assert.That(worstDrop, Is.LessThanOrEqualTo(2));
+            Assert.That(rejected, Is.Zero);
+            Assert.That(attack.Ammo, Is.EqualTo(server.GetComponent<PlayerWeapon>().Attack.Ammo));
         }
 
         // ---- 넉백과 재접속 ----

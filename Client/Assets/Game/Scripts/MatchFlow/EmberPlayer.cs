@@ -204,6 +204,7 @@ namespace Game.MatchFlow
 
         private void Update()
         {
+            ApplySkillMultipliers();
             TickWeapon(Time.deltaTime);
         }
 
@@ -297,12 +298,12 @@ namespace Game.MatchFlow
         /// </summary>
         public EmberKitSnapshot CaptureSkills()
         {
-            return boundSeat != null && Kit != null ? Kit.CaptureSnapshot(unitSerial) : default;
+            return boundSeat != null && Kit != null ? Kit.CaptureSnapshot(unitSerial, kitDriver.SettledRequest) : default;
         }
 
         /// <summary>
-        /// 클라 쪽: 서버에서 받은 스킬 상태를 이 캐릭터에 적용한다(#195). 표시와 HUD, 무기 배율을 맞추고, 내 캐릭터면 이동 배율과 돌진에도 쓰인다.
-        /// 배율은 받은 값을 그대로 넣는다. ApplySnapshot보다 먼저 와도 된다(그 유닛에 붙을 때 적용한다).
+        /// 클라 쪽: 서버에서 받은 스킬 상태를 이 캐릭터에 적용한다(#195). 표시와 HUD, 무기 배율을 맞추고, 내 캐릭터면 이동 배율과
+        /// 돌진에도 쓰인다. 배율은 받은 값을 그대로 넣는다(내가 쓴 폭주의 연사와 탄만 내 시간으로 켜고 끈다, #298). ApplySnapshot보다 먼저 와도 된다(그 유닛에 붙을 때 적용한다).
         /// 판의 진짜 유닛에 붙어 있으면 아무 일도 하지 않는다.
         /// </summary>
         public void ApplySkills(EmberKitSnapshot skills)
@@ -323,15 +324,20 @@ namespace Game.MatchFlow
                 return;
             }
 
-            kitDriver.ApplyState(receivedSkills, replicaKitDefinition, motor);
-            replicaAbilities.SetSkills((ReplicaEmberKitView)kitDriver.View);
-            var attack = weapon.Attack;
-            if (attack != null)
+            kitDriver.ApplyState(receivedSkills, replicaKitDefinition, motor, replicaAbilities);
+            ApplySkillMultipliers();
+        }
+
+        // 복제 유닛의 무기 배율. 내 캐릭터의 폭주는 받은 값보다 먼저 시작하고 끝나므로(#298) 매 프레임, 무기가 쏘기 전에 맞춘다.
+        private void ApplySkillMultipliers()
+        {
+            var attack = weapon != null ? weapon.Attack : null;
+            if (IsReplica && attack != null && kitDriver.View is ReplicaEmberKitView skills)
             {
-                attack.ReloadSpeedMultiplier = receivedSkills.ReloadSpeedMultiplier;
-                attack.FireRateMultiplier = receivedSkills.FireRateMultiplier;
-                attack.DamageMultiplier = receivedSkills.DamageMultiplier;
-                attack.AmmoFreeCount = receivedSkills.AmmoFree ? 1 : 0;
+                attack.ReloadSpeedMultiplier = skills.State.ReloadSpeedMultiplier;
+                attack.FireRateMultiplier = skills.FireRateMultiplier;
+                attack.DamageMultiplier = skills.State.DamageMultiplier;
+                attack.AmmoFreeCount = skills.AmmoFree ? 1 : 0;
             }
         }
 
@@ -543,6 +549,7 @@ namespace Game.MatchFlow
             if (newKit != null)
             {
                 weapon.SetAttack(newKit.Hero.Attack);
+                kitDriver.UnitSerial = unitSerial;
                 kitDriver.Bind(newKit, motor);
             }
             else

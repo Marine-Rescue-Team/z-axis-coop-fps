@@ -80,12 +80,18 @@ namespace Game.Core
         /// <summary>쏴도 탄을 쓰지 않는지.</summary>
         public readonly bool AmmoFree;
 
+        /// <summary>
+        /// 캐릭터를 조종하는 PC의 요청(SkillReport.Number)을 몇 번까지 처리했는지(#298). 거절한 것도 처리한 것이다.
+        /// 그 PC는 이 번호까지의 예측을 버리고 이 값을 따른다. 그래서 거절된 요청은 저절로 되돌아간다.
+        /// </summary>
+        public readonly int SettledRequest;
+
         public bool HasKit => UnitSerial != 0;
 
         public EmberKitSnapshot(int unitSerial, AbilitySnapshot skill1, AbilitySnapshot skill2, AbilitySnapshot ultimate,
             float sharedGapRemaining, int chargeCount, bool chargeBegun, Vector3 chargeDirection, bool hornCallCasting,
             bool hornCallActive, bool hornCallOnSelf, int hornCallApplyCount, float moveSpeedMultiplier,
-            float reloadSpeedMultiplier, float fireRateMultiplier, float damageMultiplier, bool ammoFree)
+            float reloadSpeedMultiplier, float fireRateMultiplier, float damageMultiplier, bool ammoFree, int settledRequest)
         {
             UnitSerial = unitSerial;
             Skill1 = skill1;
@@ -104,6 +110,7 @@ namespace Game.Core
             FireRateMultiplier = fireRateMultiplier;
             DamageMultiplier = damageMultiplier;
             AmmoFree = ammoFree;
+            SettledRequest = settledRequest;
         }
 
         /// <summary>deltaTime초 뒤의 값. 남은 시간만 줄인다.</summary>
@@ -112,7 +119,7 @@ namespace Game.Core
             return new EmberKitSnapshot(UnitSerial, Skill1.After(deltaTime), Skill2.After(deltaTime), Ultimate.After(deltaTime),
                 Math.Max(0f, SharedGapRemaining - deltaTime), ChargeCount, ChargeBegun, ChargeDirection, HornCallCasting,
                 HornCallActive, HornCallOnSelf, HornCallApplyCount, MoveSpeedMultiplier, ReloadSpeedMultiplier,
-                FireRateMultiplier, DamageMultiplier, AmmoFree);
+                FireRateMultiplier, DamageMultiplier, AmmoFree, SettledRequest);
         }
 
         /// <summary>흐른 시간만 빼고 같은지. 서버 쪽은 마지막으로 보낸 값과 견줘 이것이 false일 때만 보내면 된다.</summary>
@@ -126,7 +133,8 @@ namespace Game.Core
                 && HornCallActive == other.HornCallActive && HornCallOnSelf == other.HornCallOnSelf
                 && HornCallApplyCount == other.HornCallApplyCount && MoveSpeedMultiplier == other.MoveSpeedMultiplier
                 && ReloadSpeedMultiplier == other.ReloadSpeedMultiplier && FireRateMultiplier == other.FireRateMultiplier
-                && DamageMultiplier == other.DamageMultiplier && AmmoFree == other.AmmoFree;
+                && DamageMultiplier == other.DamageMultiplier && AmmoFree == other.AmmoFree
+                && SettledRequest == other.SettledRequest;
         }
     }
 }
