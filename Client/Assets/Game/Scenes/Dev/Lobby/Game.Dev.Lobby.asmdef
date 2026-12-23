@@ -1,0 +1,19 @@
+{
+    "name": "Game.Dev.Lobby",
+    "rootNamespace": "Game.Dev.Lobby",
+    "references": [
+        "Game.Lobby",
+        "Game.Net",
+        "Game.Shared",
+        "Mirror"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

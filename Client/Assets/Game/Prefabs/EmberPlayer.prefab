@@ -87,8 +87,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 7437978422949194549}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.3462957, y: -0.76179653, z: -0.54542613, w: -0.0474951}
-  m_LocalPosition: {x: -0.05967, y: 0.18234, z: 0.11604}
+  m_LocalRotation: {x: 0.016977485, y: -0.7153267, z: -0.6983708, w: 0.017254677}
+  m_LocalPosition: {x: 0.08750424, y: 0.13739924, z: 0.1540716}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -652,6 +652,7 @@ MonoBehaviour:
   animator: {fileID: 2575008656961372477}
   fireLayer: Fire
   reloadLayer: Reload
+  hornCallLayer: HornCall
   kickBlendTime: 0.03
   maxTrackedSpeed: 40
   settings:
@@ -659,6 +660,9 @@ MonoBehaviour:
     moveBlendTime: 0.15
     fireHoldTime: 0.4
     fireBlendOutTime: 0.15
+    hornCallLength: 1.3
+    hornCallBlendInTime: 0.12
+    hornCallBlendOutTime: 0.3
 --- !u!114 &8687324994270145947
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4261,6 +4265,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: -6347406643306148900, guid: ec7a7b4fe5766fe45898afd00a379b1c, type: 3}
       insertIndex: -1
       addedObject: {fileID: 2575008656961372477}
+    - targetCorrespondingSourceObject: {fileID: -6347406643306148900, guid: ec7a7b4fe5766fe45898afd00a379b1c, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2952435795707098832}
   m_SourcePrefab: {fileID: 100100000, guid: ec7a7b4fe5766fe45898afd00a379b1c, type: 3}
 --- !u!1 &774468057019215953 stripped
 GameObject:
@@ -4289,6 +4296,18 @@ Animator:
   m_AllowConstantClipSamplingOptimization: 1
   m_KeepAnimatorStateOnDisable: 0
   m_WriteDefaultValuesOnDisable: 0
+--- !u!114 &2952435795707098832
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 774468057019215953}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 81a45d78968a45c3bad55f5f4a1cb482, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.EmberAnimationEvents
 --- !u!4 &3088542099573922918 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: ec7a7b4fe5766fe45898afd00a379b1c, type: 3}
