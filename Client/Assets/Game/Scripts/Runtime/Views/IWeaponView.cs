@@ -8,6 +8,9 @@ namespace Game.Runtime
     {
         bool IsReloading { get; }
 
+        /// <summary>이번 재장전의 진행, 0~1(Attack.ReloadProgress). 재장전 중이 아니면 0. 1인칭 재장전 동작(FirstPersonAnimationDriver)이 이 값을 따라간다.</summary>
+        float ReloadProgress { get; }
+
         /// <summary>다음 발의 탄 퍼짐, 도.</summary>
         float CurrentSpread { get; }
 

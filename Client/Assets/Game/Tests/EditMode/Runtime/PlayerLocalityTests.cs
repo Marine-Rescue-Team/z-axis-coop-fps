@@ -72,7 +72,7 @@ namespace Game.Runtime.Tests
                      {
                          Prefab.GetComponent<PlayerLook>(), Prefab.GetComponent<ChargeLookLock>(), Prefab.GetComponent<PlayerMoveInput>(),
                          Prefab.GetComponent<PlayerSkillInput>(), Prefab.GetComponent<PlayerWeapon>(), Prefab.GetComponent<PlayerCrosshair>(),
-                         Prefab.GetComponent<DevThirdPersonView>(),
+                         Prefab.GetComponent<DevThirdPersonView>(), Prefab.GetComponent<FirstPersonAnimationDriver>(),
                      })
             {
                 Assert.That(behaviour, Is.Not.Null);
@@ -107,7 +107,7 @@ namespace Game.Runtime.Tests
                      {
                          other.GetComponent<PlayerLook>(), other.GetComponent<ChargeLookLock>(), other.GetComponent<PlayerMoveInput>(),
                          other.GetComponent<PlayerSkillInput>(), other.GetComponent<PlayerWeapon>(), other.GetComponent<PlayerCrosshair>(),
-                         other.GetComponent<DevThirdPersonView>(),
+                         other.GetComponent<DevThirdPersonView>(), other.GetComponent<FirstPersonAnimationDriver>(),
                      })
             {
                 Assert.That(behaviour.enabled, Is.False, "남의 캐릭터는 내 입력을 받지 않는다: " + behaviour.GetType().Name);
@@ -293,6 +293,40 @@ namespace Game.Runtime.Tests
             }
 
             Assert.That(CountBodyPixels(camera), Is.GreaterThan(20), "Default 레이어의 소총은 이 자리에서 보인다");
+        }
+
+        [Test]
+        public void TwoEmbers_FirstPersonArms_OnlyTheLocalOnesAreShownAndDriven()
+        {
+            // 1인칭 팔·무기(#245)는 1인칭 보기 아래에 있어 내 캐릭터에서만 켜지고, 그 애니메이터를 움직이는 드라이버도 내 캐릭터에서만 돈다.
+            var mine = Spawn("Mine", Vector3.zero, 0f, true);
+            var other = Spawn("Other", new Vector3(0f, 0f, 3f), 180f, false);
+
+            foreach (var player in new[] { mine, other })
+            {
+                var driver = player.GetComponent<FirstPersonAnimationDriver>();
+                var view = player.GetComponent<PlayerLocality>().FirstPersonView.transform;
+                Assert.That(driver.Animator, Is.Not.Null);
+                Assert.That(driver.Animator.transform.IsChildOf(view), Is.True, "1인칭 팔은 1인칭 보기 아래에 있다");
+                Assert.That(driver.Animator.GetComponentsInChildren<Renderer>(true), Is.Not.Empty);
+            }
+
+            var mineDriver = mine.GetComponent<FirstPersonAnimationDriver>();
+            Assert.That(mineDriver.enabled, Is.True);
+            Assert.That(mineDriver.Animator.gameObject.activeInHierarchy, Is.True);
+            Assert.That(mineDriver.Animator.GetComponentsInChildren<Renderer>().Length, Is.GreaterThan(0), "내 1인칭 팔은 보인다");
+
+            var otherDriver = other.GetComponent<FirstPersonAnimationDriver>();
+            Assert.That(otherDriver.enabled, Is.False, "남의 1인칭 팔은 움직이지 않는다");
+            Assert.That(otherDriver.Animator.gameObject.activeInHierarchy, Is.False, "남의 1인칭 팔·무기는 그리지 않는다(남에게는 3인칭 몸과 손의 소총이 보인다)");
+
+            // 내 캐릭터를 내려놓고 남의 캐릭터를 내 캐릭터로 하면(한 PC의 내 캐릭터는 하나다) 팔도 그쪽으로 넘어간다.
+            mine.GetComponent<PlayerLocality>().IsLocalPlayer = false;
+            other.GetComponent<PlayerLocality>().IsLocalPlayer = true;
+            Assert.That(otherDriver.enabled, Is.True);
+            Assert.That(otherDriver.Animator.gameObject.activeInHierarchy, Is.True);
+            Assert.That(mineDriver.enabled, Is.False);
+            Assert.That(mineDriver.Animator.gameObject.activeInHierarchy, Is.False);
         }
 
         private static Bounds Bounds(Renderer[] renderers)

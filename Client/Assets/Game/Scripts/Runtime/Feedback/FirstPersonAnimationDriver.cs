@@ -1,0 +1,156 @@
+using UnityEngine;
+
+namespace Game.Runtime.Feedback
+{
+    /// <summary>
+    /// 1인칭 팔과 무기(카메라 아래 WeaponModel)의 애니메이터를 움직인다(#245). 값 계산은 FirstPersonAnimationState에 있고,
+    /// 여기서는 입력을 모아 넣고 결과를 애니메이터에 옮긴다. 표시 코드라 코어 객체는 보지 않는다(#192). 보는 것:
+    /// <list type="bullet">
+    /// <item>이동: 이 오브젝트의 위치 변화로 잰 평면 속도(한 프레임에 maxTrackedSpeed보다 빠른 이동은 버린다)와
+    /// 같은 오브젝트 UnitMotorDriver의 IsGrounded(없으면 땅 위로 본다).</item>
+    /// <item>쏘기: PlayerWeapon.View(IWeaponView)의 ShotCount가 는 만큼. 뷰가 바뀐 프레임은 세지 않는다.</item>
+    /// <item>재장전: 같은 뷰의 IsReloading과 ReloadProgress. 재장전 동작은 재생 속도가 아니라 진행 값으로 위치를 정한다
+    /// (애니메이터 상태의 Motion Time 파라미터 ReloadTime). 그래서 클립 길이(2.1초)와 실제 재장전 시간(2초 ÷ 배율)이 달라도
+    /// 탄창이 차는 순간에 동작이 끝난다.</item>
+    /// </list>
+    /// 애니메이터: Base 층의 대기·이동 블렌드(파라미터 Move), 쏘기 층(fireLayer, 무게를 이 컴포넌트가 맞춘다)의 FireA·FireB를
+    /// 쏜 프레임마다 번갈아 kickBlendTime 동안 섞어 처음부터 다시 튼다(CharacterAnimationDriver와 같은 방식),
+    /// 재장전 층(reloadLayer, 맨 위)의 Reload 상태 위치(파라미터 ReloadTime)와 그 층의 무게.
+    /// 이동·무기가 이번 프레임을 진행한 뒤에 읽도록 늦게 돈다.
+    /// </summary>
+    [DefaultExecutionOrder(20)]
+    [DisallowMultipleComponent]
+    public sealed class FirstPersonAnimationDriver : MonoBehaviour
+    {
+        private static readonly int MoveId = Animator.StringToHash("Move");
+        private static readonly int ReloadTimeId = Animator.StringToHash("ReloadTime");
+        private static readonly int FireStateAId = Animator.StringToHash("FireA");
+        private static readonly int FireStateBId = Animator.StringToHash("FireB");
+
+        [Tooltip("1인칭 팔과 무기 모델의 애니메이터.")]
+        [SerializeField] private Animator animator;
+
+        [Tooltip("쏘기 층의 이름. 무게를 이 컴포넌트가 맞춘다.")]
+        [SerializeField] private string fireLayer = "Fire";
+
+        [Tooltip("재장전 층의 이름. 무게를 이 컴포넌트가 맞춘다.")]
+        [SerializeField] private string reloadLayer = "Reload";
+
+        [Tooltip("반동을 다시 틀 때 앞 반동에서 넘어가는 시간, 초. 연사 간격(0.125초)보다 짧게 둔다.")]
+        [SerializeField, Min(0f)] private float kickBlendTime = 0.03f;
+
+        [Tooltip("한 프레임 이동을 속도로 볼 상한, m/s. 이보다 빠른 이동(순간 이동)은 버린다.")]
+        [SerializeField, Min(0.01f)] private float maxTrackedSpeed = 40f;
+
+        [SerializeField] private FirstPersonAnimationSettings settings = FirstPersonAnimationSettings.Default;
+
+        private FirstPersonAnimationState state;
+        private PlayerWeapon weapon;
+        private UnitMotorDriver motor;
+        private int fireLayerIndex = -1;
+        private int reloadLayerIndex = -1;
+        private Vector3 lastPosition;
+        private bool hasLastPosition;
+        private IWeaponView seenWeapon;
+        private bool kickOnB;
+
+        /// <summary>계산 상태. 테스트와 확인용.</summary>
+        internal FirstPersonAnimationState State => state ??= new FirstPersonAnimationState(settings);
+
+        /// <summary>1인칭 모델의 애니메이터.</summary>
+        public Animator Animator => animator;
+
+        /// <summary>쏘기 층의 이름.</summary>
+        public string FireLayer => fireLayer;
+
+        /// <summary>재장전 층의 이름.</summary>
+        public string ReloadLayer => reloadLayer;
+
+        private void Awake()
+        {
+            weapon = GetComponent<PlayerWeapon>();
+            motor = GetComponent<UnitMotorDriver>();
+            if (animator != null)
+            {
+                animator.applyRootMotion = false;
+                fireLayerIndex = animator.GetLayerIndex(fireLayer);
+                reloadLayerIndex = animator.GetLayerIndex(reloadLayer);
+            }
+        }
+
+        private void OnEnable()
+        {
+            hasLastPosition = false;
+            State.Reset();
+            seenWeapon = null;
+        }
+
+        private void Update()
+        {
+            Tick(Time.deltaTime);
+        }
+
+        /// <summary>한 프레임을 진행한다. Update가 부르고, 테스트는 직접 부른다.</summary>
+        internal void Tick(float dt)
+        {
+            if (!(dt > 0f))
+            {
+                return;
+            }
+
+            var position = transform.position;
+            var speed = 0f;
+            if (hasLastPosition)
+            {
+                var moved = position - lastPosition;
+                moved.y = 0f;
+                if (moved.magnitude <= maxTrackedSpeed * dt)
+                {
+                    speed = moved.magnitude / dt;
+                }
+            }
+
+            lastPosition = position;
+            hasLastPosition = true;
+
+            var view = weapon != null ? weapon.View : null;
+            var input = new FirstPersonAnimationInput
+            {
+                PlanarSpeed = speed,
+                Grounded = motor == null || motor.IsGrounded,
+                ShotCount = view != null ? view.ShotCount : 0,
+                ShotSourceChanged = !ReferenceEquals(view, seenWeapon),
+                Reloading = view != null && view.IsReloading,
+                ReloadProgress = view != null ? view.ReloadProgress : 0f,
+            };
+            seenWeapon = view;
+            State.Step(dt, input);
+            Apply();
+        }
+
+        private void Apply()
+        {
+            if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null)
+            {
+                return;
+            }
+
+            animator.SetFloat(MoveId, State.MoveWeight);
+            if (fireLayerIndex >= 0)
+            {
+                animator.SetLayerWeight(fireLayerIndex, State.FireWeight);
+                if (State.KicksThisFrame > 0)
+                {
+                    kickOnB = !kickOnB;
+                    animator.CrossFadeInFixedTime(kickOnB ? FireStateBId : FireStateAId, kickBlendTime, fireLayerIndex, 0f);
+                }
+            }
+
+            if (reloadLayerIndex >= 0)
+            {
+                animator.SetLayerWeight(reloadLayerIndex, State.ReloadWeight);
+                animator.SetFloat(ReloadTimeId, State.ReloadTime);
+            }
+        }
+    }
+}

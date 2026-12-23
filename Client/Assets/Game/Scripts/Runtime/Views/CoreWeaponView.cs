@@ -19,6 +19,8 @@ namespace Game.Runtime
 
         public bool IsReloading => attack.IsReloading;
 
+        public float ReloadProgress => attack.ReloadProgress;
+
         public float CurrentSpread => attack.CurrentSpread;
 
         public int ShotCount { get; private set; }

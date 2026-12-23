@@ -455,6 +455,35 @@ namespace Game.Core.Tests
             Assert.AreEqual(TestDefinitions.RifleMagazineSize, attack.Ammo);
         }
 
+        [Test]
+        public void ReloadProgress_FollowsRemainingReload_AtTheMultiplierInEffect()
+        {
+            // #245: 재장전 2초. 진행은 0에서 시작해 1배로 0.5초에 0.25, 1.3배(방울 호령)로 올린 뒤 0.5초에 0.25 + 0.325.
+            // 1에 닿는 Tick에 재장전이 끝나 0으로 돌아간다.
+            var attack = Rifle();
+            Assert.AreEqual(0f, attack.ReloadProgress);
+            attack.TryFire();
+            attack.StartReload();
+            Assert.AreEqual(0f, attack.ReloadProgress);
+
+            attack.Tick(0.5f);
+            Assert.AreEqual(0.25f, attack.ReloadProgress, 1e-5f);
+
+            attack.ReloadSpeedMultiplier = 1.3f;
+            attack.Tick(0.5f);
+            Assert.AreEqual(0.575f, attack.ReloadProgress, 1e-5f);
+
+            // 남은 0.425 × 2초 = 0.85초 ÷ 1.3 ≈ 0.654초.
+            attack.Tick(0.65f);
+            Assert.IsTrue(attack.IsReloading);
+            Assert.That(attack.ReloadProgress, Is.GreaterThan(0.99f).And.LessThan(1f));
+
+            attack.Tick(0.01f);
+            Assert.IsFalse(attack.IsReloading);
+            Assert.AreEqual(TestDefinitions.RifleMagazineSize, attack.Ammo);
+            Assert.AreEqual(0f, attack.ReloadProgress);
+        }
+
         // ---- 탄을 쓰지 않는 효과 ----
 
         [Test]
