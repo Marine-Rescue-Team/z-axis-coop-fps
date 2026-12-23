@@ -66,37 +66,32 @@ namespace Game.Core.Tests
             }
         }
 
-        // 효과의 시간은 쓴 사람의 Kit이 센다. 빠지면 더 흐르지 않으므로 그 순간 모두에게서 끝나야 한다(#295).
+        // 놓은 Kit의 호령은 판의 시간으로 끝난다(#295). 다시 이 Kit을 흘리면 두 곳에서 세지 않는다. 시전 중이면 버린다.
         [Test]
-        public void CasterRemoved_EndsEffectOnEveryone_ButDownedCasterKeepsItUntilDuration()
-        {
-            var kit = Kit(0f);
-            var ally = Ally(Vector3.UnitX);
-            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
-            AssertBuffed(ally);
-
-            emberUnit.TakeDamage(new DamageInfo(emberUnit.MaxHealth, DamageKind.NormalAttack));
-            Assert.AreEqual(UnitLifeState.Downed, emberUnit.State);
-            AssertBuffed(ally);
-
-            emberUnit.Remove();
-
-            AssertNotBuffed(ally);
-            Assert.IsFalse(kit.IsHornCallActive);
-            Assert.IsEmpty(kit.HornCallTargets);
-        }
-
-        [Test]
-        public void CancelHornCall_EndsEffect_AndDropsCasting()
+        public void HandOver_CountsOnce_WithRegistryOrKit_AndDropsCasting()
         {
             var kit = Kit();
             var ally = Ally(Vector3.UnitX);
             Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
-
-            kit.CancelHornCall();
-
-            Assert.IsFalse(kit.IsHornCallCasting);
+            kit.HandOverHornCall();
             Assert.IsFalse(kit.ReleaseHornCall());
+
+            kit = Kit(0f);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            var quarter = TestDefinitions.HornCallDuration * 0.25f;
+            kit.HandOverHornCall();
+            kit.HandOverHornCall();
+            registry.Tick(quarter);
+            Assert.AreEqual(quarter * 3f, kit.HornCallRemaining, 1e-4f);
+
+            kit.Tick(quarter);
+            registry.Tick(quarter);
+            Assert.AreEqual(quarter * 2f, kit.HornCallRemaining, 1e-4f);
+            AssertBuffed(ally);
+
+            kit.HandOverHornCall();
+            registry.Tick(quarter * 2.1f);
+            Assert.IsFalse(kit.IsHornCallActive);
             AssertNotBuffed(ally);
         }
 

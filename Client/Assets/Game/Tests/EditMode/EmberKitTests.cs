@@ -1048,9 +1048,8 @@ namespace Game.Core.Tests
             AssertBaseMultipliers(other);
         }
 
-        // 빠지면 쓴 사람의 Kit이 더 흐르지 않으므로 아군에게 건 효과도 그 순간 끝난다(#295). 뒤에 Tick해도 다시 나누지 않는다.
         [Test]
-        public void HornCall_EmberRemoved_EndsBuffOnEveryone()
+        public void HornCall_EmberRemoved_EndsEmbersBuff_AllyKeepsItUntilEnd()
         {
             var kit = Kit();
             var ally = Ally(new Vector3(5, 0, 0));
@@ -1059,7 +1058,7 @@ namespace Game.Core.Tests
             emberUnit.Remove();
 
             AssertBaseMultipliers(kit.Hero);
-            AssertBaseMultipliers(ally);
+            AssertHornCallBuffed(ally);
 
             kit.Tick(TestDefinitions.HornCallDuration);
             AssertBaseMultipliers(kit.Hero);
