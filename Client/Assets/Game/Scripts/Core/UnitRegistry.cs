@@ -29,6 +29,9 @@ namespace Game.Core
         public event Action<Unit> UnitRevived;
         public event Action<Unit> UnitRemoved;
 
+        /// <summary>Tick마다 흐른 시간을 알린다. 스스로 시간을 흘릴 수 없게 된 효과(EmberKit.HandOverHornCall)가 듣는다.</summary>
+        internal event Action<float> Ticked;
+
         public Unit Create(UnitDefinition definition, Team team, Vector3 position)
         {
             if (definition == null)
@@ -143,6 +146,7 @@ namespace Game.Core
             }
 
             dueForRevive.Clear();
+            Ticked?.Invoke(deltaTime);
         }
 
         private int Count(Team team, UnitLifeState state)
