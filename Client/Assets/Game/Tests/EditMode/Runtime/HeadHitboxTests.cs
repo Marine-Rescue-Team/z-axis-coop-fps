@@ -298,6 +298,12 @@ namespace Game.Runtime.Tests
 
             var visual = root.Find("Visual");
             Assert.That(visual, Is.Not.Null);
+            if (visual.GetComponentInChildren<SkinnedMeshRenderer>(true) != null)
+            {
+                // 모델을 쓰는 적(키다리, #272)은 늘린 캡슐이 아니다. 보이는 머리와의 관계는 LankyPrefabTests가 본다.
+                return;
+            }
+
             Assert.That(SphereInsideStretchedCapsuleMesh(headCenter, headRadius, visual), Is.True,
                 $"머리 구(중심 {headCenter.y:F3}, 반경 {headRadius:F3})가 보이는 몸 안");
         }
