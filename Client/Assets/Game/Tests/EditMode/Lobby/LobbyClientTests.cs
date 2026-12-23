@@ -13,7 +13,7 @@ namespace Game.Lobby.Tests
         [TestCase(" https://lobby.example.com ", "https://lobby.example.com")]
         public void TryNormalize_AcceptsHttpAddresses(string value, string expected)
         {
-            Assert.That(LobbyServerAddress.TryNormalize(value, out var url), Is.True);
+            Assert.That(LobbyAddress.TryNormalize(value, out var url), Is.True);
             Assert.That(url, Is.EqualTo(expected));
         }
 
@@ -23,7 +23,7 @@ namespace Game.Lobby.Tests
         [TestCase("ftp://127.0.0.1")]
         public void TryNormalize_RejectsOthers(string value)
         {
-            Assert.That(LobbyServerAddress.TryNormalize(value, out _), Is.False);
+            Assert.That(LobbyAddress.TryNormalize(value, out _), Is.False);
         }
 
         [Test]
