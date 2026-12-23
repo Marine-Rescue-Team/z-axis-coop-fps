@@ -248,12 +248,12 @@ namespace Game.Runtime.Tests
             ember.Animation.Tick(Dt);
             Assert.That(ember.Animation.State.Crouched, Is.False);
 
-            ember.Animation.SetRemotePose(grounded: true, crouched: true);
+            ember.Animation.SetRemotePose(grounded: true, crouched: true, pitch: 0f);
             ember.Animation.Tick(Dt);
             Assert.That(ember.Animation.State.Crouched, Is.True);
             Assert.That(ember.Animation.State.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
 
-            ember.Animation.SetRemotePose(grounded: false, crouched: false);
+            ember.Animation.SetRemotePose(grounded: false, crouched: false, pitch: 0f);
             for (var i = 0; i < 30; i++)
             {
                 ember.Animation.Tick(Dt);

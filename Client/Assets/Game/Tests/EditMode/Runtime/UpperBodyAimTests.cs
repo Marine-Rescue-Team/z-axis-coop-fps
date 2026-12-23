@@ -1,0 +1,211 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using Game.Runtime.Feedback;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace Game.Runtime.Tests
+{
+    // 상체 조준 보정(#300): 계산(UpperBodyAimPose)과 뼈에 옮기는 일(UpperBodyAim). 실제 애니메이션에서의 총구 방향은 UpperBodyAimPlayTests.
+    public class UpperBodyAimTests
+    {
+        private const string PrefabPath = "Assets/Game/Prefabs/EmberPlayer.prefab";
+        private static readonly UpperBodyAimSettings Settings = UpperBodyAimSettings.Default;
+        private readonly List<GameObject> created = new List<GameObject>();
+
+        private System.Func<bool> hasGraphics;
+
+        // 그래픽이 없는 실행(-nographics)에서도 보정을 붙여 본다.
+        [SetUp]
+        public void SetUp()
+        {
+            hasGraphics = CharacterAnimationDriver.HasGraphics;
+            CharacterAnimationDriver.HasGraphics = () => true;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            foreach (var gameObject in created)
+            {
+                Object.DestroyImmediate(gameObject);
+            }
+
+            created.Clear();
+            CharacterAnimationDriver.HasGraphics = hasGraphics;
+        }
+
+        private static float Yaw(Quaternion rotation)
+        {
+            var forward = rotation * Vector3.forward;
+            return Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+        }
+
+        private static Quaternion Turn(float yaw) => Quaternion.AngleAxis(yaw, Vector3.up);
+
+        [TestCase(-76f)]
+        [TestCase(0f)]
+        [TestCase(76f)]
+        public void Fire_PointsTheGunForward_WhateverTheHipTurn(float hipYaw)
+        {
+            var pose = UpperBodyAimPose.Solve(Settings, Turn(hipYaw), 1f, 0f, 0f, 1f);
+            // 보정 전 총구는 골반을 따라 돈다: 골반이 stanceHipYaw일 때 stanceGunYaw.
+            var gun = Turn(hipYaw - Settings.stanceHipYaw + Settings.stanceGunYaw);
+            Assert.That(Yaw(pose.Pitch * pose.Twist * gun), Is.EqualTo(0f).Within(0.1f));
+            // 머리는 총을 맞추려고 더 돌린 만큼을 되돌려 클립의 방향을 본다.
+            var head = Turn(hipYaw - Settings.stanceHipYaw);
+            Assert.That(Yaw(pose.Neck * pose.Pitch * pose.Twist * head), Is.EqualTo(0f).Within(0.1f));
+        }
+
+        [Test]
+        public void Reload_OnlyUndoesTheHipTurn_AlsoWhileFireFadesUnderIt()
+        {
+            foreach (var fire in new[] { 0f, 0.5f, 1f })
+            {
+                var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), fire, 1f, 0f, 1f);
+                Assert.That(Yaw(pose.Twist), Is.EqualTo(70f + Settings.stanceHipYaw).Within(0.1f));
+            }
+        }
+
+        [Test]
+        public void WithoutUpperLayers_OnlyPitches()
+        {
+            var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), 0f, 0f, 20f, 1f);
+            Assert.That(Quaternion.Angle(pose.Twist, Quaternion.identity), Is.LessThan(0.01f));
+            Assert.That(Quaternion.Angle(pose.Pitch, Quaternion.AngleAxis(20f, Vector3.right)), Is.LessThan(0.01f));
+            Assert.That(Quaternion.Angle(pose.Neck, Quaternion.identity), Is.LessThan(0.01f));
+        }
+
+        [Test]
+        public void ZeroWeight_ChangesNothing()
+        {
+            var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), 1f, 0.5f, 60f, 0f);
+            foreach (var turn in new[] { pose.Twist, pose.Pitch, pose.Neck })
+            {
+                Assert.That(Quaternion.Angle(turn, Quaternion.identity), Is.LessThan(0.01f));
+            }
+        }
+
+        [Test]
+        public void SpinePitch_FollowsSmallAngles_ThenEasesToTheLimit_WithoutAStep()
+        {
+            foreach (var look in new[] { -30f, -10f, 0f, 10f, 30f })
+            {
+                Assert.That(UpperBodyAimPose.SpinePitch(Settings, look), Is.EqualTo(look).Within(1e-4f));
+            }
+
+            Assert.That(UpperBodyAimPose.SpinePitch(Settings, -90f), Is.InRange(-Settings.maxSpineUp, -0.9f * Settings.maxSpineUp));
+            Assert.That(UpperBodyAimPose.SpinePitch(Settings, 90f), Is.InRange(0.9f * Settings.maxSpineDown, Settings.maxSpineDown));
+            for (var look = -90f; look < 90f; look += 1f)
+            {
+                var step = UpperBodyAimPose.SpinePitch(Settings, look + 1f) - UpperBodyAimPose.SpinePitch(Settings, look);
+                Assert.That(step, Is.InRange(0f, 1.001f), "" + look);
+            }
+        }
+
+        [Test]
+        public void Shares_AddUpToOne()
+        {
+            Assert.That(Settings.twistShare.x + Settings.twistShare.y + Settings.twistShare.z, Is.EqualTo(1f).Within(1e-5f));
+            Assert.That(Settings.pitchShare.x + Settings.pitchShare.y + Settings.pitchShare.z, Is.EqualTo(1f).Within(1e-5f));
+        }
+
+        // 상체 클립의 골반 각도를 적은 값(stanceHipYaw)이 클립과 어긋나면 실패한다. 클립을 바꾸면 함께 고친다.
+        [Test]
+        public void StanceHipYaw_MatchesTheUpperBodyClips()
+        {
+            var driver = NewEmber();
+            var root = driver.Animator.transform;
+            var hip = Bone(driver, "CC_Base_Hip");
+            var rest = Quaternion.Inverse(root.rotation) * hip.rotation;
+            foreach (var name in new[] { "Ember_IdleFire", "Ember_Reload" })
+            {
+                driver.Animator.runtimeAnimatorController.animationClips.First(c => c.name == name).SampleAnimation(root.gameObject, 0f);
+                var turned = Quaternion.Inverse(root.rotation) * hip.rotation * Quaternion.Inverse(rest);
+                Assert.That(Yaw(turned), Is.EqualTo(Settings.stanceHipYaw).Within(1.5f), name);
+            }
+        }
+
+        private CharacterAnimationDriver NewEmber()
+        {
+            var ember = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath));
+            created.Add(ember);
+            var driver = ember.GetComponent<CharacterAnimationDriver>();
+            typeof(CharacterAnimationDriver).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(driver, null);
+            return driver;
+        }
+
+        private static Transform Bone(CharacterAnimationDriver driver, string name) =>
+            driver.Animator.GetComponentsInChildren<Transform>(true).First(bone => bone.name == name);
+
+        [Test]
+        public void ReceivedPitch_TiltsTheChest_AndDoesNotPileUpWhenThePoseIsNotRewritten()
+        {
+            var driver = NewEmber();
+            var aim = driver.GetComponent<UpperBodyAim>();
+            var bones = driver.Animator.GetComponentsInChildren<Transform>(true);
+            var clip = bones.Select(bone => bone.localRotation).ToArray();
+            var chest = Bone(driver, "CC_Base_Spine02");
+            var before = chest.rotation;
+            driver.SetRemotePose(true, false, 30f);
+
+            aim.Apply(1f);
+            var tilted = chest.rotation;
+            Assert.That(Quaternion.Angle(tilted * Quaternion.Inverse(before), Quaternion.AngleAxis(30f, Vector3.right)), Is.LessThan(0.1f));
+
+            aim.Apply(1f);
+            Assert.That(Quaternion.Angle(chest.rotation, tilted), Is.LessThan(0.01f), "애니메이터가 다시 쓰지 않은 프레임");
+
+            for (var i = 0; i < bones.Length; i++)
+            {
+                bones[i].localRotation = clip[i];
+            }
+
+            aim.Apply(1f);
+            Assert.That(Quaternion.Angle(chest.rotation, tilted), Is.LessThan(0.01f), "애니메이터가 다시 쓴 프레임");
+        }
+
+        [Test]
+        public void AnimatorOff_LeavesTheBonesAlone_AndComesBackFromZero()
+        {
+            var driver = NewEmber();
+            var aim = driver.GetComponent<UpperBodyAim>();
+            var chest = Bone(driver, "CC_Base_Spine02");
+            driver.SetRemotePose(true, false, 30f);
+            aim.Apply(1f);
+            Assert.That(aim.Weight, Is.EqualTo(1f));
+
+            // 쓰러지면 래그돌이 애니메이터를 끄고 뼈를 움직인다.
+            driver.Animator.enabled = false;
+            chest.localRotation = Quaternion.Euler(10f, 20f, 30f);
+            var ragdoll = chest.rotation;
+            aim.Apply(1f);
+            Assert.That(Quaternion.Angle(chest.rotation, ragdoll), Is.LessThan(0.01f));
+            Assert.That(aim.Weight, Is.EqualTo(0f));
+
+            driver.Animator.enabled = true;
+            aim.Apply(Settings.blendInTime * 0.25f);
+            Assert.That(aim.Weight, Is.EqualTo(0.25f).Within(1e-3f));
+        }
+
+        [Test]
+        public void WithoutGraphics_IsNotAdded()
+        {
+            CharacterAnimationDriver.HasGraphics = () => false;
+            Assert.That(NewEmber().GetComponent<UpperBodyAim>(), Is.Null);
+        }
+
+        [Test]
+        public void LookPitch_IsReceivedForOthers_AndInvalidValuesAreDropped()
+        {
+            var driver = NewEmber();
+            Assert.That(driver.LookPitch, Is.EqualTo(0f));
+            driver.SetRemotePose(true, false, -40f);
+            Assert.That(driver.LookPitch, Is.EqualTo(-40f));
+            driver.SetRemotePose(true, false, float.NaN);
+            Assert.That(driver.LookPitch, Is.EqualTo(0f));
+        }
+    }
+}
