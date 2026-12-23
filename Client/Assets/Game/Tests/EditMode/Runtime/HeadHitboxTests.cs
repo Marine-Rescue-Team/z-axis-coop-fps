@@ -298,9 +298,9 @@ namespace Game.Runtime.Tests
 
             var visual = root.Find("Visual");
             Assert.That(visual, Is.Not.Null);
-            if (visual.GetComponentInChildren<SkinnedMeshRenderer>(true) != null)
+            if (path.EndsWith("/Lanky.prefab"))
             {
-                // 모델을 쓰는 적(키다리, #272)은 늘린 캡슐이 아니다. 보이는 머리와의 관계는 LankyPrefabTests가 본다.
+                // 키다리(#272)는 늘린 캡슐이 아니라 모델이다. 보이는 머리와의 관계는 LankyPrefabTests가 본다.
                 return;
             }
 

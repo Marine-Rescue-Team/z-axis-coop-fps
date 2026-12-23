@@ -39,9 +39,16 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void Model_IsVisible()
+        {
+            Assert.That(Renderer.enabled, Is.True);
+            Assert.That(Renderer.gameObject.activeInHierarchy, Is.True);
+        }
+
+        [Test]
         public void Model_FacesForward()
         {
-            // 발끝은 발목보다 앞(+Z)에 있다.
+            // 발끝은 발목보다 앞(+Z)에 있다. 뼈 이름은 Mixamo 리깅의 것이다.
             var bones = instance.GetComponentsInChildren<Transform>(true);
             var foot = bones.Single(b => b.name.EndsWith("LeftFoot"));
             var toe = bones.Single(b => b.name.EndsWith("LeftToe_End"));
@@ -53,7 +60,9 @@ namespace Game.Runtime.Tests
         public void HeadHitbox_SitsOnVisibleHead()
         {
             var head = instance.GetComponentInChildren<HeadHitbox>();
-            var visibleHead = VisiblePoints().Where(p => p.y > 1.66f).ToArray();
+            var headBottom = head.WorldCenter.y - head.WorldRadius;
+            var visibleHead = VisiblePoints().Where(p => p.y > headBottom).ToArray();
+            Assert.That(visibleHead, Is.Not.Empty);
             var inside = visibleHead.Count(p => Vector3.Distance(p, head.WorldCenter) <= head.WorldRadius);
 
             Assert.That(inside, Is.GreaterThan(visibleHead.Length / 2), "보이는 머리의 절반 넘게 머리 구 안");
@@ -74,9 +83,12 @@ namespace Game.Runtime.Tests
             var material = Renderer.sharedMaterial;
             Assert.That(material, Is.Not.Null);
             Assert.That(material.shader.name, Is.EqualTo("Universal Render Pipeline/Lit"));
-            Assert.That(material.GetTexture("_BaseMap"), Is.Not.Null);
-            Assert.That(material.GetTexture("_BumpMap"), Is.Not.Null);
-            Assert.That(material.GetTexture("_MetallicGlossMap"), Is.Not.Null);
+            Assert.That(material.GetTexture("_BaseMap")?.name, Is.EqualTo("Lanky_BaseColor"));
+            Assert.That(material.GetTexture("_BumpMap")?.name, Is.EqualTo("Lanky_Normal"));
+            Assert.That(material.GetTexture("_MetallicGlossMap")?.name, Is.EqualTo("Lanky_MetallicSmoothness"));
+            // 금속·매끄러움은 색이 아니라 값이다.
+            var metallic = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(material.GetTexture("_MetallicGlossMap")));
+            Assert.That(metallic.sRGBTexture, Is.False);
             Assert.That(material.IsKeywordEnabled("_NORMALMAP"), Is.True);
             Assert.That(material.IsKeywordEnabled("_METALLICSPECGLOSSMAP"), Is.True);
         }
