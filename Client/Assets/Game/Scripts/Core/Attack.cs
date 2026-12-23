@@ -88,7 +88,10 @@ namespace Game.Core
         public event Action<Attack> Reloaded;
 
         private bool HasMagazine => Definition.MagazineSize > 0;
-        private bool UsesAmmo => HasMagazine && ammoFreeCount == 0;
+
+        /// <summary>다음 발이 탄을 쓰는지. 탄창이 없거나 탄을 쓰지 않는 중(AmmoFreeCount)이면 false.</summary>
+        public bool UsesAmmo => HasMagazine && ammoFreeCount == 0;
+
         private bool IsOwnerAlive => Owner.State == UnitLifeState.Alive && !Owner.IsRemoved;
         private float CurrentFireInterval => Definition.FireInterval / fireRateMultiplier;
 
@@ -190,6 +193,42 @@ namespace Game.Core
         }
 
         /// <summary>
+        /// 복제 유닛의 무기를 권한 쪽에서 받은 탄과 재장전 상태에 맞춘다(#193). 이벤트는 올리지 않는다.
+        /// ammo는 0과 탄창 크기 사이로 맞춘다. 탄창이 없으면 아무 일도 하지 않는다. 주인이 복제가 아니면 예외.
+        /// </summary>
+        public void Restore(int ammo, bool reloading, float reloadProgress)
+        {
+            RequireReplica();
+            if (!HasMagazine)
+            {
+                return;
+            }
+
+            Ammo = Math.Clamp(ammo, 0, Definition.MagazineSize);
+            IsReloading = reloading;
+            var progress = reloadProgress > 0f ? Math.Min(reloadProgress, 1f) : 0f;
+            reloadRemaining = reloading ? Definition.ReloadTime * (1f - progress) : 0f;
+        }
+
+        /// <summary>
+        /// 다른 PC에서 쏜 한 발을 복제 유닛의 무기에 알린다(#193). 쏠 수 있는지 보지 않고 탄도 쓰지 않으며 Fired만 올린다(표시가 발을 센다).
+        /// 주인이 복제가 아니면 예외.
+        /// </summary>
+        public void EchoShot()
+        {
+            RequireReplica();
+            Fired?.Invoke(this);
+        }
+
+        private void RequireReplica()
+        {
+            if (!Owner.IsReplica)
+            {
+                throw new InvalidOperationException("받은 값은 복제 유닛의 무기에만 적용할 수 있다.");
+            }
+        }
+
+        /// <summary>
         /// 시간을 흘려 발사 간격, 재장전, 탄 퍼짐 회복을 진행한다. 0 이하나 NaN은 무시한다.
         /// 재장전과 퍼짐 회복은 주인이 쓰러져도 멈추지 않는다. 주인이 부활하면 재장전을 끝내고 탄창을 가득 채운다.
         /// </summary>
@@ -241,7 +280,7 @@ namespace Game.Core
         }
 
         /// <summary>
-        /// 판정 결과를 받아 피해를 준다. 피해 정보는 (실제 피해, NormalAttack, Owner)이다. 실제 피해는 ScaledDamage 참고.
+        /// 판정 결과를 받아 피해를 준다. 피해 정보는 (실제 피해, NormalAttack, Owner)이다. 실제 피해는 DamageAt 참고.
         /// distance는 주인에서 명중 지점(범위 공격이면 터진 지점)까지의 거리, m. 사거리 검사와 거리별 피해 감소에 쓴다.
         /// zone은 맞은 부위. Head면 Definition.HeadshotMultiplier를 곱한다.
         /// 발사 간격, 탄, 주인의 상태는 보지 않는다. 투척물처럼 쏜 뒤 날아가서 맞는 공격은
@@ -287,16 +326,16 @@ namespace Game.Core
                 return AttackHitResult.OutOfRange;
             }
 
-            target.TakeDamage(new DamageInfo(ScaledDamage(zone, distance), DamageKind.NormalAttack, Owner, direction));
+            target.TakeDamage(new DamageInfo(DamageAt(zone, distance), DamageKind.NormalAttack, Owner, direction));
             return AttackHitResult.Applied;
         }
 
         /// <summary>
-        /// 실제로 줄 피해. Damage × DamageMultiplier × 부위 배율 × 거리 배율을 모두 곱한 뒤 한 번만 반올림한다(.5는 올림). 1보다 작으면 1.
+        /// ApplyHit이 실제로 줄 피해. Damage × DamageMultiplier × 부위 배율 × 거리 배율을 모두 곱한 뒤 한 번만 반올림한다(.5는 올림). 1보다 작으면 1.
         /// 배율마다 반올림하면 곱하는 순서에 따라 값이 달라지고(15 × 1.3 = 19.5 → 20, × 1.5 = 30 이지만 한 번에 하면 29.25 → 29) 오차가 쌓인다.
         /// 배율이 곱해진 피해의 반올림 규칙은 여기 한 곳에만 둔다.
         /// </summary>
-        private int ScaledDamage(HitZone zone, float distance)
+        public int DamageAt(HitZone zone, float distance)
         {
             var zoneMultiplier = zone == HitZone.Head ? Definition.HeadshotMultiplier : 1f;
             var falloffMultiplier = Definition.Falloff != null ? Definition.Falloff.MultiplierAt(distance) : 1f;

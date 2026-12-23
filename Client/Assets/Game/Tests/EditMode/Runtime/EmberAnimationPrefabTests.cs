@@ -215,6 +215,12 @@ namespace Game.Runtime.Tests
             Assert.That(muzzle.name, Is.EqualTo("Muzzle"));
             Assert.That(muzzle.IsChildOf(weaponModel), Is.True);
 
+            // 남의 캐릭터의 총구는 3인칭 몸의 손에 든 무기의 것이다(#193).
+            var otherMuzzle = (Transform)feedback.FindProperty("thirdPersonMuzzle").objectReferenceValue;
+            Assert.That(otherMuzzle, Is.Not.Null);
+            Assert.That(otherMuzzle.name, Is.EqualTo("Muzzle"));
+            Assert.That(otherMuzzle.IsChildOf(Prefab.GetComponent<CharacterAnimationDriver>().Animator.transform), Is.True);
+
             var anchor = (Transform)feedback.FindProperty("weaponAnchor").objectReferenceValue;
             Assert.That(anchor, Is.Not.Null);
             Assert.That(anchor.name, Is.EqualTo("WeaponAnchor"));

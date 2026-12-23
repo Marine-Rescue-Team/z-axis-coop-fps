@@ -203,14 +203,15 @@ namespace Game.MatchFlow
         }
 
         /// <summary>
-        /// 남의 캐릭터의 Attack 시간을 흘린다. 내 캐릭터는 PlayerWeapon.Update가 흘리므로 여기서 하지 않는다(한 Attack은 한 곳에서만 Tick한다).
+        /// 남의 캐릭터의 Attack 시간을 흘리고, 서버면 그 플레이어의 PC가 보고한 사격을 처리한다(PlayerWeapon.TickRemote, #193).
+        /// 내 캐릭터는 PlayerWeapon.Update가 흘리므로 여기서 하지 않는다(한 Attack은 한 곳에서만 Tick한다).
         /// Update가 부른다. 테스트에서 직접 부를 수 있게 internal로 둔다.
         /// </summary>
         internal void TickWeapon(float deltaTime)
         {
-            if (acting && !IsLocalPlayer && !weapon.enabled)
+            if (weapon != null && !IsLocalPlayer && !weapon.enabled)
             {
-                weapon.Attack?.Tick(deltaTime);
+                weapon.TickRemote(deltaTime, acting);
             }
         }
 

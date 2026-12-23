@@ -1,13 +1,14 @@
 using System.Collections.Generic;
 using Game.Core;
 using Game.Runtime;
+using Game.Runtime.Feedback;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace Game.MatchFlow.Dev
 {
     /// <summary>
-    /// 네트워크 없이 여러 명인 판을 확인하기 위한 개발용 도구(#295). 서 있는 엠버를 extraCount명 더 넣고 시작한다. 0이고 showReplicas도 꺼져 있으면 아무 일도 하지 않는다.
+    /// 네트워크 없이 여러 명인 판을 확인하기 위한 개발용 도구(#295). 서 있는 엠버를 extraCount명 더 넣고 시작한다. 0이고 showReplicas와 loopback도 꺼져 있으면 아무 일도 하지 않는다.
     /// 자동 시작을 끄고 서버가 부를 순서(OpenMatch → AddPlayer → AssignPlayer → StartMatch)를 그대로 부른다.
     /// 더한 엠버는 남의 캐릭터라 입력을 받지 않고 서 있기만 한다. 재시작하면 남아 있는 엠버가 새 판에 다시 이어진다.
     /// <para>
@@ -18,8 +19,14 @@ namespace Game.MatchFlow.Dev
     /// <para>
     /// 상태 동기화 확인(#194, showReplicas): 판의 엠버마다 복제 엠버를 하나씩 replicaOffset만큼 옆에 세운다. 복제 엠버는 판에 들어 있지 않고,
     /// 서버가 보낼 값(EmberPlayer.CaptureSnapshot)이 바뀔 때마다 그 값만 받아(ApplySnapshot) 체력, 쓰러짐, 부활, 무적을 보인다.
-    /// 이 PC에서는 내 엠버의 복제도 남의 캐릭터로 보인다. 위치와 움직임은 따라 하지 않고 선 자리에 있다.
+    /// 이 PC에서는 내 엠버의 복제도 남의 캐릭터로 보인다. 위치와 움직임은 따라 하지 않고 선 자리에서 같은 쪽을 본다.
+    /// 원본이 쏘거나 재장전하면 서버가 보낼 결과(PlayerWeapon.Judged)를 받아 3인칭으로 쏘고 재장전한다(#193).
     /// HUD의 팀원 줄에는 더한 엠버 다음에 복제 엠버도 나온다.
+    /// </para>
+    /// <para>
+    /// 사격 왕복 확인(#193, loopback): 내 엠버를 접속한 PC의 캐릭터처럼 복제로 만들고, 서버 쪽 진짜 엠버를 같은 자리에 보이지 않게 둔다.
+    /// 쏘면 보고가 loopbackDelay만큼 늦게 진짜 엠버에 가서 피해를 주고, 결과가 다시 그만큼 늦게 와 명중 표시가 뜬다(NetworkLoopback).
+    /// 스킬은 아직 쓸 수 없고(#195), 진짜 엠버는 몸이 없어 적의 총알에 맞지 않는다. HUD에는 진짜 엠버가 팀원으로도 나온다.
     /// </para>
     /// 에디터와 개발 빌드에서만 동작한다.
     /// </summary>
@@ -43,6 +50,15 @@ namespace Game.MatchFlow.Dev
         [Tooltip("원본의 출발 위치에서 복제 엠버를 세울 자리까지, m(월드).")]
         [SerializeField] private Vector3 replicaOffset = new Vector3(0f, 0f, -3f);
 
+        [Tooltip("개발용. 켜면 내 엠버를 복제로 만들어 사격을 서버 쪽 진짜 엠버에 보고하고 결과를 받아 보인다(#193). 플레이 전에 정한다.")]
+        [SerializeField] private bool loopback;
+
+        [Tooltip("loopback에서 한쪽으로 가는 데 걸리는 시간, 초. 왕복은 두 배다.")]
+        [SerializeField, Min(0f)] private float loopbackDelay = 0.1f;
+
+        [Tooltip("loopback에서 한쪽마다 0부터 이만큼까지 더해지는 들쭉날쭉한 지연, 초.")]
+        [SerializeField, Min(0f)] private float loopbackJitter = 0.05f;
+
         [Tooltip("판의 엠버 모두에게 피해 30을 주는 개발용 키.")]
         [SerializeField] private InputAction damageAllAction = new InputAction("DamageEmbers", InputActionType.Button, "<Keyboard>/f6");
 
@@ -57,6 +73,10 @@ namespace Game.MatchFlow.Dev
         private readonly List<EmberPlayer> extras = new List<EmberPlayer>();
         private readonly List<Mirrored> mirrored = new List<Mirrored>();
         private MatchRunner runner;
+        private EmberPlayer loopbackClient;
+        private EmberPlayer loopbackServer;
+        private NetworkLoopback loopbackLink;
+        private Unit loopbackUnit;
 
         /// <summary>지금 판에 남아 있는 더한 엠버.</summary>
         public IReadOnlyList<EmberPlayer> Extras => extras;
@@ -75,7 +95,7 @@ namespace Game.MatchFlow.Dev
 
         private void Awake()
         {
-            var wanted = extraCount > 0 || showReplicas;
+            var wanted = extraCount > 0 || showReplicas || loopback;
             if (wanted && emberPrefab == null)
             {
                 Debug.LogWarning("ExtraEmbers: emberPrefab이 비어 있어 엠버를 더 넣지 않는다.", this);
@@ -115,8 +135,9 @@ namespace Game.MatchFlow.Dev
             var mine = PlayerLocality.Local != null ? PlayerLocality.Local.GetComponent<EmberPlayer>() : null;
             if (mine != null)
             {
-                mine.AssignPlayer(runner.AddPlayer());
-                AddReplica(mine);
+                var source = loopback ? AddLoopbackServer(mine) : mine;
+                source.AssignPlayer(runner.AddPlayer());
+                AddReplica(source);
             }
 
             for (var i = 0; i < extraCount; i++)
@@ -129,6 +150,18 @@ namespace Game.MatchFlow.Dev
             }
 
             runner.StartMatch();
+            if (loopbackServer != null)
+            {
+                loopbackLink = new NetworkLoopback(loopbackClient, loopbackServer, loopbackDelay, loopbackJitter);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (loopbackLink != null && loopbackClient != null && loopbackServer != null)
+            {
+                loopbackLink.Dispose();
+            }
         }
 
         private void Update()
@@ -154,12 +187,63 @@ namespace Game.MatchFlow.Dev
         {
             foreach (var pair in mirrored)
             {
+                pair.Replica.transform.rotation = pair.Source.transform.rotation;
                 var snapshot = pair.Source.CaptureSnapshot();
                 if (!snapshot.EqualsExceptTime(pair.Sent))
                 {
                     pair.Sent = snapshot;
                     pair.Replica.ApplySnapshot(snapshot);
                 }
+            }
+
+            if (loopbackLink != null && loopbackClient != null && loopbackServer != null)
+            {
+                SyncLoopbackPosition();
+                loopbackLink.Tick(Time.deltaTime);
+            }
+        }
+
+        // 서버 쪽 진짜 엠버. 내 엠버와 겹쳐 있으므로 보이지도 부딪히지도 맞지도 않게 하고 표시를 끈다.
+        private EmberPlayer AddLoopbackServer(EmberPlayer mine)
+        {
+            var server = Instantiate(emberPrefab, mine.transform.position, mine.transform.rotation);
+            server.name = mine.name + " (서버)";
+            foreach (var part in server.GetComponentsInChildren<Renderer>(true))
+            {
+                part.forceRenderingOff = true;
+            }
+
+            server.GetComponent<UnitMotorDriver>().enabled = false;
+            server.GetComponent<CharacterAnimationDriver>().enabled = false;
+            server.GetComponent<PlayerWeaponFeedback>().enabled = false;
+            server.GetComponent<UnitFeedback>().enabled = false;
+            server.GetComponent<UnitOverheadFeedback>().enabled = false;
+            loopbackClient = mine;
+            loopbackServer = server;
+            return server;
+        }
+
+        // 이동은 내 PC가 정한다. 다만 새 유닛의 출발 자리(처음, 재시작)와 부활 자리는 서버가 정한다.
+        private void SyncLoopbackPosition()
+        {
+            loopbackServer.GetComponent<CharacterController>().enabled = false;
+            var mine = loopbackClient.PlayerUnit;
+            var server = loopbackServer.PlayerUnit;
+            var placedByServer = !ReferenceEquals(server, loopbackUnit) || mine == null || mine.State == UnitLifeState.Downed;
+            loopbackUnit = server;
+            if (!placedByServer)
+            {
+                loopbackServer.transform.SetPositionAndRotation(loopbackClient.transform.position,
+                    loopbackClient.transform.rotation);
+            }
+            else if (server != null && server.State == UnitLifeState.Alive)
+            {
+                // 켜진 CharacterController는 직접 옮긴 자리를 되돌릴 수 있어 잠깐 끈다.
+                var body = loopbackClient.GetComponent<CharacterController>();
+                var bodyEnabled = body.enabled;
+                body.enabled = false;
+                loopbackClient.transform.position = loopbackServer.transform.position;
+                body.enabled = bodyEnabled;
             }
         }
 
@@ -173,6 +257,14 @@ namespace Game.MatchFlow.Dev
             var replica = Instantiate(emberPrefab, source.transform.position + replicaOffset, source.transform.rotation);
             replica.name = source.name + " (복제)";
             mirrored.Add(new Mirrored { Source = source, Replica = replica });
+            var weapon = replica.GetComponent<PlayerWeapon>();
+            source.GetComponent<PlayerWeapon>().Judged += verdict =>
+            {
+                if (weapon != null)
+                {
+                    weapon.ApplyVerdict(verdict);
+                }
+            };
         }
 
         private void DamageAll()
