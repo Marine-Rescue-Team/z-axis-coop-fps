@@ -31,7 +31,7 @@ namespace Game.Lobby
 
         public LobbyClient(string baseUrl, int timeoutSeconds = DefaultTimeoutSeconds)
         {
-            if (!LobbyServerAddress.TryNormalize(baseUrl, out var normalized))
+            if (!LobbyAddress.TryNormalize(baseUrl, out var normalized))
             {
                 throw new ArgumentException("로비 서버 주소는 http(s) 절대 주소여야 한다: " + baseUrl, nameof(baseUrl));
             }
