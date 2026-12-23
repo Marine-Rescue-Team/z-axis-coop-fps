@@ -11,6 +11,7 @@ namespace Game.Runtime
     /// eyeHeightSpeed로 옮긴다. 이동이 끝난 뒤(LateUpdate) 그 프레임의 자세를 보고 옮긴다. 커서가 풀려 있어도 옮긴다.
     /// 시점 고정: 바깥(스킬 등)이 HoldLook을 부른 프레임에는 시점 입력을 버리고 넘겨받은 방향으로 돌린다. 요청은 한 프레임만 살아
     /// 있어, 매 프레임 다시 부르지 않으면 다음 프레임에 바로 풀린다(풀어 주는 호출이 따로 없다). 고정은 커서가 풀려 있어도 따른다.
+    /// 고정된 프레임에 버린 시점 입력은 TakeHeldLook으로 한 번 꺼내 쓸 수 있다(쓰러진 동안의 궤도 카메라, #268).
     /// </summary>
     [DefaultExecutionOrder(-20)]
     public sealed class PlayerLook : MonoBehaviour
@@ -46,6 +47,7 @@ namespace Game.Runtime
         private float holdTurnTime;
         private bool holdLevelPitch;
         private float holdTurnRemaining;
+        private Vector2 heldLookDegrees;
 
         /// <summary>
         /// 커서가 잠겨 있는지(게임 조작 중인지). 무기는 이게 false인 동안 쏘지 않는다.
@@ -57,6 +59,18 @@ namespace Game.Runtime
 
         /// <summary>마지막으로 시점을 돌릴 때 고정돼 있었는지(시점 입력을 버렸는지).</summary>
         public bool IsLookHeld { get; private set; }
+
+        /// <summary>
+        /// 마지막으로 시점을 돌릴 때 고정돼 있어 버린 시점 입력(도, x 좌우 y 위아래, 민감도를 곱한 값. 평소 시점과 같은 방향:
+        /// x가 양수면 오른쪽, y가 양수면 위를 보는 쪽)을 꺼내고 지운다. 고정되지 않았거나 이미 꺼냈으면 0이다.
+        /// 그 프레임의 입력만 담는다(앞서 고정된 프레임의 입력은 쌓이지 않는다).
+        /// </summary>
+        public Vector2 TakeHeldLook()
+        {
+            var taken = heldLookDegrees;
+            heldLookDegrees = Vector2.zero;
+            return taken;
+        }
 
         /// <summary>
         /// 다음에 시점을 돌릴 때(이번 프레임의 Update) 시점 입력을 버리고 worldDirection의 수평 방향을 보게 돌린다.
@@ -94,6 +108,7 @@ namespace Game.Runtime
             // 꺼져 있는 동안의 요청이 다시 켜진 첫 프레임에 남지 않게 한다.
             holdRequested = false;
             IsLookHeld = false;
+            heldLookDegrees = Vector2.zero;
         }
 
         private void Update()
@@ -107,7 +122,7 @@ namespace Game.Runtime
 
         /// <summary>
         /// 시점을 한 프레임 돌린다. Update가 부른다. 테스트에서 직접 부를 수 있게 internal로 둔다.
-        /// 고정 요청(HoldLook)이 있으면 lookDegrees를 버리고 요청한 방향으로 돌린다. 요청은 여기서 지운다.
+        /// 고정 요청(HoldLook)이 있으면 lookDegrees를 버리고(TakeHeldLook으로 꺼낼 수 있게 남긴다) 요청한 방향으로 돌린다. 요청은 여기서 지운다.
         /// </summary>
         /// <param name="lookDegrees">이번 프레임의 시점 입력, 도(x 좌우, y 위아래. 민감도를 곱한 값).</param>
         internal void Step(Vector2 lookDegrees, float dt)
@@ -144,6 +159,7 @@ namespace Game.Runtime
             }
 
             IsLookHeld = held;
+            heldLookDegrees = held ? lookDegrees : Vector2.zero;
             if (cameraPivot != null)
             {
                 cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
