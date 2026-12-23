@@ -125,6 +125,63 @@ namespace Game.PlayMode.Tests
             }
         }
 
+        // 벽에 비껴 미끄러지면 몸에 대해 옆과 뒤쪽 대각선 사이(약 112도)로 계속 움직인다(#302). 다른 PC에서 보이는 엠버도 같아야 한다.
+        [UnityTest]
+        public IEnumerator SlidingAlongAWallBetweenSideAndBackDiagonal_KeepsTheStride([Values(-1f, 1f)] float side)
+        {
+            RequireGraphics();
+            TestStage.Floor();
+            TestStage.Block("Wall", -30f, 30f, -3f, -2f, 3f);
+            yield return SpawnEmber(new Vector3(-6f * side, 0f, -1f), -22.5f * side);
+            var apart = Vector3.forward * 5f;
+            var other = Object.Instantiate(LoadPrefab(EmberPrefabPath), Ember.transform.position + apart, Ember.transform.rotation);
+            other.GetComponent<UnitMotorDriver>().enabled = false;
+            other.GetComponent<CharacterController>().enabled = false;
+            var drivers = new[] { Ember.GetComponent<CharacterAnimationDriver>(), other.GetComponent<CharacterAnimationDriver>() };
+            drivers[1].SetRemotePose(true, false, 0f);
+            var feet = new List<Transform>();
+            foreach (var driver in drivers)
+            {
+                driver.Animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                feet.AddRange(new[] { "CC_Base_L_Foot", "CC_Base_R_Foot" }.Select(name =>
+                    driver.Animator.GetComponentsInChildren<Transform>(true).First(part => part.name == name)));
+            }
+
+            // 몸에 대해 발이 가는 방향(월드 x)으로 놓인 자리.
+            var tracks = feet.Select(_ => new List<float>()).ToArray();
+            new GameObject("AfterPose").AddComponent<AfterPose>().Measure = () =>
+            {
+                for (var i = 0; i < feet.Count; i++)
+                {
+                    tracks[i].Add(feet[i].position.x - drivers[i / 2].transform.position.x);
+                }
+            };
+            HoldKeys(Key.S, side > 0f ? Key.D : Key.A);
+            var start = Vector3.zero;
+            for (var i = 0; i < FramesFor(1.8f); i++)
+            {
+                if (i == FramesFor(0.8f))
+                {
+                    start = Ember.transform.position;
+                    foreach (var track in tracks)
+                    {
+                        track.Clear();
+                    }
+                }
+
+                yield return null;
+                other.transform.position = Ember.transform.position + apart;
+            }
+
+            var moved = Ember.transform.position - start;
+            Assert.That(moved.x * side, Is.GreaterThan(4f), "벽을 따라 미끄러진다");
+            Assert.That(moved.z, Is.EqualTo(0f).Within(0.05f), "벽에 닿아 있다");
+            for (var i = 0; i < feet.Count; i++)
+            {
+                Assert.That(tracks[i].Max() - tracks[i].Min(), Is.GreaterThan(0.42f), (i < 2 ? "내 엠버 " : "다른 PC의 엠버 ") + feet[i].name);
+            }
+        }
+
         [UnityTest]
         public IEnumerator Charge_IsNotTurned_AndTheAimComesBack()
         {

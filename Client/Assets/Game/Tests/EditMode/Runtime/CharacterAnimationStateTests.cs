@@ -72,6 +72,81 @@ namespace Game.Runtime.Tests
             Assert.That(state.SmoothedVelocity.y, Is.GreaterThan(4f));
         }
 
+        // 몸 기준 방향(도, 앞이 0, 오른쪽이 90)으로 움직이는 속도와, 블렌드가 가리키는 방향.
+        private static Vector3 Toward(float angle) => Quaternion.Euler(0f, angle, 0f) * Vector3.forward * 5.5f;
+
+        private static float BlendAngle(CharacterAnimationState state) => Mathf.Atan2(state.Blend.x, state.Blend.y) * Mathf.Rad2Deg;
+
+        // 옆과 뒤쪽 대각선 사이(#302)는 한쪽으로 정한다. 섞으면 두 다리의 움직임이 지워진다.
+        [Test]
+        public void Blend_BetweenSideAndBackDiagonal_PicksOne_AndIsUnchangedElsewhere([Values(-1f, 1f)] float side)
+        {
+            for (var angle = 0f; angle <= 180f; angle += 11.25f)
+            {
+                var state = new CharacterAnimationState(Settings);
+                Run(state, 1f, Input(Toward(side * angle)));
+                var expected = angle <= 90f || angle >= 135f ? angle : angle < 120f ? 90f : 135f;
+                Assert.That(Mathf.DeltaAngle(BlendAngle(state), side * expected), Is.EqualTo(0f).Within(0.1f), "" + angle);
+                Assert.That(state.Blend.magnitude, Is.EqualTo(1f).Within(1e-3f));
+                Assert.That(state.PlaybackSpeed, Is.EqualTo(5.5f / state.ClipSpeed(state.Blend)).Within(0.01f), "보이는 클립의 속도로 맞춘다");
+            }
+        }
+
+        [Test]
+        public void Blend_BetweenSideAndBackDiagonal_DoesNotFlickerWhenTheDirectionWobbles([Values(105f, 112.5f, 120f)] float center,
+            [Values(90f, 135f)] float from, [Values(1f, 5f)] float hertz)
+        {
+            var state = new CharacterAnimationState(Settings);
+            Run(state, 1f, Input(Toward(from)));
+            var switches = 0;
+            var last = BlendAngle(state);
+            for (var i = 0; i < 300; i++)
+            {
+                state.Step(Dt, Input(Toward(center + 5f * Mathf.Sin(2f * Mathf.PI * hertz * i * Dt))));
+                var now = BlendAngle(state);
+                if ((now > 112.5f) != (last > 112.5f))
+                {
+                    switches++;
+                }
+
+                last = now;
+            }
+
+            Assert.That(switches, Is.LessThanOrEqualTo(1));
+            Assert.That(last, Is.EqualTo(90f).Within(0.1f).Or.EqualTo(135f).Within(0.1f));
+        }
+
+        [Test]
+        public void Blend_MovesGraduallyBetweenSideAndBackDiagonal_ButTurnsStraightAroundAtOnce()
+        {
+            foreach (var (from, to) in new[] { (90f, 135f), (135f, 90f), (-90f, -135f), (-135f, -90f) })
+            {
+                var state = new CharacterAnimationState(Settings);
+                Run(state, 1f, Input(Toward(from)));
+                var last = BlendAngle(state);
+                for (var i = 0; i < 60; i++)
+                {
+                    state.Step(Dt, Input(Toward(to)));
+                    Assert.That(Mathf.Abs(Mathf.DeltaAngle(last, BlendAngle(state))), Is.LessThan(3.5f), from + " -> " + to);
+                    last = BlendAngle(state);
+                }
+
+                Assert.That(last, Is.EqualTo(to).Within(0.5f));
+            }
+
+            // 앞뒤로 바로 돌아설 때 없던 옆걸음이 끼지 않는다.
+            foreach (var (from, to) in new[] { (0f, 180f), (180f, 0f) })
+            {
+                var state = new CharacterAnimationState(Settings);
+                Run(state, 1f, Input(Toward(from)));
+                for (var i = 0; i < 60; i++)
+                {
+                    state.Step(Dt, Input(Toward(to)));
+                    Assert.That(Mathf.Abs(state.Blend.x), Is.LessThan(0.01f), from + " -> " + to);
+                }
+            }
+        }
+
         [Test]
         public void Blend_FollowsDirection_AndFadesToIdleWhenSlow()
         {
