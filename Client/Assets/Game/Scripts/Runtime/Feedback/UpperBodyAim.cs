@@ -83,7 +83,7 @@ namespace Game.Runtime.Feedback
 
             if (!driver.isActiveAndEnabled || !driver.Animator.isActiveAndEnabled)
             {
-                written = false;
+                // 앞에 쓴 자세는 잊지 않는다. 래그돌은 보정된 자세를 되돌려 놓고, 몸이 화면 밖이면 애니메이터가 그 위에 다시 쓰지 않는다.
                 Weight = 0f;
                 return;
             }
@@ -94,12 +94,16 @@ namespace Game.Runtime.Feedback
             var target = state.Charging ? 0f : 1f;
             Weight = blendTime > 0f ? Mathf.MoveTowards(Weight, target, dt / blendTime) : target;
             var applied = Weight * (1f - state.HornCallWeight);
-            if (IsStillWritten() || applied <= 0f)
+            if (IsStillWritten())
             {
                 return;
             }
 
-            written = true;
+            written = applied > 0f;
+            if (!written)
+            {
+                return;
+            }
 
             var root = driver.Animator.transform.rotation;
             var toRoot = Quaternion.Inverse(root);
@@ -131,7 +135,7 @@ namespace Game.Runtime.Feedback
             }
         }
 
-        // 앞 프레임에 보정한 자세가 그대로인지. 애니메이터는 몸이 화면 밖이거나 시간이 멈추면 뼈를 다시 쓰지 않는다. 그때 또 돌리면 보정이 쌓인다.
+        // 앞 프레임에 보정한 자세가 그대로인지. 애니메이터는 몸이 화면 밖이거나(내 몸은 1인칭에서 늘 그렇다) 시간이 멈추면 뼈를 다시 쓰지 않는다. 그때 또 돌리면 보정이 쌓인다.
         private bool IsStillWritten()
         {
             if (!written)

@@ -1,6 +1,9 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using Game.Core;
 using Game.MatchFlow;
 using Game.Runtime;
 using Game.Runtime.Feedback;
@@ -142,6 +145,107 @@ namespace Game.PlayMode.Tests
             Assert.That(bodies[0].GunPitch, Is.EqualTo(0f).Within(4f), "내 캐릭터는 수평을 보고 있다");
             Assert.That(bodies[1].GunPitch, Is.EqualTo(-30f).Within(5f));
             Assert.That(bodies[2].GunPitch, Is.EqualTo(30f).Within(5f));
+        }
+
+        public enum Fall
+        {
+            Standing,
+            FrontHit,
+            Firing,
+            WallBehind,
+            Walking,
+        }
+
+        // 숙이거나 젖힌 자세에서 쓰러져도 서서 버티지 않고 눕는다. 아래를 많이 보면 머리와 손을 짚고 선 채로 굳던 경우들이다.
+        private static IEnumerable<TestCaseData> Falls()
+        {
+            foreach (var (fall, pitches) in new[]
+                     {
+                         (Fall.Standing, new[] { -60f, 0f, 45f, 55f, 60f, 65f, 85f }),
+                         (Fall.FrontHit, new[] { 0f, 55f, 65f, 75f }),
+                         (Fall.Firing, new[] { 0f, 80f, 85f }),
+                         (Fall.WallBehind, new[] { 0f, 60f, 85f }),
+                         (Fall.Walking, new[] { 0f, 60f }),
+                     })
+            {
+                foreach (var pitch in pitches)
+                {
+                    yield return new TestCaseData(fall, pitch).Returns(null);
+                }
+            }
+        }
+
+        [UnityTest]
+        [TestCaseSource(nameof(Falls))]
+        public IEnumerator Downed_LiesDown_WhateverThePitch(Fall fall, float pitch)
+        {
+            RequireGraphics();
+            TestStage.Floor();
+            if (fall == Fall.WallBehind)
+            {
+                TestStage.Block("Wall", -5f, 5f, -0.85f, -0.35f, 3f);
+            }
+
+            yield return SpawnEmber(Vector3.zero, runnerJson: "{\"playerReviveDelay\":60}");
+            new Body(Ember);
+            LookDown(pitch);
+            if (fall == Fall.Walking)
+            {
+                HoldKeys(Key.W);
+            }
+
+            yield return WaitSeconds(0.6f);
+            if (fall == Fall.Firing)
+            {
+                yield return Fire(0.4f);
+            }
+
+            var unit = Ember.PlayerUnit;
+            unit.TakeDamage(fall == Fall.FrontHit
+                ? new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack, null, -System.Numerics.Vector3.UnitZ)
+                : new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
+            ReleaseAllKeys();
+            var ragdoll = Ember.GetComponent<CharacterRagdoll>();
+            Assert.That(ragdoll.IsActive, Is.True);
+            var frames = 0;
+            yield return WaitUntil(() =>
+            {
+                frames++;
+                return ragdoll.IsResting;
+            }, 7f, "몸이 멈춘다");
+            var hip = ragdoll.Bodies[0].position.y;
+            TestContext.WriteLine("골반 높이 " + hip.ToString("F2") + "m, 멈추기까지 " + (frames * Time.captureDeltaTime).ToString("F1") + "초");
+            Assert.That(hip, Is.LessThan(0.55f), "눕는다");
+        }
+
+        // 내 몸은 1인칭에서 화면 밖이라 애니메이터가 뼈를 다시 쓰지 않는다(이 실행도 그리는 카메라가 없어 같다).
+        // 래그돌이 되돌려 놓은 자세에는 이미 보정이 들어 있으므로, 쓰러졌다 일어나기를 되풀이해도 더 돌아가지 않는다.
+        [UnityTest]
+        public IEnumerator DownedAndRevived_WhileUnseen_DoesNotBendFurther()
+        {
+            RequireGraphics();
+            TestStage.Floor();
+            yield return SpawnEmber(Vector3.zero, runnerJson: "{\"playerReviveDelay\":60}");
+            var bodies = Ember.GetComponent<CharacterRagdoll>().Bodies;
+            var chest = bodies.First(b => b.name == "CC_Base_Spine02").transform;
+            LookDown(80f);
+            yield return WaitSeconds(0.6f);
+            var before = Quaternion.Inverse(Ember.transform.rotation) * chest.rotation;
+            for (var i = 0; i < 4; i++)
+            {
+                var unit = Ember.PlayerUnit;
+                unit.TakeDamage(new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
+                yield return WaitSeconds(0.3f);
+                unit.Revive(unit.Position, unit.MaxHealth);
+                yield return WaitSeconds(0.4f);
+                var angle = Quaternion.Angle(before, Quaternion.Inverse(Ember.transform.rotation) * chest.rotation);
+                Assert.That(angle, Is.LessThan(1f), (i + 1) + "번째 부활 뒤");
+            }
+        }
+
+        private void LookDown(float pitch)
+        {
+            typeof(PlayerLook).GetField("pitch", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(Ember.GetComponent<PlayerLook>(), pitch);
         }
     }
 }

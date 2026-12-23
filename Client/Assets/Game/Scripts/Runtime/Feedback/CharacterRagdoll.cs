@@ -63,6 +63,9 @@ namespace Game.Runtime.Feedback
         // 초. 쓰러지고 이만큼은 버팀을 보지 않는다(처음에는 누구나 서 있다. 열린 곳에서는 이 사이에 저절로 넘어진다).
         private const float PropGraceTime = 0.6f;
 
+        // m/s. 몸통이 서 있지 않은 몸은 골반의 위아래 속도가 이보다 느려야 버티는 것으로 본다.
+        private const float BentHipSpeed = 0.3f;
+
         [Tooltip("몸 모델의 애니메이터. 무너져 있는 동안 끈다.")]
         [SerializeField] private Animator animator;
 
@@ -99,7 +102,7 @@ namespace Game.Runtime.Feedback
         [Tooltip("초. 쓰러진 뒤 이만큼 지나면 아직 움직여도 굳힌다.")]
         [SerializeField, Min(0f)] private float maxFallTime = 5f;
 
-        [Tooltip("골반이 발밑 지형에서 서 있을 때 높이의 이 비율보다 높고 몸통이 서 있으면 아직 무너지지 않은 것으로 본다(벽·상자에 막혀 선 채로 버팀).")]
+        [Tooltip("골반이 발밑 지형에서 서 있을 때 높이의 이 비율보다 높으면 아직 무너지지 않은 것으로 본다(벽·상자에 막혀 선 채로 버팀, 숙인 채 머리와 손을 짚음).")]
         [SerializeField, Range(0f, 1f)] private float uprightHipRatio = 0.7f;
 
         [Tooltip("m/s². 아직 무너지지 않았으면 윗몸을 가장 트인 쪽으로, 골반을 아래로 이 가속도로 민다.")]
@@ -276,6 +279,8 @@ namespace Game.Runtime.Feedback
         /// 무너지는 중에 몸이 아직 서 있는 자세로 버티는지 본다. 쓰러지고 PropGraceTime이 지난 뒤, 몸통이 45° 넘게 서 있고 골반이
         /// (발밑 지형과 쓰러진 자리의 발 높이 중 낮은 쪽에서) 서 있을 때 높이의 uprightHipRatio보다 높으면 버팀이다. 벽이나 상자에 막혀
         /// 이어받은 속도·뒤로 넘어뜨리는 속도가 사라지고, 곧게 편 다리가 발의 마찰로 버티면 그렇게 된다.
+        /// 몸통이 서 있지 않아도 골반이 바로 밑 지형에서 그만큼 높은 채 내려가지 않으면 버팀이다(#300): 아래를 보느라 숙인 채 쓰러져 다리로 선 채 머리와 손을 짚은 자세.
+        /// 상자 위에 엎어진 몸은 골반이 상자 바로 위라 여기에 들지 않는다.
         /// 버티는 동안은 몸을 마찰 없게 하고, 윗몸을 가장 트인 쪽(0.5초마다 8방향 중 가장 멀리 트인 쪽, 뒤를 조금 선호, 사방이 막혔으면 밀지 않음)으로,
         /// 무릎을 앞으로, 골반을 아래로 collapsePush로 민다. 그동안은 굳히지 않는다(maxStuckTime까지).
         /// FixedUpdate가 부르고, 테스트는 직접 부른다.
@@ -283,10 +288,17 @@ namespace Game.Runtime.Feedback
         internal void Collapse(float dt)
         {
             var ground = 0f;
-            var propped = IsActive && !IsResting && dt > 0f && fallTime >= PropGraceTime && bodies.Length >= 2 && bodies[0] != null &&
-                          bodies[topIndex] != null && bodies[topIndex].position.y - bodies[0].position.y >= 0.7f * standingTorso &&
-                          TryGroundBelow(bodies[0].position, out ground) &&
-                          bodies[0].position.y - Mathf.Min(ground, transform.position.y) >= uprightHipRatio * standingHip;
+            var propped = false;
+            if (IsActive && !IsResting && dt > 0f && fallTime >= PropGraceTime && bodies.Length >= 2 && bodies[0] != null &&
+                bodies[topIndex] != null && TryGroundBelow(bodies[0].position, out ground))
+            {
+                var hip = bodies[0].position.y;
+                var upright = bodies[topIndex].position.y - hip >= 0.7f * standingTorso;
+                // 숙인 몸은 골반이 멈췄을 때부터다. 넘어지는 중이거나 공중에서 떨어지는 몸을 밀지 않는다.
+                var bent = !upright && (IsPropped || Mathf.Abs(bodies[0].linearVelocity.y) < BentHipSpeed);
+                propped = (upright || bent) && hip - (upright ? Mathf.Min(ground, transform.position.y) : ground) >= uprightHipRatio * standingHip;
+            }
+
             IsPropped = propped;
             // 버티는 동안은 몸을 미끄럽게 한다. 곧게 선 다리는 발의 마찰로 버티므로, 미끄러지면 발이 빠지며 주저앉는다.
             SetSlippery(propped);

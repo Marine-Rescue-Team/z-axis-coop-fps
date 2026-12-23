@@ -193,6 +193,32 @@ namespace Game.Runtime.Tests
             Assert.That(aim.Weight, Is.EqualTo(0.25f).Within(1e-3f));
         }
 
+        // 화면 밖이라 애니메이터가 뼈를 다시 쓰지 않는 몸: 애니메이터나 드라이버가 꺼졌다 켜지고 뼈가 앞에 쓴 자세로 돌아오면 다시 돌리지 않는다.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SwitchedOffAndOn_WithTheWrittenPoseRestored_IsNotCorrectedTwice(bool animator)
+        {
+            var driver = NewEmber();
+            var aim = driver.GetComponent<UpperBodyAim>();
+            var chest = Bone(driver, "CC_Base_Spine02");
+            driver.SetRemotePose(true, false, 80f);
+            aim.Apply(1f);
+            var local = chest.localRotation;
+            var world = chest.rotation;
+            var target = animator ? (Behaviour)driver.Animator : driver;
+            for (var i = 0; i < 4; i++)
+            {
+                target.enabled = false;
+                chest.localRotation = Quaternion.Euler(10f, 20f, 30f);
+                aim.Apply(0.02f);
+                chest.localRotation = local;
+                target.enabled = true;
+                aim.Apply(1f);
+                aim.Apply(1f);
+                Assert.That(Quaternion.Angle(chest.rotation, world), Is.LessThan(0.01f));
+            }
+        }
+
         // 플레이 중인 엠버를 복제한 것: 보정이 이미 붙어 있고, 골반은 기본 자세가 아니다.
         [Test]
         public void CloneOfAPosedEmber_IsCorrectedLikeTheOriginal()
