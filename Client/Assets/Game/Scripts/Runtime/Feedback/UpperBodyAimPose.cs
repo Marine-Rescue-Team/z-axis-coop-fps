@@ -73,17 +73,26 @@ namespace Game.Runtime.Feedback
 
         /// <param name="hipTurn">골반이 기본 자세에서 돈 회전(뿌리 기준).</param>
         /// <param name="fireWeight">쏘기 층의 무게, 0~1.</param>
-        /// <param name="reloadWeight">재장전 층의 무게, 0~1. 쏘기 층 위에 얹힌다. 두 무게가 0이면 좌우는 클립 그대로다.</param>
+        /// <param name="reloadWeight">재장전 층의 무게, 0~1. 쏘기 층 위에 얹힌다.</param>
+        /// <param name="hornCallWeight">호령 층의 무게, 0~1. 두 층 위에 얹힌다. 골반이 돈 좌우만 되돌려 제자리에서 쓸 때의 자세를 지킨다. 세 무게가 0이면 좌우는 클립 그대로다.</param>
         /// <param name="lookPitch">보는 위아래 각도, 도(아래가 양수. PlayerLook.Pitch와 같다).</param>
         /// <param name="weight">보정 전체의 정도, 0~1.</param>
         public static UpperBodyAimPose Solve(in UpperBodyAimSettings settings, Quaternion hipTurn, float fireWeight,
-            float reloadWeight, float lookPitch, float weight)
+            float reloadWeight, float hornCallWeight, float lookPitch, float weight)
         {
             weight = Mathf.Clamp01(weight);
+            hornCallWeight = Mathf.Clamp01(hornCallWeight);
             var firing = Mathf.Clamp01(fireWeight) * (1f - Mathf.Clamp01(reloadWeight));
             var covered = firing + Mathf.Clamp01(reloadWeight);
             var untwist = Quaternion.AngleAxis(settings.stanceHipYaw, Vector3.up) * Quaternion.Inverse(hipTurn);
-            var head = Quaternion.Slerp(Quaternion.identity, untwist, covered * weight);
+            var hipForward = hipTurn * Vector3.forward;
+            var hipYaw = Mathf.Atan2(hipForward.x, hipForward.z) * Mathf.Rad2Deg;
+            var hornCall = Quaternion.AngleAxis(settings.stanceHipYaw - hipYaw, Vector3.up);
+            // 애니메이터가 층을 얹는 것과 같은 순서로 섞는다. 그래야 층이 들어오고 빠지는 동안 보정도 함께 넘어간다.
+            var head = Quaternion.Slerp(Quaternion.identity, untwist, covered);
+            head = Quaternion.Slerp(head, hornCall, hornCallWeight);
+            head = Quaternion.Slerp(Quaternion.identity, head, weight);
+            firing *= 1f - hornCallWeight;
             var twist = Quaternion.AngleAxis(-settings.stanceGunYaw * firing * weight, Vector3.up) * head;
 
             var look = lookPitch * weight;

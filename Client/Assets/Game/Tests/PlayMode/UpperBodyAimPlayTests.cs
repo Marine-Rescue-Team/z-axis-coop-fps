@@ -102,6 +102,29 @@ namespace Game.PlayMode.Tests
             }
         }
 
+        // 호령 동작의 가슴은 제자리에서 서 있을 때와 10도쯤 다르다. 골반을 따라 돌면 80도 넘게 벗어난다.
+        [UnityTest]
+        public IEnumerator HornCallWhileStrafing_KeepsTheChestForward([Values(Key.A, Key.D)] Key key)
+        {
+            RequireGraphics();
+            TestStage.Floor();
+            yield return SpawnEmber(Vector3.zero);
+            var body = new Body(Ember);
+            var chest = body.Root.GetComponentsInChildren<Transform>(true).First(part => part.name == "CC_Base_Spine02");
+            yield return WaitSeconds(0.4f);
+            var standing = Quaternion.Inverse(body.Root.rotation) * chest.rotation;
+            HoldKeys(key);
+            yield return WaitSeconds(0.6f);
+            Assert.That(Ember.GetComponent<EmberKitDriver>().UseSkill2(), Is.True);
+            yield return WaitSeconds(0.2f);
+            for (var i = 0; i < FramesFor(0.6f); i++)
+            {
+                yield return null;
+                var turned = Quaternion.Inverse(body.Root.rotation) * chest.rotation * Quaternion.Inverse(standing) * Vector3.forward;
+                Assert.That(Mathf.Atan2(turned.x, turned.z) * Mathf.Rad2Deg, Is.EqualTo(0f).Within(25f));
+            }
+        }
+
         [UnityTest]
         public IEnumerator Charge_IsNotTurned_AndTheAimComesBack()
         {

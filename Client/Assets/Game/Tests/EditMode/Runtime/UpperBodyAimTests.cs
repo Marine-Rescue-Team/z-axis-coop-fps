@@ -51,7 +51,7 @@ namespace Game.Runtime.Tests
         [TestCase(76f)]
         public void Fire_PointsTheGunForward_WhateverTheHipTurn(float hipYaw)
         {
-            var pose = UpperBodyAimPose.Solve(Settings, Turn(hipYaw), 1f, 0f, 0f, 1f);
+            var pose = UpperBodyAimPose.Solve(Settings, Turn(hipYaw), 1f, 0f, 0f, 0f, 1f);
             // 보정 전 총구는 골반을 따라 돈다: 골반이 stanceHipYaw일 때 stanceGunYaw.
             var gun = Turn(hipYaw - Settings.stanceHipYaw + Settings.stanceGunYaw);
             Assert.That(Yaw(pose.Pitch * pose.Twist * gun), Is.EqualTo(0f).Within(0.1f));
@@ -65,15 +65,43 @@ namespace Game.Runtime.Tests
         {
             foreach (var fire in new[] { 0f, 0.5f, 1f })
             {
-                var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), fire, 1f, 0f, 1f);
+                var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), fire, 1f, 0f, 0f, 1f);
                 Assert.That(Yaw(pose.Twist), Is.EqualTo(70f + Settings.stanceHipYaw).Within(0.1f));
+            }
+        }
+
+        [Test]
+        public void HornCall_UndoesTheHipYaw_AndKeepsTheStandingPose()
+        {
+            foreach (var (fire, reload) in new[] { (0f, 0f), (1f, 0f), (0.5f, 1f) })
+            {
+                var walking = UpperBodyAimPose.Solve(Settings, Turn(-70f), fire, reload, 1f, 0f, 1f);
+                Assert.That(Yaw(walking.Twist), Is.EqualTo(70f + Settings.stanceHipYaw).Within(0.1f));
+                // 제자리(앉으면 골반이 앞으로 조금 기운다)에서는 호령 클립 그대로다.
+                var inPlace = Turn(Settings.stanceHipYaw) * Quaternion.AngleAxis(6f, Vector3.right);
+                var standing = UpperBodyAimPose.Solve(Settings, inPlace, fire, reload, 1f, 0f, 1f);
+                Assert.That(Quaternion.Angle(standing.Twist, Quaternion.identity), Is.LessThan(0.1f));
+                Assert.That(Quaternion.Angle(standing.Neck, Quaternion.identity), Is.LessThan(0.1f));
+            }
+        }
+
+        [Test]
+        public void HornCall_FadesInAndOutOfTheLayersBelow_WithoutAStep()
+        {
+            foreach (var (fire, reload) in new[] { (0f, 0f), (1f, 0f), (0f, 1f) })
+            {
+                UpperBodyAimPose At(float hornCall) => UpperBodyAimPose.Solve(Settings, Turn(-70f), fire, reload, hornCall, 0f, 1f);
+                for (var horn = 0f; horn < 1f; horn += 0.01f)
+                {
+                    Assert.That(Quaternion.Angle(At(horn).Twist, At(horn + 0.01f).Twist), Is.LessThan(1f), fire + " " + reload + " " + horn);
+                }
             }
         }
 
         [Test]
         public void WithoutUpperLayers_OnlyPitches()
         {
-            var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), 0f, 0f, 20f, 1f);
+            var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), 0f, 0f, 0f, 20f, 1f);
             Assert.That(Quaternion.Angle(pose.Twist, Quaternion.identity), Is.LessThan(0.01f));
             Assert.That(Quaternion.Angle(pose.Pitch, Quaternion.AngleAxis(20f, Vector3.right)), Is.LessThan(0.01f));
             Assert.That(Quaternion.Angle(pose.Neck, Quaternion.identity), Is.LessThan(0.01f));
@@ -82,7 +110,7 @@ namespace Game.Runtime.Tests
         [Test]
         public void ZeroWeight_ChangesNothing()
         {
-            var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), 1f, 0.5f, 60f, 0f);
+            var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), 1f, 0.5f, 0.5f, 60f, 0f);
             foreach (var turn in new[] { pose.Twist, pose.Pitch, pose.Neck })
             {
                 Assert.That(Quaternion.Angle(turn, Quaternion.identity), Is.LessThan(0.01f));
@@ -221,15 +249,19 @@ namespace Game.Runtime.Tests
         }
 
         // 쓰러뜨린 피해를 받으면 래그돌이 자세를 가져가기 전에 숙임을 30°까지 줄인다. 덜 숙였거나 젖힌 자세는 그대로다.
-        [TestCase(80f, 30f)]
-        [TestCase(20f, 20f)]
-        [TestCase(-60f, -60f)]
-        public void DowningDamage_LeavesOnlyAShallowBend(float look, float left)
+        // 호령 층은 숙임을 그 무게만큼 뺀 뒤의 각도로 본다.
+        [TestCase(80f, 0f, 30f)]
+        [TestCase(20f, 0f, 20f)]
+        [TestCase(-60f, 0f, -60f)]
+        [TestCase(80f, 0.25f, 40f)]
+        [TestCase(80f, 0.75f, 80f)]
+        public void DowningDamage_LeavesOnlyAShallowBend(float look, float hornCall, float left)
         {
             Quaternion Head(float pitch, bool down)
             {
                 var driver = NewEmber();
                 driver.SetRemotePose(true, false, pitch);
+                typeof(CharacterAnimationState).GetProperty("HornCallWeight").SetValue(driver.State, hornCall);
                 var definition = new UnitDefinition(100, removeOnDowned: false, autoRevive: false, autoReviveDelay: 0f,
                     revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
                 var unit = new UnitRegistry().Create(definition, Team.Player, System.Numerics.Vector3.Zero);
