@@ -25,6 +25,8 @@ namespace Game.Runtime
 
         public bool IsCharging => kit.IsCharging;
 
+        public Vector3 ChargeDirection => kit.ChargeDirection.ToUnity();
+
         public bool IsHornCallCasting => kit.IsHornCallCasting;
 
         public bool IsHornCallActive => kit.IsHornCallActive;

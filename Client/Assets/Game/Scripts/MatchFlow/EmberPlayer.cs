@@ -39,6 +39,7 @@ namespace Game.MatchFlow
     /// <para>
     /// 판이 없는 PC(#194). 서버 쪽 캐릭터에서 CaptureSnapshot으로 꺼낸 값을 ApplySnapshot으로 받으면, 받은 값으로만 움직이는 복제 유닛
     /// (Unit.CreateReplica)에 붙는다. 표시(래그돌, 피격, 머리 위, 시점, 캡슐)는 유닛 이벤트를 듣던 그대로 움직인다.
+    /// 스킬 상태는 CaptureSkills와 ApplySkills로 따로 오간다(#195, 요청과 돌진 보고는 EmberKitDriver).
     /// EmberKit은 만들지 않으므로 Kit과 Match는 null이다. 내 캐릭터면 HUD의 내 플레이어와 게이지를, 남의 캐릭터면 팀원 줄을 채운다.
     /// 진짜 유닛에 붙은 캐릭터는 받은 값을 무시한다.
     /// </para>
@@ -83,6 +84,10 @@ namespace Game.MatchFlow
         // 복제일 때 이 캐릭터가 MatchViews에 넣는 뷰. 진짜 유닛의 내 플레이어 뷰는 MatchRunner가 넣는다.
         private ReplicaAbilitiesView replicaAbilities;
         private IUnitView replicaPlayerView;
+        private EmberKitDefinition replicaKitDefinition;
+
+        // 마지막으로 받은 스킬 상태(ApplySkills). 플레이어 상태와 따로 오므로 유닛보다 먼저 올 수 있다.
+        private EmberKitSnapshot receivedSkills;
         private TeammateView teammateView;
 
         // 판이 진행 중이라 이 캐릭터의 시간이 흐르는지(SetActing).
@@ -286,10 +291,56 @@ namespace Game.MatchFlow
             link.ApplySnapshot(snapshot.Unit);
         }
 
+        /// <summary>
+        /// 서버 쪽: 이 캐릭터의 지금 스킬 상태를 보낼 값으로 꺼낸다(#195). 스킬이 없으면 default. 보내는 규칙은 CaptureSnapshot과 같다
+        /// (마지막으로 보낸 값과 EqualsExceptTime이 아닐 때만 보내고, 늦게 들어온 사람에게는 새로 꺼내 보낸다).
+        /// </summary>
+        public EmberKitSnapshot CaptureSkills()
+        {
+            return boundSeat != null && Kit != null ? Kit.CaptureSnapshot(unitSerial) : default;
+        }
+
+        /// <summary>
+        /// 클라 쪽: 서버에서 받은 스킬 상태를 이 캐릭터에 적용한다(#195). 표시와 HUD, 무기 배율을 맞추고, 내 캐릭터면 이동 배율과 돌진에도 쓰인다.
+        /// 배율은 받은 값을 그대로 넣는다. ApplySnapshot보다 먼저 와도 된다(그 유닛에 붙을 때 적용한다).
+        /// 판의 진짜 유닛에 붙어 있으면 아무 일도 하지 않는다.
+        /// </summary>
+        public void ApplySkills(EmberKitSnapshot skills)
+        {
+            if (boundSeat != null)
+            {
+                return;
+            }
+
+            receivedSkills = skills;
+            ApplyReceivedSkills();
+        }
+
+        private void ApplyReceivedSkills()
+        {
+            if (!IsReplica || !receivedSkills.HasKit || receivedSkills.UnitSerial != unitSerial || replicaKitDefinition == null)
+            {
+                return;
+            }
+
+            kitDriver.ApplyState(receivedSkills, replicaKitDefinition, motor);
+            replicaAbilities.SetSkills((ReplicaEmberKitView)kitDriver.View);
+            var attack = weapon.Attack;
+            if (attack != null)
+            {
+                attack.ReloadSpeedMultiplier = receivedSkills.ReloadSpeedMultiplier;
+                attack.FireRateMultiplier = receivedSkills.FireRateMultiplier;
+                attack.DamageMultiplier = receivedSkills.DamageMultiplier;
+                attack.AmmoFreeCount = receivedSkills.AmmoFree ? 1 : 0;
+            }
+        }
+
         private void BindReplica(PlayerSnapshot snapshot)
         {
             LeaveSeat();
             SetAbilitiesView(null);
+            kitDriver.Unbind();
+            motor.SpeedMultiplier = 1f;
 
             // 최대 체력은 받은 값을 쓰고, 정의에서는 이동 수치만 쓴다. MatchRunner가 없는 씬이면 기본 이동 수치다.
             var definition = attachedRunner != null
@@ -307,7 +358,18 @@ namespace Game.MatchFlow
             {
                 replicaAbilities = new ReplicaAbilitiesView(unit, kit.Names);
                 replicaAbilities.SetGauge(snapshot.GaugeCurrent, snapshot.GaugeMax);
+                try
+                {
+                    replicaKitDefinition = kit.ToDefinition();
+                }
+                catch (ArgumentException exception)
+                {
+                    replicaKitDefinition = null;
+                    Debug.LogError("EmberPlayer: 에셋 값이 범위를 벗어났다. 스킬 없이 진행한다. " + exception.Message, this);
+                }
             }
+
+            ApplyReceivedSkills();
 
             RefreshReplica();
         }

@@ -94,6 +94,7 @@ namespace Game.Runtime.Feedback
         private PlayerWeapon weapon;
         private EmberKitDriver kitDriver;
         private UnitMotorDriver motor;
+        private bool layersFound;
         private int fireLayerIndex = -1;
         private int gestureLayerIndex = -1;
         private int reloadLayerIndex = -1;
@@ -107,6 +108,7 @@ namespace Game.Runtime.Feedback
         private bool kickOnB;
         private UnitLink link;
         private bool wasDowned;
+        private (bool Grounded, bool Crouched)? remotePose;
         private bool aliveReloading;
         private float aliveReloadProgress;
 
@@ -150,6 +152,15 @@ namespace Game.Runtime.Feedback
             }
         }
 
+        /// <summary>
+        /// 다른 PC가 옮기는 캐릭터의 땅에 닿음과 앉음을 넣는다(#195). 위치 동기화가 받을 때마다 부른다.
+        /// 한 번이라도 부르면 이 PC의 UnitMotorDriver 대신 받은 값으로 공중과 앉은 동작을 정한다.
+        /// </summary>
+        public void SetRemotePose(bool grounded, bool crouched)
+        {
+            remotePose = (grounded, crouched);
+        }
+
         /// <summary>마지막으로 튼 호령 동작이 끊기지 않고 이어지고 있는지(CharacterAnimationState.HornCallGesturePlaying).</summary>
         public bool IsHornCallGesturePlaying => State.HornCallGesturePlaying;
 
@@ -163,9 +174,6 @@ namespace Game.Runtime.Feedback
             if (animator != null)
             {
                 animator.applyRootMotion = false;
-                fireLayerIndex = animator.GetLayerIndex(fireLayer);
-                gestureLayerIndex = animator.GetLayerIndex(gestureLayer);
-                reloadLayerIndex = animator.GetLayerIndex(reloadLayer);
             }
         }
 
@@ -254,9 +262,9 @@ namespace Game.Runtime.Feedback
                 HornCallActive = kit != null && (kit.IsHornCallCasting || kit.IsHornCallActive),
                 HornCallCasting = kit != null && kit.IsHornCallCasting,
                 KitSourceChanged = !ReferenceEquals(kit, seenKit),
-                Airborne = activeMotor != null && !activeMotor.IsGrounded,
+                Airborne = remotePose.HasValue ? !remotePose.Value.Grounded : activeMotor != null && !activeMotor.IsGrounded,
                 VerticalSpeed = verticalSpeed,
-                Crouched = activeMotor != null && activeMotor.IsCrouched,
+                Crouched = remotePose.HasValue ? remotePose.Value.Crouched : activeMotor != null && activeMotor.IsCrouched,
                 Reloading = reloading,
                 ReloadProgress = reloadProgress,
             };
@@ -351,6 +359,15 @@ namespace Game.Runtime.Feedback
             if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null)
             {
                 return;
+            }
+
+            // 프리팹을 생성해 놓은 캐릭터의 Awake에서는 애니메이터가 아직 준비되지 않아 층을 찾지 못한다(-1). 처음 쓸 때 찾는다(#195).
+            if (!layersFound)
+            {
+                layersFound = true;
+                fireLayerIndex = animator.GetLayerIndex(fireLayer);
+                gestureLayerIndex = animator.GetLayerIndex(gestureLayer);
+                reloadLayerIndex = animator.GetLayerIndex(reloadLayer);
             }
 
             animator.SetFloat(MoveXId, State.Blend.x);

@@ -113,8 +113,8 @@ namespace Game.Core.Tests
         public const float HornCallReloadSpeedMultiplier = 1.3f;
         public const float HornCallRadius = 10f;
 
-        /// <summary>임시 값(#219): 방울 호령 최대 시전 시간. EmberKit.asset의 값이고, TestDefinitions.EmberKit의 기본은 0(누르는 순간 건다)이다.</summary>
-        public const float HornCallWindUp = 0.9f;
+        /// <summary>임시 값(#219): 방울 호령 시전 시간. 호령 클립의 이벤트 시각과 같다. EmberKit.asset의 값이고, TestDefinitions.EmberKit의 기본은 0(누르는 순간 건다)이다.</summary>
+        public const float HornCallWindUp = 0.7666667f;
 
         /// <summary>기획서에 없는 임시 값(벽에 막혀 돌진이 끝나는 각도).</summary>
         public const float ChargeWallStopAngle = 45f;

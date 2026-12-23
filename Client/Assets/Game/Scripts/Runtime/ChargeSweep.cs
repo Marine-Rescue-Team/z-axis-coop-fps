@@ -1,3 +1,4 @@
+using System;
 using Game.Core;
 using UnityEngine;
 
@@ -54,7 +55,12 @@ namespace Game.Runtime
         /// BeforeMove와 같고, 이번 살핌에서 정면 벽에 막혀 돌진이 끝났으면(ICharge.TryStopAtWall이 true) 그 벽에 닿은 캐스트의 hit을
         /// wallStop에 준다(point·normal이 닿은 지점과 면 법선, #170: 벽에 부딪힌 자리 표시). 아니면 null.
         /// </summary>
-        public int BeforeMove(ICharge charge, CharacterController controller, out RaycastHit? wallStop)
+        /// <param name="hitCrate">
+        /// 상자를 직접 부수지 않는 PC(#195)가 넘긴다. (상자, 이번 프레임에 닿기까지의 거리)로 부르고, 새로 닿은 상자로 처리했으면 true를 돌려준다.
+        /// null이면 ICharge.Breaker로 부순다.
+        /// </param>
+        public int BeforeMove(ICharge charge, CharacterController controller, out RaycastHit? wallStop,
+            Func<DestructibleLink, float, bool> hitCrate = null)
         {
             wallStop = null;
             if (charge == null || controller == null || !controller.enabled)
@@ -64,11 +70,11 @@ namespace Game.Runtime
 
             var step = charge.ChargeStep.ToUnity();
             var length = step.magnitude;
-            return length > 1e-6f ? SweepAhead(charge, controller, step, length, ref wallStop) : 0;
+            return length > 1e-6f ? SweepAhead(charge, controller, step, length, hitCrate, ref wallStop) : 0;
         }
 
         private static int SweepAhead(ICharge charge, CharacterController controller, Vector3 step, float length,
-            ref RaycastHit? wallStop)
+            Func<DestructibleLink, float, bool> hitCrate, ref RaycastHit? wallStop)
         {
             GetCapsule(controller, out var top, out var bottom, out var radius);
             var contact = controller.skinWidth + ExtraDistance;
@@ -95,7 +101,9 @@ namespace Game.Runtime
                 var destructible = hitCollider.GetComponentInParent<DestructibleLink>();
                 if (destructible != null)
                 {
-                    if (destructible.Destructible != null && charge.Breaker.TryBreak(destructible.Destructible, hit.distance))
+                    if (hitCrate != null
+                            ? hitCrate(destructible, hit.distance)
+                            : destructible.Destructible != null && charge.Breaker.TryBreak(destructible.Destructible, hit.distance))
                     {
                         broken++;
 

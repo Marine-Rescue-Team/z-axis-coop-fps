@@ -381,7 +381,8 @@ namespace Game.MatchFlow.Tests
         {
             var driver = ember.GetComponent<EmberKitDriver>();
             Assert.That(driver.UseSkill2(), Is.True);
-            Assert.That(ember.Kit.ReleaseHornCall(), Is.True);
+            ember.Kit.Tick(ember.Kit.Definition.HornCallWindUp);
+            Assert.That(ember.Kit.IsHornCallActive, Is.True);
         }
 
         [Test]

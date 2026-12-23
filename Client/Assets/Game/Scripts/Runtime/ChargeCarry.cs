@@ -56,18 +56,24 @@ namespace Game.Runtime
         private readonly List<Move> moves = new List<Move>();
 
         /// <summary>이번 프레임의 끌고 가기. 끌고 가는 적이 없거나 엠버의 컨트롤러가 없거나 꺼져 있으면 아무 일도 하지 않는다.</summary>
+        /// <param name="movedFrom">
+        /// 엠버를 다른 PC가 옮길 때(#195)만: 지난번에 끌고 가기를 했을 때의 엠버 자리. 엠버는 이미 받은 위치에 있으므로, 적은 그 자리에서
+        /// 지금 자리까지 함께 간다. 받은 위치는 한 번에 여러 걸음을 건너뛰어 엠버가 적보다 앞에 가 있을 수 있어, 그동안 적이 엠버 몸에 막히지 않는다.
+        /// </param>
         public void Step(EmberKit kit, CharacterController ember, float deltaTime,
-            Action<Unit, CharacterController, RaycastHit> wallHit = null)
+            Action<Unit, CharacterController, RaycastHit> wallHit = null, Vector3? movedFrom = null)
         {
             if (kit == null || ember == null || !ember.enabled || kit.Carried.Count == 0)
             {
                 return;
             }
 
-            Plan(kit, ember, deltaTime);
+            var detectCollisions = ember.detectCollisions;
+            ember.detectCollisions = detectCollisions && !movedFrom.HasValue;
+            Plan(kit, ember, deltaTime, movedFrom);
             for (var pass = 0; pass < MaxChainPasses && AddTouched(kit); pass++)
             {
-                Plan(kit, ember, deltaTime);
+                Plan(kit, ember, deltaTime, movedFrom);
             }
 
             moves.Sort((a, b) => b.Forward.CompareTo(a.Forward));
@@ -115,6 +121,7 @@ namespace Game.Runtime
             }
 
             moves.Clear();
+            ember.detectCollisions = detectCollisions;
         }
 
         /// <summary>
@@ -134,14 +141,14 @@ namespace Game.Runtime
         }
 
         // 끌고 가는 적마다 이번 프레임에 옮길 만큼을 정한다.
-        private void Plan(EmberKit kit, CharacterController ember, float deltaTime)
+        private void Plan(EmberKit kit, CharacterController ember, float deltaTime, Vector3? movedFrom)
         {
             moves.Clear();
             kit.GetCarryLayout(layout);
             var forward = kit.ChargeDirection.ToUnity();
             var right = new Vector3(forward.z, 0f, -forward.x);
-            var emberPosition = ember.transform.position;
-            var emberEnd = emberPosition + kit.ChargeStep.ToUnity();
+            var emberEnd = ember.transform.position + kit.ChargeStep.ToUnity();
+            var emberPosition = movedFrom ?? ember.transform.position;
             var emberRadius = Radius(ember);
             var carried = kit.Carried;
             for (var i = 0; i < carried.Count; i++)

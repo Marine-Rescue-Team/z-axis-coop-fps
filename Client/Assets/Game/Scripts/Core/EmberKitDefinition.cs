@@ -110,10 +110,8 @@ namespace Game.Core
         public float HornCallRadius { get; }
 
         /// <summary>
-        /// 방울 호령의 최대 시전 시간, 초. 0 이상. 쓰면(키를 누르면) 시전이 시작되고, 바깥 계층이 EmberKit.ReleaseHornCall을 부를 때
-        /// (엠버 몸의 호령 동작에서 팔이 내려오는 순간의 애니메이션 이벤트) 효과가 걸린다. 이 시간 안에 부르지 않으면 이 시간이 지난
-        /// Tick에 EmberKit이 스스로 건다(애니메이터가 없거나 꺼졌거나 동작이 미뤄져도 효과가 사라지지 않게).
-        /// 0이면 쓰는 순간 바로 건다.
+        /// 방울 호령의 시전 시간, 초. 0 이상. 쓰면(키를 누르면) 시전이 시작되고, 이 시간이 지난 Tick에 효과가 걸린다.
+        /// 호령 동작에서 팔이 내려오는 순간(클립 이벤트 HornCallRelease)과 같은 값이어야 한다(테스트가 본다, #195). 0이면 쓰는 순간 바로 건다.
         /// </summary>
         public float HornCallWindUp { get; }
 

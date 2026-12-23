@@ -343,15 +343,15 @@ namespace Game.Runtime.Tests
             // 내 몸은 내 카메라에 보이지 않아도 이벤트가 와야 하므로 애니메이터를 통째로 멈추는 컬링은 쓰지 않는다.
             Assert.That(animator.cullingMode, Is.Not.EqualTo(AnimatorCullingMode.CullCompletely));
 
-            // 이벤트가 오지 않을 때 코어가 스스로 거는 최대 시전 시간은 이벤트 시각보다 길다.
+            // 효과는 코어가 건다(#195). 보이는 순간과 같도록 시전 시간은 이벤트 시각과 같아야 한다.
             var kit = AssetDatabase.LoadAssetAtPath<Game.Data.EmberKitAsset>("Assets/Game/Data/Heroes/EmberKit.asset");
-            Assert.That(kit.ToDefinition().HornCallWindUp, Is.GreaterThan(events[0].time));
+            Assert.That(kit.ToDefinition().HornCallWindUp, Is.EqualTo(events[0].time).Within(0.001f));
         }
 
         [Test]
         public void FirstPersonHornCallClip_HasReleaseEventAtTheStrike_OnTheTopLayer_ThatTheArmsReceive()
         {
-            // 1인칭 팔의 방울 호령(#261). 내 캐릭터는 이 이벤트(팔을 내리치는 순간)에 효과가 걸린다.
+            // 1인칭 팔의 방울 호령(#261). 이 이벤트(팔을 내리치는 순간)와 같은 시각에 효과가 걸린다.
             var driver = Prefab.GetComponent<FirstPersonAnimationDriver>();
             var animator = driver.Animator;
             var controller = (AnimatorController)animator.runtimeAnimatorController;
@@ -373,7 +373,7 @@ namespace Game.Runtime.Tests
             // 왼팔이 가장 빨리 내려와 멈추는 프레임(2~41프레임 클립의 25프레임). 3인칭 클립의 이벤트와 같은 시각이다.
             Assert.That(events[0].time, Is.EqualTo(0.77f).Within(0.01f));
             var kit = AssetDatabase.LoadAssetAtPath<Game.Data.EmberKitAsset>("Assets/Game/Data/Heroes/EmberKit.asset");
-            Assert.That(kit.ToDefinition().HornCallWindUp, Is.GreaterThan(events[0].time));
+            Assert.That(kit.ToDefinition().HornCallWindUp, Is.EqualTo(events[0].time).Within(0.001f));
 
             var receivers = animator.GetComponents<MonoBehaviour>()
                 .Where(b => b.GetType().GetMethod(events[0].functionName, System.Type.EmptyTypes) != null).ToArray();

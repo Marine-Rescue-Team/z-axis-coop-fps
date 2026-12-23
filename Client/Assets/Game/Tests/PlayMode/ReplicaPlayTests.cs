@@ -97,10 +97,7 @@ namespace Game.PlayMode.Tests
             }
 
             AssertAll("시작");
-            foreach (var replica in replicas)
-            {
-                yield return Settle(replica.transform, replica.GetComponent<UnitMotorDriver>());
-            }
+            yield return Settle(mine.transform, mine.GetComponent<UnitMotorDriver>());
 
             // F6: 모두 다친다. 셋 모두 같은 체력이다.
             yield return TapAndSend(Key.F6);
@@ -201,9 +198,9 @@ namespace Game.PlayMode.Tests
             }
 
             TestContext.WriteLine("내 앞 " + mine.transform.forward.ToString("F2"));
+            yield return Settle(mine.transform, mine.GetComponent<UnitMotorDriver>());
             for (var i = 0; i < 3; i++)
             {
-                yield return Settle(replicas[i].transform, replicas[i].GetComponent<UnitMotorDriver>());
                 TestContext.WriteLine(replicas[i].name + " " + replicas[i].transform.position.ToString("F2"));
                 Assert.That(replicas[i].transform.position.y, Is.EqualTo(reals[i].transform.position.y).Within(0.1f));
             }
