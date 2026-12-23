@@ -188,10 +188,15 @@ namespace Game.Runtime.Tests
             // 소켓 아래의 무기(#236): 렌더러가 있고, 몸과 같이 프리팹에서는 누구의 것도 아니다(Default).
             // 내 캐릭터의 것만 실행 중에 PlayerLocality가 몸과 함께 LocalBody로 옮긴다(PlayerLocalityTests).
             Assert.That(socket.GetComponentsInChildren<MeshRenderer>(true), Is.Not.Empty);
-            foreach (var t in socket.GetComponentsInChildren<Transform>(true))
+            foreach (var renderer in socket.GetComponentsInChildren<Renderer>(true))
             {
-                Assert.That(t.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), t.name);
+                Assert.That(renderer.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), renderer.name);
             }
+
+            // 소켓 자체는 렌더러도 충돌체도 없는 손의 자리다(Default). 충돌 상자는 무기(Ember_Rifle) 뿌리에 있고 그쪽이 Ignore Raycast다(#269).
+            Assert.That(socket.GetComponent<Renderer>(), Is.Null);
+            Assert.That(socket.GetComponent<Collider>(), Is.Null);
+            Assert.That(socket.gameObject.layer, Is.EqualTo(0));
         }
 
         [Test]

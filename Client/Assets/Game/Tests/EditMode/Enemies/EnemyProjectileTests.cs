@@ -745,6 +745,28 @@ namespace Game.Enemies.Tests
             Assert.That(gate.CurrentDurability, Is.EqualTo(gate.MaxDurability - Damage));
         }
 
+        [Test]
+        public void Explode_DownsOutwardFromTheBlast_OrAlongTheThrowWhenRightOnTop()
+        {
+            // 쓰러지는 방향 표시(#267): 폭발 지점에서 바깥쪽(넉백과 같다), 바로 위에서 터졌으면 던진 방향(+z).
+            var side = CreateTarget(Team.Player, Impact + Vector3.right);
+            var onTop = CreateTarget(Team.Player, Impact);
+            foreach (var unit in new[] { side, onTop })
+            {
+                unit.TakeDamage(new DamageInfo(unit.CurrentHealth - Damage, DamageKind.TerrainDevice));
+            }
+
+            Physics.SyncTransforms();
+
+            var projectile = Launch(0f);
+
+            Assert.That(side.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(onTop.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(Vector3.Distance(side.DownedDirection.ToUnity(), Vector3.right), Is.LessThan(1e-4f));
+            Assert.That(Vector3.Distance(onTop.DownedDirection.ToUnity(), Vector3.forward), Is.LessThan(1e-4f));
+            Assert.That(projectile.gameObject.activeSelf, Is.False);
+        }
+
         private EnemyProjectile Launch(float flightTime, Vector3? from = null, EnemyContext context = null)
         {
             var launchPosition = from ?? Origin;
