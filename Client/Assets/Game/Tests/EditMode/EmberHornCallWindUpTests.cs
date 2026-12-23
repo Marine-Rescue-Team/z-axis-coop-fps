@@ -66,6 +66,40 @@ namespace Game.Core.Tests
             }
         }
 
+        // 효과의 시간은 쓴 사람의 Kit이 센다. 빠지면 더 흐르지 않으므로 그 순간 모두에게서 끝나야 한다(#295).
+        [Test]
+        public void CasterRemoved_EndsEffectOnEveryone_ButDownedCasterKeepsItUntilDuration()
+        {
+            var kit = Kit(0f);
+            var ally = Ally(Vector3.UnitX);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            AssertBuffed(ally);
+
+            emberUnit.TakeDamage(new DamageInfo(emberUnit.MaxHealth, DamageKind.NormalAttack));
+            Assert.AreEqual(UnitLifeState.Downed, emberUnit.State);
+            AssertBuffed(ally);
+
+            emberUnit.Remove();
+
+            AssertNotBuffed(ally);
+            Assert.IsFalse(kit.IsHornCallActive);
+            Assert.IsEmpty(kit.HornCallTargets);
+        }
+
+        [Test]
+        public void CancelHornCall_EndsEffect_AndDropsCasting()
+        {
+            var kit = Kit();
+            var ally = Ally(Vector3.UnitX);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+
+            kit.CancelHornCall();
+
+            Assert.IsFalse(kit.IsHornCallCasting);
+            Assert.IsFalse(kit.ReleaseHornCall());
+            AssertNotBuffed(ally);
+        }
+
         [Test]
         public void WindUpZero_AppliesOnPress_ReleaseDoesNothing()
         {

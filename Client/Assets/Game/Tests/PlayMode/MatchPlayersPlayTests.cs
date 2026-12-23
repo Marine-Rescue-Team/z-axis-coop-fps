@@ -153,6 +153,30 @@ namespace Game.PlayMode.Tests
             }
         }
 
+        // 호령을 쓴 캐릭터의 오브젝트만 먼저 파괴돼도(유닛은 판에 남음) 남에게 건 효과가 남지 않는다.
+        [UnityTest]
+        public IEnumerator HornCall_EndsOnOthers_WhenCasterObjectIsDestroyed()
+        {
+            TestStage.Floor();
+            var extras = NewMatch(1, out var runner);
+            runner.gameObject.SetActive(true);
+            var mine = NewLocalEmber();
+            yield return null;
+            yield return null;
+            var caster = extras.Extras[0];
+            var unit = caster.PlayerUnit;
+            Assert.That(caster.GetComponent<EmberKitDriver>().UseSkill2(), Is.True);
+            yield return WaitUntil(() => mine.Kit.Hero.MoveSpeedMultiplier > 1f, 2f, "호령이 나에게 걸린다");
+
+            Object.Destroy(caster.gameObject);
+            yield return null;
+            yield return null;
+
+            Assert.That(runner.Current.IsConnectedPlayer(unit), Is.True);
+            Assert.That(mine.Kit.Hero.MoveSpeedMultiplier, Is.EqualTo(1f).Within(1e-5f));
+            Assert.That(mine.Kit.Hero.Attack.ReloadSpeedMultiplier, Is.EqualTo(1f).Within(1e-5f));
+        }
+
         // 헤드리스 서버처럼 내 캐릭터가 하나도 없는 판. 아무도 공유 입력 액션을 켜지 않는다.
         [UnityTest]
         public IEnumerator WithoutLocalPlayer_EveryoneIsBound_AndNoInputIsEnabled()

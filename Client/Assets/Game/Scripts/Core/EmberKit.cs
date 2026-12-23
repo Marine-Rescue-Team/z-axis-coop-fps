@@ -217,7 +217,12 @@ namespace Game.Core
             // 끌고 가던 적은 밀지 않고 그 자리에 놓는다.
             // 호령 시전도 버린다(효과를 걸지 않는다).
             unit.Downed += _ => StopByEmberLoss();
-            unit.Removed += _ => StopByEmberLoss();
+            unit.Removed += _ =>
+            {
+                StopByEmberLoss();
+                // 빠지면 이 Kit의 시간이 더 흐르지 않는다. 다른 사람에게 건 호령이 남지 않게 지금 끝낸다(쓰러지기만 하면 지속 시간까지 둔다).
+                CancelHornCall();
+            };
 
             // 호령과 폭주의 효과는 대상 유닛의 효과로 걸어, 쓰러지거나 빠지면 Unit이 끝낸다.
             // 호령은 쓰면 시전만 시작하고, 효과는 ReleaseHornCall이나 최대 시전 시간에 건다. 효과의 끝은 Tick이 센다(스킬의 Ended가 아니다).
@@ -854,6 +859,16 @@ namespace Game.Core
                 target.Attack.ReloadSpeedMultiplier *= hornCallReloadSpeedApplied;
                 hornCallEffects.Add(target.Unit.AddEffect(() => EndHornCallOn(target)));
             }
+        }
+
+        /// <summary>
+        /// 방울 호령을 바로 끝낸다. 시전 중이면 버리고, 걸려 있으면 남은 대상 모두에게서 되돌린다. 재사용 대기는 그대로다.
+        /// 효과의 남은 시간은 이 Kit의 Tick이 세므로, 바깥 계층은 더 Tick하지 않을 Kit을 놓을 때 부른다. 엠버가 빠지면 스스로 한다.
+        /// </summary>
+        public void CancelHornCall()
+        {
+            IsHornCallCasting = false;
+            EndHornCall();
         }
 
         private void EndHornCall()

@@ -38,7 +38,7 @@ namespace Game.MatchFlow
         [Tooltip("거점 오브젝트. 지정하면 새 판마다 그 판의 거점(Match.Base)에 잇는다. 비우면 잇지 않는다.")]
         [SerializeField] private GateLink baseLink;
 
-        [Tooltip("한 판의 라운드 계획(라운드별 웨이브 구성과 보스). 지정하면 마지막 라운드의 보스를 모두 처치할 때 승리한다. " +
+        [Tooltip("한 판의 라운드 계획(라운드별 웨이브 구성과 보스). 지정하면 최종전(마지막 라운드)의 보스 구간이 끝나면 승리한다. " +
             "비우면 라운드 진행과 승리가 없다(개발 씬).")]
         [SerializeField] private MatchPlanAsset plan;
 
@@ -207,7 +207,8 @@ namespace Game.MatchFlow
         /// <summary>
         /// 플레이어가 없는 새 판을 대기 상태로 열고 돌려준다. 이전 판은 버리고 그 판의 플레이어는 모두 뺀다(캐릭터의 연결도 풀린다).
         /// 이어서 AddPlayer로 플레이어를 넣고 StartMatch로 시작한다.
-        /// 이전 판의 적은 새 판이 시작될 때(MatchCreated) 치워진다.
+        /// 끝난 판이나 새로 연 씬에서 부른다. 이전 판의 적은 새 판이 시작될 때(MatchCreated) 치워지므로,
+        /// 진행 중인 판에서 부르면 이전 판의 웨이브가 StartMatch까지 계속 돈다.
         /// </summary>
         public Match OpenMatch()
         {
@@ -256,6 +257,7 @@ namespace Game.MatchFlow
         /// <summary>
         /// 플레이어를 뺀다(대기 중, 진행 중, 끝난 뒤 모두). 유닛이 제거되어 이어져 있던 캐릭터의 연결도 풀리고, 재시작해도 돌아오지 않는다.
         /// 진행 중이면 남은 인원으로 패배를 다시 판정한다. 캐릭터 오브젝트는 없애지 않는다.
+        /// 캐릭터 오브젝트를 파괴하기 전에 부른다. 먼저 파괴하면 유닛은 접속한 채 남고 PlayerUnit으로 찾을 수도 없다.
         /// 지금 판의 플레이어가 아니거나 null이면 아무 일도 하지 않고 false.
         /// </summary>
         public bool RemovePlayer(Unit unit)
@@ -345,7 +347,7 @@ namespace Game.MatchFlow
         // 플레이어가 없는 새 판을 대기 상태로 만든다. 지금 판(Current)은 시작할 때 바뀐다.
         private void CreateWaitingMatch()
         {
-            // 승리 조건은 라운드 진행이다. 최종전의 보스를 모두 처치한 뒤의 Match.Tick에서 승리한다.
+            // 승리 조건은 라운드 진행이다. 최종전의 보스 구간이 끝나면 그 뒤의 Match.Tick에서 승리한다.
             waitingVictory = new RoundVictory();
             var match = new Match(baseDurability, waitingVictory);
             match.Registry.SetRevivePoint(Team.Player, ToNumerics(playerRevivePoint));

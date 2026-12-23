@@ -402,6 +402,36 @@ namespace Game.MatchFlow.Tests
             Assert.That(embers[0].Kit.HornCallTargets, Is.EquivalentTo(new[] { embers[0].Kit.Hero, embers[1].Kit.Hero }));
         }
 
+        // 쓴 사람의 Kit이 더 흐르지 않게 되는 모든 길에서 남에게 건 효과가 끝난다: 나감, 연결 해제(오브젝트 파괴도 이 길), 재시작.
+        [TestCase("remove")]
+        [TestCase("unbind")]
+        [TestCase("restart")]
+        public void HornCall_EndsOnOthers_WhenCastersKitIsReleased(string how)
+        {
+            var embers = OpenWithEmbers(3);
+            runner.StartMatch();
+            UseHornCall(embers[1]);
+            var other = embers[0].Kit.Hero;
+            Assert.That(other.MoveSpeedMultiplier, Is.GreaterThan(1f));
+
+            switch (how)
+            {
+                case "remove":
+                    runner.RemovePlayer(embers[1].PlayerUnit);
+                    break;
+                case "unbind":
+                    embers[1].GetComponent<EmberKitDriver>().Unbind();
+                    break;
+                default:
+                    runner.Restart();
+                    break;
+            }
+
+            Assert.That(other.MoveSpeedMultiplier, Is.EqualTo(1f).Within(1e-5f));
+            Assert.That(other.Attack.ReloadSpeedMultiplier, Is.EqualTo(1f).Within(1e-5f));
+            Assert.That(embers[0].Kit.Hero.MoveSpeedMultiplier, Is.EqualTo(1f).Within(1e-5f));
+        }
+
         [Test]
         public void AddAlly_AddsToPlayers_AndPlayersAreAlreadyCandidates()
         {
