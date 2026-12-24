@@ -1,0 +1,250 @@
+using System.Collections.Generic;
+using Game.Net;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+namespace Game.Connect
+{
+    /// <summary>
+    /// 접속 화면(#201): 서버 주소와 포트를 넣어 접속하고, 방에 모인 사람을 보며 기다리다가, 방장이 시작한다. 방 코드 입장은 #153 뒤에 붙인다.
+    /// 같은 씬의 <see cref="IRoomSession"/>을 찾아 그 값만 보여 주고 요청만 보낸다. 판으로 넘어가는 것은 서버가 정한다(이 화면은 씬과 함께 사라진다).
+    /// <para>
+    /// 글자를 입력받아야 해서 HUD(OnGUI)와 달리 uGUI를 쓴다. 새 Input System만 쓰는 이 프로젝트의 빌드에서 OnGUI는 입력을 받지 않는다.
+    /// 모양과 배치는 임시이고 1920×1080 기준이다. 화면 부품은 켜질 때 코드로 만들므로 씬에서 이을 참조가 없다.
+    /// </para>
+    /// </summary>
+    [DisallowMultipleComponent]
+    public sealed class ConnectScreen : MonoBehaviour
+    {
+        private const float RowWidth = 640f;
+
+        private static readonly Color Background = new Color(0.08f, 0.1f, 0.14f);
+        private static readonly Color ButtonColor = new Color(0.25f, 0.4f, 0.6f);
+        private static readonly Color FieldColor = new Color(0.18f, 0.2f, 0.26f);
+
+        private readonly List<Text> seatTexts = new List<Text>();
+
+        private IRoomSession session;
+        private Font font;
+        private RectTransform column;
+        private RectTransform seatList;
+        private GameObject form;
+        private InputField hostField;
+        private InputField portField;
+        private Text statusText;
+        private Text leaveText;
+        private Button startButton;
+        private Button leaveButton;
+
+        private void Start()
+        {
+            session = FindSession();
+            if (session == null)
+            {
+                Debug.LogError("[Connect] 씬에 IRoomSession(MirrorRoomSession)이 없어 접속 화면을 열지 않는다.");
+                enabled = false;
+                return;
+            }
+
+            // 판에서 돌아오면 커서가 잠겨 있을 수 있다.
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            Build();
+            session.Changed += Refresh;
+            Refresh();
+        }
+
+        private void OnDestroy()
+        {
+            if (session != null)
+            {
+                session.Changed -= Refresh;
+            }
+        }
+
+        private static IRoomSession FindSession()
+        {
+            foreach (var behaviour in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
+            {
+                if (behaviour is IRoomSession found)
+                {
+                    return found;
+                }
+            }
+
+            return null;
+        }
+
+        private void Connect()
+        {
+            if (!ServerAddressInput.TryParse(hostField.text, portField.text, out var host, out var port, out var error))
+            {
+                statusText.text = error;
+                return;
+            }
+
+            session.Connect(host, port);
+        }
+
+        private void Refresh()
+        {
+            var readout = ConnectReadout.From(session);
+            form.SetActive(readout.ShowForm);
+            startButton.gameObject.SetActive(readout.ShowStart);
+            startButton.interactable = readout.CanStart;
+            leaveButton.gameObject.SetActive(readout.ShowLeave);
+            leaveText.text = readout.LeaveText;
+            statusText.text = readout.Status;
+
+            seatList.gameObject.SetActive(readout.Seats.Count > 0);
+            while (seatTexts.Count < readout.Seats.Count)
+            {
+                seatTexts.Add(AddText(seatList, "Seat", 32, 52f));
+            }
+
+            for (var i = 0; i < seatTexts.Count; i++)
+            {
+                var used = i < readout.Seats.Count;
+                seatTexts[i].gameObject.SetActive(used);
+                seatTexts[i].text = used ? readout.Seats[i] : string.Empty;
+            }
+        }
+
+        // ---- 화면 부품 만들기 ----
+
+        private void Build()
+        {
+            // 글꼴에 없는 한글은 운영체제 글꼴로 그려진다.
+            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (EventSystem.current == null)
+            {
+                var events = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+                events.transform.SetParent(transform, false);
+            }
+
+            var root = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            root.transform.SetParent(transform, false);
+            root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = root.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 1f;
+
+            var background = AddPanel(root.transform, "Background", Background);
+            background.anchorMin = Vector2.zero;
+            background.anchorMax = Vector2.one;
+            background.sizeDelta = Vector2.zero;
+
+            column = AddColumn(background, "Column", 24f);
+            AddText(column, "Title", 56, 90f).text = "게임 접속";
+
+            var formColumn = AddColumn(column, "Form", 16f);
+            form = formColumn.gameObject;
+            hostField = AddField(formColumn, "Host", "서버 주소 (IP)", ServerAddressInput.DefaultHost, 64);
+            portField = AddField(formColumn, "Port", "포트", ServerAddressInput.DefaultPort, 5);
+            portField.contentType = InputField.ContentType.IntegerNumber;
+            AddButton(formColumn, "ConnectButton", "접속", Connect, out _);
+
+            seatList = AddColumn(column, "Seats", 8f);
+            statusText = AddText(column, "Status", 28, 48f);
+            startButton = AddButton(column, "StartButton", "시작", () => session.RequestStart(), out _);
+            leaveButton = AddButton(column, "LeaveButton", string.Empty, () => session.Leave(), out leaveText);
+        }
+
+        private static RectTransform AddPanel(Transform parent, string name, Color color)
+        {
+            var panel = new GameObject(name, typeof(Image));
+            panel.transform.SetParent(parent, false);
+            panel.GetComponent<Image>().color = color;
+            return (RectTransform)panel.transform;
+        }
+
+        private static RectTransform AddColumn(Transform parent, string name, float spacing)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            go.transform.SetParent(parent, false);
+            var layout = go.GetComponent<VerticalLayoutGroup>();
+            layout.spacing = spacing;
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.childForceExpandHeight = false;
+            layout.childForceExpandWidth = false;
+            var fitter = go.GetComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            return (RectTransform)go.transform;
+        }
+
+        private static void SetRowSize(Component target, float height)
+        {
+            var element = target.gameObject.AddComponent<LayoutElement>();
+            element.preferredWidth = RowWidth;
+            element.preferredHeight = height;
+        }
+
+        private Text AddText(Transform parent, string name, int size, float height)
+        {
+            var text = NewText(parent, name, size, TextAnchor.MiddleCenter);
+            SetRowSize(text, height);
+            return text;
+        }
+
+        private Text NewText(Transform parent, string name, int size, TextAnchor anchor)
+        {
+            var go = new GameObject(name, typeof(Text));
+            go.transform.SetParent(parent, false);
+            var text = go.GetComponent<Text>();
+            text.font = font;
+            text.fontSize = size;
+            text.alignment = anchor;
+            text.color = Color.white;
+            text.supportRichText = false;
+            text.raycastTarget = false;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            return text;
+        }
+
+        private Button AddButton(Transform parent, string name, string label, UnityEngine.Events.UnityAction onClick,
+            out Text labelText)
+        {
+            var rect = AddPanel(parent, name, ButtonColor);
+            SetRowSize(rect, 72f);
+            var button = rect.gameObject.AddComponent<Button>();
+            button.targetGraphic = rect.GetComponent<Image>();
+            button.onClick.AddListener(onClick);
+            labelText = NewText(rect, "Label", 32, TextAnchor.MiddleCenter);
+            Stretch(labelText.rectTransform, 0f);
+            labelText.text = label;
+            return button;
+        }
+
+        private InputField AddField(Transform parent, string name, string hint, string value, int maxLength)
+        {
+            var rect = AddPanel(parent, name, FieldColor);
+            SetRowSize(rect, 68f);
+            var field = rect.gameObject.AddComponent<InputField>();
+            var text = NewText(rect, "Text", 32, TextAnchor.MiddleLeft);
+            Stretch(text.rectTransform, 20f);
+            var placeholder = NewText(rect, "Hint", 32, TextAnchor.MiddleLeft);
+            Stretch(placeholder.rectTransform, 20f);
+            placeholder.text = hint;
+            placeholder.color = new Color(1f, 1f, 1f, 0.4f);
+            field.targetGraphic = rect.GetComponent<Image>();
+            field.textComponent = text;
+            field.placeholder = placeholder;
+            field.characterLimit = maxLength;
+            field.text = value;
+            field.onSubmit.AddListener(_ => Connect());
+            return field;
+        }
+
+        private static void Stretch(RectTransform rect, float sideMargin)
+        {
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(sideMargin, 0f);
+            rect.offsetMax = new Vector2(-sideMargin, 0f);
+        }
+    }
+}
