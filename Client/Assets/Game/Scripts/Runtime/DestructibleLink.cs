@@ -14,7 +14,7 @@ namespace Game.Runtime
     /// 재생성(#97): 연결된 물체가 부서지면 재생성 대기(초)를 센다. 다 세면 같은 자리에 체력이 가득 찬 새 Destructible을 Bind한다
     /// (코어 Destructible은 한 번 부서지면 끝인 물체이고, 다시 생기는 것은 새 물체다. 그래서 표시와 돌진은 Bound와 Destructible로 그대로 따라간다).
     /// 그때 이 물체의 콜라이더 자리에 유닛(연결된 UnitLink 아래의 켜진 콜라이더, 트리거 제외)이 겹쳐 있으면 비켜날 때까지 기다린다.
-    /// 쓰러진 적은 몸 콜라이더가 꺼져 있어(DownedBodyColliders) 막지 않고, 쓰러진 플레이어는 몸이 그대로라 막는다.
+    /// 쓰러진 적·플레이어는 몸 콜라이더가 꺼져 있어(DownedBodyColliders) 막지 않는다.
     /// 시간은 Update(Time.deltaTime)로 흐른다. 판이 끝나도 멈추지 않는다. 다른 Bind(ResetNew 포함)나 Unbind는 기다리던 재생성을 취소한다.
     /// 이미 부서진 물체를 Bind하면 재생성을 세지 않는다(재생성은 연결된 동안 부서졌을 때만).
     /// </para>
