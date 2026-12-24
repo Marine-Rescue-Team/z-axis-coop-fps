@@ -89,6 +89,19 @@ namespace Game.Runtime
         }
     }
 
+    /// <summary>기준점 요청에 더하는 사용자 궤도 돌리기(#268). 부르는 쪽이 매 프레임 넘긴다.</summary>
+    public struct ThirdPersonOrbit
+    {
+        /// <summary>이번 프레임 돌린 각, 도(x 오른쪽, y 위를 보는 쪽. 평소 시점 입력과 같은 방향).</summary>
+        public Vector2 turnDegrees;
+
+        /// <summary>카메라를 수평에서 위로 올린 각(끝 자리 방향의 올려다보는 각)의 최소, 도.</summary>
+        public float minPitch;
+
+        /// <summary>같은 각의 최대, 도.</summary>
+        public float maxPitch;
+    }
+
     /// <summary>
     /// 내 화면을 1인칭 눈에서 3인칭으로 끊김 없이 물러났다가 되돌아오게 한다(줌아웃, #246). 화면 바꾸기는 ThirdPersonViewRig가 한다.
     /// <para>
@@ -125,6 +138,12 @@ namespace Game.Runtime
     /// (끝 자리 거리 × smoothstep(진행))로 정하되, 넘겨받을 때 이미 보이던 몸은 숨기지 않고 이미 사라진 팔은 다시 보이지 않으며,
     /// 벽에 당겨도 접지 않는다(눈이 아니라 몸을 보므로 머리 속이 보일 일이 없다). 기준점 요청이 끊기면 hold·inTime과 상관없이 그 프레임에 바로 1인칭으로
     /// 돌아온다(부활처럼 다른 자리로 옮겨진 뒤 카메라가 날아가 보이지 않게). 기준점이 없는 요청으로 바뀌어도 바로 1인칭에서 다시 시작한다.
+    /// </para>
+    /// <para>
+    /// 궤도(#268): Request(settings, priority, focus, orbit)로 돌린 각을 넘기면 끝 자리 방향을 focus 둘레로 돌린다. 돌리기 전에는 위의 자동
+    /// 방향 고르기 그대로이고, 처음 돌리는 프레임에 그때 방향에서 이어 받아 그 뒤로는(이번 기준점 요청이 끝날 때까지) 사용자 각만 따른다.
+    /// 사용자 방향이 막히면 다른 방향을 고르지 않고 그 방향으로 벽 앞까지 당긴다. 올려다보는 각은 orbit의 범위로 제한한다(이어 받은 각이
+    /// 범위 밖이면 그보다 더 밖으로만 못 간다). 카메라의 각만 돌리고 플레이어의 회전과 1인칭 시점은 건드리지 않는다.
     /// </para>
     /// <para>
     /// 내 캐릭터(PlayerLocality.IsLocalPlayer)에서만 동작한다(프리팹에서는 PlayerLocality의 localOnly라 남의 캐릭터에서는 꺼져 있다).
@@ -174,6 +193,11 @@ namespace Game.Runtime
         private Vector3 focusDirection;
         private Vector3 focusTarget;
         private float lastDt;
+        private ThirdPersonOrbit requestOrbit;
+        private ThirdPersonOrbit orbit;
+        private bool orbiting;
+        private float orbitYaw;
+        private float orbitPitch;
 
         // 기준점 요청에서 끝 자리 방향을 바꿀 때 도는 빠르기, 도/초.
         private const float FocusTurnSpeed = 180f;
@@ -209,19 +233,35 @@ namespace Game.Runtime
         /// <summary>이번 프레임 3인칭으로 물러나 있고 싶다고 요청한다. 실행 순서 950보다 먼저 매 프레임 부른다.</summary>
         public void Request(in ThirdPersonZoomSettings zoom, int zoomPriority = 0)
         {
-            Accept(zoom, zoomPriority, false, default);
+            Accept(zoom, zoomPriority, false, default, default);
         }
 
         /// <summary>이번 프레임 눈이 아니라 월드 점 focus를 보는 3인칭으로 있고 싶다고 요청한다(기준점 요청). 실행 순서 950보다 먼저 매 프레임 부른다.</summary>
         public void Request(in ThirdPersonZoomSettings zoom, int zoomPriority, Vector3 worldFocus)
         {
-            Accept(zoom, zoomPriority, true, worldFocus);
+            Accept(zoom, zoomPriority, true, worldFocus, default);
+        }
+
+        /// <summary>
+        /// 기준점 요청에 사용자의 궤도 돌리기를 더한다(#268). orbit.turnDegrees(x 좌우, y 위아래. 평소 시점 입력과 같은 방향)만큼
+        /// 카메라가 focus 둘레를 돈다. 처음 돌리는 프레임에 지금 끝 자리 방향에서 이어 받아, 그 뒤로는 막혀도 다른 방향을 고르지 않고
+        /// 그 방향으로 벽 앞까지 당긴다. 올려다보는 각(수평에서 위로)은 orbit.minPitch~maxPitch로 제한한다.
+        /// </summary>
+        public void Request(in ThirdPersonZoomSettings zoom, int zoomPriority, Vector3 worldFocus, in ThirdPersonOrbit orbit)
+        {
+            Accept(zoom, zoomPriority, true, worldFocus, orbit);
         }
 
         /// <summary>마지막 Step이 기준점 요청으로 움직였는지.</summary>
         public bool IsFocusing => focusing;
 
-        private void Accept(in ThirdPersonZoomSettings zoom, int zoomPriority, bool hasFocus, Vector3 worldFocus)
+        /// <summary>이번 기준점 요청에서 사용자가 궤도를 돌리기 시작해 끝 자리 방향을 사용자 각도가 정하는지.</summary>
+        public bool IsOrbiting => orbiting;
+
+        /// <summary>사용자 궤도의 좌우 각(월드 기준, 도)과 올려다보는 각(수평에서 위로, 도). IsOrbiting일 때만 뜻이 있다.</summary>
+        public Vector2 OrbitAngles => new Vector2(orbitYaw, orbitPitch);
+
+        private void Accept(in ThirdPersonZoomSettings zoom, int zoomPriority, bool hasFocus, Vector3 worldFocus, in ThirdPersonOrbit orbit)
         {
             if (requested && zoomPriority < requestPriority)
             {
@@ -233,6 +273,7 @@ namespace Game.Runtime
             requestPriority = zoomPriority;
             requestHasFocus = hasFocus;
             requestFocus = worldFocus;
+            requestOrbit = orbit;
         }
 
         // 이 PC의 플레이어인지. PlayerLocality가 없으면(RequireComponent 이전에 만든 오브젝트) 아니다.
@@ -315,8 +356,10 @@ namespace Game.Runtime
             var want = requested;
             var wantFocus = want && requestHasFocus;
             var wasShowing = IsRequesting;
+            orbit = wantFocus ? requestOrbit : default;
             requested = false;
             requestHasFocus = false;
+            requestOrbit = default;
             if (!IsLocalPlayer)
             {
                 // 남의 캐릭터: 내 화면을 바꾸지 않고, 그 몸과 표시도 건드리지 않는다.
@@ -329,6 +372,7 @@ namespace Game.Runtime
             {
                 // 기준점 요청이 끊기거나 눈 기준 요청으로 바뀌면 바로 1인칭에서 다시 시작한다(카메라가 몸에서 눈까지 날아가지 않게).
                 focusing = false;
+                orbiting = false;
                 Progress = 0f;
                 blocked = false;
                 distance = 0f;
@@ -345,6 +389,7 @@ namespace Game.Runtime
                 focusFromBody = fromThirdPerson ? lastBodyShown : 0f;
                 focusFromArms = fromThirdPerson ? lastArmsShown : 1f;
                 focusDirection = Vector3.zero;
+                orbiting = false;
                 Progress = 0f;
                 blocked = false;
                 distance = 0f;
@@ -446,12 +491,31 @@ namespace Game.Runtime
                     focusTarget = PickFocusDirection(Direction(settings, eye.rotation), full);
                     focusDirection = focusTarget;
                 }
-                else if (Clear(focus, focusTarget, full) < need)
-                {
-                    focusTarget = PickFocusDirection(Direction(settings, eye.rotation), full);
-                }
 
-                focusDirection = Vector3.RotateTowards(focusDirection, focusTarget, FocusTurnSpeed * Mathf.Deg2Rad * lastDt, 0f);
+                if (orbiting || orbit.turnDegrees != Vector2.zero)
+                {
+                    // 사용자가 돌리기 시작하면 지금 보이는 방향(자동으로 돌아가던 중이어도)에서 이어 받아 튀지 않고,
+                    // 그 뒤로는 사용자 각도만 따른다. 막히면 아래 Clear가 그 방향으로 벽 앞까지 당긴다(다른 방향을 고르지 않는다).
+                    if (!orbiting)
+                    {
+                        orbiting = true;
+                        OrbitAnglesOf(focusDirection, Direction(settings, eye.rotation), out orbitYaw, out orbitPitch);
+                    }
+
+                    orbitYaw = Mathf.Repeat(orbitYaw + orbit.turnDegrees.x, 360f);
+                    // 평소 시점처럼 위로 올리면(y 양수) 카메라가 내려와 올려다본다.
+                    orbitPitch = ClampToward(orbitPitch - orbit.turnDegrees.y, orbitPitch, orbit.minPitch, orbit.maxPitch);
+                    focusDirection = focusTarget = OrbitDirection(orbitYaw, orbitPitch);
+                }
+                else
+                {
+                    if (Clear(focus, focusTarget, full) < need)
+                    {
+                        focusTarget = PickFocusDirection(Direction(settings, eye.rotation), full);
+                    }
+
+                    focusDirection = Vector3.RotateTowards(focusDirection, focusTarget, FocusTurnSpeed * Mathf.Deg2Rad * lastDt, 0f);
+                }
             }
             else
             {
@@ -503,6 +567,48 @@ namespace Game.Runtime
             }
 
             return best;
+        }
+
+        // 끝 자리 방향(focus에서 카메라 쪽)의 좌우 각(월드, 도)과 올려다보는 각(수평에서 위로, 도). 바로 위·아래면 좌우는 fallback을 따른다.
+        internal static void OrbitAnglesOf(Vector3 direction, Vector3 fallback, out float yaw, out float pitch)
+        {
+            direction = direction.normalized;
+            pitch = Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) * Mathf.Rad2Deg;
+            var flat = new Vector2(direction.x, direction.z);
+            if (flat.sqrMagnitude < 1e-6f)
+            {
+                flat = new Vector2(fallback.x, fallback.z);
+            }
+
+            yaw = flat.sqrMagnitude > 1e-12f ? Mathf.Repeat(Mathf.Atan2(flat.x, flat.y) * Mathf.Rad2Deg, 360f) : 0f;
+        }
+
+        // OrbitAnglesOf의 반대: 좌우 각 yaw, 올려다보는 각 pitch의 방향(길이 1).
+        internal static Vector3 OrbitDirection(float yaw, float pitch)
+        {
+            return Quaternion.Euler(-pitch, yaw, 0f) * Vector3.forward;
+        }
+
+        // value를 min~max로 제한하되, 이전 값 previous가 이미 범위 밖이었으면 그보다 더 밖으로만 못 가게 한다
+        // (자동으로 고른 가파른 방향에서 돌리기 시작해도 각이 튀지 않고, 범위 쪽으로는 자유롭게 돌아온다).
+        internal static float ClampToward(float value, float previous, float min, float max)
+        {
+            if (max < min)
+            {
+                max = min;
+            }
+
+            if (value > max)
+            {
+                return Mathf.Max(max, Mathf.Min(value, previous));
+            }
+
+            if (value < min)
+            {
+                return Mathf.Min(min, Mathf.Max(value, previous));
+            }
+
+            return value;
         }
 
         // rig에 카메라 자리를 요청하고, 몸과 팔을 보이는 정도 body·arms로 섞는다. distance는 LastDistance로 남긴다.

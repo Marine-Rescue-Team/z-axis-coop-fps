@@ -816,6 +816,8 @@ MonoBehaviour:
   ragdoll: {fileID: 4777012789435403131}
   look: {fileID: 9122540925636028127}
   focusHeight: 0.3
+  orbitPitchMin: 5
+  orbitPitchMax: 80
   settings:
     outTime: 0.6
     hold: 0

@@ -383,7 +383,231 @@ namespace Game.Runtime.Tests
             Assert.AreEqual(1f, ember.Zoom.BodyFadeValue, "body stays visible");
         }
 
+        // ---- 궤도(#268) ----
+
+        [Test]
+        public void HeldLook_KeepsTheDiscardedInputOnce_OnlyWhileHeld()
+        {
+            var ember = NewEmber(Vector3.zero, true);
+            var look = ember.Root.GetComponent<PlayerLook>();
+            look.HoldLook(ember.Root.forward, 0f, false);
+            look.Step(new Vector2(4f, -2f), Dt);
+            Assert.AreEqual(new Vector2(4f, -2f), look.TakeHeldLook());
+            Assert.AreEqual(Vector2.zero, look.TakeHeldLook(), "taken once");
+
+            look.HoldLook(ember.Root.forward, 0f, false);
+            look.Step(new Vector2(1f, 1f), Dt);
+            look.Step(new Vector2(3f, 0f), Dt); // 고정이 풀린 프레임: 시점을 돌리고 남기지 않는다.
+            Assert.AreEqual(Vector2.zero, look.TakeHeldLook(), "nothing kept when not held");
+        }
+
+        [Test]
+        public void Orbit_MouseTurnsTheCameraAroundTheBody_RootAndLookDoNotTurn()
+        {
+            var ember = NewEmber(Vector3.zero, true);
+            var unit = Bind(ember);
+            var look = ember.Root.GetComponent<PlayerLook>();
+            Down(unit);
+            ember.Ragdoll.Settle(10f);
+            ember.Downed.HoldLook();
+            for (var i = 0; i < 60; i++)
+            {
+                LookFrame(ember, look, Vector2.zero);
+            }
+
+            Assert.IsFalse(ember.Zoom.IsOrbiting, "no orbit until the mouse moves");
+            var rotation = ember.Root.rotation;
+            var pitch = look.Pitch;
+            var focus = ember.Downed.Focus;
+            var full = ember.Downed.Settings.Offset.magnitude;
+            var view = ember.Rig.ViewCamera.transform;
+            var start = view.position - focus;
+            var previous = view.position;
+
+            // 오른쪽으로 90도(3도씩 30프레임).
+            for (var i = 0; i < 30; i++)
+            {
+                LookFrame(ember, look, new Vector2(3f, 0f));
+                Assert.Less(Vector3.Distance(previous, view.position), 0.3f, "no jump, frame " + i);
+                previous = view.position;
+            }
+
+            Assert.IsTrue(ember.Zoom.IsOrbiting);
+            Assert.Less(Quaternion.Angle(rotation, ember.Root.rotation), 1e-3f, "the player does not turn");
+            Assert.AreEqual(pitch, look.Pitch, 1e-4f, "the first-person pitch does not change");
+            var now = view.position - focus;
+            Assert.AreEqual(90f, Vector3.SignedAngle(Vector3.ProjectOnPlane(start, Vector3.up), Vector3.ProjectOnPlane(now, Vector3.up), Vector3.up), 0.5f,
+                "mouse right turns the camera around the body like turning right");
+            Assert.AreEqual(full, now.magnitude, 1e-3f, "same distance around the body");
+            Assert.Less(Vector3.Angle(view.forward, -now), 0.5f, "still looks at the body");
+
+            // 한 바퀴 더 돌아도 루트는 그대로다.
+            for (var i = 0; i < 120; i++)
+            {
+                LookFrame(ember, look, new Vector2(3f, 0f));
+            }
+
+            Assert.Less(Quaternion.Angle(rotation, ember.Root.rotation), 1e-3f);
+            Assert.AreEqual(full, (view.position - focus).magnitude, 1e-3f);
+        }
+
+        [Test]
+        public void Orbit_PitchStaysInTheInspectorRange()
+        {
+            var ember = NewEmber(Vector3.zero, true);
+            var unit = Bind(ember);
+            var look = ember.Root.GetComponent<PlayerLook>();
+            Down(unit);
+            ember.Ragdoll.Settle(10f);
+            ember.Downed.HoldLook();
+            for (var i = 0; i < 60; i++)
+            {
+                LookFrame(ember, look, Vector2.zero);
+            }
+
+            var range = ember.Downed.OrbitPitchRange;
+            var view = ember.Rig.ViewCamera.transform;
+            float Elevation() => Mathf.Asin(Mathf.Clamp((view.position - ember.Downed.Focus).normalized.y, -1f, 1f)) * Mathf.Rad2Deg;
+
+            var before = Elevation();
+            LookFrame(ember, look, new Vector2(0f, -5f));
+            Assert.AreEqual(before + 5f, Elevation(), 0.1f, "mouse down raises the camera (looks further down), like the usual look");
+
+            for (var i = 0; i < 30; i++)
+            {
+                LookFrame(ember, look, new Vector2(0f, -20f));
+            }
+
+            Assert.AreEqual(range.y, Elevation(), 0.1f, "stops at the top limit, not over the body");
+            Assert.Less(Vector3.Angle(view.forward, ember.Downed.Focus - view.position), 0.5f);
+
+            for (var i = 0; i < 30; i++)
+            {
+                LookFrame(ember, look, new Vector2(0f, 20f));
+            }
+
+            Assert.AreEqual(range.x, Elevation(), 0.1f, "stops at the bottom limit, above the floor");
+            Assert.Greater(range.x, 0f);
+            Assert.Less(range.y, 90f);
+        }
+
+        [Test]
+        public void Orbit_ReviveReturnsToFirstPersonWithTheLookFromBeforeDowned()
+        {
+            var ember = NewEmber(Vector3.zero, true);
+            var unit = Bind(ember);
+            var look = ember.Root.GetComponent<PlayerLook>();
+            look.Step(new Vector2(37f, 12f), Dt); // 쓰러지기 전에 둘러본 시점.
+            Frame(ember);
+            var yaw = ember.Root.eulerAngles.y;
+            var pitch = look.Pitch;
+            var eyeForward = ember.Camera.transform.forward;
+
+            Down(unit);
+            Frame(ember);
+            ember.Downed.HoldLook();
+            for (var i = 0; i < 90; i++)
+            {
+                LookFrame(ember, look, new Vector2(5f, i < 45 ? -2f : 1f));
+            }
+
+            Assert.IsTrue(ember.Zoom.IsOrbiting);
+            unit.Revive(unit.Position, 100);
+            LookFrame(ember, look, new Vector2(5f, 1f)); // 부활 프레임: 아직 고정된 입력은 버려진다.
+            Assert.IsFalse(ember.Rig.IsThirdPerson, "first person on the revive frame");
+            Assert.IsFalse(ember.Zoom.IsOrbiting);
+            Assert.AreEqual(yaw, ember.Root.eulerAngles.y, 1e-3f, "the orbit does not carry into the look");
+            Assert.AreEqual(pitch, look.Pitch, 1e-4f);
+            Assert.Less(Vector3.Angle(eyeForward, ember.Camera.transform.forward), 1e-2f);
+
+            LookFrame(ember, look, new Vector2(10f, 0f));
+            Assert.IsFalse(look.IsLookHeld);
+            Assert.AreEqual(Mathf.Repeat(yaw + 10f, 360f), ember.Root.eulerAngles.y, 1e-3f, "the look works again");
+        }
+
+        [Test]
+        public void Orbit_TurningIntoAWall_PullsInFrontOfItAlongTheChosenDirection()
+        {
+            var ember = NewEmber(Vector3.zero, true);
+            var unit = Bind(ember);
+            var look = ember.Root.GetComponent<PlayerLook>();
+            Down(unit);
+            ember.Ragdoll.Settle(10f);
+            var focus = ember.Downed.Focus;
+            // 카메라를 오른쪽으로 90도 돌리면 가는 쪽(몸의 왼쪽) 1m에 벽.
+            var wall = new GameObject("Wall").AddComponent<BoxCollider>();
+            created.Add(wall.gameObject);
+            wall.size = new Vector3(0.2f, 10f, 10f);
+            wall.transform.position = focus - ember.Root.right * 1f;
+            wall.transform.rotation = ember.Root.rotation;
+            Physics.SyncTransforms();
+
+            ember.Downed.HoldLook();
+            for (var i = 0; i < 60; i++)
+            {
+                LookFrame(ember, look, Vector2.zero);
+            }
+
+            var view = ember.Rig.ViewCamera.transform;
+            Assert.AreEqual(ember.Downed.Settings.Offset.magnitude, Vector3.Distance(view.position, focus), 1e-3f, "behind is clear");
+            var previous = view.position;
+            for (var i = 0; i < 30; i++)
+            {
+                LookFrame(ember, look, new Vector2(3f, 0f));
+                // 벽면을 비스듬히 스치기 시작할 때는 당기는 거리가 각도보다 빨리 줄어(벽면까지의 거리 / sin) 한 프레임에 조금 더 움직인다.
+                Assert.Less(Vector3.Distance(previous, view.position), 0.45f, "no jump, frame " + i);
+                previous = view.position;
+            }
+
+            var offset = view.position - focus;
+            Assert.Less(Vector3.Angle(Vector3.ProjectOnPlane(offset, Vector3.up), -ember.Root.right), 1f, "keeps the chosen direction, does not turn away");
+            Assert.Less(Vector3.Dot(offset, -ember.Root.right), 1f - 0.1f - ember.Downed.Settings.collisionRadius + 1e-3f, "in front of the wall face");
+            Assert.Less(Vector3.Angle(view.forward, -offset), 0.5f, "still looks at the body");
+            Assert.IsTrue(ember.Rig.IsThirdPerson);
+        }
+
+        [Test]
+        public void Orbit_StartingFromTheAutoPickedDirection_DoesNotJump()
+        {
+            // 뒤가 벽이라 자동으로 위로 세운 방향에서 마우스를 움직이면 그 자리에서 이어 돈다.
+            var ember = NewEmber(Vector3.zero, true);
+            var unit = Bind(ember);
+            var look = ember.Root.GetComponent<PlayerLook>();
+            Down(unit);
+            ember.Ragdoll.Settle(10f);
+            var focus = ember.Downed.Focus;
+            var wall = new GameObject("Wall").AddComponent<BoxCollider>();
+            created.Add(wall.gameObject);
+            wall.size = new Vector3(10f, 10f, 0.2f);
+            wall.transform.position = focus + ember.Root.forward * -1f;
+            wall.transform.rotation = ember.Root.rotation;
+            Physics.SyncTransforms();
+
+            ember.Downed.HoldLook();
+            for (var i = 0; i < 60; i++)
+            {
+                LookFrame(ember, look, Vector2.zero);
+            }
+
+            var view = ember.Rig.ViewCamera.transform;
+            var before = view.position;
+            LookFrame(ember, look, new Vector2(1f, 0f));
+            Assert.IsTrue(ember.Zoom.IsOrbiting);
+            Assert.Less(Vector3.Distance(before, view.position), 0.1f, "continues from where the camera was");
+            LookFrame(ember, look, new Vector2(0f, 1f)); // 1도 내리면 벽에 조금 더 당겨진다.
+            Assert.Less(Vector3.Distance(before, view.position), 0.3f);
+            Assert.Less(Vector3.Angle(view.forward, focus - view.position), 0.5f);
+        }
+
         // ---- 도우미 ----
+
+        // 한 프레임: 시점(Update, 앞 프레임의 고정 요청을 쓴다) → 쓰러진 시점(LateUpdate: 다음 프레임 고정 요청, 3인칭 요청) → 줌 → rig.
+        private static void LookFrame(Ember ember, PlayerLook look, Vector2 lookDegrees)
+        {
+            look.Step(lookDegrees, Dt);
+            ember.Downed.HoldLook();
+            Frame(ember);
+        }
 
         private Ember NewEmber(Vector3 offset, bool local)
         {
