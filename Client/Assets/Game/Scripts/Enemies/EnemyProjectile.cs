@@ -171,7 +171,9 @@ namespace Game.Enemies
             {
                 try
                 {
-                    AreaBlast.Apply(thrownAttack, distance, targets, blastHits, blastSnapshot);
+                    // 쓰러지는 방향 표시(#267)용 피해 방향은 넉백과 같다: 폭발 지점에서 바깥쪽, 바로 위에서 터졌으면 던진 방향.
+                    AreaBlast.Apply(thrownAttack, distance, targets, blastHits, blastSnapshot, blastPoint.ToNumerics(),
+                        throwOffset.ToNumerics());
                 }
                 finally
                 {

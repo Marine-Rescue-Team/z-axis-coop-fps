@@ -17,7 +17,9 @@ namespace Game.Runtime.Feedback
     /// <list type="bullet">
     /// <item>쓰러지면: 뼈의 로컬 자세를 기억하고, 애니메이터를 끄고, 강체를 움직이게(연속 충돌) 하고 충돌체를 켠다. 쓰러지기 직전 이 오브젝트가
     /// 움직이던 속도(maxInheritedSpeed까지)를 모든 뼈에 넣어 달리다 쓰러지면 앞으로 넘어진다. 거의 서 있었으면 발을 축으로 몸 전체를 뒤로
-    /// 넘어뜨리기 시작한다(standingTipRate). 그대로 두면 무릎과 뿔로 버틴 채 엎드려 서기 쉽다. 마지막으로 맞은 방향은 뷰가 주지 않아 쓰지 않는다.</item>
+    /// 넘어뜨리기 시작한다(standingTipRate). 그대로 두면 무릎과 뿔로 버틴 채 엎드려 서기 쉽다.
+    /// 쓰러뜨린 피해에 방향이 있으면(IUnitView.DownedDirection, #267) 뒤로 넘어뜨리는 대신 서 있든 달리든 그 수평 방향으로
+    /// hitTipRate만큼 넘어뜨린다(이어받은 속도에 더한다).</item>
     /// <item>멈추면: 모든 뼈가 restSpeed보다 느린 상태가 restHoldTime 이어지거나 maxFallTime이 지나면 강체를 kinematic으로 돌려 그 자세로 굳힌다.
     /// 관절 한계와 바닥이 맞서 생기는 잔떨림이 없어지고 물리 계산도 멈춘다. 충돌체는 켜 둔다(다른 물체가 얹힐 수 있게).
     /// 굳을 때 닿아 있던 지형(받침)이 꺼지거나 없어지면(부서진 상자) 다시 움직인다.</item>
@@ -66,6 +68,9 @@ namespace Game.Runtime.Feedback
 
         [Tooltip("rad/s. 거의 서 있다(수평 1m/s 미만) 쓰러지면 발을 축으로 몸 전체를 뒤로 이 각속도로 넘어뜨리기 시작한다.")]
         [SerializeField, Min(0f)] private float standingTipRate = 2f;
+
+        [Tooltip("rad/s. 쓰러뜨린 피해에 방향이 있으면(총알·투사체가 날아온 쪽, 폭발의 바깥쪽) 뒤로 넘어뜨리는 대신 발을 축으로 몸 전체를 그 방향으로 이 각속도로 넘어뜨리기 시작한다. 달리던 속도는 그대로 이어받고 여기에 더한다.")]
+        [SerializeField, Min(0f)] private float hitTipRate = 2.5f;
 
         [Tooltip("한 프레임 이동을 속도로 볼 상한, m/s. 이보다 빠른 이동(부활 자리로 옮기기 등)은 버린다.")]
         [SerializeField, Min(0.01f)] private float maxTrackedSpeed = 40f;
@@ -157,6 +162,9 @@ namespace Game.Runtime.Feedback
 
         /// <summary>무너질 때 이어받는 속도의 상한, m/s.</summary>
         public float MaxInheritedSpeed => maxInheritedSpeed;
+
+        /// <summary>방향 있는 피해로 쓰러질 때 그 방향으로 넘어뜨리는 각속도, rad/s.</summary>
+        public float HitTipRate => hitTipRate;
 
         /// <summary>캐릭터와 충돌을 끄는 반경, m.</summary>
         public float CharacterScanRadius => characterScanRadius;
@@ -765,19 +773,42 @@ namespace Game.Runtime.Feedback
             var inherited = Vector3.ClampMagnitude(velocity, maxInheritedSpeed);
             // 거의 서 있던 몸은 그대로 주저앉아 무릎과 머리(뿔)로 버티고 엎드린 채 서는 일이 잦아, 발을 축으로 몸 전체를
             // 뒤로 standingTipRate(rad/s)만큼 돌리기 시작하게 한다(뼈마다 발에서의 높이 × 각속도).
+            // 쓰러뜨린 피해에 방향이 있으면 뒤 대신 그 수평 방향으로 hitTipRate만큼 넘어뜨린다. 달리던 속도에도 더한다.
             var flat = inherited;
             flat.y = 0f;
+            var tipDirection = -transform.forward;
             var tipRate = flat.magnitude < StandingSpeed ? standingTipRate : 0f;
+            if (TryHitDirection(out var hitDirection))
+            {
+                tipDirection = hitDirection;
+                tipRate = hitTipRate;
+            }
+
             var feet = transform.position.y - rootShift.y;
             foreach (var body in bodies)
             {
                 if (body != null)
                 {
                     var height = Mathf.Max(0f, body.position.y - feet);
-                    body.linearVelocity = inherited - transform.forward * (tipRate * height);
+                    body.linearVelocity = inherited + tipDirection * (tipRate * height);
                     body.angularVelocity = Vector3.zero;
                 }
             }
+        }
+
+        // 쓰러뜨린 피해의 수평 방향(길이 1). 뷰가 없거나, 방향 없는 피해였거나, 거의 위아래로만 민 피해면 false.
+        private bool TryHitDirection(out Vector3 direction)
+        {
+            direction = view != null ? view.DownedDirection : Vector3.zero;
+            direction.y = 0f;
+            if (!(direction.sqrMagnitude > 0.01f) || float.IsInfinity(direction.sqrMagnitude))
+            {
+                direction = Vector3.zero;
+                return false;
+            }
+
+            direction.Normalize();
+            return true;
         }
 
         // 뼈를 월드에서 offset만큼 옮긴다(트랜스폼과 강체 모두). 뼈는 서로 부모·자식이라 월드 자리를 먼저 잰 뒤 위쪽 뼈부터 놓는다.

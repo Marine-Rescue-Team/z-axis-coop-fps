@@ -28,6 +28,12 @@ namespace Game.Runtime
         /// <summary>붙잡혀 끌려가는 중인지.</summary>
         bool IsHeld { get; }
 
+        /// <summary>
+        /// 마지막으로 쓰러뜨린 피해가 민 방향(길이 1, #267). 방향 없는 피해였으면 0. Downed를 올리기 전에 정해지고 다음 쓰러짐까지 남는다.
+        /// 표시(래그돌이 쓰러지는 쪽)에만 쓴다. 원격 유닛의 뷰는 쓰러짐과 함께 받은 값으로 채운다(받지 못하면 0).
+        /// </summary>
+        UnityEngine.Vector3 DownedDirection { get; }
+
         /// <summary>피해를 받았다(쓰러뜨린 피해 포함).</summary>
         event Action Damaged;
 

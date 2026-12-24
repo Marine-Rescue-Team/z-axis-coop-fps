@@ -593,7 +593,7 @@ namespace Game.Core
 
             if (Definition.PushBlockedDamage > 0)
             {
-                target.TakeDamage(new DamageInfo(Definition.PushBlockedDamage, DamageKind.Skill, Hero.Unit));
+                target.TakeDamage(new DamageInfo(Definition.PushBlockedDamage, DamageKind.Skill, Hero.Unit, ChargeDirection));
             }
 
             target.Stun(Definition.PushBlockedStunDuration);
@@ -707,7 +707,7 @@ namespace Game.Core
             var side = Vector3.Dot(target.Position - ember.Position, right) * Definition.CarrySideFactor;
             if (Definition.ChargeDamage > 0)
             {
-                target.TakeDamage(new DamageInfo(Definition.ChargeDamage, DamageKind.Skill, ember));
+                target.TakeDamage(new DamageInfo(Definition.ChargeDamage, DamageKind.Skill, ember, ChargeDirection));
             }
 
             // 밀리지 않는 대상(Definition.ImmuneToPush, 보스)은 피해만 받고 끌려가지 않는다. 끌고 가지 않으므로 끝에 밀리지도 않는다.
