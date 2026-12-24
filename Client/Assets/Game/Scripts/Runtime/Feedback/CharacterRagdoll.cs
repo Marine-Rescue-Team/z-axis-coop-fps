@@ -12,7 +12,8 @@ namespace Game.Runtime.Feedback
     /// 구성(뼈별 강체·충돌체·CharacterJoint)은 손으로 붙이지 않는다. 에디터 메뉴 Game/Characters/Build Ember Ragdoll(RagdollBuilder)이
     /// 뼈 이름 매핑에서 만들어 bodies에 넣는다. 첫 칸이 뿌리(골반)이고, 나머지 뼈(손가락, 손, 발, 목 등)는 부모 뼈를 따라간다.
     /// 평소에는 강체를 kinematic, 충돌체를 끈 채 두어 애니메이션·판정·성능에 영향이 없다.
-    /// 래그돌 뼈끼리는 부딪친다(팔이 몸통을 뚫지 않게). 다만 기본 자세에서 이미 겹친 쌍(ignoredPairs, 빌더가 잰다)은 무너질 때 충돌을 끈다.
+    /// 래그돌 뼈끼리는 부딪친다(팔이 몸통을 뚫지 않게). 다만 기본 자세에서 이미 겹친 쌍(ignoredPairs, 빌더가 잰다)과
+    /// 앉은 채 쓰러지는 순간의 자세에서 깊이 겹친 쌍(정강이와 골반)은 무너질 때 충돌을 끈다.
     /// </para>
     /// <list type="bullet">
     /// <item>쓰러지면: 뼈의 로컬 자세를 기억하고, 애니메이터를 끄고, 강체를 움직이게(연속 충돌) 하고 충돌체를 켠다. 쓰러지기 직전 이 오브젝트가
@@ -150,6 +151,7 @@ namespace Game.Runtime.Feedback
         private static PhysicsMaterial Slippery;
         private PhysicsMaterial[] originalMaterials = Array.Empty<PhysicsMaterial>();
         private bool isSlippery;
+        // 쓰러질 때 이미 겹쳐 있어 충돌을 끈 쌍(두 칸씩: 뼈와 벽, 뼈와 뼈). 되살아날 때 되돌린다.
         private readonly List<Collider> startInside = new List<Collider>();
         private float nextDirectionTime;
         private readonly List<Collider> supports = new List<Collider>();
@@ -517,6 +519,49 @@ namespace Game.Runtime.Feedback
             }
         }
 
+        // 앉은 채(UnitMotorDriver.IsCrouched) 쓰러지면, 그 자세에서 이미 깊이 겹쳐 있던 두 뼈(정강이가 골반 상자에 파묻힌다)는 서로 부딪치지 않게 한다.
+        // 그대로 켜면 겹침은 두 뼈를 밀어내고 관절 한계는 도로 당겨, 맞서는 힘이 몸을 띄우고 바닥을 따라 밀고 간다(#301).
+        // 살짝 닿은 쌍(총을 든 팔과 가슴)은 그대로 부딪친다. 관절로 이은 두 뼈는 관절이 이미 충돌을 끈다. 되살아날 때 되돌린다.
+        // 서 있거나 달릴 때는 하지 않는다. 달리며 접은 정강이도 잠깐 겹치지만, 부딪치지 않게 하면 다리가 골반 밑으로 접혀 들어가
+        // 좁은 곳에서 무릎 꿇고 앉은 채 굳는다.
+        private void IgnoreBonesAlreadyOverlapping()
+        {
+            if (!TryGetComponent<UnitMotorDriver>(out var motor) || !motor.enabled || !motor.IsCrouched)
+            {
+                return;
+            }
+
+            for (var i = 0; i < colliders.Count; i++)
+            {
+                for (var j = i + 1; j < colliders.Count; j++)
+                {
+                    var a = colliders[i];
+                    var b = colliders[j];
+                    if (a == null || b == null || a.attachedRigidbody == b.attachedRigidbody || AreJoined(a.attachedRigidbody, b.attachedRigidbody) ||
+                        Physics.GetIgnoreCollision(a, b))
+                    {
+                        continue;
+                    }
+
+                    var poseA = a.transform;
+                    var poseB = b.transform;
+                    if (Physics.ComputePenetration(a, poseA.position, poseA.rotation, b, poseB.position, poseB.rotation, out _, out var depth) &&
+                        depth > 0.02f)
+                    {
+                        Physics.IgnoreCollision(a, b, true);
+                        startInside.Add(a);
+                        startInside.Add(b);
+                    }
+                }
+            }
+        }
+
+        private static bool AreJoined(Rigidbody a, Rigidbody b)
+        {
+            return (a.TryGetComponent<Joint>(out var jointA) && jointA.connectedBody == b) ||
+                   (b.TryGetComponent<Joint>(out var jointB) && jointB.connectedBody == a);
+        }
+
         // 굳은 몸의 받침이 꺼지거나 없어지면(부서진 상자 등) 다시 움직이게 해 떨어지게 한다.
         internal void WakeIfUnsupported()
         {
@@ -815,6 +860,7 @@ namespace Game.Runtime.Feedback
             }
 
             IgnoreBodyForItems();
+            IgnoreBonesAlreadyOverlapping();
             IgnoreNearbyCharacters();
             PushItemsOutOfWalls();
             IgnoreWallsAlreadyInside();
