@@ -41,6 +41,41 @@ namespace Game.Lobby.Tests
         }
 
         [Test]
+        public void UseServerUrl_ValidAddress_ChangesServerUrl()
+        {
+            Assert.That(finder.UseServerUrl(" http://192.168.0.10:5270/ "), Is.True);
+
+            Assert.That(finder.ServerUrl, Is.EqualTo("http://192.168.0.10:5270"));
+        }
+
+        [TestCase("")]
+        [TestCase("192.168.0.10:5270")]
+        [TestCase("ftp://192.168.0.10")]
+        public void UseServerUrl_InvalidAddress_KeepsServerUrl(string url)
+        {
+            var before = finder.ServerUrl;
+
+            Assert.That(finder.UseServerUrl(url), Is.False);
+            Assert.That(finder.ServerUrl, Is.EqualTo(before));
+        }
+
+        [Test]
+        public void UseServerUrl_AfterInvalidAddress_RequestsStopFailingAsInvalid()
+        {
+            finder.SetServerUrl("not a url");
+            finder.CreateRoom();
+            Assert.That(finder.Error, Is.EqualTo(LobbyClientErrors.InvalidAddress));
+
+            Assert.That(finder.UseServerUrl("http://127.0.0.1:1"), Is.True);
+            finder.CreateRoom();
+
+            // 주소가 맞으므로 요청이 나간다(이 테스트는 응답을 기다리지 않는다).
+            Assert.That(finder.Current, Is.EqualTo(RoomFinder.Status.Busy));
+            finder.Cancel();
+            Assert.That(finder.Current, Is.EqualTo(RoomFinder.Status.Idle));
+        }
+
+        [Test]
         public void InvalidServerUrl_AcceptsNextRequest()
         {
             finder.SetServerUrl("not a url");
