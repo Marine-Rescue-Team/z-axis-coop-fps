@@ -134,10 +134,41 @@ namespace Game.Runtime.Tests
                     Is.EqualTo(body.transform.position).Using(new Vector3EqualityComparer(1e-4f)), body.name);
             }
 
-            // 손에 든 소총도 오른 아래팔의 몸에 든다(바닥을 뚫지 않게). 렌더러는 판정 레이어가 아니라 몸 레이어 그대로다.
+            // 손의 소켓(오른 아래팔 아래) 아래 놓인 소총(Ember_Rifle)이 자기 강체를 가진 손에 든 물건이다(쓰러지면 손을 놓는다, #269).
+            // 충돌 범위는 무기 프리팹이 가진 상자(무기 로컬 축으로 메시를 감싼다)다. 소켓은 손의 자리일 뿐 강체·충돌체가 없다.
+            // 렌더러는 판정 레이어가 아니라 몸 레이어 그대로다.
             var socket = Prefab.GetComponentsInChildren<Transform>(true).Single(t => t.name == "WeaponSocket");
-            Assert.That(socket.GetComponent<BoxCollider>(), Is.Not.Null);
-            Assert.That(socket.GetComponentInParent<Rigidbody>(true).name, Is.EqualTo("CC_Base_R_Forearm"));
+            Assert.That(socket.IsChildOf(ragdoll.Bodies.Single(b => b.name == "CC_Base_R_Forearm").transform), Is.True);
+            Assert.That(socket.GetComponent<Rigidbody>(), Is.Null);
+            Assert.That(socket.GetComponent<Collider>(), Is.Null);
+            Assert.That(socket.gameObject.layer, Is.EqualTo(0));
+            Assert.That(ragdoll.HeldItems.Count, Is.EqualTo(1));
+            var item = ragdoll.HeldItems[0];
+            Assert.That(item.name, Is.EqualTo("Ember_Rifle"));
+            Assert.That(item.transform.parent, Is.SameAs(socket));
+            Assert.That(item.isKinematic, Is.True);
+            Assert.That(item.interpolation, Is.EqualTo(RigidbodyInterpolation.None));
+            Assert.That(item.mass, Is.EqualTo(RagdollBuilder.HeldItemMass));
+            Assert.That(item.angularDamping, Is.EqualTo(RagdollBuilder.HeldItemAngularDamping));
+            Assert.That(item.gameObject.layer, Is.EqualTo(RagdollBuilder.IgnoreRaycastLayer));
+            Assert.That(item.GetComponent<Renderer>(), Is.Null);
+            var box = item.GetComponent<BoxCollider>();
+            Assert.That(box.enabled, Is.False);
+            Assert.That(item.GetComponent<Joint>(), Is.Null);
+            Assert.That(item.GetComponentsInChildren<Collider>(true), Is.EqualTo(new Collider[] { box }));
+
+            // 상자는 무기 프리팹의 것이다(엠버 프리팹이 덮어쓰지 않는다). 무기 로컬 축의 메시 경계와 같다(길쭉하고 얇다).
+            var weaponPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Game/Prefabs/Weapons/Ember_Rifle.prefab");
+            Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(box), Is.SameAs(weaponPrefab.GetComponent<BoxCollider>()));
+            var fitted = new GameObject("Fit").AddComponent<BoxCollider>();
+            created.Add(fitted.gameObject);
+            var copy = Object.Instantiate(weaponPrefab);
+            created.Add(copy);
+            RagdollBuilder.FitHeldItemBox(copy.transform, fitted);
+            Assert.That(box.size, Is.EqualTo(fitted.size).Using(new Vector3EqualityComparer(1e-5f)));
+            Assert.That(box.center, Is.EqualTo(fitted.center).Using(new Vector3EqualityComparer(1e-5f)));
+            Assert.That(box.size.z, Is.GreaterThan(box.size.y * 2f));
+            Assert.That(box.size.y, Is.GreaterThan(box.size.x * 2f));
             Assert.That(Prefab.GetComponentsInChildren<Renderer>(true).Where(r => r.transform.IsChildOf(ragdoll.Animator.transform))
                 .All(r => r.gameObject.layer == PlayerLocality.OtherBodyLayer), Is.True);
         }
@@ -155,7 +186,9 @@ namespace Game.Runtime.Tests
                 ignored.Add((b, a));
             }
 
-            var colliders = ragdoll.Colliders.ToList();
+            // 손에 든 물건(자기 강체)은 쓰러질 때 몸 전체와 충돌을 끄므로 여기서는 뼈의 충돌체만 본다.
+            var colliders = ragdoll.Colliders.Where(c => ragdoll.Bodies.Contains(c.GetComponentInParent<Rigidbody>())).ToList();
+            Assert.That(colliders.Count, Is.EqualTo(ragdoll.Colliders.Count - 1));
             foreach (var collider in colliders)
             {
                 collider.enabled = true;
@@ -200,7 +233,9 @@ namespace Game.Runtime.Tests
                 var rebuilt = RagdollBuilder.Build(root, RagdollBuilder.EmberMapping);
                 Assert.That(rebuilt.Bodies.Count, Is.EqualTo(expected.Bodies.Count));
                 Assert.That(rebuilt.IgnoredPairCount, Is.EqualTo(expected.IgnoredPairCount));
-                Assert.That(root.GetComponentsInChildren<Rigidbody>(true).Length, Is.EqualTo(11));
+                Assert.That(root.GetComponentsInChildren<Rigidbody>(true).Length, Is.EqualTo(12)); // 뼈 11개와 손에 든 소총
+                Assert.That(rebuilt.HeldItems.Count, Is.EqualTo(1));
+                Assert.That(rebuilt.HeldItems[0].name, Is.EqualTo("Ember_Rifle"));
                 Assert.That(root.GetComponentsInChildren<CharacterJoint>(true).Length, Is.EqualTo(10));
                 for (var i = 0; i < rebuilt.Bodies.Count; i++)
                 {
@@ -271,7 +306,7 @@ namespace Game.Runtime.Tests
             var bones = ragdoll.Bodies.Select(b => b.transform).ToArray();
             var positions = bones.Select(t => t.localPosition).ToArray();
             var rotations = bones.Select(t => t.localRotation).ToArray();
-            var weapon = ragdoll.GetComponentsInChildren<Transform>(true).Single(t => t.name == "WeaponSocket");
+            var weapon = ragdoll.HeldItems.Single().transform;
             var weaponParent = weapon.parent;
             var weaponLocal = weapon.localPosition;
 
@@ -506,11 +541,14 @@ namespace Game.Runtime.Tests
             ragdoll.Settle(0.1f);
             Assert.That(ragdoll.IsResting, Is.False); // 아직 움직이는 중(뒤로 넘어가는 속도)
 
-            // 쓰러지고 0.6초가 지난 뒤 모든 뼈가 멈춘 채 0.5초 이어지면 굳는다.
-            foreach (var body in ragdoll.Bodies)
+            // 쓰러지고 0.6초가 지난 뒤 모든 뼈(와 옆으로 누운 떨어진 총)가 멈춘 채 0.5초 이어지면 굳는다.
+            foreach (var body in ragdoll.Bodies.Concat(ragdoll.HeldItems))
             {
                 body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
             }
+
+            ragdoll.HeldItems[0].rotation = Quaternion.Euler(0f, 0f, 90f);
 
             for (var i = 0; i < 12; i++)
             {
@@ -800,19 +838,372 @@ namespace Game.Runtime.Tests
         [Test]
         public void PartsAlreadyInsideAWall_IgnoreThatWallWhileFallen_ButNotTheFloor()
         {
-            // 벽에 붙어 서서 총이 벽을 뚫고 있던 채 쓰러지면, 그 총은 벽과 부딪치지 않는다(벽이 밀어내며 몸을 띄우지 않게). 바닥은 그대로다.
+            // 벽에 붙어 서서 손이 벽을 뚫고 있던 채 쓰러지면, 그 뼈는 벽과 부딪치지 않는다(벽이 밀어내며 몸을 띄우지 않게). 바닥은 그대로다.
             var floor = Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f)).GetComponent<Collider>();
             var ragdoll = NewEmber(Vector3.zero);
-            var weapon = ragdoll.Colliders.Single(c => c.name == "WeaponSocket");
-            var weaponCenter = weapon.bounds.center - Away;
-            var wall = Block(new Vector3(0f, 1f, weaponCenter.z + 0.05f + 0.2f), new Vector3(4f, 2f, 0.4f)).GetComponent<Collider>();
+            var forearm = ragdoll.Bodies.Single(b => b.name == "CC_Base_R_Forearm").GetComponent<Collider>();
+            var hand = forearm.bounds.max.z - Away.z;
+            var wall = Block(new Vector3(0f, 1f, hand - 0.05f + 0.2f), new Vector3(4f, 2f, 0.4f)).GetComponent<Collider>();
             var unit = Bind(ragdoll);
             Down(unit);
-            Assert.That(Physics.GetIgnoreCollision(weapon, wall), Is.True);
+            Assert.That(Physics.GetIgnoreCollision(forearm, wall), Is.True);
             Assert.That(ragdoll.Colliders.All(c => !Physics.GetIgnoreCollision(c, floor)), Is.True);
 
             unit.Revive(unit.Position, 100);
             Assert.That(ragdoll.Colliders.All(c => !Physics.GetIgnoreCollision(c, wall)), Is.True);
+        }
+
+        // 손에 든 무기(소켓 아래의 소총). 쓰러지면 이것이 손을 떠난다.
+        private static Transform HeldWeapon(CharacterRagdoll ragdoll) => ragdoll.HeldItems.Single().transform;
+
+        [Test]
+        public void HeldWeaponInsideAWall_IsMovedOutTowardTheBody_AndStillHitsThatWall()
+        {
+            // #269: 총이 벽을 뚫고 있던 채 쓰러지면, 총은 벽을 무시하지 않고(벽 너머로 떨어지지 않게) 몸 쪽으로 벽 밖까지 옮겨져 떨어진다.
+            Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            var ragdoll = NewEmber(Vector3.zero);
+            var weapon = ragdoll.HeldItems[0].GetComponent<BoxCollider>();
+            // 꺼진 충돌체의 bounds는 비어 있어, 상자 모서리로 총의 앞끝을 잰다.
+            var muzzle = float.NegativeInfinity;
+            for (var i = 0; i < 8; i++)
+            {
+                var corner = weapon.center + Vector3.Scale(weapon.size * 0.5f,
+                    new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
+                muzzle = Mathf.Max(muzzle, weapon.transform.TransformPoint(corner).z - Away.z);
+            }
+
+            var wall = Block(new Vector3(0f, 1f, muzzle - 0.15f + 0.2f), new Vector3(4f, 2f, 0.4f)).GetComponent<Collider>();
+            var before = ragdoll.HeldItems[0].position;
+            Down(Bind(ragdoll));
+
+            Assert.That(Physics.GetIgnoreCollision(weapon, wall), Is.False);
+            var item = ragdoll.HeldItems[0];
+            Assert.That(item.transform.position, Is.EqualTo(item.position).Using(new Vector3EqualityComparer(1e-4f)));
+            Assert.That(item.position.z, Is.LessThan(before.z)); // 몸(뒤) 쪽으로 옮겨졌다.
+            Assert.That(item.position.y, Is.EqualTo(before.y).Within(1e-4f));
+            Assert.That(Physics.ComputePenetration(weapon, item.position, item.rotation, wall, wall.transform.position, wall.transform.rotation,
+                out _, out var depth) && depth > 0.02f, Is.False, "depth=" + depth);
+        }
+
+        // 상자 충돌체의 월드 모서리 8개.
+        private static Vector3[] Corners(BoxCollider box)
+        {
+            var corners = new Vector3[8];
+            for (var i = 0; i < 8; i++)
+            {
+                corners[i] = box.transform.TransformPoint(box.center + Vector3.Scale(box.size * 0.5f,
+                    new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f)));
+            }
+
+            return corners;
+        }
+
+        [TestCase(0.3f)]
+        [TestCase(0.06f)]
+        public void HeldWeaponThroughAWall_IsPulledBackToMySide_NotPushedBeyond(float thickness)
+        {
+            // #269: 벽에 붙어 선 채 총이 벽을 거의 끝까지 뚫고 있으면(총의 뒤끝만 벽 앞에 남음) 몸 쪽으로 1m 옮겨도 빠지지 않아
+            // 그 자리에 남았고, 충돌이 켜지면 물리가 총을 벽 반대편으로 밀어냈다. 총의 긴 축을 따라 뒤로 당겨 벽의 내 쪽에 놓는다.
+            Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            var ragdoll = NewEmber(Vector3.zero);
+            var weapon = ragdoll.HeldItems[0].GetComponent<BoxCollider>();
+            var front = Corners(weapon).Min(c => c.z) - Away.z + 0.03f;
+            var wall = Block(new Vector3(0f, 1.5f, front + thickness * 0.5f), new Vector3(4f, 3f, thickness)).GetComponent<Collider>();
+            Down(Bind(ragdoll));
+
+            var item = ragdoll.HeldItems[0];
+            Assert.That(Physics.GetIgnoreCollision(weapon, wall), Is.False, "벽을 무시하지 않는다(벽 너머로 떨어지지 않게)");
+            Assert.That(item.transform.position, Is.EqualTo(item.position).Using(new Vector3EqualityComparer(1e-4f)));
+            var maxZ = Corners(weapon).Max(c => c.z) - Away.z;
+            Assert.That(maxZ, Is.LessThanOrEqualTo(front + 0.03f), "총 전체가 벽 앞면의 내 쪽에 있다");
+            Assert.That(Physics.ComputePenetration(weapon, item.position, item.rotation, wall, wall.transform.position, wall.transform.rotation,
+                out _, out var depth) && depth > 0.02f, Is.False, "depth=" + depth);
+        }
+
+        [Test]
+        public void HeldWeaponWithNoWayOut_IsDroppedAtTheHip_IgnoringOnlyTheWallsItIsIn()
+        {
+            // #269: 사방이 막혀 빼지 못하면 골반 자리(수평)에 두고, 거기서도 박힌 지형과는 부딪치지 않게 한다(벽 반대편으로 밀려 나가지 않게).
+            Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            var ragdoll = NewEmber(Vector3.zero);
+            var unit = Bind(ragdoll);
+            var weapon = ragdoll.HeldItems[0].GetComponent<Collider>();
+            var hip = ragdoll.Bodies[0].position;
+            var start = ragdoll.HeldItems[0].position;
+            // 옆으로 빠지는 거리(1.5m 넘게)가 위아래로 빠지는 거리보다 짧아야 옆쪽 지형(벽)으로 본다.
+            var solid = Block(new Vector3(0f, 3f, 0f), new Vector3(3f, 8f, 3f)).GetComponent<Collider>();
+            Down(unit);
+
+            var item = ragdoll.HeldItems[0];
+            Assert.That(item.position.x, Is.EqualTo(hip.x).Within(1e-4f));
+            Assert.That(item.position.z, Is.EqualTo(hip.z).Within(1e-4f));
+            Assert.That(item.position.y, Is.EqualTo(start.y).Within(1e-4f));
+            Assert.That(Physics.GetIgnoreCollision(weapon, solid), Is.True);
+
+            unit.Revive(unit.Position, 100);
+            Assert.That(Physics.GetIgnoreCollision(weapon, solid), Is.False, "되살아나면 되돌린다");
+        }
+
+        [Test]
+        public void DroppedWeapon_StandingStillOnItsBottom_IsTippedOntoItsSide_AFewTimesAtMost()
+        {
+            // #269: 놓인 총이 옆으로 눕지 않은 채(탄창 쪽으로 섬) 거의 멈추면, 오른쪽 축이 위로 가게 넘어가는 쪽으로 돌려 눕힌다.
+            var ragdoll = NewEmber(Vector3.zero);
+            Down(Bind(ragdoll));
+            var item = ragdoll.HeldItems[0];
+
+            void StandStill()
+            {
+                item.rotation = Quaternion.Euler(0f, 30f, 0f);
+                item.linearVelocity = Vector3.zero;
+                item.angularVelocity = Vector3.zero;
+            }
+
+            StandStill();
+            ragdoll.Settle(0.1f);
+            Assert.That(item.angularVelocity, Is.EqualTo(Vector3.zero), "0.15초는 기다린다");
+            ragdoll.Settle(0.1f);
+            var right = item.rotation * Vector3.right;
+            Assert.That(item.angularVelocity.magnitude, Is.GreaterThan(5f));
+            Assert.That(Vector3.Angle(item.angularVelocity, Vector3.Cross(right, Vector3.up)), Is.LessThan(0.1f));
+
+            // 막혀 넘어가지 못해도(기댐) 세 번까지만 민다.
+            var tips = 1;
+            for (var i = 0; i < 20; i++)
+            {
+                StandStill();
+                ragdoll.Settle(0.1f);
+                if (item.angularVelocity != Vector3.zero)
+                {
+                    tips++;
+                }
+            }
+
+            Assert.That(tips, Is.EqualTo(3));
+
+            // 옆으로 누워 멈춘 총은 밀지 않는다.
+            var other = NewEmber(new Vector3(5f, 0f, 0f));
+            Down(Bind(other));
+            var lying = other.HeldItems[0];
+            for (var i = 0; i < 5; i++)
+            {
+                lying.rotation = Quaternion.Euler(0f, 30f, 90f);
+                lying.linearVelocity = Vector3.zero;
+                lying.angularVelocity = Vector3.zero;
+                other.Settle(0.1f);
+                Assert.That(lying.angularVelocity, Is.EqualTo(Vector3.zero));
+            }
+        }
+
+        [Test]
+        public void Fallen_StillMovingWeapon_DoesNotDelayFreezingPastMaxFallTime()
+        {
+            // 총이 계속 돌거나 움직여도(버티지 않는 몸) maxFallTime(5초)이 지나면 굳는다.
+            var ragdoll = NewEmber(Vector3.zero);
+            Down(Bind(ragdoll));
+            var item = ragdoll.HeldItems[0];
+            var steps = 0;
+            while (!ragdoll.IsResting && steps < 100)
+            {
+                item.linearVelocity = Vector3.right * 3f;
+                item.angularVelocity = Vector3.up * 20f;
+                ragdoll.Settle(0.1f);
+                steps++;
+            }
+
+            Assert.That(ragdoll.IsResting, Is.True);
+            Assert.That(steps, Is.EqualTo(50).Within(1));
+        }
+
+        [Test]
+        public void Downed_DropsTheHeldWeapon_AsItsOwnBody_AndRevivedPutsItBackInTheHand()
+        {
+            // #269: 쓰러지면 손을 놓는다. 총은 몸 모델 뿌리 아래의 따로 움직이는 강체가 되고 몸과는 부딪치지 않는다.
+            var ragdoll = NewEmber(Vector3.zero);
+            var unit = Bind(ragdoll);
+            var held = HeldWeapon(ragdoll);
+            var item = ragdoll.HeldItems[0];
+            var weapon = item.GetComponent<Collider>();
+            var parent = held.parent;
+            var local = (held.localPosition, held.localRotation, held.localScale);
+            var world = (held.position, held.rotation, held.lossyScale);
+            var layers = held.GetComponentsInChildren<Renderer>(true).Select(r => r.gameObject.layer).ToArray();
+
+            Down(unit);
+            Assert.That(held.parent, Is.SameAs(ragdoll.Animator.transform));
+            Assert.That(held.position, Is.EqualTo(world.position).Using(new Vector3EqualityComparer(1e-4f)));
+            Assert.That(Quaternion.Angle(held.rotation, world.rotation), Is.LessThan(0.01f));
+            Assert.That(held.lossyScale, Is.EqualTo(world.lossyScale).Using(new Vector3EqualityComparer(1e-4f)));
+            Assert.That(item.position, Is.EqualTo(held.position).Using(new Vector3EqualityComparer(1e-4f)));
+            Assert.That(item.isKinematic, Is.False);
+            Assert.That(item.collisionDetectionMode, Is.EqualTo(CollisionDetectionMode.ContinuousDynamic));
+            Assert.That(item.interpolation, Is.EqualTo(RigidbodyInterpolation.Interpolate));
+            Assert.That(weapon.enabled, Is.True);
+            Assert.That(weapon.attachedRigidbody, Is.SameAs(item));
+            Assert.That(CharacterRagdoll.IsRagdollPart(weapon), Is.True);
+            // 몸(모든 뼈)과는 부딪치지 않는다.
+            foreach (var part in ragdoll.Bodies.SelectMany(RagdollBuilder.CollidersOf))
+            {
+                Assert.That(Physics.GetIgnoreCollision(weapon, part), Is.True, part.name);
+            }
+
+            Assert.That(Physics.GetIgnoreCollision(weapon, ragdoll.GetComponent<CharacterController>()), Is.True);
+            Assert.That(held.GetComponentsInChildren<Renderer>(true).Select(r => r.gameObject.layer).ToArray(), Is.EqualTo(layers));
+
+            // 물리가 옮긴 것처럼 흐트러뜨린 뒤 되살리면 원래 소켓 자리에 원래 로컬 자세·크기로 돌아온다.
+            held.position += new Vector3(0.7f, -0.9f, 0.3f);
+            held.rotation *= Quaternion.Euler(80f, 20f, 10f);
+            unit.Revive(unit.Position + new System.Numerics.Vector3(3f, 0f, 0f), 100);
+            Assert.That(held.parent, Is.SameAs(parent));
+            Assert.That(held.localPosition, Is.EqualTo(local.localPosition).Using(Vector3EqualityComparer.Instance));
+            Assert.That(Quaternion.Angle(held.localRotation, local.localRotation), Is.LessThan(0.01f));
+            Assert.That(held.localScale, Is.EqualTo(local.localScale).Using(Vector3EqualityComparer.Instance));
+            Assert.That(item.isKinematic, Is.True);
+            Assert.That(item.interpolation, Is.EqualTo(RigidbodyInterpolation.None));
+            Assert.That(item.collisionDetectionMode, Is.EqualTo(CollisionDetectionMode.Discrete));
+            Assert.That(weapon.enabled, Is.False);
+
+            // 다시 쓰러지고(같은 물리 프레임 안에 부활 자리로 옮겨진 직후) 총은 지금 손 자리에서 떨어지고, 다시 일어나도 같다.
+            Down(unit);
+            Assert.That(item.position, Is.EqualTo(held.position).Using(new Vector3EqualityComparer(1e-4f)));
+            Assert.That(item.position.x - Away.x, Is.EqualTo(3f + (world.position.x - Away.x)).Within(0.01f));
+            unit.Revive(unit.Position, 100);
+            Assert.That(held.parent, Is.SameAs(parent));
+            Assert.That(held.localPosition, Is.EqualTo(local.localPosition).Using(Vector3EqualityComparer.Instance));
+        }
+
+        [Test]
+        public void DroppedWeapon_InheritsTheBodySpeed_AndHitTip()
+        {
+            var runner = NewEmber(Vector3.zero);
+            var unit = Bind(runner);
+            runner.Track(0.1f);
+            runner.transform.position += new Vector3(0f, 0f, 0.5f); // 5 m/s 앞으로
+            runner.Track(0.1f);
+            Down(unit, Vector3.right);
+            var item = runner.HeldItems[0];
+            var feet = runner.transform.position.y;
+            var expected = new Vector3(runner.HitTipRate * Mathf.Max(0f, item.position.y - feet), 0f, 5f);
+            Assert.That(item.linearVelocity, Is.EqualTo(expected).Using(new Vector3EqualityComparer(1e-3f)));
+            Assert.That(item.linearVelocity.x, Is.GreaterThan(1f));
+
+            // 놓인 무기는 자기 긴 축(+Z) 둘레로 구르기 시작한다(옆으로 눕게). 윗면은 움직이는 쪽으로 넘어간다.
+            var flat = new Vector3(item.linearVelocity.x, 0f, item.linearVelocity.z);
+            Assert.That(item.angularVelocity.magnitude, Is.GreaterThan(1f));
+            Assert.That(Vector3.Angle(item.angularVelocity, item.transform.forward), Is.LessThan(0.1f).Or.GreaterThan(179.9f));
+            var top = Vector3.Cross(item.angularVelocity, item.transform.up);
+            Assert.That(Vector3.Dot(top, flat), Is.GreaterThanOrEqualTo(0f));
+            Assert.That(runner.Bodies.All(b => b.angularVelocity == Vector3.zero), Is.True);
+        }
+
+        [Test]
+        public void MovedWhileBeingDowned_WeaponFallsFromWhereItWasSeen()
+        {
+            var ragdoll = NewEmber(Vector3.up * 6f);
+            var root = ragdoll.transform;
+            var definition = new UnitDefinition(100, false, autoRevive: false, autoReviveDelay: 0f,
+                revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            var unit = registry.Create(definition, Team.Player, root.position.ToNumerics());
+            unit.Downed += _ => root.position += Vector3.down * 5.5f;
+            ragdoll.GetComponent<UnitLink>().Bind(unit);
+            var held = HeldWeapon(ragdoll);
+            var seen = held.position;
+            var local = held.localPosition;
+
+            Down(unit);
+            Assert.That(held.position, Is.EqualTo(seen).Using(new Vector3EqualityComparer(1e-3f)));
+            Assert.That(ragdoll.HeldItems[0].position, Is.EqualTo(seen).Using(new Vector3EqualityComparer(1e-3f)));
+            unit.Revive(unit.Position, 100);
+            Assert.That(held.localPosition, Is.EqualTo(local).Using(Vector3EqualityComparer.Instance));
+        }
+
+        [Test]
+        public void DroppedWeapon_FreezesWithTheBody_AndWakesWhenItsSupportGoesAway()
+        {
+            var support = Block(new Vector3(0f, -0.5f, 0f), new Vector3(4f, 1f, 4f));
+            var ragdoll = NewEmber(Vector3.zero);
+            Down(Bind(ragdoll));
+            var item = ragdoll.HeldItems[0];
+
+            // 몸이 멈춰도 총이 움직이면 굳히지 않는다.
+            for (var i = 0; i < 12; i++)
+            {
+                foreach (var body in ragdoll.Bodies)
+                {
+                    body.linearVelocity = Vector3.zero;
+                }
+
+                item.linearVelocity = Vector3.forward;
+                ragdoll.Settle(0.1f);
+            }
+
+            Assert.That(ragdoll.IsResting, Is.False);
+
+            // 중심은 멈췄어도 아직 넘어지며 돌고 있으면(선 채로 기우는 처음) 굳히지 않는다.
+            for (var i = 0; i < 12; i++)
+            {
+                foreach (var body in ragdoll.Bodies.Concat(ragdoll.HeldItems))
+                {
+                    body.linearVelocity = Vector3.zero;
+                    body.angularVelocity = Vector3.zero;
+                }
+
+                item.angularVelocity = Vector3.right * 2f;
+                ragdoll.Settle(0.1f);
+            }
+
+            Assert.That(ragdoll.IsResting, Is.False);
+            for (var i = 0; i < 12 && !ragdoll.IsResting; i++)
+            {
+                foreach (var body in ragdoll.Bodies.Concat(ragdoll.HeldItems))
+                {
+                    body.linearVelocity = Vector3.zero;
+                    body.angularVelocity = Vector3.zero;
+                }
+
+                ragdoll.Settle(0.1f);
+            }
+
+            Assert.That(ragdoll.IsResting, Is.True);
+            Assert.That(item.isKinematic, Is.True);
+            Assert.That(item.GetComponent<Collider>().enabled, Is.True);
+
+            support.GetComponent<Collider>().enabled = false;
+            ragdoll.WakeIfUnsupported();
+            Assert.That(ragdoll.IsResting, Is.False);
+            Assert.That(item.isKinematic, Is.False);
+        }
+
+        [Test]
+        public void RemovedEnemy_KeepsTheWeaponDropped_UntilANewUnitIsBound_AndEachEmberDropsItsOwn()
+        {
+            var enemy = NewEmber(Vector3.zero);
+            var other = NewEmber(new Vector3(10f, 0f, 0f));
+            var otherHeld = HeldWeapon(other);
+            var otherParent = otherHeld.parent;
+            Bind(other);
+            var held = HeldWeapon(enemy);
+            var parent = held.parent;
+            Down(Bind(enemy, Team.Enemy, removeOnDowned: true));
+            Assert.That(held.parent, Is.SameAs(enemy.Animator.transform));
+            Assert.That(otherHeld.parent, Is.SameAs(otherParent)); // 다른 엠버는 그대로 들고 있다.
+            Assert.That(other.HeldItems[0].isKinematic, Is.True);
+
+            Bind(enemy, Team.Enemy);
+            Assert.That(held.parent, Is.SameAs(parent));
+            Assert.That(enemy.HeldItems[0].isKinematic, Is.True);
+        }
+
+        [Test]
+        public void NoGraphics_KeepsTheWeaponInTheHand()
+        {
+            CharacterRagdoll.HasGraphics = () => false;
+            var ragdoll = NewEmber(Vector3.zero);
+            var held = HeldWeapon(ragdoll);
+            var parent = held.parent;
+            Down(Bind(ragdoll));
+            Assert.That(held.parent, Is.SameAs(parent));
+            Assert.That(ragdoll.HeldItems[0].isKinematic, Is.True);
         }
 
         [Test]
