@@ -70,13 +70,64 @@ namespace Game.Runtime.Tests
             }
         }
 
+        // 골반이 나눠 맡아도(hipShare) 가슴과 머리가 향하는 방향은 같다.
+        [Test]
+        public void HipShare_TakesPartOfTheUntwist_WithoutMovingTheChestOrTheHead()
+        {
+            var spineOnly = Settings;
+            spineOnly.hipShare = 0f;
+            foreach (var hipYaw in new[] { -76f, -40f, 5f, 76f })
+            {
+                foreach (var (fire, reload, hornCall) in new[] { (1f, 0f, 0f), (1f, 0.5f, 0f), (0f, 1f, 0f), (1f, 0f, 0.5f), (0f, 0f, 1f) })
+                {
+                    var pose = UpperBodyAimPose.Solve(Settings, Turn(hipYaw), fire, reload, hornCall, 20f, 1f);
+                    var before = UpperBodyAimPose.Solve(spineOnly, Turn(hipYaw), fire, reload, hornCall, 20f, 1f);
+                    var name = hipYaw + " " + fire + " " + reload + " " + hornCall;
+                    Assert.That(Quaternion.Angle(pose.SpineTwist * pose.Hip, before.SpineTwist), Is.LessThan(0.1f), name);
+                    Assert.That(Quaternion.Angle(pose.Neck, before.Neck), Is.LessThan(0.1f), name);
+                    Assert.That(Quaternion.Angle(before.Hip, Quaternion.identity), Is.LessThan(0.01f), name);
+                    Assert.That(Yaw(pose.Hip), Is.EqualTo(Settings.hipShare * (Settings.stanceHipYaw - hipYaw)).Within(0.1f), name);
+                }
+
+                Assert.That(Quaternion.Angle(UpperBodyAimPose.Solve(Settings, Turn(hipYaw), 0f, 0f, 0f, 20f, 1f).Hip, Quaternion.identity),
+                    Is.LessThan(0.01f), "걷기만 할 때");
+            }
+        }
+
+        [Test]
+        public void HornCall_LeavesTheChestALittleTowardTheWalk_AndTheHeadLooksForward()
+        {
+            float Left(float untwist, out UpperBodyAimPose pose)
+            {
+                pose = UpperBodyAimPose.Solve(Settings, Turn(Settings.stanceHipYaw - untwist), 0f, 0f, 1f, 0f, 1f);
+                return untwist - Yaw(pose.Twist);
+            }
+
+            var last = Left(-90f, out _);
+            for (var untwist = -90f; untwist <= 90f; untwist += 1f)
+            {
+                var left = Left(untwist, out var pose);
+                Assert.That(Yaw(pose.Neck * pose.Pitch * pose.Twist), Is.EqualTo(untwist).Within(0.1f), "머리 " + untwist);
+                Assert.That(Mathf.Abs(left - last), Is.LessThan(1f), "건너뛰지 않는다 " + untwist);
+                last = left;
+                if (Mathf.Abs(untwist) <= Settings.hornCallChestFrom)
+                {
+                    Assert.That(left, Is.EqualTo(0f).Within(0.1f), "제자리와 앞걸음 " + untwist);
+                }
+                else if (Mathf.Abs(untwist) >= Settings.hornCallChestFull)
+                {
+                    Assert.That(left, Is.EqualTo(Mathf.Sign(untwist) * Settings.hornCallChestYaw).Within(0.1f), "" + untwist);
+                }
+            }
+        }
+
         [Test]
         public void HornCall_UndoesTheHipYaw_AndKeepsTheStandingPose()
         {
             foreach (var (fire, reload) in new[] { (0f, 0f), (1f, 0f), (0.5f, 1f) })
             {
                 var walking = UpperBodyAimPose.Solve(Settings, Turn(-70f), fire, reload, 1f, 0f, 1f);
-                Assert.That(Yaw(walking.Twist), Is.EqualTo(70f + Settings.stanceHipYaw).Within(0.1f));
+                Assert.That(Yaw(walking.Twist), Is.EqualTo(70f + Settings.stanceHipYaw - Settings.hornCallChestYaw).Within(0.1f));
                 // 제자리(앉으면 골반이 앞으로 조금 기운다)에서는 호령 클립 그대로다.
                 var inPlace = Turn(Settings.stanceHipYaw) * Quaternion.AngleAxis(6f, Vector3.right);
                 var standing = UpperBodyAimPose.Solve(Settings, inPlace, fire, reload, 1f, 0f, 1f);
@@ -111,7 +162,7 @@ namespace Game.Runtime.Tests
         public void ZeroWeight_ChangesNothing()
         {
             var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), 1f, 0.5f, 0.5f, 60f, 0f);
-            foreach (var turn in new[] { pose.Twist, pose.Pitch, pose.Neck })
+            foreach (var turn in new[] { pose.Hip, pose.Twist, pose.Pitch, pose.Neck })
             {
                 Assert.That(Quaternion.Angle(turn, Quaternion.identity), Is.LessThan(0.01f));
             }
@@ -197,6 +248,85 @@ namespace Game.Runtime.Tests
 
             aim.Apply(1f);
             Assert.That(Quaternion.Angle(chest.rotation, tilted), Is.LessThan(0.01f), "애니메이터가 다시 쓴 프레임");
+        }
+
+        // 프리팹에 적힌 값이 있으면 새로 생긴 칸이 0으로 남지 않았는지 본다.
+        [Test]
+        public void Prefab_UsesTheDefaultSettings()
+        {
+            Assert.That(NewEmber().AimSettings, Is.EqualTo(Settings));
+        }
+
+        private static readonly string[] LegBones = { "CC_Base_L_Thigh", "CC_Base_R_Thigh", "CC_Base_L_Foot", "CC_Base_R_Foot" };
+
+        // 옆걸음 자세에서 한 층의 무게만 1로 두고 보정한다.
+        private CharacterAnimationDriver NewStrafingEmber(string clip, string layerWeight, float hipShare, out Dictionary<string, Quaternion> clipLegs,
+            out Dictionary<string, Vector3> clipFeet, out Vector3 clipHip)
+        {
+            var driver = NewEmber();
+            var settings = Settings;
+            settings.hipShare = hipShare;
+            typeof(CharacterAnimationDriver).GetField("aim", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(driver, settings);
+            typeof(CharacterAnimationState).GetProperty(layerWeight).SetValue(driver.State, 1f);
+            driver.Animator.runtimeAnimatorController.animationClips.First(c => c.name == clip).SampleAnimation(driver.Animator.gameObject, 0.3f);
+            clipLegs = LegBones.ToDictionary(name => name, name => Bone(driver, name).rotation);
+            clipFeet = LegBones.Skip(2).ToDictionary(name => name, name => Bone(driver, name).position);
+            clipHip = Bone(driver, "CC_Base_Hip").position;
+            driver.GetComponent<UpperBodyAim>().Apply(1f);
+            return driver;
+        }
+
+        [Test]
+        public void HipTurnsTowardTheAim_WhileTheLegsAndTheUpperBodyKeepTheirDirection([Values("Ember_Left", "Ember_Right", "Ember_CrouchLeft", "Ember_CrouchRight")] string clip,
+            [Values("FireWeight", "ReloadWeight", "HornCallWeight")] string layerWeight)
+        {
+            var spineOnly = NewStrafingEmber(clip, layerWeight, 0f, out _, out _, out _);
+            var driver = NewStrafingEmber(clip, layerWeight, Settings.hipShare, out var clipLegs, out var clipFeet, out var clipHip);
+            foreach (var name in new[] { "CC_Base_Spine02", "CC_Base_Head", "Muzzle" })
+            {
+                Assert.That(Quaternion.Angle(Bone(driver, name).rotation, Bone(spineOnly, name).rotation), Is.LessThan(0.2f), name);
+            }
+
+            Assert.That(Quaternion.Angle(Bone(driver, "CC_Base_Hip").rotation, Bone(spineOnly, "CC_Base_Hip").rotation), Is.GreaterThan(10f));
+            Assert.That((Bone(driver, "CC_Base_Hip").position - clipHip).magnitude, Is.LessThan(1e-4f));
+            foreach (var leg in clipLegs)
+            {
+                Assert.That(Quaternion.Angle(Bone(driver, leg.Key).rotation, leg.Value), Is.LessThan(0.1f), leg.Key);
+            }
+
+            // 허벅지 관절이 골반을 따라 옮겨 간 만큼 발도 수평으로 옮겨 간다. 뜨거나 파묻히지는 않는다.
+            foreach (var foot in clipFeet)
+            {
+                var moved = Bone(driver, foot.Key).position - foot.Value;
+                Assert.That(moved.y, Is.EqualTo(0f).Within(1e-3f), foot.Key);
+                Assert.That(moved.magnitude, Is.LessThan(0.13f), foot.Key);
+            }
+        }
+
+        [Test]
+        public void HipAndThighs_DoNotPileUp_AndComeBackWhenTheClipIsRewritten()
+        {
+            var driver = NewStrafingEmber("Ember_Left", "FireWeight", Settings.hipShare, out _, out _, out _);
+            var aim = driver.GetComponent<UpperBodyAim>();
+            var bones = driver.Animator.GetComponentsInChildren<Transform>(true);
+            var once = bones.Select(bone => bone.localRotation).ToArray();
+            void AssertSame(string when)
+            {
+                for (var i = 0; i < bones.Length; i++)
+                {
+                    Assert.That(Quaternion.Angle(bones[i].localRotation, once[i]), Is.LessThan(0.05f), bones[i].name + " " + when);
+                }
+            }
+
+            for (var i = 0; i < 5; i++)
+            {
+                aim.Apply(0.02f);
+            }
+
+            AssertSame("애니메이터가 다시 쓰지 않은 프레임");
+            driver.Animator.runtimeAnimatorController.animationClips.First(c => c.name == "Ember_Left").SampleAnimation(driver.Animator.gameObject, 0.3f);
+            aim.Apply(0.02f);
+            AssertSame("애니메이터가 다시 쓴 프레임");
         }
 
         [Test]

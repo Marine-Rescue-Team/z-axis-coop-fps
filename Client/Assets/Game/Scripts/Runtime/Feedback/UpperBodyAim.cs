@@ -4,10 +4,11 @@ using UnityEngine;
 namespace Game.Runtime.Feedback
 {
     /// <summary>
-    /// 3인칭 몸의 상체와 총을 보는 방향으로 돌린다(#300). 애니메이터가 자세를 쓴 뒤(LateUpdate) 척추 세 마디와 목·머리 세 마디를 돌린다. 계산은 UpperBodyAimPose.
+    /// 3인칭 몸의 상체와 총을 보는 방향으로 돌린다(#300). 애니메이터가 자세를 쓴 뒤(LateUpdate) 골반과 척추 세 마디, 목·머리 세 마디를 돌린다. 계산은 UpperBodyAimPose.
     /// <list type="bullet">
     /// <item>좌우: 옆걸음 클립은 골반을 틀고 척추로 되돌려 정면을 보는데, 쏘기·재장전·호령 층이 그 척추를 덮어 상체가 골반을 따라 돈다.
-    /// 세 층의 무게만큼 골반이 실제로 돈 회전을 되돌린다. 층이 없으면(걷기만 하면) 클립 그대로다.</item>
+    /// 세 층의 무게만큼 골반이 실제로 돈 회전을 되돌린다. 층이 없으면(걷기만 하면) 클립 그대로다.
+    /// 되돌리는 각도의 일부(hipShare)는 골반이 돌아 맡고 허벅지를 그만큼 거꾸로 돌려, 다리는 걷는 방향 그대로이고 허리가 덜 꺾인다.</item>
     /// <item>위아래: 보는 각도(CharacterAnimationDriver.LookPitch)만큼 기울인다. 호령 층의 무게만큼은 뺀다.</item>
     /// <item>돌진 중에는 뺀다. 애니메이터가 꺼진 동안(쓰러짐의 래그돌)은 뼈를 건드리지 않고, 다시 켜지면 0에서 들어온다.</item>
     /// <item>쓰러지는 순간에는 숙인 각도를 MaxDownedPitch까지만 남긴다. 깊이 숙인 채 래그돌이 되면 두 다리와 머리·손으로 버티고 선 채 굳는다.
@@ -22,21 +23,23 @@ namespace Game.Runtime.Feedback
     [DisallowMultipleComponent]
     public sealed class UpperBodyAim : MonoBehaviour
     {
-        private const string HipName = "CC_Base_Hip";
-        private const int SpineCount = 3;
+        private const int Hip = 0;
+        private const int FirstThigh = 1;
+        private const int FirstSpine = 3;
+        private const int FirstNeck = 6;
 
         // 도. 쓰러지는 순간 남기는 숙임. 45°까지는 저절로 눕고 50°부터 선 채로 굳는 일이 있어(#300에서 잼) 여유를 두었다.
         private const float MaxDownedPitch = 30f;
 
-        // 부모에서 자식 순서. 앞의 셋이 척추, 뒤의 셋이 목과 머리다.
+        // 부모에서 자식 순서. 골반, 두 허벅지, 척추 셋, 목과 머리 셋이다.
         private static readonly string[] BoneNames =
         {
+            "CC_Base_Hip", "CC_Base_L_Thigh", "CC_Base_R_Thigh",
             "CC_Base_Waist", "CC_Base_Spine01", "CC_Base_Spine02",
             "CC_Base_NeckTwist01", "CC_Base_NeckTwist02", "CC_Base_Head",
         };
 
         private CharacterAnimationDriver driver;
-        private Transform hip;
         private Quaternion hipRest;
         private Transform[] bones;
         private Quaternion[] clipPose;
@@ -67,8 +70,8 @@ namespace Game.Runtime.Feedback
 
             var root = driver.Animator.transform;
             var all = root.GetComponentsInChildren<Transform>(true);
-            hip = all.FirstOrDefault(bone => bone.name == HipName);
             var found = BoneNames.Select(name => all.FirstOrDefault(bone => bone.name == name)).ToArray();
+            var hip = found[Hip];
             var skin = root.GetComponentsInChildren<SkinnedMeshRenderer>(true)
                 .FirstOrDefault(part => part.sharedMesh != null && part.bones.Contains(hip));
             if (hip == null || skin == null || found.Contains(null))
@@ -191,26 +194,33 @@ namespace Game.Runtime.Feedback
             var settings = driver.AimSettings;
             var root = driver.Animator.transform.rotation;
             var toRoot = Quaternion.Inverse(root);
-            var hipTurn = toRoot * hip.rotation * Quaternion.Inverse(hipRest);
+            var hipTurn = toRoot * bones[Hip].rotation * Quaternion.Inverse(hipRest);
             var pose = UpperBodyAimPose.Solve(settings, hipTurn, fire, reload, hornCall, pitch, weight);
             for (var i = 0; i < bones.Length; i++)
             {
                 clipPose[i] = bones[i].localRotation;
             }
 
-            for (var i = 0; i < SpineCount; i++)
+            // 골반만 돌리고 다리는 클립의 방향으로 되돌린다.
+            Turn(bones[Hip], pose.Hip, root, toRoot);
+            for (var i = FirstThigh; i < FirstSpine; i++)
             {
-                Turn(bones[i], UpperBodyAimPose.Share(pose.Twist, settings.twistShare[i]), root, toRoot);
+                Turn(bones[i], Quaternion.Inverse(pose.Hip), root, toRoot);
             }
 
-            for (var i = 0; i < SpineCount; i++)
+            for (var i = FirstSpine; i < FirstNeck; i++)
             {
-                Turn(bones[i], UpperBodyAimPose.Share(pose.Pitch, settings.pitchShare[i]), root, toRoot);
+                Turn(bones[i], UpperBodyAimPose.Share(pose.SpineTwist, settings.twistShare[i - FirstSpine]), root, toRoot);
             }
 
-            for (var i = SpineCount; i < bones.Length; i++)
+            for (var i = FirstSpine; i < FirstNeck; i++)
             {
-                Turn(bones[i], UpperBodyAimPose.Share(pose.Neck, 1f / (bones.Length - SpineCount)), root, toRoot);
+                Turn(bones[i], UpperBodyAimPose.Share(pose.Pitch, settings.pitchShare[i - FirstSpine]), root, toRoot);
+            }
+
+            for (var i = FirstNeck; i < bones.Length; i++)
+            {
+                Turn(bones[i], UpperBodyAimPose.Share(pose.Neck, 1f / (bones.Length - FirstNeck)), root, toRoot);
             }
 
             for (var i = 0; i < bones.Length; i++)

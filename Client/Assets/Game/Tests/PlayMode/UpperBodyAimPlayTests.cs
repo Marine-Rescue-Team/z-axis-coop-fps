@@ -102,7 +102,7 @@ namespace Game.PlayMode.Tests
             }
         }
 
-        // 호령 동작의 가슴은 제자리에서 서 있을 때와 10도쯤 다르다. 골반을 따라 돌면 80도 넘게 벗어난다.
+        // 호령 동작의 가슴은 제자리에서 서 있을 때와 10도쯤 다르고, 옆으로 걸으면 가는 쪽으로 15도 남긴다. 골반을 따라 돌면 80도 넘게 벗어난다.
         [UnityTest]
         public IEnumerator HornCallWhileStrafing_KeepsTheChestForward([Values(Key.A, Key.D)] Key key)
         {
@@ -111,8 +111,16 @@ namespace Game.PlayMode.Tests
             yield return SpawnEmber(Vector3.zero);
             var body = new Body(Ember);
             var chest = body.Root.GetComponentsInChildren<Transform>(true).First(part => part.name == "CC_Base_Spine02");
+            var head = body.Root.GetComponentsInChildren<Transform>(true).First(part => part.name == "CC_Base_Head");
             yield return WaitSeconds(0.4f);
             var standing = Quaternion.Inverse(body.Root.rotation) * chest.rotation;
+            var standingHead = Quaternion.Inverse(body.Root.rotation) * head.rotation;
+            float Yaw(Transform part, Quaternion from)
+            {
+                var turned = Quaternion.Inverse(body.Root.rotation) * part.rotation * Quaternion.Inverse(from) * Vector3.forward;
+                return Mathf.Atan2(turned.x, turned.z) * Mathf.Rad2Deg;
+            }
+
             HoldKeys(key);
             yield return WaitSeconds(0.6f);
             Assert.That(Ember.GetComponent<EmberKitDriver>().UseSkill2(), Is.True);
@@ -120,8 +128,42 @@ namespace Game.PlayMode.Tests
             for (var i = 0; i < FramesFor(0.6f); i++)
             {
                 yield return null;
-                var turned = Quaternion.Inverse(body.Root.rotation) * chest.rotation * Quaternion.Inverse(standing) * Vector3.forward;
-                Assert.That(Mathf.Atan2(turned.x, turned.z) * Mathf.Rad2Deg, Is.EqualTo(0f).Within(25f));
+                Assert.That(Yaw(chest, standing), Is.EqualTo(key == Key.A ? -15f : 15f).Within(25f));
+                Assert.That(Yaw(head, standingHead), Is.EqualTo(0f).Within(12f));
+            }
+        }
+
+        // 옆으로 걸으며 쏘는 자세에서 애니메이터가 뼈를 다시 쓰지 않는 동안(화면 밖, 시간 멈춤) 골반과 다리, 척추가 더 돌아가지 않는다.
+        [UnityTest]
+        public IEnumerator FiringWhileStrafing_DoesNotTurnFurther_WhilePausedOrUnseen([Values] bool paused)
+        {
+            RequireGraphics();
+            TestStage.Floor();
+            yield return SpawnEmber(Vector3.zero);
+            var body = new Body(Ember);
+            HoldKeys(Key.A);
+            yield return WaitSeconds(0.6f);
+            yield return Fire(0.4f);
+            var bones = new[] { "CC_Base_Hip", "CC_Base_L_Thigh", "CC_Base_R_Thigh", "CC_Base_Waist", "CC_Base_Spine02", "CC_Base_Head" }
+                .Select(name => body.Root.GetComponentsInChildren<Transform>(true).First(part => part.name == name)).ToArray();
+            if (paused)
+            {
+                Time.timeScale = 0f;
+            }
+            else
+            {
+                body.Root.GetComponent<Animator>().cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            }
+
+            yield return null;
+            var before = bones.Select(bone => bone.localRotation).ToArray();
+            for (var i = 0; i < 20; i++)
+            {
+                yield return null;
+                for (var b = 0; b < bones.Length; b++)
+                {
+                    Assert.That(Quaternion.Angle(bones[b].localRotation, before[b]), Is.LessThan(0.1f), bones[b].name + " " + i);
+                }
             }
         }
 
