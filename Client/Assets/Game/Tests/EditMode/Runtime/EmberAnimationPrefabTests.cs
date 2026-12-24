@@ -384,8 +384,42 @@ namespace Game.Runtime.Tests
             var bindings = serialized.FindProperty("toggleAction.m_SingletonActionBindings");
             Assert.That(bindings.arraySize, Is.EqualTo(1));
             Assert.That(bindings.GetArrayElementAtIndex(0).FindPropertyRelative("m_Path").stringValue, Is.EqualTo("<Keyboard>/f8"));
-            var camera = serialized.FindProperty("firstPersonCamera").objectReferenceValue;
-            Assert.That(camera, Is.SameAs(Prefab.GetComponentInChildren<Camera>(true)));
+            var rig = Prefab.GetComponent<ThirdPersonViewRig>();
+            Assert.That(rig, Is.Not.Null);
+            Assert.That(serialized.FindProperty("rig").objectReferenceValue, Is.SameAs(rig));
+            Assert.That(rig.FirstPersonCamera, Is.SameAs(Prefab.GetComponentInChildren<Camera>(true)));
+        }
+
+        [Test]
+        public void ChargeThirdPersonView_UsesTheZoomView_WhichUsesTheRigAndTheDitherShader()
+        {
+            var charge = Prefab.GetComponent<ChargeThirdPersonView>();
+            var zoom = Prefab.GetComponent<ThirdPersonZoomView>();
+            Assert.That(charge, Is.Not.Null);
+            Assert.That(zoom, Is.Not.Null);
+            Assert.That(new SerializedObject(charge).FindProperty("zoom").objectReferenceValue, Is.SameAs(zoom));
+            var serialized = new SerializedObject(zoom);
+            Assert.That(serialized.FindProperty("rig").objectReferenceValue, Is.SameAs(Prefab.GetComponent<ThirdPersonViewRig>()));
+            var shader = serialized.FindProperty("ditherShader").objectReferenceValue as Shader;
+            Assert.That(shader, Is.Not.Null, "referenced so it ships in builds");
+            Assert.That(shader.name, Is.EqualTo("Hidden/Game/LitDitherFade"));
+            Assert.That(shader.isSupported, Is.True);
+            Assert.That(charge.Settings.bodyFadeEnd, Is.LessThan(charge.Settings.Offset.magnitude));
+            // 몸(내 몸 층)과 1인칭 팔·무기는 URP Lit이라 화면 점으로 섞을 수 있다.
+            foreach (var renderer in Prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                foreach (var material in renderer.sharedMaterials)
+                {
+                    Assert.That(material.shader.name, Is.EqualTo("Universal Render Pipeline/Lit"), renderer.name);
+                }
+            }
+        }
+
+        [Test]
+        public void ChargeBodyEffect_IsShownInMyOwnThirdPerson()
+        {
+            var feedback = Prefab.GetComponent<EmberKitFeedback>();
+            Assert.That(new SerializedObject(feedback).FindProperty("chargeBodyShownInOwnThirdPerson").boolValue, Is.True);
         }
     }
 }
