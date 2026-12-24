@@ -28,6 +28,8 @@ namespace Game.Connect.Tests
         [TestCase("http://127.0.0.1")]
         [TestCase(":7777")]
         [TestCase("[]")]
+        [TestCase("0.0.0.0")]
+        [TestCase("[::]:7777")]
         [TestCase("]:7777")]
         public void RejectsHost(string host)
         {

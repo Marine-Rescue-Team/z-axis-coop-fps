@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 
 namespace Game.Connect
 {
@@ -35,7 +36,9 @@ namespace Game.Connect
                 host = host.Substring(1, host.Length - 2);
             }
 
-            if (Uri.CheckHostName(host) == UriHostNameType.Unknown)
+            // 0.0.0.0과 ::은 "모든 주소"라는 뜻이라 접속할 곳이 아니다.
+            var isAnyAddress = IPAddress.TryParse(host, out var ip) && (ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any));
+            if (isAnyAddress || Uri.CheckHostName(host) == UriHostNameType.Unknown)
             {
                 error = HostError;
                 return false;
