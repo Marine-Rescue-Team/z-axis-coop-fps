@@ -75,6 +75,30 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void ChargeBody_GetsItsOwnZoomVisibility_FromTheSwitch()
+        {
+            var bodyPrefab = objects.NewPrefab("ChargeBody");
+            FeedbackTestObjects.Set(feedback, "chargeBodyPrefab", bodyPrefab);
+            var kit = BindNewKit();
+            kit.TryCharge(System.Numerics.Vector3.UnitZ);
+            feedback.UpdatePersistent();
+            var visibility = feedback.ChargeBodyInstance.GetComponent<OwnZoomVisibility>();
+            Assert.That(visibility, Is.Not.Null);
+            Assert.That(visibility.showWhenBodyVisible, Is.True, "shown to me once my body is in view, by default");
+            Assert.That(bodyPrefab.GetComponent<OwnZoomVisibility>(), Is.Null, "the prefab itself is not changed");
+            kit.Tick(10f);
+            feedback.UpdatePersistent();
+
+            var serialized = new UnityEditor.SerializedObject(feedback);
+            serialized.FindProperty("chargeBodyShownInOwnThirdPerson").boolValue = false;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            kit.Hero.Abilities.Get(AbilitySlot.Skill1).ResetCooldown();
+            Assert.That(kit.TryCharge(System.Numerics.Vector3.UnitZ), Is.True);
+            feedback.UpdatePersistent();
+            Assert.That(feedback.ChargeBodyInstance.GetComponent<OwnZoomVisibility>().showWhenBodyVisible, Is.False);
+        }
+
+        [Test]
         public void ChargePushed_SpawnsPushedOnTargetObject()
         {
             var prefab = objects.NewPrefab("Pushed");

@@ -32,24 +32,44 @@ public sealed class ProcessGameServerLauncher : IGameServerLauncher
             WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(options.ExecutablePath)) ?? "",
         };
 
-        foreach (var argument in options.ExtraArguments)
+        if (!string.IsNullOrWhiteSpace(options.LogDirectory))
+        {
+            Directory.CreateDirectory(options.LogDirectory);
+        }
+
+        foreach (var argument in BuildArguments(options, launch))
         {
             startInfo.ArgumentList.Add(argument);
         }
-
-        startInfo.ArgumentList.Add(GameServerArgs.Port);
-        startInfo.ArgumentList.Add(launch.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        startInfo.ArgumentList.Add(GameServerArgs.Room);
-        startInfo.ArgumentList.Add(launch.RoomCode);
-        startInfo.ArgumentList.Add(GameServerArgs.LobbyUrl);
-        startInfo.ArgumentList.Add(launch.LobbyUrl);
-        startInfo.ArgumentList.Add(GameServerArgs.LobbyKey);
-        startInfo.ArgumentList.Add(launch.Key);
 
         var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("방 서버 프로세스를 시작하지 못했다.");
         logger.LogInformation("방 서버 실행: 방 {Room}, 포트 {Port}, pid {Pid}", launch.RoomCode, launch.Port, process.Id);
         return new GameServerProcess(process, launch.RoomCode, logger);
+    }
+
+    /// <summary>
+    /// 방 서버에 넘길 실행 인자. 순서: <see cref="GameServerOptions.ExtraArguments"/>,
+    /// 방별 로그 파일(<see cref="GameServerOptions.LogDirectory"/>가 있을 때), 포트·방 코드·로비 주소·키.
+    /// </summary>
+    public static IReadOnlyList<string> BuildArguments(GameServerOptions options, GameServerLaunch launch)
+    {
+        var arguments = new List<string>(options.ExtraArguments);
+        if (!string.IsNullOrWhiteSpace(options.LogDirectory))
+        {
+            arguments.Add("-logFile");
+            arguments.Add(Path.Combine(Path.GetFullPath(options.LogDirectory), $"room-{launch.RoomCode}.log"));
+        }
+
+        arguments.Add(GameServerArgs.Port);
+        arguments.Add(launch.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        arguments.Add(GameServerArgs.Room);
+        arguments.Add(launch.RoomCode);
+        arguments.Add(GameServerArgs.LobbyUrl);
+        arguments.Add(launch.LobbyUrl);
+        arguments.Add(GameServerArgs.LobbyKey);
+        arguments.Add(launch.Key);
+        return arguments;
     }
 
     private sealed class GameServerProcess : IGameServerProcess

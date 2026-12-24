@@ -254,6 +254,27 @@ public sealed class RoomServiceTests
         Assert.True(Service.Find(launch.RoomCode, ProtocolVersion.Current).IsSuccess);
     }
 
+    [Fact]
+    public async Task CloseAll_KillsEveryRoomServerAndFreesPorts()
+    {
+        await CreateReadyRoomAsync();
+        var starting = Service.CreateAsync(ProtocolVersion.Current, CancellationToken.None);
+        Assert.Equal(2, launcher.Launched.Count);
+
+        Assert.Equal(2, Service.CloseAll("로비 서버 종료"));
+
+        Assert.All(launcher.Launched, entry => Assert.True(entry.Process.Killed));
+        Assert.False((await starting).IsSuccess);
+        Assert.Equal(0, Service.RoomCount);
+        Assert.Equal(Ports.Capacity, Ports.AvailableCount);
+    }
+
+    [Fact]
+    public void CloseAll_WithNoRooms_DoesNothing()
+    {
+        Assert.Equal(0, Service.CloseAll("로비 서버 종료"));
+    }
+
     private async Task<GameServerLaunch> CreateReadyRoomAsync()
     {
         var before = launcher.Launched.Count;
