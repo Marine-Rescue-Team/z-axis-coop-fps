@@ -102,7 +102,7 @@ namespace Game.PlayMode.Tests
             }
         }
 
-        // 호령 동작의 가슴은 제자리에서 서 있을 때와 10도쯤 다르고, 옆으로 걸으면 가는 쪽으로 15도 남긴다. 골반을 따라 돌면 80도 넘게 벗어난다.
+        // 호령 동작의 가슴은 제자리에서 서 있을 때와 10도쯤 다르다. 골반을 따라 돌면 80도 넘게 벗어난다.
         [UnityTest]
         public IEnumerator HornCallWhileStrafing_KeepsTheChestForward([Values(Key.A, Key.D)] Key key)
         {
@@ -128,14 +128,14 @@ namespace Game.PlayMode.Tests
             for (var i = 0; i < FramesFor(0.6f); i++)
             {
                 yield return null;
-                Assert.That(Yaw(chest, standing), Is.EqualTo(key == Key.A ? -15f : 15f).Within(25f));
+                Assert.That(Yaw(chest, standing), Is.EqualTo(0f).Within(25f));
                 Assert.That(Yaw(head, standingHead), Is.EqualTo(0f).Within(12f));
             }
         }
 
-        // 옆으로 걸으며 쏘는 자세에서 애니메이터가 뼈를 다시 쓰지 않는 동안(화면 밖, 시간 멈춤) 골반과 다리, 척추가 더 돌아가지 않는다.
+        // 옆으로 걷는(쏘는) 자세에서 애니메이터가 뼈를 다시 쓰지 않는 동안(화면 밖, 시간 멈춤) 어느 뼈도 더 돌거나 옮겨 가지 않는다.
         [UnityTest]
-        public IEnumerator FiringWhileStrafing_DoesNotTurnFurther_WhilePausedOrUnseen([Values] bool paused)
+        public IEnumerator Strafing_DoesNotTurnFurther_WhilePausedOrUnseen([Values] bool paused, [Values] bool firing)
         {
             RequireGraphics();
             TestStage.Floor();
@@ -143,9 +143,11 @@ namespace Game.PlayMode.Tests
             var body = new Body(Ember);
             HoldKeys(Key.A);
             yield return WaitSeconds(0.6f);
-            yield return Fire(0.4f);
-            var bones = new[] { "CC_Base_Hip", "CC_Base_L_Thigh", "CC_Base_R_Thigh", "CC_Base_Waist", "CC_Base_Spine02", "CC_Base_Head" }
-                .Select(name => body.Root.GetComponentsInChildren<Transform>(true).First(part => part.name == name)).ToArray();
+            if (firing)
+            {
+                yield return Fire(0.4f);
+            }
+
             if (paused)
             {
                 Time.timeScale = 0f;
@@ -156,13 +158,94 @@ namespace Game.PlayMode.Tests
             }
 
             yield return null;
-            var before = bones.Select(bone => bone.localRotation).ToArray();
+            var bones = BodyBones();
+            var before = bones.Select(bone => (bone.localPosition, bone.localRotation)).ToArray();
             for (var i = 0; i < 20; i++)
             {
                 yield return null;
+                AssertStill(bones, before, i + "프레임 뒤");
+            }
+        }
+
+        private Transform[] BodyBones() => Ember.GetComponent<CharacterAnimationDriver>().Animator.GetComponentsInChildren<Transform>(true)
+            .Where(part => part.name.StartsWith("CC_Base_")).ToArray();
+
+        private static void AssertStill(Transform[] bones, (Vector3, Quaternion)[] before, string when)
+        {
+            for (var b = 0; b < bones.Length; b++)
+            {
+                Assert.That((bones[b].localPosition - before[b].Item1).magnitude, Is.LessThan(1e-4f), bones[b].name + " 자리, " + when);
+                Assert.That(Quaternion.Angle(bones[b].localRotation, before[b].Item2), Is.LessThan(0.1f), bones[b].name + " 회전, " + when);
+            }
+        }
+
+        public enum Doing
+        {
+            Walking,
+            Firing,
+            HornCall,
+        }
+
+        // 옆으로 걷다 쓰러지면 보이던 자세에서 튀지 않고 무너져 눕는다. 되살아나 서면 골반과 다리가 옮겨진 채 남지 않는다(화면 밖에서도, 되풀이해도).
+        [UnityTest]
+        public IEnumerator DownedWhileStrafing_LiesDown_AndStandsUpAsBefore([Values] Doing doing, [Values(Key.A, Key.D)] Key key, [Values] bool crouched)
+        {
+            RequireGraphics();
+            TestStage.Floor();
+            yield return SpawnEmber(Vector3.zero, runnerJson: "{\"playerReviveDelay\":60}");
+            var animator = Ember.GetComponent<CharacterAnimationDriver>().Animator;
+            animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            yield return WaitSeconds(0.6f);
+            var bones = BodyBones();
+            var standing = bones.Select(bone => (bone.localPosition, bone.localRotation)).ToArray();
+            var ragdoll = Ember.GetComponent<CharacterRagdoll>();
+            var hip = ragdoll.Bodies[0].transform;
+            var unit = Ember.PlayerUnit;
+            for (var round = 0; round < 2; round++)
+            {
+                HoldKeys(key);
+                if (crouched)
+                {
+                    HoldKeys(Key.LeftCtrl);
+                }
+
+                yield return WaitSeconds(0.7f);
+                if (doing == Doing.Firing)
+                {
+                    yield return Fire(0.3f);
+                }
+                else if (doing == Doing.HornCall && round == 0)
+                {
+                    // 두 번째는 재사용 대기 중이라 걷기만 한다.
+                    Assert.That(Ember.GetComponent<EmberKitDriver>().UseSkill2(), Is.True);
+                    yield return WaitSeconds(0.4f);
+                }
+
+                var start = hip.position;
+                unit.TakeDamage(new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
+                Assert.That(ragdoll.IsActive, Is.True);
+                Assert.That((hip.position - start).magnitude, Is.LessThan(0.01f), "쓰러지는 순간 튀지 않는다");
+                ReleaseAllKeys();
+                yield return WaitUntil(() => ragdoll.IsResting, 7f, "몸이 멈춘다");
+                Assert.That(hip.position.y, Is.LessThan(0.6f), "눕는다");
+
+                // 화면 밖에서 되살아나면 애니메이터가 뼈를 다시 쓰지 않는다. 그동안에도 골반은 한 번 옮긴 거리보다 멀리 가지 않는다.
+                animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+                unit.Revive(unit.Position, unit.MaxHealth);
+                for (var i = 0; i < FramesFor(0.4f); i++)
+                {
+                    yield return null;
+                    Assert.That((hip.localPosition - standing[System.Array.IndexOf(bones, hip)].Item1).magnitude, Is.LessThan(0.35f), "부활한 뒤 " + i + "프레임");
+                }
+
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                yield return WaitUntil(() => !unit.IsInvincible, 10f, "부활 직후 무적이 끝난다");
+                yield return WaitSeconds(0.6f);
                 for (var b = 0; b < bones.Length; b++)
                 {
-                    Assert.That(Quaternion.Angle(bones[b].localRotation, before[b]), Is.LessThan(0.1f), bones[b].name + " " + i);
+                    // 서 있는 동작이 스스로 흔들리는 만큼(무릎이 10도쯤)은 다르다.
+                    Assert.That((bones[b].localPosition - standing[b].Item1).magnitude, Is.LessThan(0.03f), bones[b].name + " 자리");
+                    Assert.That(Quaternion.Angle(bones[b].localRotation, standing[b].Item2), Is.LessThan(15f), bones[b].name + " 회전");
                 }
             }
         }
