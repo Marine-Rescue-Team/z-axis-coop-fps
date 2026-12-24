@@ -19,14 +19,16 @@ namespace Game.MatchFlow.Dev
     /// <para>
     /// 상태 동기화 확인(#194, showReplicas): 판의 엠버마다 복제 엠버를 하나씩 replicaOffset만큼 옆에 세운다. 복제 엠버는 판에 들어 있지 않고,
     /// 서버가 보낼 값(EmberPlayer.CaptureSnapshot)이 바뀔 때마다 그 값만 받아(ApplySnapshot) 체력, 쓰러짐, 부활, 무적을 보인다.
-    /// 이 PC에서는 내 엠버의 복제도 남의 캐릭터로 보인다. 위치와 움직임은 따라 하지 않고 선 자리에서 같은 쪽을 본다.
+    /// 이 PC에서는 내 엠버의 복제도 남의 캐릭터로 보인다. 원본에서 replicaOffset만큼 옆을 따라다니며 걷고, 뛰고, 앉는다(위치 동기화 대신).
+    /// 스킬도 값과 표시만 받아(CaptureSkills, EmberKitDriver.Happened) 3인칭으로 보인다(#195).
     /// 원본이 쏘거나 재장전하면 서버가 보낼 결과(PlayerWeapon.Judged)를 받아 3인칭으로 쏘고 재장전한다(#193).
     /// HUD의 팀원 줄에는 더한 엠버 다음에 복제 엠버도 나온다.
     /// </para>
     /// <para>
-    /// 사격 왕복 확인(#193, loopback): 내 엠버를 접속한 PC의 캐릭터처럼 복제로 만들고, 서버 쪽 진짜 엠버를 같은 자리에 보이지 않게 둔다.
+    /// 사격과 스킬 왕복 확인(#193, #195, loopback): 내 엠버를 접속한 PC의 캐릭터처럼 복제로 만들고, 서버 쪽 진짜 엠버를 같은 자리에 보이지 않게 둔다.
     /// 쏘면 보고가 loopbackDelay만큼 늦게 진짜 엠버에 가서 피해를 주고, 결과가 다시 그만큼 늦게 와 명중 표시가 뜬다(NetworkLoopback).
-    /// 스킬은 아직 쓸 수 없고(#195), 진짜 엠버는 몸이 없어 적의 총알에 맞지 않는다. HUD에는 진짜 엠버가 팀원으로도 나온다.
+    /// 스킬 키도 요청으로 가서 진짜 엠버가 쓰고, 그 상태가 돌아온 뒤에 내 엠버가 돌진하고 표시가 뜬다. 진짜 엠버의 위치는 loopbackDelay만큼 늦게 따라온다.
+    /// 진짜 엠버는 레이캐스트에 맞지 않는 레이어라 적의 총알에 맞지 않지만 폭발에는 맞고 밀린다. HUD에는 진짜 엠버가 팀원으로도 나온다.
     /// </para>
     /// 에디터와 개발 빌드에서만 동작한다.
     /// </summary>
@@ -50,7 +52,7 @@ namespace Game.MatchFlow.Dev
         [Tooltip("원본의 출발 위치에서 복제 엠버를 세울 자리까지, m(월드).")]
         [SerializeField] private Vector3 replicaOffset = new Vector3(0f, 0f, -3f);
 
-        [Tooltip("개발용. 켜면 내 엠버를 복제로 만들어 사격을 서버 쪽 진짜 엠버에 보고하고 결과를 받아 보인다(#193). 플레이 전에 정한다.")]
+        [Tooltip("개발용. 켜면 내 엠버를 복제로 만들어 사격과 스킬을 서버 쪽 진짜 엠버에 보고하고 결과를 받아 보인다(#193, #195). 플레이 전에 정한다.")]
         [SerializeField] private bool loopback;
 
         [Tooltip("loopback에서 한쪽으로 가는 데 걸리는 시간, 초. 왕복은 두 배다.")]
@@ -76,7 +78,6 @@ namespace Game.MatchFlow.Dev
         private EmberPlayer loopbackClient;
         private EmberPlayer loopbackServer;
         private NetworkLoopback loopbackLink;
-        private Unit loopbackUnit;
 
         /// <summary>지금 판에 남아 있는 더한 엠버.</summary>
         public IReadOnlyList<EmberPlayer> Extras => extras;
@@ -152,7 +153,10 @@ namespace Game.MatchFlow.Dev
             runner.StartMatch();
             if (loopbackServer != null)
             {
-                loopbackLink = new NetworkLoopback(loopbackClient, loopbackServer, loopbackDelay, loopbackJitter);
+                loopbackLink = new NetworkLoopback(loopbackClient, loopbackServer, loopbackDelay, loopbackJitter)
+                {
+                    SyncPosition = true,
+                };
             }
         }
 
@@ -185,25 +189,34 @@ namespace Game.MatchFlow.Dev
         // 네트워크가 할 일을 대신한다: 바뀐 값만 넘긴다. 구조체라 값이 복사되어 넘어간다.
         private void LateUpdate()
         {
+            if (loopbackLink != null && loopbackClient != null && loopbackServer != null)
+            {
+                // 내 엠버와 진짜 엠버는 같은 자리에 겹쳐 있다. 컨트롤러가 꺼졌다 켜지면(쓰러짐, 부활) 풀릴 수 있어 매번 맞춘다.
+                Physics.IgnoreCollision(loopbackClient.GetComponent<CharacterController>(),
+                    loopbackServer.GetComponent<CharacterController>());
+                loopbackLink.Tick(Time.deltaTime);
+            }
+
             foreach (var pair in mirrored)
             {
-                pair.Replica.transform.rotation = pair.Source.transform.rotation;
+                Follow(pair);
                 var snapshot = pair.Source.CaptureSnapshot();
                 if (!snapshot.EqualsExceptTime(pair.Sent))
                 {
                     pair.Sent = snapshot;
                     pair.Replica.ApplySnapshot(snapshot);
                 }
-            }
 
-            if (loopbackLink != null && loopbackClient != null && loopbackServer != null)
-            {
-                SyncLoopbackPosition();
-                loopbackLink.Tick(Time.deltaTime);
+                var skills = pair.Source.CaptureSkills();
+                if (!skills.EqualsExceptTime(pair.SentSkills))
+                {
+                    pair.SentSkills = skills;
+                    pair.Replica.ApplySkills(skills);
+                }
             }
         }
 
-        // 서버 쪽 진짜 엠버. 내 엠버와 겹쳐 있으므로 보이지도 부딪히지도 맞지도 않게 하고 표시를 끈다.
+        // 서버 쪽 진짜 엠버. 내 엠버와 겹쳐 있으므로 보이지도 부딪히지도 레이에 맞지도 않게 하고 표시를 끈다. 적을 끌 때는 몸이 있어야 하므로 컨트롤러는 켜 둔다.
         private EmberPlayer AddLoopbackServer(EmberPlayer mine)
         {
             var server = Instantiate(emberPrefab, mine.transform.position, mine.transform.rotation);
@@ -213,7 +226,12 @@ namespace Game.MatchFlow.Dev
                 part.forceRenderingOff = true;
             }
 
-            server.GetComponent<UnitMotorDriver>().enabled = false;
+            // Ignore Raycast 레이어. 내 사격과 돌진의 앞 살핌이 겹쳐 선 이 몸에 걸리지 않게 한다.
+            foreach (var part in server.GetComponentsInChildren<Transform>(true))
+            {
+                part.gameObject.layer = 2;
+            }
+
             server.GetComponent<CharacterAnimationDriver>().enabled = false;
             server.GetComponent<PlayerWeaponFeedback>().enabled = false;
             server.GetComponent<UnitFeedback>().enabled = false;
@@ -223,28 +241,13 @@ namespace Game.MatchFlow.Dev
             return server;
         }
 
-        // 이동은 내 PC가 정한다. 다만 새 유닛의 출발 자리(처음, 재시작)와 부활 자리는 서버가 정한다.
-        private void SyncLoopbackPosition()
+        // 위치 동기화 대신 원본의 옆자리를 따라가고, 땅에 닿음과 앉음을 동작에 넣는다. 서버 쪽 진짜 엠버는 접속 중에 모터가 꺼져 있어 내 엠버의 것을 본다.
+        private void Follow(Mirrored pair)
         {
-            loopbackServer.GetComponent<CharacterController>().enabled = false;
-            var mine = loopbackClient.PlayerUnit;
-            var server = loopbackServer.PlayerUnit;
-            var placedByServer = !ReferenceEquals(server, loopbackUnit) || mine == null || mine.State == UnitLifeState.Downed;
-            loopbackUnit = server;
-            if (!placedByServer)
-            {
-                loopbackServer.transform.SetPositionAndRotation(loopbackClient.transform.position,
-                    loopbackClient.transform.rotation);
-            }
-            else if (server != null && server.State == UnitLifeState.Alive)
-            {
-                // 켜진 CharacterController는 직접 옮긴 자리를 되돌릴 수 있어 잠깐 끈다.
-                var body = loopbackClient.GetComponent<CharacterController>();
-                var bodyEnabled = body.enabled;
-                body.enabled = false;
-                loopbackClient.transform.position = loopbackServer.transform.position;
-                body.enabled = bodyEnabled;
-            }
+            var source = pair.Source.transform;
+            var motor = (pair.Source == loopbackServer && loopbackClient != null ? loopbackClient : pair.Source).GetComponent<UnitMotorDriver>();
+            pair.Replica.transform.SetPositionAndRotation(source.position + replicaOffset, source.rotation);
+            pair.Replica.GetComponent<CharacterAnimationDriver>().SetRemotePose(motor.IsGrounded, motor.IsCrouched);
         }
 
         private void AddReplica(EmberPlayer source)
@@ -257,12 +260,21 @@ namespace Game.MatchFlow.Dev
             var replica = Instantiate(emberPrefab, source.transform.position + replicaOffset, source.transform.rotation);
             replica.name = source.name + " (복제)";
             mirrored.Add(new Mirrored { Source = source, Replica = replica });
+            replica.GetComponent<UnitMotorDriver>().enabled = false;
             var weapon = replica.GetComponent<PlayerWeapon>();
             source.GetComponent<PlayerWeapon>().Judged += verdict =>
             {
                 if (weapon != null)
                 {
                     weapon.ApplyVerdict(verdict);
+                }
+            };
+            var kitDriver = replica.GetComponent<EmberKitDriver>();
+            source.GetComponent<EmberKitDriver>().Happened += (skillEvent, target) =>
+            {
+                if (kitDriver != null)
+                {
+                    kitDriver.ApplyEvent(skillEvent, target);
                 }
             };
         }
@@ -321,6 +333,7 @@ namespace Game.MatchFlow.Dev
 
             // 마지막으로 넘긴 값.
             public PlayerSnapshot Sent;
+            public EmberKitSnapshot SentSkills;
         }
     }
 }

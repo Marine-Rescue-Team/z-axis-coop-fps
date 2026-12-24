@@ -69,7 +69,7 @@ namespace Game.Runtime.Tests
             Assert.That(driver.State.ReloadWeight, Is.EqualTo(0f));
         }
 
-        // 방울 호령(#261): 내 캐릭터는 1인칭 팔 클립의 내리치는 순간 이벤트가 기준이고, 몸의 이벤트는 넘기지 않는다.
+        // 방울 호령(#261): 내 캐릭터는 1인칭 팔도 호령 동작을 한다.
         private sealed class Ember
         {
             public EmberKitDriver KitDriver;
@@ -142,55 +142,16 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void HornCall_LocalPlayer_BodyEventIsIgnored_AndTheArmsEventReleasesOnce()
+        public void HornCall_LocalPlayer_StartsTheArmsGesture_AndEventsDoNotApplyTheEffect()
         {
             var ember = NewEmber(local: true);
             var kit = StartHornCall(ember);
             Assert.That(ember.Arms.IsHornCallGesturePlaying, Is.True);
             Assert.That(ember.Arms.State.HornCallStarted, Is.True, "시전을 시작한 Step에 1인칭 호령 동작을 튼다");
 
-            // 몸의 클립 이벤트가 먼저 와도 팔이 내려오기 전이라 걸지 않는다.
-            ember.BodyEvents.HornCallRelease();
-            Assert.That(kit.IsHornCallCasting, Is.True);
-            Assert.That(kit.IsHornCallActive, Is.False);
-
-            ember.ArmsEvents.HornCallRelease();
-            Assert.That(kit.IsHornCallCasting, Is.False);
-            Assert.That(kit.IsHornCallActive, Is.True);
-            var remaining = kit.HornCallRemaining;
-
-            // 늦게 온 다른 쪽 이벤트로 다시 걸지 않는다(지속 시간이 다시 차지 않는다).
-            kit.Tick(0.1f);
             ember.BodyEvents.HornCallRelease();
             ember.ArmsEvents.HornCallRelease();
-            Assert.That(kit.HornCallRemaining, Is.EqualTo(remaining - 0.1f).Within(1e-4f));
-        }
-
-        [Test]
-        public void HornCall_OtherPlayer_BodyEventReleases_AsBefore()
-        {
-            var ember = NewEmber(local: false);
-            var kit = StartHornCall(ember);
-
-            ember.BodyEvents.HornCallRelease();
-            Assert.That(kit.IsHornCallCasting, Is.False);
-            Assert.That(kit.IsHornCallActive, Is.True);
-        }
-
-        [Test]
-        public void HornCall_ArmsEventOfACutGesture_DoesNotRelease()
-        {
-            // 새 판(스킬 뷰가 바뀜)에서 앞 판의 1인칭 동작이 보낸 이벤트로 새 시전을 앞당기지 않는다.
-            var ember = NewEmber(local: true);
-            StartHornCall(ember);
-            var second = NewKit(new UnitRegistry());
-            ember.KitDriver.Bind(second, ember.Motor);
-            ember.Arms.Tick(Dt);
-            Assert.That(ember.KitDriver.UseSkill2(), Is.True);
-            Assert.That(ember.Arms.IsHornCallGesturePlaying, Is.False);
-
-            ember.ArmsEvents.HornCallRelease();
-            Assert.That(second.IsHornCallCasting, Is.True, "끊긴 동작의 이벤트로 새 시전을 마치지 않는다");
+            Assert.That(kit.IsHornCallCasting, Is.True, "효과는 코어의 시전 시간이 건다(#195)");
         }
     }
 }

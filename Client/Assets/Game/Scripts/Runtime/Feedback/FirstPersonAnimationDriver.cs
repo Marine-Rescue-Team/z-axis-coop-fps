@@ -56,6 +56,7 @@ namespace Game.Runtime.Feedback
         private PlayerWeapon weapon;
         private UnitMotorDriver motor;
         private EmberKitDriver kitDriver;
+        private bool layersFound;
         private int fireLayerIndex = -1;
         private int reloadLayerIndex = -1;
         private int hornCallLayerIndex = -1;
@@ -91,9 +92,6 @@ namespace Game.Runtime.Feedback
             if (animator != null)
             {
                 animator.applyRootMotion = false;
-                fireLayerIndex = animator.GetLayerIndex(fireLayer);
-                reloadLayerIndex = animator.GetLayerIndex(reloadLayer);
-                hornCallLayerIndex = animator.GetLayerIndex(hornCallLayer);
             }
         }
 
@@ -160,6 +158,15 @@ namespace Game.Runtime.Feedback
             if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null)
             {
                 return;
+            }
+
+            // 프리팹을 생성해 놓은 캐릭터의 Awake에서는 애니메이터가 아직 준비되지 않아 층을 찾지 못한다(-1). 처음 쓸 때 찾는다(#195).
+            if (!layersFound)
+            {
+                layersFound = true;
+                fireLayerIndex = animator.GetLayerIndex(fireLayer);
+                reloadLayerIndex = animator.GetLayerIndex(reloadLayer);
+                hornCallLayerIndex = animator.GetLayerIndex(hornCallLayer);
             }
 
             animator.SetFloat(MoveId, State.MoveWeight);

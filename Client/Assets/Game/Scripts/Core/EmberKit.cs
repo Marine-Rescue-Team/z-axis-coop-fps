@@ -25,9 +25,9 @@ namespace Game.Core
     /// 돌진 중에는 점프할 수 없다(CanJump).
     /// 돌진은 서서 한다(#98): 돌진 중에는 앉을 수 없고(CanCrouch), 일어설 수 없는 자리에서는 돌진을 쓸 수 없다(CanStand, TryCharge).
     /// 스킬 2 방울 호령: 지속 시간 동안 반경 안 아군(엠버 포함)의 이동 속도와 재장전 속도를 올린다.
-    /// 쓰면 시전(IsHornCallCasting)이 시작되고, 바깥 계층이 ReleaseHornCall을 부르는 순간(호령 동작에서 팔이 내려오는 애니메이션 이벤트)
-    /// 그때의 위치로 대상을 정해 효과를 건다(IsHornCallActive). 최대 시전 시간(Definition.HornCallWindUp) 안에 부르지 않으면 그 시간이
-    /// 지난 Tick에 스스로 건다. 효과는 건 순간부터 지속 시간(HornCall.Duration) 동안이다. 재사용 대기와 공용 간격은 스킬의 것(Ability)이라
+    /// 쓰면 시전(IsHornCallCasting)이 시작되고, 시전 시간(Definition.HornCallWindUp)이 지난 Tick에 그때의 위치로 대상을 정해
+    /// 효과를 건다(IsHornCallActive). 시전 시간은 호령 동작에서 팔이 내려오는 순간과 같은 값이라, 애니메이션이 없는 서버도 같은 때에 건다(#195).
+    /// 효과는 건 순간부터 지속 시간(HornCall.Duration) 동안이다. 재사용 대기와 공용 간격은 스킬의 것(Ability)이라
     /// 지금처럼 누른 순간을 기준으로 간다(스킬의 지속은 누른 순간부터 세므로 효과보다 시전 시간만큼 먼저 끝난다).
     /// 시전 중 엠버가 쓰러지거나 빠지면 시전을 버린다(효과를 걸지 않는다).
     /// 궁극기 붉은 코 폭주: 지속 시간 동안 엠버 무기의 피해와 연사를 올리고, 쏴도 탄창의 탄을 쓰지 않는다.
@@ -51,7 +51,7 @@ namespace Game.Core
         /// </summary>
         public IReadOnlyList<Hero> HornCallTargets => hornCallTargets;
 
-        /// <summary>방울 호령을 시전하는 중인지. 쓴 순간부터 효과가 걸리거나(ReleaseHornCall, 최대 시전 시간) 버려질 때까지.</summary>
+        /// <summary>방울 호령을 시전하는 중인지. 쓴 순간부터 효과가 걸리거나(시전 시간이 지남) 버려질 때까지.</summary>
         public bool IsHornCallCasting { get; private set; }
 
         /// <summary>방울 호령 효과가 걸려 있는지. 건 순간부터 지속 시간이 끝날 때까지(남은 대상이 없어도 켜져 있다).</summary>
@@ -69,6 +69,51 @@ namespace Game.Core
         /// <summary>지금(또는 마지막) 돌진 방향. 길이 1인 수평 벡터이고, 돌진을 시작할 때 고정된다.</summary>
         public Vector3 ChargeDirection { get; private set; } = Vector3.UnitZ;
 
+        /// <summary>돌진을 쓴 횟수.</summary>
+        public int ChargeCount { get; private set; }
+
+        /// <summary>
+        /// 다른 PC가 이 엠버를 옮기는지(#195). true면 돌진은 허락만 하고 이동(ChargeStep)은 셈하지 않는다. 그 PC가 BeginRemoteCharge로 시작을,
+        /// EndRemoteCharge나 TryStopAtWall로 끝을 알리고, 그동안 엠버의 위치는 바깥 계층이 받은 값으로 옮긴다. 시작을 알리기 전에는
+        /// 적을 끌지 않고 돌진 시간도 세지 않는다. 끝을 알리지 않아도 지속 시간 + RemoteChargeSlack이 지나면 끝난다.
+        /// 돌진 도중 false로 바꾸면(접속이 끊김) 남은 만큼 여기서 옮기고 제때 끝낸다.
+        /// </summary>
+        public bool ChargeMovedRemotely
+        {
+            get => chargeMovedRemotely;
+            set
+            {
+                if (value == chargeMovedRemotely)
+                {
+                    return;
+                }
+
+                var left = ChargeTimeLeft;
+                chargeMovedRemotely = value;
+                if (!IsCharging)
+                {
+                    return;
+                }
+
+                lastChargePosition = Hero.Unit.Position;
+                if (!IsChargeBegun)
+                {
+                    IsChargeBegun = true;
+                    ChargeStart = Hero.Unit.Position;
+                }
+
+                charge.SetActiveRemaining(value ? left + RemoteChargeSlack : left);
+            }
+        }
+
+        /// <summary>돌진 이동이 시작됐는지. 다른 PC가 옮기는 엠버만 돌진을 쓴 순간(IsCharging)보다 늦다.</summary>
+        public bool IsChargeBegun { get; private set; }
+
+        /// <summary>
+        /// 다른 PC가 옮기는 돌진의 시작이나 끝 알림을 지속 시간에 더해 기다리는 시간, 초. 왕복 지연과 지터를 넉넉히 덮는다.
+        /// </summary>
+        public const float RemoteChargeSlack = 1f;
+
         /// <summary>
         /// 지금(또는 마지막) 돌진의 시작점. 돌진을 시작할 때 엠버의 Unit.Position으로 고정된다.
         /// 미는 방향의 기준인 중심선(시작점에서 ChargeDirection으로 뻗은 선)이 여기서 나온다.
@@ -85,13 +130,13 @@ namespace Game.Core
         /// 점프할 수 있는지(기획서: 돌진 중 점프 불가). 돌진 중이거나, 마지막 Tick에 돌진 이동이 있었으면(지속이 그 Tick에 끝났거나
         /// 벽에 닿아 멈췄어도 그 프레임의 마지막 돌진 이동이 남아 있다) false. 바깥 계층이 이동에 반영한다.
         /// </summary>
-        public bool CanJump => !IsCharging && !chargeMoved;
+        public bool CanJump => !IsCharging && !motion.Moved;
 
         /// <summary>
         /// 앉을 수 있는지(#98: 돌진은 서서 한다). CanJump와 같은 동안 false라, 앉기 키를 누르고 있어도 돌진 중에는 서 있고
         /// 돌진이 끝나면 다시 앉는다. 바깥 계층이 이동에 반영한다.
         /// </summary>
-        public bool CanCrouch => !IsCharging && !chargeMoved;
+        public bool CanCrouch => !IsCharging && !motion.Moved;
 
         /// <summary>
         /// 엠버가 지금 자리에서 일어설 수 있는지(#98). 앉아 있고 머리 위가 막혀 false를 돌려주면 TryCharge가 돌진을 쓰지 않는다.
@@ -107,7 +152,7 @@ namespace Game.Core
         /// 멈춤이 끝난 뒤 그 Tick에 남은 시간만큼의 이동을 더한 값으로 줄어들고, 남은 멈춤은 다음 Tick들의 이동에서 빠진다.
         /// 그래서 상자 하나에 닿은 돌진의 합은 프레임 길이와 상관없이 ChargeSpeed × (지속 시간 − 멈춤)이다.
         /// </summary>
-        public Vector3 ChargeStep { get; private set; }
+        public Vector3 ChargeStep => motion.Step;
 
         /// <summary>
         /// 뿔 들이받기가 닿은 파괴 가능한 물체를 부순다. 돌진 중이거나, 마지막 Tick에 돌진 이동이 있었으면(지속이 그 Tick에 끝나
@@ -180,19 +225,14 @@ namespace Game.Core
         private Vector3 nextChargeDirection = Vector3.UnitZ;
         private bool frenzyBlockedGauge;
 
-        // 마지막 Tick에 돌진 이동이 있었는지. 지속이 그 Tick에 끝났거나 ChargeStep이 0이 돼도 그 Tick의 살핌 동안은 부술 수 있게 한다.
-        private bool chargeMoved;
+        // 돌진 이동의 셈(상자에 닿아 멈추는 것 포함). 다른 PC가 옮기는 돌진(ChargeMovedRemotely)이면 Step은 늘 0이다.
+        private readonly ChargeMotion motion = new ChargeMotion();
 
-        // 상자에 닿아 멈추는 남은 시간, 초. Tick이 돌진 이동에서 뺀다. 돌진을 시작할 때 0.
-        private float chargePauseRemaining;
+        // 다른 PC가 옮기는 엠버의, 마지막으로 닿음을 살핀 자리. 위치가 몰려 와 건너뛴 길까지 살핀다.
+        private Vector3 lastChargePosition;
+        private bool chargeMovedRemotely;
 
-        // 마지막 Tick의 돌진 이동 거리(상자에 닿아 줄이기 전), m. 그리고 그 Tick에 부순 상자 중 가장 가까운 거리.
-        // chargeTickSpeed는 그 거리를 셈한 속도다(Tick과 살핌 사이에 Definition이 바뀌어도 같은 속도로 셈한다).
-        private float chargeTickLength;
-        private float chargeTickSpeed = 1f;
-        private float chargeTickHitDistance;
-
-        // 방울 호령 시전이 시작된 뒤 흐른 시간, 초. 최대 시전 시간에 닿으면 스스로 건다.
+        // 방울 호령 시전이 시작된 뒤 흐른 시간, 초. 시전 시간에 닿으면 건다.
         private float hornCallCastElapsed;
         private bool hornCallHandedOver;
 
@@ -206,7 +246,7 @@ namespace Game.Core
             var gauge = new UltimateGauge(registry, unit, definition.UltimateMax);
             this.registry = registry;
             charge = new Ability(definition.Charge);
-            Breaker = new ChargeBreaker(() => IsCharging || chargeMoved, PauseChargeAt);
+            Breaker = new ChargeBreaker(() => IsCharging || motion.Moved, PauseAtCrate);
             hornCall = new Ability(definition.HornCall);
             frenzy = new Ability(definition.Frenzy);
             var abilities = new AbilitySet(unit, gauge, charge, hornCall, frenzy, definition.SharedGap);
@@ -221,7 +261,7 @@ namespace Game.Core
             unit.Removed += _ => StopByEmberLoss();
 
             // 호령과 폭주의 효과는 대상 유닛의 효과로 걸어, 쓰러지거나 빠지면 Unit이 끝낸다.
-            // 호령은 쓰면 시전만 시작하고, 효과는 ReleaseHornCall이나 최대 시전 시간에 건다. 효과의 끝은 Tick이 센다(스킬의 Ended가 아니다).
+            // 호령은 쓰면 시전만 시작하고, 효과는 시전 시간이 지난 Tick에 건다. 효과의 끝은 Tick이 센다(스킬의 Ended가 아니다).
             hornCall.Started += _ => BeginHornCall();
             frenzy.Started += _ => StartFrenzy();
             frenzy.Ended += _ => frenzyEffect?.End();
@@ -283,8 +323,7 @@ namespace Game.Core
         /// </summary>
         public void Tick(float deltaTime)
         {
-            ChargeStep = Vector3.Zero;
-            chargeMoved = false;
+            motion.Clear();
             if (!(deltaTime > 0f))
             {
                 return;
@@ -304,7 +343,7 @@ namespace Game.Core
                     // Downed 이벤트 없이 상태가 바뀐 경우까지 막는 안전장치.
                     StopByEmberLoss();
                 }
-                else
+                else if (IsChargeBegun)
                 {
                     DetectChargeHits();
 
@@ -312,15 +351,9 @@ namespace Game.Core
                     // 상자에 닿아 멈추는 중이면 그 시간은 흐르기만 하고 움직이지 않는다.
                     if (IsCharging)
                     {
-                        var moveTime = Math.Min(deltaTime, charge.ActiveRemaining);
+                        var moveTime = Math.Min(deltaTime, ChargeTimeLeft);
                         chargeElapsed += moveTime;
-                        var paused = Math.Min(chargePauseRemaining, moveTime);
-                        chargePauseRemaining -= paused;
-                        chargeTickSpeed = Definition.ChargeSpeed;
-                        chargeTickLength = chargeTickSpeed * (moveTime - paused);
-                        chargeTickHitDistance = float.PositiveInfinity;
-                        ChargeStep = ChargeDirection * chargeTickLength;
-                        chargeMoved = true;
+                        motion.Advance(ChargeDirection, chargeMovedRemotely ? 0f : Definition.ChargeSpeed, moveTime);
                     }
                 }
             }
@@ -329,32 +362,7 @@ namespace Game.Core
             Hero.Abilities.Tick(deltaTime);
         }
 
-        /// <summary>
-        /// 방울 호령 시전 중이면 지금 효과를 건다(대상은 이 순간의 위치로 정한다). 그러면 true.
-        /// 시전 중이 아니면(최대 시전 시간이 지나 이미 걸었거나, 시전 시간이 0이라 쓰는 순간 걸었거나, 버렸거나, 쓰지 않았으면)
-        /// 아무 일도 하지 않고 false라, 같은 시전이 두 번 걸리지 않는다. 바깥 계층이 엠버 몸의 호령 동작에서 팔이 내려오는 순간
-        /// (애니메이션 이벤트) 부른다.
-        /// </summary>
-        public bool ReleaseHornCall()
-        {
-            if (!IsHornCallCasting)
-            {
-                return false;
-            }
-
-            var unit = Hero.Unit;
-            if (unit.State != UnitLifeState.Alive || unit.IsRemoved)
-            {
-                // Downed 이벤트 없이 상태가 바뀐 경우까지 막는 안전장치.
-                IsHornCallCasting = false;
-                return false;
-            }
-
-            ApplyHornCall();
-            return true;
-        }
-
-        // 걸려 있는 호령 효과의 남은 시간을 줄여 끝나면 되돌리고, 시전 중이면 최대 시전 시간이 지났을 때 스스로 건다.
+        // 걸려 있는 호령 효과의 남은 시간을 줄여 끝나면 되돌리고, 시전 중이면 시전 시간이 지났을 때 건다.
         // 이 Tick에 건 효과는 이 Tick에 줄지 않는다(건 순간부터 지속 시간 전체).
         private void TickHornCall(float deltaTime)
         {
@@ -372,20 +380,34 @@ namespace Game.Core
                 hornCallCastElapsed += deltaTime;
                 if (hornCallCastElapsed >= Definition.HornCallWindUp)
                 {
-                    ReleaseHornCall();
+                    FinishHornCallCast();
                 }
             }
         }
 
-        // 호령을 썼다. 시전을 시작하고, 최대 시전 시간이 0이면 바로 건다.
+        // 호령을 썼다. 시전을 시작하고, 시전 시간이 0이면 바로 건다.
         private void BeginHornCall()
         {
             IsHornCallCasting = true;
             hornCallCastElapsed = 0f;
             if (!(Definition.HornCallWindUp > 0f))
             {
-                ReleaseHornCall();
+                FinishHornCallCast();
             }
+        }
+
+        // 시전 시간이 지났다. 엠버가 살아 있으면 효과를 건다.
+        private void FinishHornCallCast()
+        {
+            var unit = Hero.Unit;
+            if (unit.State != UnitLifeState.Alive || unit.IsRemoved)
+            {
+                // Downed 이벤트 없이 상태가 바뀐 경우까지 막는 안전장치.
+                IsHornCallCasting = false;
+                return;
+            }
+
+            ApplyHornCall();
         }
 
         // 시전을 마치고 효과를 건다. 앞 효과가 아직 걸려 있으면(재사용 대기를 0으로 둔 시험 등) 먼저 되돌린다.
@@ -423,8 +445,55 @@ namespace Game.Core
                 return false;
             }
 
+            DetectLastChargeHits();
             charge.Cancel();
             return true;
+        }
+
+        /// <summary>엠버를 옮기는 PC가 허락받은 돌진을 start에서 시작했다. 적과 닿는 판정과 돌진 시간이 여기서 시작한다.</summary>
+        public void BeginRemoteCharge(Vector3 start)
+        {
+            if (!chargeMovedRemotely || !IsCharging || IsChargeBegun)
+            {
+                return;
+            }
+
+            IsChargeBegun = true;
+            ChargeStart = start;
+            lastChargePosition = start;
+            charge.SetActiveRemaining(Definition.Charge.Duration + RemoteChargeSlack);
+        }
+
+        /// <summary>엠버를 옮기는 PC가 돌진 이동을 마쳤다. 돌진을 끝낸다(끌고 가던 적은 FinishCarry가 민다).</summary>
+        public void EndRemoteCharge()
+        {
+            if (chargeMovedRemotely && IsCharging)
+            {
+                DetectLastChargeHits();
+                charge.Cancel();
+            }
+        }
+
+        // 이번 돌진 이동의 남은 시간, 초. 다른 PC가 옮기는 돌진의 스킬 지속에는 기다리는 시간이 더해져 있어 따로 센다.
+        private float ChargeTimeLeft => !IsCharging ? 0f
+            : chargeMovedRemotely ? Math.Max(0f, Definition.Charge.Duration - chargeElapsed)
+            : charge.ActiveRemaining;
+
+        /// <summary>다른 PC에 보낼 지금 상태를 꺼낸다(#195). unitSerial은 이 엠버의 유닛 번호(PlayerSnapshot.UnitSerial)다.</summary>
+        public EmberKitSnapshot CaptureSnapshot(int unitSerial)
+        {
+            var attack = Hero.Attack;
+            return new EmberKitSnapshot(unitSerial,
+                new AbilitySnapshot(charge.IsActive, ChargeTimeLeft, charge.CooldownRemaining),
+                Capture(hornCall), Capture(frenzy), Hero.Abilities.SharedGapRemaining, ChargeCount, IsChargeBegun,
+                ChargeDirection, IsHornCallCasting, IsHornCallActive, IsHornCallActive && hornCallTargets.Contains(Hero),
+                HornCallApplyCount, Hero.MoveSpeedMultiplier, attack.ReloadSpeedMultiplier, attack.FireRateMultiplier,
+                attack.DamageMultiplier, attack.AmmoFreeCount > 0);
+        }
+
+        private static AbilitySnapshot Capture(Ability ability)
+        {
+            return new AbilitySnapshot(ability.IsActive, ability.ActiveRemaining, ability.CooldownRemaining);
         }
 
         /// <summary>
@@ -501,7 +570,11 @@ namespace Game.Core
 
             if (obstacle != null)
             {
-                chargePauseRemaining = Definition.ChargeCrateHitPause;
+                if (!chargeMovedRemotely)
+                {
+                    motion.PauseNext(Definition.ChargeCrateHitPause);
+                }
+
                 TryPushBlocked(target, obstacle);
                 return true;
             }
@@ -616,25 +689,12 @@ namespace Game.Core
             return target != null && pushScales.TryGetValue(target, out var scale) ? scale : 1f;
         }
 
-        // 상자를 부쉈다. 돌진은 끝내지 않고, 이번 Tick에 distance만큼 가서 닿은 자리에서 ChargeCrateHitPause 동안 멈춘다.
-        // 이번 Tick의 이동(chargeTickLength)에서 닿은 뒤의 시간은 먼저 멈춤에 쓰고, 남으면 그만큼 더 간다. 남은 멈춤은 다음 Tick이 뺀다.
-        // 같은 Tick에 여러 번 불리면 가장 가까운 거리로 다시 셈한다. 멈춤은 늘 처음부터 다시 센다(겹쳐도 더하지 않는다).
-        // 멈춤이 0이면 아무것도 바꾸지 않는다(그대로 지나간다).
-        private void PauseChargeAt(float distance)
+        // 상자를 부쉈다. 다른 PC가 옮기는 돌진이면 멈춤도 그 PC가 셈한다(여기서는 이동이 없어 셈할 것이 없다).
+        private void PauseAtCrate(float distance)
         {
-            var pause = Definition.ChargeCrateHitPause;
-            if (!(pause > 0f))
+            if (!chargeMovedRemotely)
             {
-                return;
-            }
-
-            chargeTickHitDistance = Math.Min(chargeTickHitDistance, distance);
-            var afterHit = Math.Max(0f, chargeTickLength - chargeTickHitDistance) / chargeTickSpeed;
-            var paused = Math.Min(pause, afterHit);
-            chargePauseRemaining = pause - paused;
-            if (chargeTickHitDistance < chargeTickLength)
-            {
-                ChargeStep = ChargeDirection * (chargeTickHitDistance + (afterHit - paused) * chargeTickSpeed);
+                motion.PauseAt(distance, Definition.ChargeCrateHitPause);
             }
         }
 
@@ -644,11 +704,17 @@ namespace Game.Core
             EndCarry(true);
             ChargeDirection = nextChargeDirection;
             ChargeStart = Hero.Unit.Position;
-            chargePauseRemaining = 0f;
+            ChargeCount++;
+            IsChargeBegun = !chargeMovedRemotely;
+            motion.Begin();
             chargeElapsed = 0f;
             pushScales.Clear();
             chargePushed.Clear();
             pushBlocked.Clear();
+            if (chargeMovedRemotely)
+            {
+                charge.SetActiveRemaining(Definition.Charge.Duration + RemoteChargeSlack);
+            }
         }
 
         // 엠버가 쓰러지거나 빠졌다. 돌진을 끝내고 끌고 가던 적은 밀지 않고 놓는다. 호령 시전은 버린다.
@@ -674,7 +740,7 @@ namespace Game.Core
                 registry.GetUnits(team, UnitLifeState.Alive, chargeCandidates);
                 foreach (var target in chargeCandidates)
                 {
-                    if (!(Vector3.Distance(target.Position, ember.Position) <= Definition.ChargeHitRadius))
+                    if (!(Vector3.Distance(target.Position, NearestOnPath(target.Position)) <= Definition.ChargeHitRadius))
                     {
                         continue;
                     }
@@ -690,7 +756,34 @@ namespace Game.Core
                 }
             }
 
+            lastChargePosition = ember.Position;
             chargeCandidates.Clear();
+        }
+
+        // 닿음을 재는 엠버의 자리. 다른 PC가 옮기는 엠버의 위치는 몰려 올 수 있어, 지난번에 살핀 자리부터 지금까지의 길에서 가장 가까운 점을 쓴다.
+        private Vector3 NearestOnPath(Vector3 point)
+        {
+            var end = Hero.Unit.Position;
+            var path = end - lastChargePosition;
+            if (!chargeMovedRemotely || !(path.LengthSquared() > 0f))
+            {
+                return end;
+            }
+
+            var t = Vector3.Dot(point - lastChargePosition, path) / path.LengthSquared();
+            return lastChargePosition + path * Math.Clamp(t, 0f, 1f);
+        }
+
+        /// <summary>
+        /// 다른 PC가 옮기는 돌진에서, 마지막으로 살핀 뒤 온 길에 닿은 적을 지금 살핀다. 돌진이 끝나거나 상자를 부수기 직전에 쓴다.
+        /// 그런 돌진이 아니면 아무 일도 하지 않는다.
+        /// </summary>
+        public void DetectLastChargeHits()
+        {
+            if (chargeMovedRemotely && IsCharging && IsChargeBegun)
+            {
+                DetectChargeHits();
+            }
         }
 
         // 적 하나가 닿는다. 닿을 수 있으면 피해를 주고, 그 뒤에도 돌진 중이고 대상이 살아 있으면 끌고 간다. 닿았으면 true.

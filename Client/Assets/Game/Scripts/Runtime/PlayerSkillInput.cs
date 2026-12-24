@@ -5,6 +5,7 @@ namespace Game.Runtime
 {
     /// <summary>
     /// 플레이어의 Skill1·Skill2·Ultimate 입력을 EmberKitDriver에 넘긴다. 쓸 수 있는지는 코어(AbilitySet)가 정한다.
+    /// 진짜 유닛이면 그 프레임에 쓰고, 복제 유닛이면 EmberKitDriver가 서버에 요청만 보낸다(#195).
     /// 뿔 들이받기 방향은 조준 카메라의 정면을 수평으로 편 방향이다(카메라가 없거나 똑바로 위·아래를 보면 몸의 정면).
     /// 무기와 같이 커서가 잠겨 있을 때만 받는다.
     /// 보기(PlayerLook, -20) 다음, EmberKitDriver(-10)보다 먼저 돌아 이번 프레임의 시점으로 쓰고 같은 프레임 Tick에 반영된다.
