@@ -12,7 +12,15 @@ namespace Game.Runtime
     /// 쏠 수 있는지, 탄 퍼짐의 크기, 피해량은 코어의 Attack이 정하고, 여기서는 화면 중앙에서 그 퍼짐 안으로 흩뜨린 레이로
     /// 누구를(FindHit: 유닛의 몸은 선언된 캡슐) 어느 부위(머리 판정 HeadHitbox)에 맞혔는지만 정한다.
     /// 시간: 이 컴포넌트의 Update가 지금 Attack의 Tick을 부르는 유일한 곳이다. 다른 곳에서 같은 Attack을 Tick하지 않는다.
+    /// (남의 캐릭터는 이 컴포넌트가 꺼져 있어 EmberPlayer가 TickRemote로 흘린다.)
     /// 이동 드라이버(실행 순서 0)가 몸을 옮긴 뒤에 조준하도록 늦게 돈다.
+    /// <para>
+    /// 네트워크(#193). 유닛이 진짜면(혼자 하는 판, 서버) 쏜 프레임에 피해까지 준다. 유닛이 복제면(Unit.IsReplica) 내 캐릭터는 예측만 한다:
+    /// 간격·탄·퍼짐·판정·총구 표시까지 하고, 피해를 주는 대신 Reported로 보고한다.
+    /// 쏜 PC: Reported → (전송) → 서버의 같은 캐릭터: ReceiveReport → TickRemote가 확인하고 처리 → Judged → (모두에게 전송) → 각 PC: ApplyVerdict.
+    /// ApplyVerdict는 내 캐릭터면 결과를 알리고(ShotResolved) 어긋난 탄을 맞추며, 남의 캐릭터면 사격과 재장전을 보인다.
+    /// 접속하거나 다시 접속한 PC에는 서버가 CaptureState를 보내 ApplyState로 맞추고, 끊긴 플레이어는 서버가 ResetReports를 부른다.
+    /// </para>
     /// </summary>
     [DefaultExecutionOrder(10)]
     [RequireComponent(typeof(UnitLink))]
@@ -54,6 +62,12 @@ namespace Game.Runtime
         private bool wasLockedLastFrame;
 
         private Attack currentAttack;
+        private PlayerLocality locality;
+        private Action<WeaponVerdict> onJudged;
+
+        // 복제인 내 캐릭터의 예측(번호는 진짜 유닛도 쓴다)과, 진짜 유닛이 받은 보고의 처리.
+        private readonly WeaponPrediction prediction = new WeaponPrediction();
+        private readonly WeaponAuthority authority = new WeaponAuthority();
 
         /// <summary>지금 무기의 공격 상태. 연결 전·해제 후 null.</summary>
         public Attack Attack
@@ -61,7 +75,21 @@ namespace Game.Runtime
             get => currentAttack;
             private set
             {
+                if (currentAttack != null)
+                {
+                    currentAttack.ReloadStarted -= OnReloadStarted;
+                    currentAttack.Reloaded -= OnReloaded;
+                }
+
                 currentAttack = value;
+                prediction.Clear();
+                authority.Discard();
+                if (value != null)
+                {
+                    value.ReloadStarted += OnReloadStarted;
+                    value.Reloaded += OnReloaded;
+                }
+
                 View = value != null ? new CoreWeaponView(value) : null;
             }
         }
@@ -72,8 +100,26 @@ namespace Game.Runtime
         /// <summary>Attack이 새로 만들어지거나, SetAttack으로 바뀌거나, 없어졌다.</summary>
         public event Action<PlayerWeapon> AttackChanged;
 
-        /// <summary>한 발을 쏘고 판정까지 끝났다. 빗나가도 올린다.</summary>
+        /// <summary>
+        /// 한 발을 쏘고 판정까지 끝났다. 빗나가도 올린다. 복제인 내 캐릭터가 피해 대상을 맞혔으면 결과 없이(PlayerShot.IsPending) 올리고,
+        /// 결과는 나중에 ShotResolved로 온다. 다른 PC에서 쏜 발도 이걸로 올린다(그때 Collider는 null).
+        /// </summary>
         public event Action<PlayerWeapon, PlayerShot> Shot;
+
+        /// <summary>
+        /// 결과를 기다리던 발의 답이 왔다. PlayerShot.Result에 결과가 들어 있고, 거절됐거나 대상이 이미 없어졌으면 null이다.
+        /// 피해량, 처치, 거절 이유는 WeaponVerdict에 있다. 진짜 유닛이면 Shot에 결과가 있으므로 올리지 않는다.
+        /// </summary>
+        public event Action<PlayerWeapon, PlayerShot, WeaponVerdict> ShotResolved;
+
+        /// <summary>
+        /// 복제인 내 캐릭터가 쏘거나 재장전을 시작했다. 네트워크가 서버의 같은 캐릭터에 순서대로 전한다(ReceiveReport).
+        /// 둘째 인자는 맞은 피해 대상(UnitLink, GateLink, DestructibleLink)이고 없으면 null이다. 네트워크가 netId로 바꿔 보낸다.
+        /// </summary>
+        public event Action<WeaponReport, Component> Reported;
+
+        /// <summary>권한 쪽에서 이 캐릭터의 사격이나 재장전 하나가 처리됐다(거절 포함). 네트워크가 모든 PC에 순서대로 전한다(ApplyVerdict).</summary>
+        public event Action<WeaponVerdict> Judged;
 
         /// <summary>
         /// 바깥(예: EmberKit의 Hero.Attack)이 만든 Attack으로 바꾸고 AttackChanged를 올린다. 이미 그 Attack이면 아무 일도 하지 않는다.
@@ -105,6 +151,170 @@ namespace Game.Runtime
 
         // Awake가 불리지 않는 경우(에디트 모드 테스트)에도 쓸 수 있게 처음 쓸 때 찾는다.
         private UnitLink Link => link != null ? link : link = GetComponent<UnitLink>();
+
+        private bool IsLocalPlayer =>
+            (locality != null || TryGetComponent(out locality)) && locality.IsLocalPlayer;
+
+        // ---- 네트워크가 부르는 것(#193) ----
+
+        /// <summary>
+        /// 서버: 다른 PC의 보고를 받는다. target은 보고와 함께 온 대상의 오브젝트에 있는 아무 컴포넌트(IDamageableSource와 같은 오브젝트)이고,
+        /// 없거나 찾지 못했으면 null이다(그래도 탄은 쓴다). 처리는 TickRemote에서 한다. 붙은 유닛이 없거나 복제면 버린다.
+        /// </summary>
+        public void ReceiveReport(WeaponReport report, Component target)
+        {
+            if (Attack != null && !Attack.Owner.IsReplica)
+            {
+                authority.Receive(Attack, report, target, onJudged ??= OnJudged);
+            }
+        }
+
+        /// <summary>
+        /// 서버: 이 플레이어의 접속이 끊겼다. 쌓인 보고를 버리고 다음 보고의 번호를 처음부터 받는다. 탄과 재장전은 그대로다.
+        /// 다시 접속한 PC는 새 복제로 시작해 번호를 1부터 매기므로 늦어도 그 PC의 첫 보고 전에 부른다. 여러 번 불러도 된다.
+        /// </summary>
+        public void ResetReports()
+        {
+            authority.Reset();
+        }
+
+        /// <summary>서버: 지금의 탄과 재장전 상태. 접속하거나 다시 접속한 PC에 보낸다. 붙은 유닛이 없으면 default.</summary>
+        public WeaponState CaptureState()
+        {
+            return Attack != null ? authority.StateOf(Attack) : default;
+        }
+
+        /// <summary>
+        /// 각 PC: 서버의 탄과 재장전 상태에 맞춘다. 복제 유닛에 붙은 뒤(EmberPlayer.ApplySnapshot 다음)에 부른다.
+        /// 내 캐릭터면 아직 답이 오지 않은 내 동작을 얹어 견주고 다를 때만 바꾼다. 붙은 유닛이 없거나 진짜면 아무 일도 하지 않는다.
+        /// </summary>
+        public void ApplyState(WeaponState state)
+        {
+            if (Attack == null || !Attack.Owner.IsReplica)
+            {
+                return;
+            }
+
+            if (IsLocalPlayer)
+            {
+                prediction.Reconcile(Attack, state);
+            }
+            else
+            {
+                Attack.Restore(state.Ammo, state.IsReloading, state.ReloadProgress);
+            }
+        }
+
+        /// <summary>
+        /// 각 PC: 서버가 처리한 결과를 받는다. 내 캐릭터면 결과를 알리고(ShotResolved) 탄을 맞춘다. 남의 캐릭터면 그 사격이나 재장전을 보인다
+        /// (거절된 것은 보이지 않는다). 붙은 유닛이 없거나 진짜면 아무 일도 하지 않으므로 모든 PC에서 같은 캐릭터에 부르면 된다.
+        /// </summary>
+        public void ApplyVerdict(WeaponVerdict verdict)
+        {
+            var attack = Attack;
+            if (attack == null || !attack.Owner.IsReplica)
+            {
+                return;
+            }
+
+            if (IsLocalPlayer)
+            {
+                var found = prediction.TakeShot(verdict.Report.Number, out var predicted);
+                prediction.Reconcile(attack, verdict.State);
+                if (found && predicted.IsPending)
+                {
+                    ShotResolved?.Invoke(this, predicted.Resolved(WeaponAuthority.HitResultOf(verdict.Outcome)), verdict);
+                }
+
+                return;
+            }
+
+            if (verdict.IsRejected)
+            {
+                return;
+            }
+
+            ApplyState(verdict.State);
+            if (verdict.Report.Action == WeaponAction.Shot)
+            {
+                attack.EchoShot();
+                Shot?.Invoke(this, ShotOf(verdict));
+            }
+        }
+
+        /// <summary>
+        /// 남의 캐릭터의 무기 시간을 흘리고(acting일 때만), 서버면 쌓인 보고를 처리한다. 이 컴포넌트가 꺼져 있는 남의 캐릭터에서
+        /// EmberPlayer가 매 프레임 부른다. acting은 판이 진행 중인지이고, 아니면 쌓인 보고를 거절한다.
+        /// </summary>
+        public void TickRemote(float deltaTime, bool acting)
+        {
+            var attack = Attack;
+            if (attack == null)
+            {
+                return;
+            }
+
+            if (acting)
+            {
+                attack.Tick(deltaTime * authority.TimeRate);
+            }
+
+            var eye = viewCamera != null ? viewCamera.transform.position : transform.position;
+            authority.Step(attack, eye, acting, onJudged ??= OnJudged);
+        }
+
+        // 받은 보고의 처리가 끝났다. 서버를 겸한 PC에서도 그 발이 보이게 Shot을 올린다.
+        private void OnJudged(WeaponVerdict verdict)
+        {
+            if (!verdict.IsRejected && verdict.Report.Action == WeaponAction.Shot)
+            {
+                Shot?.Invoke(this, ShotOf(verdict));
+            }
+
+            Judged?.Invoke(verdict);
+        }
+
+        private void OnReloadStarted(Attack attack)
+        {
+            // 받은 보고로 시작한 재장전은 처리한 쪽이 알린다.
+            if (authority.IsJudging)
+            {
+                return;
+            }
+
+            var report = new WeaponReport(prediction.NextNumber(), WeaponAction.Reload);
+            if (attack.Owner.IsReplica)
+            {
+                prediction.AddReload(report.Number);
+                Reported?.Invoke(report, null);
+            }
+            else
+            {
+                RaiseOwnVerdict(attack, report, WeaponOutcome.Accepted, 0, false);
+            }
+        }
+
+        private void OnReloaded(Attack attack)
+        {
+            prediction.OnReloaded();
+        }
+
+        // 권한이 있는 캐릭터가 스스로 쏘거나 재장전한 것도 다른 PC에 보이게 같은 길로 알린다.
+        private void RaiseOwnVerdict(Attack attack, WeaponReport report, WeaponOutcome outcome, int damage, bool killed)
+        {
+            Judged?.Invoke(new WeaponVerdict(report, outcome, damage, killed,
+                new WeaponState(report.Number, attack.Ammo, attack.IsReloading, attack.ReloadProgress)));
+        }
+
+        private static PlayerShot ShotOf(WeaponVerdict verdict)
+        {
+            var report = verdict.Report;
+            var origin = report.Origin.ToUnity();
+            Vector3? point = report.HasHit ? report.HitPoint.ToUnity() : (Vector3?)null;
+            return new PlayerShot(origin, report.Direction.ToUnity().normalized, point, null,
+                point.HasValue ? Vector3.Distance(origin, point.Value) : 0f,
+                WeaponAuthority.HitResultOf(verdict.Outcome), report.Zone);
+        }
 
         private void Awake()
         {
@@ -189,34 +399,69 @@ namespace Game.Runtime
 
         internal void Shoot(Attack attack)
         {
-            if (viewCamera == null)
+            var origin = Vector3.zero;
+            var direction = Vector3.zero;
+            Vector3? hitPoint = null;
+            Collider hitCollider = null;
+            var hitDistance = 0f;
+            if (viewCamera != null)
             {
-                Shot?.Invoke(this, new PlayerShot(Vector3.zero, Vector3.zero, null, null, 0f, null));
+                var center = viewCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+                origin = center.origin;
+                direction = SpreadDirection(center.direction, viewCamera.transform.up, attack.LastShotSpread,
+                    UnityEngine.Random.value, UnityEngine.Random.value);
+                if (FindHit(new Ray(origin, direction), rayLength, hitLayers, transform, hitBuffer, out var found,
+                        out var point, out var distance))
+                {
+                    hitCollider = found;
+                    hitPoint = point;
+                    hitDistance = distance;
+                }
+            }
+
+            if (attack.Owner.IsReplica)
+            {
+                PredictShot(attack, origin, direction, hitPoint, hitCollider, hitDistance);
                 return;
             }
 
-            var center = viewCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-            var direction = SpreadDirection(center.direction, viewCamera.transform.up, attack.LastShotSpread,
-                UnityEngine.Random.value, UnityEngine.Random.value);
-            var ray = new Ray(center.origin, direction);
-            if (!FindHit(ray, rayLength, hitLayers, transform, hitBuffer, out var hitCollider, out var hitPoint,
-                    out var hitDistance))
-            {
-                Shot?.Invoke(this, new PlayerShot(ray.origin, ray.direction, null, null, 0f, null));
-                return;
-            }
-
-            AttackHitResult? result = null;
             var zone = HitZone.Body;
+            var outcome = WeaponOutcome.Accepted;
+            var damage = 0;
+            var killed = false;
             if (UnitLink.TryGetDamageable(hitCollider, out var damageable))
             {
-                zone = ResolveZone(ray, hitCollider, hitDistance);
+                zone = ResolveZone(new Ray(origin, direction), hitCollider, hitDistance);
                 // 총알이 날아온 방향(사격 방향)으로 민다(#267, 쓰러지는 방향 표시).
-                result = attack.ApplyHit(damageable, hitDistance, zone, ray.direction.ToNumerics());
+                outcome = WeaponAuthority.ApplyHit(attack, damageable, hitDistance, zone, direction, out damage,
+                    out killed);
             }
 
-            Shot?.Invoke(this, new PlayerShot(ray.origin, ray.direction, hitPoint, hitCollider, hitDistance, result,
-                zone));
+            Shot?.Invoke(this, new PlayerShot(origin, direction, hitPoint, hitCollider, hitDistance,
+                WeaponAuthority.HitResultOf(outcome), zone));
+            RaiseOwnVerdict(attack, ReportShot(origin, direction, hitPoint, zone), outcome, damage, killed);
+        }
+
+        // 피해는 권한 쪽이 준다. 이 PC에 규칙 객체가 없는 대상(상자, 거점)도 있으므로 대상은 컴포넌트가 있는지만 본다.
+        private void PredictShot(Attack attack, Vector3 origin, Vector3 direction, Vector3? hitPoint,
+            Collider hitCollider, float hitDistance)
+        {
+            var target = hitCollider != null ? hitCollider.GetComponentInParent<IDamageableSource>() as Component : null;
+            var zone = target != null
+                ? ResolveZone(new Ray(origin, direction), hitCollider, hitDistance)
+                : HitZone.Body;
+            var shot = new PlayerShot(origin, direction, hitPoint, hitCollider, hitDistance, null, zone,
+                isPending: target != null);
+            var report = ReportShot(origin, direction, hitPoint, zone);
+            prediction.AddShot(report.Number, attack.UsesAmmo, shot);
+            Shot?.Invoke(this, shot);
+            Reported?.Invoke(report, target);
+        }
+
+        private WeaponReport ReportShot(Vector3 origin, Vector3 direction, Vector3? hitPoint, HitZone zone)
+        {
+            return new WeaponReport(prediction.NextNumber(), WeaponAction.Shot, origin.ToNumerics(),
+                direction.ToNumerics(), hitPoint.HasValue, (hitPoint ?? Vector3.zero).ToNumerics(), zone);
         }
 
         /// <summary>

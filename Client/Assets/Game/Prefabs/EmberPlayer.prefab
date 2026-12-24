@@ -461,6 +461,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.PlayerWeaponFeedback
   muzzle: {fileID: 528993584292875677}
+  thirdPersonMuzzle: {fileID: 8959970080635770586}
   weaponAnchor: {fileID: 3251736433374733694}
   screenAnchor: {fileID: 7904714356791554536}
   missTracerLength: 100
@@ -2222,6 +2223,11 @@ Transform:
 --- !u!1 &3768427654123184497 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 1206626086037987646, guid: 83fd02bff1711c64f9a13683f7ec1ab8, type: 3}
+  m_PrefabInstance: {fileID: 2662446464512737359}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &8959970080635770586 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 6389162721994774165, guid: 83fd02bff1711c64f9a13683f7ec1ab8, type: 3}
   m_PrefabInstance: {fileID: 2662446464512737359}
   m_PrefabAsset: {fileID: 0}
 --- !u!54 &8705678792104814675

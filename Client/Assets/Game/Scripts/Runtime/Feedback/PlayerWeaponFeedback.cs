@@ -7,6 +7,11 @@ namespace Game.Runtime.Feedback
     /// 플레이어 무기 사건(PlayerWeapon.Shot, PlayerWeapon.View의 IsReloading)을 임시 표시 프리팹으로 보인다. 규칙은 바꾸지 않는다.
     /// PlayerWeapon.AttackChanged(새 판, SetAttack)마다 띄운 것을 모두 지우고 새 무기 상태를 따라간다.
     /// 컴포넌트가 꺼지거나 파괴될 때도 모두 지운다. 판이 끝나도 따로 하지 않는다.
+    /// <para>
+    /// 권한 쪽의 결과를 기다리는 발(PlayerShot.IsPending, #193)은 총구 섬광과 궤적을 바로 띄우고, 맞은 자리와 명중 표시는
+    /// 결과(PlayerWeapon.ShotResolved)가 온 뒤에 띄운다. 남의 캐릭터(PlayerLocality)는 1인칭 보기가 꺼져 있으므로 3인칭 몸의
+    /// 총구(thirdPersonMuzzle)에서 띄우고, 화면에 붙는 명중 표시는 띄우지 않는다.
+    /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(PlayerWeapon))]
@@ -14,6 +19,9 @@ namespace Game.Runtime.Feedback
     {
         [Tooltip("총구. 1인칭 무기(WeaponModel)의 Muzzle. 비우면 이 오브젝트.")]
         [SerializeField] private Transform muzzle;
+
+        [Tooltip("남의 캐릭터의 총구. 3인칭 몸의 손에 든 무기(WeaponSocket 아래 Ember_Rifle)의 Muzzle. 비우면 muzzle.")]
+        [SerializeField] private Transform thirdPersonMuzzle;
 
         [Tooltip("무기. 재장전 표시를 붙인다. 비우면 muzzle.")]
         [SerializeField] private Transform weaponAnchor;
@@ -49,6 +57,7 @@ namespace Game.Runtime.Feedback
         private readonly FeedbackInstances instances = new FeedbackInstances();
 
         private PlayerWeapon weapon;
+        private PlayerLocality locality;
         private FeedbackSlot reloading;
 
         /// <summary>남은 표시 인스턴스 수. 테스트용.</summary>
@@ -57,9 +66,12 @@ namespace Game.Runtime.Feedback
         /// <summary>재장전 표시 인스턴스. 없으면 null. 테스트용.</summary>
         internal GameObject ReloadingInstance => reloading.Instance;
 
-        private Transform Muzzle => muzzle != null ? muzzle : transform;
+        private Transform Muzzle => IsOtherPlayer && thirdPersonMuzzle != null ? thirdPersonMuzzle
+            : muzzle != null ? muzzle : transform;
 
-        private Transform WeaponAnchor => weaponAnchor != null ? weaponAnchor : Muzzle;
+        private Transform WeaponAnchor => weaponAnchor != null && !IsOtherPlayer ? weaponAnchor : Muzzle;
+
+        private bool IsOtherPlayer => locality != null && !locality.IsLocalPlayer;
 
         private void Awake()
         {
@@ -78,8 +90,10 @@ namespace Game.Runtime.Feedback
             }
 
             weapon = GetComponent<PlayerWeapon>();
+            locality = GetComponent<PlayerLocality>();
             weapon.AttackChanged += OnAttackChanged;
             weapon.Shot += OnShot;
+            weapon.ShotResolved += OnShotResolved;
         }
 
         private void OnDestroy()
@@ -88,6 +102,7 @@ namespace Game.Runtime.Feedback
             {
                 weapon.AttackChanged -= OnAttackChanged;
                 weapon.Shot -= OnShot;
+                weapon.ShotResolved -= OnShotResolved;
             }
 
             ClearAll();
@@ -141,6 +156,23 @@ namespace Game.Runtime.Feedback
                 FeedbackInstances.SetLine(tracer, from, to.Value);
             }
 
+            if (!shot.IsPending)
+            {
+                SpawnImpact(shot);
+            }
+        }
+
+        /// <summary>기다리던 결과가 온 발의 맞은 자리와 명중 표시를 띄운다. 거절됐거나 대상이 없어졌으면 아무것도 띄우지 않는다.</summary>
+        internal void OnShotResolved(PlayerWeapon shooter, PlayerShot shot, WeaponVerdict verdict)
+        {
+            if (CanSpawn && shot.Result.HasValue)
+            {
+                SpawnImpact(shot);
+            }
+        }
+
+        private void SpawnImpact(PlayerShot shot)
+        {
             if (!shot.HitPoint.HasValue)
             {
                 return;
@@ -155,7 +187,7 @@ namespace Game.Runtime.Feedback
             else if (shot.Result.Value == AttackHitResult.Applied)
             {
                 instances.Spawn(impactDamagePrefab, point, rotation, null, this);
-                if (screenAnchor != null)
+                if (screenAnchor != null && !IsOtherPlayer)
                 {
                     instances.Spawn(hitMarkerPrefab, screenAnchor.position, screenAnchor.rotation, screenAnchor, this);
                 }
