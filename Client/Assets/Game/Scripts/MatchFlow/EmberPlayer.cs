@@ -37,6 +37,15 @@ namespace Game.MatchFlow
     /// 내 캐릭터에서 남의 캐릭터로 바뀌면, 지정받은 캐릭터는 유닛에 붙은 채 입력과 HUD만 놓고, 지정받지 않은 캐릭터는 모두 놓는다(Release).
     /// </para>
     /// <para>
+    /// 판이 없는 PC(#194). 서버 쪽 캐릭터에서 CaptureSnapshot으로 꺼낸 값을 ApplySnapshot으로 받으면, 받은 값으로만 움직이는 복제 유닛
+    /// (Unit.CreateReplica)에 붙는다. 표시(래그돌, 피격, 머리 위, 시점, 캡슐)는 유닛 이벤트를 듣던 그대로 움직인다.
+    /// EmberKit은 만들지 않으므로 Kit과 Match는 null이다. 내 캐릭터면 HUD의 내 플레이어와 게이지를, 남의 캐릭터면 팀원 줄을 채운다.
+    /// 진짜 유닛에 붙은 캐릭터는 받은 값을 무시한다.
+    /// </para>
+    /// <para>
+    /// 팀원 줄(MatchViews.Teammates): 진짜든 복제든 유닛에 붙은 남의 캐릭터가 스스로 더하고, 놓으면 뺀다. 이름은 아직 비어 있다.
+    /// </para>
+    /// <para>
     /// 에디터에서는 플레이 중 kit·rifle 에셋의 값을 바꾸면 진행 중인 판에 바로 반영한다(#158, ApplyAssetChanges).
     /// 에셋의 Changed(에디터 전용)를 들을 때만 하고, 매 프레임 살피지 않는다. 빌드에는 이 연결이 없다.
     /// </para>
@@ -61,9 +70,20 @@ namespace Game.MatchFlow
         // 지정받은 자리(AssignPlayer). 지정받지 않았으면 null. 재시작해도 그대로다.
         private MatchRunner.Seat assignedSeat;
 
-        // 지금 붙어 있는 자리와 그 유닛. 붙어 있지 않으면 null.
+        // 지금 붙어 있는 자리와 그 유닛. 붙어 있지 않으면 null. 복제 유닛이면 자리가 없다(boundSeat null, IsReplica).
         private MatchRunner.Seat boundSeat;
         private Unit boundUnit;
+
+        // 지금 붙어 있는 유닛의 번호(PlayerSnapshot.UnitSerial). 진짜 유닛이면 붙을 때마다 하나 늘고, 복제면 받은 번호다.
+        private int unitSerial;
+
+        // 받은 값으로 움직이는 캐릭터인지(ApplySnapshot을 받음). 이 PC의 혼자 하는 판에 스스로 붙지 않는다.
+        private bool replicated;
+
+        // 복제일 때 이 캐릭터가 MatchViews에 넣는 뷰. 진짜 유닛의 내 플레이어 뷰는 MatchRunner가 넣는다.
+        private ReplicaAbilitiesView replicaAbilities;
+        private IUnitView replicaPlayerView;
+        private TeammateView teammateView;
 
         // 판이 진행 중이라 이 캐릭터의 시간이 흐르는지(SetActing).
         private bool acting;
@@ -90,7 +110,7 @@ namespace Game.MatchFlow
         /// <summary>지금 붙어 있는 판. 판에 붙기 전에는 null.</summary>
         public Match Match { get; private set; }
 
-        /// <summary>지금 붙어 있는 플레이어 유닛. 없으면 null. 재시작하면 새 유닛으로 바뀌므로 바깥은 기억해 두지 말고 여기서 읽는다.</summary>
+        /// <summary>지금 붙어 있는 플레이어 유닛(판이 없는 PC에서는 복제 유닛). 없으면 null. 재시작하면 새 유닛으로 바뀌므로 바깥은 기억해 두지 말고 여기서 읽는다.</summary>
         public Unit PlayerUnit => boundUnit;
 
         /// <summary>새 판에 붙거나 판에서 떨어져 Kit이 바뀌었다. 떨어졌거나 스킬 에셋이 없으면 Kit은 null이다.</summary>
@@ -156,7 +176,6 @@ namespace Game.MatchFlow
             var target = runner != null ? runner : FindAnyObjectByType<MatchRunner>();
             if (target == null)
             {
-                Debug.LogError("EmberPlayer: MatchRunner를 찾지 못했다.", this);
                 return;
             }
 
@@ -171,6 +190,10 @@ namespace Game.MatchFlow
             if (attachedRunner != null)
             {
                 Refresh();
+            }
+            else if (!replicated)
+            {
+                Debug.LogError("EmberPlayer: MatchRunner를 찾지 못했다.", this);
             }
         }
 
@@ -208,7 +231,94 @@ namespace Game.MatchFlow
 #endif
             LeaveSeat();
             SetAbilitiesView(null);
+            SetTeammate(false);
         }
+
+        // ---- 서버의 상태를 다른 PC에 보이기(#194) ----
+
+        /// <summary>
+        /// 서버 쪽: 이 캐릭터의 지금 상태를 보낼 값으로 꺼낸다. 판의 유닛에 붙어 있지 않으면 default(유닛 없음).
+        /// 마지막으로 보낸 값과 EqualsExceptTime이 아닐 때만 보내면 된다. 늦게 들어온 사람에게는 보낸 값을 다시 쓰지 말고 새로 꺼내 보낸다
+        /// (남은 무적 시간이 꺼낸 순간의 값이기 때문이다).
+        /// </summary>
+        public PlayerSnapshot CaptureSnapshot()
+        {
+            if (boundSeat == null)
+            {
+                return default;
+            }
+
+            var gauge = Kit?.Hero.Gauge;
+            return new PlayerSnapshot(unitSerial, boundUnit.CaptureSnapshot(), gauge?.Current ?? 0, gauge?.Max ?? 0);
+        }
+
+        /// <summary>
+        /// 클라 쪽: 서버에서 받은 상태를 이 캐릭터에 적용한다. 처음이거나 유닛 번호가 바뀌었으면(재시작) 새 복제 유닛에 붙고(이미 쓰러진 상태면 쓰러진 채로),
+        /// 유닛이 없다는 값이면 유닛을 빼고 놓는다. 그 밖에는 바뀐 것만 이벤트로 알린다. 같은 값을 다시 받아도 된다.
+        /// 위치는 바꾸지 않는다. 내 캐릭터인지(PlayerLocality)는 먼저 정해도 나중에 정해도 된다.
+        /// 판의 진짜 유닛에 붙어 있으면 아무 일도 하지 않는다.
+        /// </summary>
+        public void ApplySnapshot(PlayerSnapshot snapshot)
+        {
+            if (boundSeat != null)
+            {
+                return;
+            }
+
+            replicated = true;
+            ListenToLocality();
+            CacheComponents();
+            if (!snapshot.HasUnit || snapshot.Unit.Removed)
+            {
+                // 진짜 유닛이 빠질 때와 같은 길(Removed → Release)로 놓는다.
+                boundUnit?.Remove();
+                return;
+            }
+
+            if (boundUnit == null || snapshot.UnitSerial != unitSerial)
+            {
+                BindReplica(snapshot);
+                return;
+            }
+
+            replicaAbilities?.SetGauge(snapshot.GaugeCurrent, snapshot.GaugeMax);
+            link.ApplySnapshot(snapshot.Unit);
+        }
+
+        private void BindReplica(PlayerSnapshot snapshot)
+        {
+            LeaveSeat();
+            SetAbilitiesView(null);
+
+            // 최대 체력은 받은 값을 쓰고, 정의에서는 이동 수치만 쓴다. MatchRunner가 없는 씬이면 기본 이동 수치다.
+            var definition = attachedRunner != null
+                ? attachedRunner.CreatePlayerDefinition()
+                : new UnitDefinition(Mathf.Max(1, snapshot.Unit.MaxHealth), removeOnDowned: false, autoRevive: false,
+                    autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            var position = transform.position;
+            var unit = Unit.CreateReplica(definition, Team.Player,
+                new System.Numerics.Vector3(position.x, position.y, position.z), snapshot.Unit);
+            link.Bind(unit);
+            boundUnit = unit;
+            unitSerial = snapshot.UnitSerial;
+            unit.Removed += OnPlayerRemoved;
+            if (kit != null)
+            {
+                replicaAbilities = new ReplicaAbilitiesView(unit, kit.Names);
+                replicaAbilities.SetGauge(snapshot.GaugeCurrent, snapshot.GaugeMax);
+            }
+
+            RefreshReplica();
+        }
+
+        // 판 상태를 아직 받지 않으므로(#189) 복제 캐릭터는 늘 판이 진행 중인 것으로 보고, 내 캐릭터면 입력을 켠다.
+        private void RefreshReplica()
+        {
+            SetActing(true);
+            RefreshLocalViews();
+        }
+
+        private bool IsReplica => boundUnit != null && boundSeat == null;
 
         /// <summary>
         /// MatchRunner에 붙는다. 이후 새 판마다 다시 잇고, 판이 이미 있으면 바로 잇는다.
@@ -257,6 +367,12 @@ namespace Game.MatchFlow
 
         private void OnLocalityChanged(PlayerLocality changed)
         {
+            if (IsReplica)
+            {
+                RefreshReplica();
+                return;
+            }
+
             // 붙을 곳이 없어졌으면 모두 놓고, 있으면 붙은 채(또는 새로 붙어) 입력과 HUD만 맞춘다.
             if (attachedRunner == null || !TryFindPlayer(out _, out _))
             {
@@ -273,7 +389,7 @@ namespace Game.MatchFlow
             Refresh();
         }
 
-        // 붙을 자리와 판. 지정받은 자리가 먼저이고, 없으면 내 캐릭터일 때 이 PC의 플레이어 자리다.
+        // 붙을 자리와 판. 지정받은 자리가 먼저이고, 없으면 내 캐릭터일 때 이 PC의 플레이어 자리다(받은 값으로 움직이는 캐릭터는 빼고).
         private bool TryFindPlayer(out MatchRunner.Seat seat, out Match match)
         {
             if (assignedSeat != null && !attachedRunner.HasSeat(assignedSeat))
@@ -281,7 +397,7 @@ namespace Game.MatchFlow
                 assignedSeat = null;
             }
 
-            seat = assignedSeat ?? (IsLocalPlayer ? attachedRunner.LocalSeat : null);
+            seat = assignedSeat ?? (IsLocalPlayer && !replicated ? attachedRunner.LocalSeat : null);
             match = attachedRunner.Waiting ?? attachedRunner.Current;
             return seat != null && match != null && seat.Unit != null && !seat.Unit.IsRemoved;
         }
@@ -291,7 +407,11 @@ namespace Game.MatchFlow
         {
             if (!TryFindPlayer(out var seat, out var match))
             {
-                if (boundUnit != null)
+                if (IsReplica)
+                {
+                    RefreshReplica();
+                }
+                else if (boundUnit != null)
                 {
                     Release();
                 }
@@ -329,6 +449,7 @@ namespace Game.MatchFlow
             allies.Clear();
             Kit = null;
             SetAbilitiesView(null);
+            SetTeammate(false);
             if (hadKit)
             {
                 KitChanged?.Invoke(this);
@@ -347,6 +468,7 @@ namespace Game.MatchFlow
             link.Bind(player);
             boundSeat = seat;
             boundUnit = player;
+            unitSerial++;
             player.Removed += OnPlayerRemoved;
             Match = match;
             match.StateChanged += OnMatchStateChanged;
@@ -375,13 +497,22 @@ namespace Game.MatchFlow
             KitChanged?.Invoke(this);
         }
 
-        // HUD가 보는 내 플레이어와 내 스킬은 내 캐릭터일 때만 이 캐릭터의 것이다.
+        // HUD가 보는 내 플레이어와 내 스킬은 내 캐릭터일 때만 이 캐릭터의 것이고, 남의 캐릭터면 팀원 줄에 든다.
         private void RefreshLocalViews()
         {
+            SetTeammate(!IsLocalPlayer);
             if (!IsLocalPlayer)
             {
-                attachedRunner.ReleaseLocalSeat(boundSeat);
+                attachedRunner?.ReleaseLocalSeat(boundSeat);
+                SetReplicaPlayerView(null);
                 SetAbilitiesView(null);
+                return;
+            }
+
+            if (IsReplica)
+            {
+                SetReplicaPlayerView(link.View);
+                SetAbilitiesView(replicaAbilities);
                 return;
             }
 
@@ -390,6 +521,51 @@ namespace Game.MatchFlow
             {
                 SetAbilitiesView(new CoreAbilitiesView(Kit.Hero, kit.Names));
             }
+        }
+
+        // 복제인 내 캐릭터의 HUD 뷰를 바꾼다. 다른 곳이 넣은 뷰는 비우지 않는다(SetAbilitiesView와 같다).
+        private void SetReplicaPlayerView(IUnitView view)
+        {
+            if (replicaPlayerView != null && ReferenceEquals(MatchViews.LocalPlayer, replicaPlayerView))
+            {
+                MatchViews.LocalPlayer = null;
+            }
+
+            replicaPlayerView = view;
+            if (view != null)
+            {
+                MatchViews.LocalPlayer = view;
+            }
+        }
+
+        // 팀원 줄에 이 캐릭터를 더하거나 뺀다. 같은 뷰를 계속 쓰므로 재시작해도 줄의 순서가 바뀌지 않는다.
+        private void SetTeammate(bool listed)
+        {
+            var current = MatchViews.Teammates;
+            if (listed == (teammateView != null && current.Contains(teammateView)))
+            {
+                return;
+            }
+
+            teammateView ??= new TeammateView(link);
+            MatchViews.Teammates = listed
+                ? current.Append(teammateView).ToArray()
+                : current.Where(view => !ReferenceEquals(view, teammateView)).ToArray();
+        }
+
+        // 이름은 접속 작업에서 온다. 비어 있으면 HUD가 기본 이름을 보인다.
+        private sealed class TeammateView : ITeammateView
+        {
+            private readonly UnitLink link;
+
+            public TeammateView(UnitLink link)
+            {
+                this.link = link;
+            }
+
+            public string Name => string.Empty;
+
+            public IUnitView Unit => link.View;
         }
 
         private void OnPlayerRemoved(Unit unit)
@@ -552,7 +728,7 @@ namespace Game.MatchFlow
             }
         }
 
-        // 붙어 있던 자리와 판의 구독을 놓는다. 오브젝트의 연결(UnitLink, Kit)은 부르는 쪽이 푼다.
+        // 붙어 있던 자리(복제면 유닛)와 판의 구독을 놓는다. 오브젝트의 연결(UnitLink, Kit)은 부르는 쪽이 푼다.
         private void LeaveSeat()
         {
             if (Match != null)
@@ -564,9 +740,16 @@ namespace Game.MatchFlow
             if (boundUnit != null)
             {
                 boundUnit.Removed -= OnPlayerRemoved;
+            }
+
+            if (boundSeat != null)
+            {
                 boundSeat.Hero = null;
                 attachedRunner.ReleaseLocalSeat(boundSeat);
             }
+
+            SetReplicaPlayerView(null);
+            replicaAbilities = null;
 
             boundUnit = null;
             boundSeat = null;

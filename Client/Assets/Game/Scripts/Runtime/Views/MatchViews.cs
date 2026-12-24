@@ -68,7 +68,7 @@ namespace Game.Runtime
 
         /// <summary>
         /// 내 플레이어를 뺀 팀원 목록(#202). 없으면 빈 목록(null을 넣어도 빈 목록이 된다).
-        /// 혼자 하는 판에서는 아무도 채우지 않는다. 멀티플레이에서는 클라의 네트워크 쪽이 서버가 보낸 값으로 채운다.
+        /// 혼자 하는 판에서는 아무도 채우지 않는다. 남의 캐릭터(EmberPlayer)가 유닛에 이어지면 스스로 더하고 놓으면 뺀다(#194).
         /// 판 중간에 바뀔 수 있으므로(플레이어가 완전히 빠짐) HUD는 그릴 때마다 읽는다.
         /// </summary>
         public static IReadOnlyList<ITeammateView> Teammates

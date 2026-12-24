@@ -169,6 +169,22 @@ namespace Game.Runtime
             return damageable != null;
         }
 
+        /// <summary>
+        /// 연결된 복제 유닛(Unit.CreateReplica)에 받은 값을 적용한다(#194). 적용하기 전에 오브젝트의 지금 위치를 유닛에 맞춘다.
+        /// 그래서 쓰러짐과 부활은 지금 자리에서 일어나고 오브젝트를 옮기지 않는다. 옮기는 것은 위치 동기화의 몫이다.
+        /// 연결된 유닛이 없거나 복제가 아니면 예외.
+        /// </summary>
+        public void ApplySnapshot(UnitSnapshot snapshot)
+        {
+            if (Unit == null)
+            {
+                throw new InvalidOperationException("연결된 유닛이 없다.");
+            }
+
+            SyncPosition();
+            Unit.ApplySnapshot(snapshot);
+        }
+
         /// <summary>오브젝트 위치를 Unit.Position에 옮긴다. 연결 전이거나 제거된 유닛이면 아무 일도 하지 않는다.</summary>
         internal void SyncPosition()
         {
@@ -183,6 +199,8 @@ namespace Game.Runtime
         private void LateUpdate()
         {
             SyncPosition();
+            // 판이 없는 PC의 복제 유닛은 시간을 흘려 줄 UnitRegistry가 없다. 진짜 유닛이면 아무 일도 하지 않는다.
+            Unit?.TickReplica(Time.deltaTime);
         }
 
         // 도메인 리로드를 끈 채 플레이를 다시 시작해도 이전 플레이의 연결이 남지 않게 비운다.
