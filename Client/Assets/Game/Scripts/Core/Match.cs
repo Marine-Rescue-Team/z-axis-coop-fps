@@ -8,7 +8,7 @@ namespace Game.Core
     /// <summary>
     /// 게임 한 판. 유닛 목록과 거점을 갖고, 시작과 승패 판정을 한다.
     /// <para>
-    /// 판정 순서: 패배는 일어나는 즉시(거점 파괴, 쓰러짐, 접속 끊김 이벤트 안에서) 확정한다.
+    /// 판정 순서: 패배는 일어나는 즉시(거점 파괴, 쓰러짐, 플레이어 제거 이벤트 안에서) 확정한다.
     /// 승리는 Tick에서만 확인한다. 그래서 승리와 패배가 같은 순간(다음 Tick 전)에 일어나면 항상 패배다.
     /// Unity 쪽에서는 Update의 피해 처리 뒤에 오도록 Tick을 LateUpdate에서 부른다.
     /// </para>
@@ -34,7 +34,7 @@ namespace Game.Core
         public MatchEndReason EndReason { get; private set; } = MatchEndReason.None;
         public bool IsEnded => State == MatchState.Won || State == MatchState.Lost;
 
-        /// <summary>지금 접속해 있는 플레이어 수. 나가거나 어떤 경로로든 제거된 플레이어는 빠진다.</summary>
+        /// <summary>판에 있는 플레이어 수. 어떤 경로로든 제거된 플레이어는 빠진다. 진행 중에 접속이 끊긴 플레이어는 제거하지 않으므로 그대로 센다.</summary>
         public int ConnectedPlayerCount => connectedPlayers.Count;
 
         /// <summary>
@@ -86,7 +86,7 @@ namespace Game.Core
         }
 
         /// <summary>
-        /// 플레이어의 접속을 끊는다. 캐릭터는 게임에서 제거된다. 접속한 플레이어가 아니면 아무 일도 하지 않고 false.
+        /// 플레이어를 판에서 완전히 뺀다. 캐릭터는 게임에서 제거되고 돌아올 수 없다(재접속할 수 있는 끊김에는 부르지 않는다). 접속한 플레이어가 아니면 아무 일도 하지 않고 false.
         /// 남은 인원으로 패배를 다시 판정한다.
         /// </summary>
         public bool RemovePlayer(Unit unit)

@@ -194,6 +194,7 @@ namespace Game.Core
 
         // 방울 호령 시전이 시작된 뒤 흐른 시간, 초. 최대 시전 시간에 닿으면 스스로 건다.
         private float hornCallCastElapsed;
+        private bool hornCallHandedOver;
 
         /// <param name="heroes">방울 호령 대상 후보(판의 플레이어 캐릭터들). 쓸 때마다 부른다. 엠버는 없어도 늘 후보다.</param>
         public EmberKit(UnitRegistry registry, Unit unit, AttackDefinition weapon, EmberKitDefinition definition,
@@ -288,6 +289,9 @@ namespace Game.Core
             {
                 return;
             }
+
+            // 다시 이 Kit을 흘리면 맡겼던 호령의 시간도 여기서만 센다.
+            TakeBackHornCall();
 
             // 바깥 계층이 지난 프레임에 FinishCarry를 부르지 않았어도 끝난 돌진의 적을 놓는다.
             FinishCarry();
@@ -856,8 +860,32 @@ namespace Game.Core
             }
         }
 
+        /// <summary>
+        /// 더 Tick하지 않을 Kit을 놓을 때(플레이어가 판에서 빠짐, 오브젝트 파괴) 바깥 계층이 부른다. 걸려 있는 방울 호령의 남은 시간을
+        /// 판의 시간(UnitRegistry.Tick)에 맡겨, 다른 사람에게 건 효과가 원래 지속 시간에 끝나게 한다. 시전 중이던 호령은 버린다.
+        /// </summary>
+        public void HandOverHornCall()
+        {
+            IsHornCallCasting = false;
+            if (IsHornCallActive && !hornCallHandedOver)
+            {
+                hornCallHandedOver = true;
+                registry.Ticked += TickHornCall;
+            }
+        }
+
+        private void TakeBackHornCall()
+        {
+            if (hornCallHandedOver)
+            {
+                hornCallHandedOver = false;
+                registry.Ticked -= TickHornCall;
+            }
+        }
+
         private void EndHornCall()
         {
+            TakeBackHornCall();
             IsHornCallActive = false;
             HornCallRemaining = 0f;
 

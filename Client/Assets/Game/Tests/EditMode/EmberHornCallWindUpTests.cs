@@ -66,6 +66,35 @@ namespace Game.Core.Tests
             }
         }
 
+        // 놓은 Kit의 호령은 판의 시간으로 끝난다(#295). 다시 이 Kit을 흘리면 두 곳에서 세지 않는다. 시전 중이면 버린다.
+        [Test]
+        public void HandOver_CountsOnce_WithRegistryOrKit_AndDropsCasting()
+        {
+            var kit = Kit();
+            var ally = Ally(Vector3.UnitX);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            kit.HandOverHornCall();
+            Assert.IsFalse(kit.ReleaseHornCall());
+
+            kit = Kit(0f);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            var quarter = TestDefinitions.HornCallDuration * 0.25f;
+            kit.HandOverHornCall();
+            kit.HandOverHornCall();
+            registry.Tick(quarter);
+            Assert.AreEqual(quarter * 3f, kit.HornCallRemaining, 1e-4f);
+
+            kit.Tick(quarter);
+            registry.Tick(quarter);
+            Assert.AreEqual(quarter * 2f, kit.HornCallRemaining, 1e-4f);
+            AssertBuffed(ally);
+
+            kit.HandOverHornCall();
+            registry.Tick(quarter * 2.1f);
+            Assert.IsFalse(kit.IsHornCallActive);
+            AssertNotBuffed(ally);
+        }
+
         [Test]
         public void WindUpZero_AppliesOnPress_ReleaseDoesNothing()
         {
