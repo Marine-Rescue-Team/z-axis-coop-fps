@@ -26,6 +26,10 @@ namespace Game.Data
         [Tooltip("이 적의 기본 공격 수치(피해, 간격, 사거리). 근접 공격이면 탄창 0.")]
         [SerializeField] private AttackDefinitionAsset attack;
 
+        [Tooltip("켜면(가짜 산타) 최종전에서 이 보스를 처치하는 순간 승리한다. 다른 보스와 일반 적이 남아 있어도 된다. " +
+            "최종전의 보스 목록에 있을 때만 쓴다. 최종전에 켜진 보스가 없으면 보스를 모두 처치해야 승리한다.")]
+        [SerializeField] private bool winsMatchOnDefeat;
+
         [Header("거점 공격형")]
         [Tooltip("거점이 공격 사거리 안에 들어온 뒤 첫 공격까지 기다리는 시간, 초.")]
         [SerializeField, Min(0f)] private float gateArrivalDelay = 1.5f;
@@ -79,6 +83,10 @@ namespace Game.Data
 
         public GameObject Prefab => prefab;
         public AttackDefinitionAsset Attack => attack;
+
+        /// <summary>최종전에서 이 보스를 처치하면 다른 보스가 남아 있어도 승리한다(BossSpawn.WinsMatchOnDefeat로 넘어간다).</summary>
+        public bool WinsMatchOnDefeat => winsMatchOnDefeat;
+
         public float GateArrivalDelay => gateArrivalDelay;
         public GameObject ProjectilePrefab => projectilePrefab;
 
