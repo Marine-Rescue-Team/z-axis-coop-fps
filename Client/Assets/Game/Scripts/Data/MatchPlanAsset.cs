@@ -9,6 +9,7 @@ namespace Game.Data
     /// 한 판의 라운드 계획. 라운드 순서대로 일반 구간의 웨이브 구성, 보스 구간에 내보낼 보스와
     /// 보스 구간에 함께 나올 일반 적의 웨이브 구성(선택, #254)을 적는다.
     /// 마지막 라운드가 최종전이다(기획서: 보스 3 + 보스 1, 2 재소환이므로 보스 셋).
+    /// 최종전에서 어느 보스를 처치하면 승리하는지는 적 종류(EnemyTypeAsset.WinsMatchOnDefeat)가 정한다.
     /// 진행 규칙은 Core의 RoundFlow가 한다.
     /// </summary>
     [CreateAssetMenu(fileName = "MatchPlan", menuName = "Game/Match Plan")]
@@ -34,7 +35,7 @@ namespace Game.Data
             public Boss[] bosses = Array.Empty<Boss>();
 
             [Tooltip("보스 구간에 함께 나올 일반 적의 웨이브 구성(선택). 시각은 보스 구간 시작부터 잰다. 비우면 보스만 나온다. "
-                + "보스를 모두 처치하면 아직 나오지 않은 적은 나오지 않고, 다 나와도 반복하지 않는다.")]
+                + "보스를 처치해 구간이 끝나면 아직 나오지 않은 적은 나오지 않고, 다 나와도 반복하지 않는다.")]
             public RoundWavesAsset bossWaves;
         }
 
@@ -86,7 +87,7 @@ namespace Game.Data
                         throw new ArgumentException($"{index + 1}라운드에 적 종류가 비어 있는 보스가 있다.");
                     }
 
-                    bosses.Add(new BossSpawn(boss.enemy.Id, boss.entrance));
+                    bosses.Add(new BossSpawn(boss.enemy.Id, boss.entrance, boss.enemy.WinsMatchOnDefeat));
                 }
 
                 plans.Add(new RoundPlan(round.waves.ToDefinition(), bosses, round.bossWaves != null ? round.bossWaves.ToDefinition() : null));
