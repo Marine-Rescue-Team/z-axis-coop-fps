@@ -34,6 +34,8 @@ namespace Game.Runtime
 
         public bool IsHeld => unit.IsHeld;
 
+        public UnityEngine.Vector3 DownedDirection => unit.DownedDirection.ToUnity();
+
         public event Action Damaged
         {
             add

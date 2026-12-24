@@ -187,7 +187,7 @@ namespace Game.Runtime
             }
         }
 
-        private void Shoot(Attack attack)
+        internal void Shoot(Attack attack)
         {
             if (viewCamera == null)
             {
@@ -211,7 +211,8 @@ namespace Game.Runtime
             if (UnitLink.TryGetDamageable(hitCollider, out var damageable))
             {
                 zone = ResolveZone(ray, hitCollider, hitDistance);
-                result = attack.ApplyHit(damageable, hitDistance, zone);
+                // 총알이 날아온 방향(사격 방향)으로 민다(#267, 쓰러지는 방향 표시).
+                result = attack.ApplyHit(damageable, hitDistance, zone, ray.direction.ToNumerics());
             }
 
             Shot?.Invoke(this, new PlayerShot(ray.origin, ray.direction, hitPoint, hitCollider, hitDistance, result,

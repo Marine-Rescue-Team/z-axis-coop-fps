@@ -14,7 +14,7 @@ namespace Game.Runtime
     /// 다음 LateUpdate는 옮겨진 위치를 그대로 Unit에 다시 쓴다(덮어쓰지 않는다).
     /// </para>
     /// <para>
-    /// 쓰러진 적의 몸: 연결된 유닛이 쓰러진 적이면 몸 콜라이더를 판정에서 뺀다(규칙은 DownedBodyColliders 한 곳).
+    /// 쓰러진 몸: 연결된 유닛이 쓰러진 적·플레이어면 몸 콜라이더를 판정에서 뺀다(규칙은 DownedBodyColliders 한 곳).
     /// 되살아나거나 제거되지 않은 채 연결이 풀리면(Unbind, 다른 유닛 Bind, 파괴) 되돌린다. 이미 쓰러진 유닛을 Bind하면 바로 뺀다.
     /// 적이 Removed 돼 연결이 풀리면(쓰러진 뒤든 살아 있을 때든) 뺀 채로 둔다. 오브젝트가 남아도 시체가 막지 않게 하기 위해서다.
     /// 풀 때 유닛의 상태(IsRemoved)로 정하므로, Removed를 먼저 듣는 쪽(예: UnitRegistry.UnitRemoved)이 그 안에서 Unbind해도 같다.
@@ -91,7 +91,7 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// 연결을 푼다. 연결돼 있지 않으면 아무 일도 하지 않는다. 쓰러진 적의 몸을 빼 두었다면 되돌린다.
+        /// 연결을 푼다. 연결돼 있지 않으면 아무 일도 하지 않는다. 쓰러진 몸을 빼 두었다면 되돌린다.
         /// 다만 이미 제거된 적(Removed 처리 중에 부른 경우)의 몸은 뺀 채로 둔다.
         /// </summary>
         public void Unbind()
@@ -221,7 +221,7 @@ namespace Game.Runtime
                 return;
             }
 
-            // 쓰러진 적이면 몸 콜라이더(CharacterController 포함)가 꺼져 있어 아래는 위치만 옮긴다. 옮긴 뒤에 몸을 되돌린다.
+            // 쓰러진 적·플레이어면 몸 콜라이더(CharacterController 포함)가 꺼져 있어 아래는 위치만 옮긴다. 옮긴 뒤에 몸을 되돌린다.
             // CharacterController가 켜져 있으면 transform을 직접 옮겨도 컨트롤러가 이전 위치로 되돌릴 수 있어 잠깐 끈다.
             var controller = GetComponent<CharacterController>();
             var controllerWasEnabled = controller != null && controller.enabled;
