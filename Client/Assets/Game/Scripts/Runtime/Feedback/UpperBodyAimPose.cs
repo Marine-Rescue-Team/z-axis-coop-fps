@@ -22,7 +22,19 @@ namespace Game.Runtime.Feedback
         [Tooltip("도. 척추가 못 따라간 위아래 각도를 목과 머리가 더 돌리는 한도.")]
         [Range(0f, 60f)] public float maxNeck;
 
-        [Tooltip("골반이 튼 각도를 되돌릴 때 척추 세 마디(허리, 가운데, 가슴)가 나눠 갖는 비율. 합이 1이어야 한다.")]
+        [Tooltip("골반이 튼 좌우 각도를 되돌릴 때 골반이 직접 돌아 맡는 비율. 다리는 걷는 방향 그대로 둔다. 나머지를 척추가 맡는다. 0이면 척추만 돈다.")]
+        [Range(0f, 1f)] public float hipShare;
+
+        [Tooltip("도. 호령 때 가슴을 다 되돌리지 않고 걷는 쪽으로 남기는 각도. 머리는 앞을 본다. 골반이 많이 튼 때만 남긴다(아래 두 각도).")]
+        [Range(0f, 45f)] public float hornCallChestYaw;
+
+        [Tooltip("도. 골반이 튼 각도가 이보다 작으면 호령 때 가슴을 다 되돌린다(제자리, 앞걸음).")]
+        [Range(0f, 90f)] public float hornCallChestFrom;
+
+        [Tooltip("도. 골반이 튼 각도가 이보다 크면 호령 때 가슴을 hornCallChestYaw만큼 남긴다. 사이에서는 부드럽게 늘어난다.")]
+        [Range(0f, 90f)] public float hornCallChestFull;
+
+        [Tooltip("골반이 맡고 남은 각도를 척추 세 마디(허리, 가운데, 가슴)가 나눠 갖는 비율. 합이 1이어야 한다.")]
         public Vector3 twistShare;
 
         [Tooltip("위아래로 기울일 때 척추 세 마디(허리, 가운데, 가슴)가 나눠 갖는 비율. 합이 1이어야 한다.")]
@@ -42,6 +54,10 @@ namespace Game.Runtime.Feedback
             maxSpineUp = 50f,
             maxSpineDown = 55f,
             maxNeck = 25f,
+            hipShare = 0.4f,
+            hornCallChestYaw = 15f,
+            hornCallChestFrom = 20f,
+            hornCallChestFull = 60f,
             twistShare = new Vector3(0.4f, 0.4f, 0.2f),
             pitchShare = new Vector3(0.3f, 0.35f, 0.35f),
             blendOutTime = 0.08f,
@@ -55,17 +71,24 @@ namespace Game.Runtime.Feedback
     /// </summary>
     public readonly struct UpperBodyAimPose
     {
-        /// <summary>골반이 튼 만큼 되돌리고, 쏠 때는 총구를 정면에 맞추는 회전(척추 전체의 합).</summary>
+        /// <summary>골반이 맡는 회전(수직축). 다리는 따라 돌지 않게 되돌린다.</summary>
+        public readonly Quaternion Hip;
+
+        /// <summary>골반이 튼 만큼 되돌리고, 쏠 때는 총구를 정면에 맞추는 회전. 골반의 몫(Hip)까지 더한 가슴의 회전이다.</summary>
         public readonly Quaternion Twist;
 
-        /// <summary>보는 각도로 기울이는 회전(척추 전체의 합). Twist 다음에 곱한다.</summary>
+        /// <summary>Twist에서 골반의 몫을 뺀, 척추 세 마디가 나눠 갖는 회전.</summary>
+        public Quaternion SpineTwist => Twist * Quaternion.Inverse(Hip);
+
+        /// <summary>보는 각도로 기울이는 회전(척추 전체의 합). SpineTwist 다음에 곱한다.</summary>
         public readonly Quaternion Pitch;
 
-        /// <summary>척추가 돈 뒤 목과 머리가 더 도는 회전. 총을 맞추려고 더 돌린 좌우를 되돌리고 남은 위아래 각도를 채운다.</summary>
+        /// <summary>척추가 돈 뒤 목과 머리가 더 도는 회전. 총을 맞추려고 더 돌리거나 호령 때 남긴 좌우를 되돌리고 남은 위아래 각도를 채운다.</summary>
         public readonly Quaternion Neck;
 
-        private UpperBodyAimPose(Quaternion twist, Quaternion pitch, Quaternion neck)
+        private UpperBodyAimPose(Quaternion hip, Quaternion twist, Quaternion pitch, Quaternion neck)
         {
+            Hip = hip;
             Twist = twist;
             Pitch = pitch;
             Neck = neck;
@@ -74,7 +97,7 @@ namespace Game.Runtime.Feedback
         /// <param name="hipTurn">골반이 기본 자세에서 돈 회전(뿌리 기준).</param>
         /// <param name="fireWeight">쏘기 층의 무게, 0~1.</param>
         /// <param name="reloadWeight">재장전 층의 무게, 0~1. 쏘기 층 위에 얹힌다.</param>
-        /// <param name="hornCallWeight">호령 층의 무게, 0~1. 두 층 위에 얹힌다. 골반이 돈 좌우만 되돌려 제자리에서 쓸 때의 자세를 지킨다. 세 무게가 0이면 좌우는 클립 그대로다.</param>
+        /// <param name="hornCallWeight">호령 층의 무게, 0~1. 두 층 위에 얹힌다. 골반이 돈 좌우만 되돌려 제자리에서 쓸 때의 자세를 지키고, 많이 돌았으면 가슴을 조금 남긴다. 세 무게가 0이면 좌우는 클립 그대로다.</param>
         /// <param name="lookPitch">보는 위아래 각도, 도(아래가 양수. PlayerLook.Pitch와 같다).</param>
         /// <param name="weight">보정 전체의 정도, 0~1.</param>
         public static UpperBodyAimPose Solve(in UpperBodyAimSettings settings, Quaternion hipTurn, float fireWeight,
@@ -87,20 +110,30 @@ namespace Game.Runtime.Feedback
             var untwist = Quaternion.AngleAxis(settings.stanceHipYaw, Vector3.up) * Quaternion.Inverse(hipTurn);
             var hipForward = hipTurn * Vector3.forward;
             var hipYaw = Mathf.Atan2(hipForward.x, hipForward.z) * Mathf.Rad2Deg;
-            var hornCall = Quaternion.AngleAxis(settings.stanceHipYaw - hipYaw, Vector3.up);
+            var untwistYaw = settings.stanceHipYaw - hipYaw;
+            var hornCall = Quaternion.AngleAxis(untwistYaw, Vector3.up);
             // 애니메이터가 층을 얹는 것과 같은 순서로 섞는다. 그래야 층이 들어오고 빠지는 동안 보정도 함께 넘어간다.
             var head = Quaternion.Slerp(Quaternion.identity, untwist, covered);
             head = Quaternion.Slerp(head, hornCall, hornCallWeight);
             head = Quaternion.Slerp(Quaternion.identity, head, weight);
             firing *= 1f - hornCallWeight;
-            var twist = Quaternion.AngleAxis(-settings.stanceGunYaw * firing * weight, Vector3.up) * head;
+            var chestYaw = -settings.stanceGunYaw * firing - HornCallChestYaw(settings, untwistYaw) * hornCallWeight;
+            var twist = Quaternion.AngleAxis(chestYaw * weight, Vector3.up) * head;
+            var hip = Quaternion.AngleAxis(settings.hipShare * untwistYaw * Mathf.Lerp(covered, 1f, hornCallWeight) * weight, Vector3.up);
 
             var look = lookPitch * weight;
             var spine = SpinePitch(settings, look);
             var neck = Mathf.Clamp(look - spine, -settings.maxNeck, settings.maxNeck);
             var pitch = Quaternion.AngleAxis(spine, Vector3.right);
             var headPitch = Quaternion.AngleAxis(spine + neck, Vector3.right);
-            return new UpperBodyAimPose(twist, pitch, headPitch * head * Quaternion.Inverse(pitch * twist));
+            return new UpperBodyAimPose(hip, twist, pitch, headPitch * head * Quaternion.Inverse(pitch * twist));
+        }
+
+        /// <summary>호령 때 가슴이 덜 되돌아가는 각도, 도(부호는 untwistYaw와 같다). 골반이 많이 튼 때만 부드럽게 늘어난다.</summary>
+        private static float HornCallChestYaw(in UpperBodyAimSettings settings, float untwistYaw)
+        {
+            var amount = Mathf.InverseLerp(settings.hornCallChestFrom, settings.hornCallChestFull, Mathf.Abs(untwistYaw));
+            return Mathf.Sign(untwistYaw) * settings.hornCallChestYaw * Mathf.SmoothStep(0f, 1f, amount);
         }
 
         /// <summary>척추가 기우는 각도, 도. 한도의 2/3까지는 보는 각도 그대로이고, 그 뒤 한도까지 꺾임 없이 줄어든다.</summary>
