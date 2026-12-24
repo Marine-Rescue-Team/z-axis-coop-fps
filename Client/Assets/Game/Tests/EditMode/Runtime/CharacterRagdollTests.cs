@@ -1,0 +1,785 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Game.Characters.Editor;
+using Game.Core;
+using Game.Runtime.Feedback;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.TestTools.Utils;
+using Object = UnityEngine.Object;
+
+namespace Game.Runtime.Tests
+{
+    // 쓰러질 때 몸을 래그돌로(#264): 프리팹 구성(뼈 수, 관절 연결, 평소 꺼짐, 레이어), 빌더(다시 만들기, 없는 뼈),
+    // 상태 전환(쓰러짐·부활·연결 해제·다시 연결, 굳히기), 그래픽 없는 실행, 부활 뒤 자세 복원, 캐릭터와의 충돌 끄기, 여러 명.
+    public class CharacterRagdollTests
+    {
+        private const string PrefabPath = "Assets/Game/Prefabs/EmberPlayer.prefab";
+        private static readonly Vector3 Away = new Vector3(2000f, 0f, 2000f);
+
+        private readonly List<GameObject> created = new List<GameObject>();
+        private Func<bool> savedHasGraphics;
+        private UnitRegistry registry;
+
+        private static GameObject Prefab => AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+
+        [SetUp]
+        public void SetUp()
+        {
+            savedHasGraphics = CharacterRagdoll.HasGraphics;
+            CharacterRagdoll.HasGraphics = () => true;
+            registry = new UnitRegistry();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            CharacterRagdoll.HasGraphics = savedHasGraphics;
+            foreach (var gameObject in created)
+            {
+                if (gameObject != null)
+                {
+                    Object.DestroyImmediate(gameObject);
+                }
+            }
+
+            created.Clear();
+        }
+
+        private CharacterRagdoll NewEmber(Vector3 offset)
+        {
+            var instance = Object.Instantiate(Prefab, Away + offset, Quaternion.identity);
+            created.Add(instance);
+            var ragdoll = instance.GetComponent<CharacterRagdoll>();
+            ragdoll.Initialize(); // 에디트 모드에서는 Awake가 불리지 않는다.
+            Physics.SyncTransforms();
+            return ragdoll;
+        }
+
+        private Unit Bind(CharacterRagdoll ragdoll, Team team = Team.Player, bool removeOnDowned = false)
+        {
+            var definition = new UnitDefinition(100, removeOnDowned, autoRevive: false, autoReviveDelay: 0f,
+                revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            var unit = registry.Create(definition, team, ragdoll.transform.position.ToNumerics());
+            ragdoll.GetComponent<UnitLink>().Bind(unit);
+            return unit;
+        }
+
+        private static void Down(Unit unit)
+        {
+            unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.TerrainDevice));
+        }
+
+        private static IEnumerable<Collider> AllColliders(CharacterRagdoll ragdoll) => ragdoll.Colliders;
+
+        private static void AssertStanding(CharacterRagdoll ragdoll)
+        {
+            Assert.That(ragdoll.IsActive, Is.False);
+            Assert.That(ragdoll.Animator.enabled, Is.True);
+            Assert.That(ragdoll.Bodies.All(b => b.isKinematic), Is.True);
+            Assert.That(ragdoll.Bodies.All(b => b.interpolation == RigidbodyInterpolation.None), Is.True);
+            Assert.That(AllColliders(ragdoll).All(c => !c.enabled), Is.True);
+        }
+
+        private static void AssertFallen(CharacterRagdoll ragdoll)
+        {
+            Assert.That(ragdoll.IsActive, Is.True);
+            Assert.That(ragdoll.Animator.enabled, Is.False);
+            Assert.That(ragdoll.Bodies.All(b => !b.isKinematic), Is.True);
+            Assert.That(ragdoll.Bodies.All(b => b.collisionDetectionMode == CollisionDetectionMode.ContinuousDynamic), Is.True);
+            Assert.That(AllColliders(ragdoll).All(c => c.enabled), Is.True);
+        }
+
+        [Test]
+        public void Prefab_HasElevenRagdollBonesJoinedToTheirParents_AllOffByDefault()
+        {
+            var ragdoll = Prefab.GetComponent<CharacterRagdoll>();
+            Assert.That(ragdoll, Is.Not.Null);
+            Assert.That(ragdoll.Animator, Is.SameAs(Prefab.GetComponent<CharacterAnimationDriver>().Animator));
+            Assert.That(ragdoll.Bodies.Select(b => b.name), Is.EqualTo(RagdollBuilder.EmberMapping.Select(s => s.Bone)));
+            Assert.That(ragdoll.Bodies.Count, Is.EqualTo(11));
+            Assert.That(ragdoll.Bodies.Sum(b => b.mass), Is.InRange(50f, 70f));
+
+            foreach (var body in ragdoll.Bodies)
+            {
+                Assert.That(body.transform.IsChildOf(ragdoll.Animator.transform), Is.True, body.name);
+                Assert.That(body.isKinematic, Is.True, body.name);
+                Assert.That(body.interpolation, Is.EqualTo(RigidbodyInterpolation.None), body.name);
+                Assert.That(body.gameObject.layer, Is.EqualTo(RagdollBuilder.IgnoreRaycastLayer), body.name);
+                var colliders = RagdollBuilder.CollidersOf(body);
+                Assert.That(colliders, Is.Not.Empty, body.name);
+                Assert.That(colliders.All(c => !c.enabled && !c.isTrigger && c.gameObject.layer == RagdollBuilder.IgnoreRaycastLayer),
+                    Is.True, body.name);
+            }
+
+            // 뿌리(골반)는 관절이 없고, 나머지는 하나씩 가장 가까운 조상 래그돌 뼈에 이어진다. 꺾임 범위는 low ≤ 0 ≤ high다.
+            Assert.That(ragdoll.Bodies[0].GetComponent<Joint>(), Is.Null);
+            foreach (var body in ragdoll.Bodies.Skip(1))
+            {
+                var joints = body.GetComponents<Joint>();
+                Assert.That(joints.Length, Is.EqualTo(1), body.name);
+                var joint = joints[0] as CharacterJoint;
+                Assert.That(joint, Is.Not.Null, body.name);
+                Assert.That(joint.connectedBody, Is.SameAs(body.transform.parent.GetComponentInParent<Rigidbody>(true)), body.name);
+                Assert.That(ragdoll.Bodies, Has.Member(joint.connectedBody), body.name);
+                Assert.That(joint.lowTwistLimit.limit, Is.LessThanOrEqualTo(0f), body.name);
+                Assert.That(joint.highTwistLimit.limit, Is.GreaterThan(0f), body.name);
+                Assert.That(joint.swing1Limit.limit, Is.GreaterThan(0f), body.name);
+                Assert.That(joint.swing2Limit.limit, Is.GreaterThan(0f), body.name);
+                Assert.That(joint.enableProjection, Is.True, body.name);
+                Assert.That(joint.autoConfigureConnectedAnchor, Is.False, body.name);
+                Assert.That(joint.connectedBody.transform.TransformPoint(joint.connectedAnchor),
+                    Is.EqualTo(body.transform.position).Using(new Vector3EqualityComparer(1e-4f)), body.name);
+            }
+
+            // 손에 든 소총도 오른 아래팔의 몸에 든다(바닥을 뚫지 않게). 렌더러는 판정 레이어가 아니라 몸 레이어 그대로다.
+            var socket = Prefab.GetComponentsInChildren<Transform>(true).Single(t => t.name == "WeaponSocket");
+            Assert.That(socket.GetComponent<BoxCollider>(), Is.Not.Null);
+            Assert.That(socket.GetComponentInParent<Rigidbody>(true).name, Is.EqualTo("CC_Base_R_Forearm"));
+            Assert.That(Prefab.GetComponentsInChildren<Renderer>(true).Where(r => r.transform.IsChildOf(ragdoll.Animator.transform))
+                .All(r => r.gameObject.layer == PlayerLocality.OtherBodyLayer), Is.True);
+        }
+
+        [Test]
+        public void Prefab_RestPoseOverlapsAreExactlyTheIgnoredPairs()
+        {
+            // 기본 자세에서 관절로 잇지 않은 두 뼈의 충돌체가 겹치면 무너질 때 튄다. 그런 쌍은 모두 ignoredPairs에 있어야 한다.
+            var ragdoll = NewEmber(Vector3.zero);
+            var ignored = new HashSet<(Collider, Collider)>();
+            for (var i = 0; i < ragdoll.IgnoredPairCount; i++)
+            {
+                var (a, b) = ragdoll.IgnoredPair(i);
+                ignored.Add((a, b));
+                ignored.Add((b, a));
+            }
+
+            var colliders = ragdoll.Colliders.ToList();
+            foreach (var collider in colliders)
+            {
+                collider.enabled = true;
+            }
+
+            var overlaps = new List<string>();
+            for (var i = 0; i < colliders.Count; i++)
+            {
+                for (var j = i + 1; j < colliders.Count; j++)
+                {
+                    var a = colliders[i];
+                    var b = colliders[j];
+                    var bodyA = a.GetComponentInParent<Rigidbody>();
+                    var bodyB = b.GetComponentInParent<Rigidbody>();
+                    var joined = bodyA == bodyB || (bodyA.TryGetComponent<Joint>(out var ja) && ja.connectedBody == bodyB) ||
+                                 (bodyB.TryGetComponent<Joint>(out var jb) && jb.connectedBody == bodyA);
+                    if (joined || ignored.Contains((a, b)))
+                    {
+                        continue;
+                    }
+
+                    if (Physics.ComputePenetration(a, a.transform.position, a.transform.rotation, b, b.transform.position,
+                            b.transform.rotation, out _, out _))
+                    {
+                        overlaps.Add(a.name + " x " + b.name);
+                    }
+                }
+            }
+
+            Assert.That(overlaps, Is.Empty);
+        }
+
+        [Test]
+        public void Builder_RebuildsTheSameRagdollAndCanRunTwice()
+        {
+            // 프리팹이 빌더의 결과와 같다(손으로 고친 것이 없다). 두 번 돌려도 뼈마다 강체·관절이 하나씩이다.
+            var root = PrefabUtility.LoadPrefabContents(PrefabPath);
+            try
+            {
+                var expected = Prefab.GetComponent<CharacterRagdoll>();
+                RagdollBuilder.Build(root, RagdollBuilder.EmberMapping);
+                var rebuilt = RagdollBuilder.Build(root, RagdollBuilder.EmberMapping);
+                Assert.That(rebuilt.Bodies.Count, Is.EqualTo(expected.Bodies.Count));
+                Assert.That(rebuilt.IgnoredPairCount, Is.EqualTo(expected.IgnoredPairCount));
+                Assert.That(root.GetComponentsInChildren<Rigidbody>(true).Length, Is.EqualTo(11));
+                Assert.That(root.GetComponentsInChildren<CharacterJoint>(true).Length, Is.EqualTo(10));
+                for (var i = 0; i < rebuilt.Bodies.Count; i++)
+                {
+                    var built = RagdollBuilder.CollidersOf(rebuilt.Bodies[i]);
+                    var saved = RagdollBuilder.CollidersOf(expected.Bodies[i]);
+                    Assert.That(built.Count, Is.EqualTo(saved.Count), rebuilt.Bodies[i].name);
+                    for (var c = 0; c < built.Count; c++)
+                    {
+                        Assert.That(built[c].GetType(), Is.EqualTo(saved[c].GetType()));
+                        Assert.That(Shape(built[c]), Is.EqualTo(Shape(saved[c])).Using(Vector3EqualityComparer.Instance),
+                            rebuilt.Bodies[i].name);
+                    }
+
+                    Assert.That(rebuilt.Bodies[i].mass, Is.EqualTo(expected.Bodies[i].mass));
+                }
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        // 충돌체 크기를 비교할 값(상자 크기, 캡슐 반지름·높이·방향).
+        private static Vector3 Shape(Collider collider)
+        {
+            switch (collider)
+            {
+                case BoxCollider box: return box.size;
+                case CapsuleCollider capsule: return new Vector3(capsule.radius, capsule.height, capsule.direction);
+                default: return Vector3.zero;
+            }
+        }
+
+        [Test]
+        public void Prefab_HipBoxIsTheFixedValue_CoveringTheButtNotTheTail()
+        {
+            // 골반 상자는 사람이 정한 값(꼬리는 빼고 엉덩이까지)이고, 빌더는 살 메시로 다시 재지 않고 그 값을 쓴다.
+            var spec = RagdollBuilder.EmberMapping[0];
+            Assert.That(spec.Shape, Is.EqualTo(RagdollShape.Box));
+            var hip = Prefab.GetComponent<CharacterRagdoll>().Bodies[0].GetComponent<BoxCollider>();
+            Assert.That(hip.center, Is.EqualTo(new Vector3(-0.004689193f, 0.012629336f, 0.11908185f)));
+            Assert.That(hip.size, Is.EqualTo(new Vector3(0.4717102f, 0.36355984f, 0.36795485f)));
+            Assert.That(hip.center, Is.EqualTo(spec.BoxCenter));
+            Assert.That(hip.size, Is.EqualTo(spec.BoxSize));
+        }
+
+        [Test]
+        public void Builder_MissingBone_Throws()
+        {
+            var root = PrefabUtility.LoadPrefabContents(PrefabPath);
+            try
+            {
+                var mapping = new[] { new RagdollBoneSpec { Bone = "NoSuchBone", Shape = RagdollShape.MeshBox, Mass = 1f } };
+                Assert.Throws<InvalidOperationException>(() => RagdollBuilder.Build(root, mapping));
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        [Test]
+        public void Downed_FallsAndRevived_StandsBackInTheSamePose()
+        {
+            var ragdoll = NewEmber(Vector3.zero);
+            var unit = Bind(ragdoll);
+            AssertStanding(ragdoll);
+            var bones = ragdoll.Bodies.Select(b => b.transform).ToArray();
+            var positions = bones.Select(t => t.localPosition).ToArray();
+            var rotations = bones.Select(t => t.localRotation).ToArray();
+            var weapon = ragdoll.GetComponentsInChildren<Transform>(true).Single(t => t.name == "WeaponSocket");
+            var weaponParent = weapon.parent;
+            var weaponLocal = weapon.localPosition;
+
+            Down(unit);
+            AssertFallen(ragdoll);
+
+            // 물리가 뼈를 옮긴 것처럼 흐트러뜨린다(관절이 늘어난 것 포함).
+            foreach (var bone in bones)
+            {
+                bone.localPosition += new Vector3(0.1f, -0.2f, 0.05f);
+                bone.localRotation *= Quaternion.Euler(30f, 45f, -20f);
+            }
+
+            unit.Revive(unit.Position + new System.Numerics.Vector3(3f, 0f, 0f), 100);
+            AssertStanding(ragdoll);
+            for (var i = 0; i < bones.Length; i++)
+            {
+                Assert.That(bones[i].localPosition, Is.EqualTo(positions[i]).Using(Vector3EqualityComparer.Instance), bones[i].name);
+                Assert.That(Quaternion.Angle(bones[i].localRotation, rotations[i]), Is.LessThan(0.01f), bones[i].name);
+            }
+
+            // 몸은 부활 자리(UnitLink가 옮긴 오브젝트)에 그대로 서고, 무기는 손에 그대로 있다.
+            Assert.That(ragdoll.transform.position, Is.EqualTo(Away + new Vector3(3f, 0f, 0f)).Using(Vector3EqualityComparer.Instance));
+            Assert.That(ragdoll.Bodies[0].transform.position - ragdoll.transform.position,
+                Is.EqualTo(Prefab.GetComponent<CharacterRagdoll>().Bodies[0].transform.position - Prefab.transform.position)
+                    .Using(new Vector3EqualityComparer(1e-4f)));
+            Assert.That(weapon.parent, Is.SameAs(weaponParent));
+            Assert.That(weapon.localPosition, Is.EqualTo(weaponLocal).Using(Vector3EqualityComparer.Instance));
+
+            // 다시 쓰러지고 일어나도 같다.
+            Down(unit);
+            AssertFallen(ragdoll);
+            unit.Revive(unit.Position, 100);
+            AssertStanding(ragdoll);
+        }
+
+        [Test]
+        public void Downed_BodySkinBoundsFollowTheBones_UntilRevived()
+        {
+            // 스킨 메시 경계는 캡슐에 남는 뿌리 뼈를 따라가므로, 무너진 동안은 뼈로 다시 재야 멀리 굴러간 몸이 그려진다.
+            var ragdoll = NewEmber(Vector3.zero);
+            var skins = ragdoll.Animator.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            Assert.That(skins, Is.Not.Empty);
+            var before = skins.Select(skin => skin.updateWhenOffscreen).ToArray();
+            var unit = Bind(ragdoll);
+
+            Down(unit);
+            Assert.That(skins.All(skin => skin.updateWhenOffscreen), Is.True);
+
+            unit.Revive(unit.Position, 100);
+            Assert.That(skins.Select(skin => skin.updateWhenOffscreen).ToArray(), Is.EqualTo(before));
+        }
+
+        [Test]
+        public void NoGraphics_DownedDoesNotFall()
+        {
+            CharacterRagdoll.HasGraphics = () => false;
+            var ragdoll = NewEmber(Vector3.zero);
+            var unit = Bind(ragdoll);
+            Down(unit);
+            AssertStanding(ragdoll);
+            unit.Revive(unit.Position, 100);
+            AssertStanding(ragdoll);
+        }
+
+        [Test]
+        public void BindingAnAlreadyDownedUnit_Falls_AndUnbindOrNewUnit_StandsUp()
+        {
+            var ragdoll = NewEmber(Vector3.zero);
+            var link = ragdoll.GetComponent<UnitLink>();
+            var first = Bind(ragdoll);
+            Down(first);
+            AssertFallen(ragdoll);
+
+            // 제거되지 않은 채 연결이 풀리면(판 재시작 등) 일어선다.
+            link.Unbind();
+            AssertStanding(ragdoll);
+
+            // 이미 쓰러진 유닛을 연결하면 바로 무너진다. 새 유닛(살아 있는)을 연결하면 일어선다.
+            link.Bind(first);
+            AssertFallen(ragdoll);
+            Bind(ragdoll);
+            AssertStanding(ragdoll);
+        }
+
+        [Test]
+        public void RemovedEnemy_StaysFallen_AndDownedBodyCollidersLeavesTheRagdollAlone()
+        {
+            // 쓰러지자마자 제거되는 적: 연결이 풀려도 무너진 채로 둔다. 몸 캡슐은 DownedBodyColliders가 끄고, 래그돌 충돌체는 켜진 채다.
+            var ragdoll = NewEmber(Vector3.zero);
+            var controller = ragdoll.GetComponent<CharacterController>();
+            var unit = Bind(ragdoll, Team.Enemy, removeOnDowned: true);
+            Down(unit);
+            Assert.That(unit.IsRemoved, Is.True);
+            Assert.That(ragdoll.GetComponent<UnitLink>().Unit, Is.Null);
+            AssertFallen(ragdoll);
+            Assert.That(controller.enabled, Is.False);
+            Assert.That(ragdoll.Colliders.All(c => CharacterRagdoll.IsRagdollPart(c)), Is.True);
+
+            // 같은 오브젝트에 새 유닛(풀 재사용): 일어서고 캡슐도 돌아온다.
+            Bind(ragdoll, Team.Enemy);
+            AssertStanding(ragdoll);
+            Assert.That(controller.enabled, Is.True);
+        }
+
+        [Test]
+        public void DownedEnemyThatRevives_RestoresItsCapsuleButNotTheRagdollColliders()
+        {
+            // DownedBodyColliders는 래그돌 충돌체를 기억했다 켜지 않는다(서 있는 몸에 충돌체가 남지 않는다).
+            var ragdoll = NewEmber(Vector3.zero);
+            var controller = ragdoll.GetComponent<CharacterController>();
+            var unit = Bind(ragdoll, Team.Enemy);
+            Down(unit);
+            AssertFallen(ragdoll);
+            Assert.That(controller.enabled, Is.False);
+            unit.Revive(unit.Position, 100);
+            AssertStanding(ragdoll);
+            Assert.That(controller.enabled, Is.True);
+        }
+
+        [Test]
+        public void Fallen_InheritsMovingSpeed_OrTipsBackwardWhenStanding()
+        {
+            var runner = NewEmber(Vector3.zero);
+            var runnerUnit = Bind(runner);
+            runner.Track(0.1f);
+            runner.transform.position += new Vector3(0f, 0f, 0.5f); // 5 m/s 앞으로
+            runner.Track(0.1f);
+            Down(runnerUnit);
+            foreach (var body in runner.Bodies)
+            {
+                Assert.That(body.linearVelocity, Is.EqualTo(new Vector3(0f, 0f, 5f)).Using(new Vector3EqualityComparer(1e-3f)), body.name);
+            }
+
+            // 순간 이동은 속도로 보지 않는다(maxInheritedSpeed까지만 이어받는다).
+            var teleported = NewEmber(new Vector3(10f, 0f, 0f));
+            var teleportedUnit = Bind(teleported);
+            teleported.Track(0.1f);
+            teleported.transform.position += new Vector3(0f, 0f, 30f);
+            teleported.Track(0.1f);
+            Down(teleportedUnit);
+            Assert.That(teleported.Bodies[0].linearVelocity.z, Is.LessThan(0f)); // 서 있던 것으로 보고 뒤로 넘어간다.
+
+            // 서 있던 몸: 발을 축으로 뒤로 넘어가기 시작한다(높은 뼈일수록 빠르다).
+            var stander = NewEmber(new Vector3(20f, 0f, 0f));
+            Down(Bind(stander));
+            var hip = stander.Bodies[0];
+            var head = stander.Bodies.Single(b => b.name == "CC_Base_Head");
+            Assert.That(hip.linearVelocity.z, Is.LessThan(0f));
+            Assert.That(head.linearVelocity.z, Is.LessThan(hip.linearVelocity.z));
+            Assert.That(Mathf.Abs(head.linearVelocity.x), Is.LessThan(1e-3f));
+        }
+
+        [Test]
+        public void Fallen_SettlesIntoAFrozenPose_AndStillStandsUpOnRevive()
+        {
+            var ragdoll = NewEmber(Vector3.zero);
+            var unit = Bind(ragdoll);
+            Down(unit);
+            ragdoll.Settle(0.1f);
+            Assert.That(ragdoll.IsResting, Is.False); // 아직 움직이는 중(뒤로 넘어가는 속도)
+
+            // 쓰러지고 0.6초가 지난 뒤 모든 뼈가 멈춘 채 0.5초 이어지면 굳는다.
+            foreach (var body in ragdoll.Bodies)
+            {
+                body.linearVelocity = Vector3.zero;
+            }
+
+            for (var i = 0; i < 12; i++)
+            {
+                ragdoll.Settle(0.1f);
+            }
+
+            Assert.That(ragdoll.IsResting, Is.True);
+            Assert.That(ragdoll.Bodies.All(b => b.isKinematic), Is.True);
+            Assert.That(ragdoll.Colliders.All(c => c.enabled), Is.True);
+            Assert.That(ragdoll.Animator.enabled, Is.False);
+
+            unit.Revive(unit.Position, 100);
+            AssertStanding(ragdoll);
+            Assert.That(ragdoll.IsResting, Is.False);
+
+            // 계속 움직여도 maxFallTime(5초)이 지나면 굳는다.
+            Down(unit);
+            for (var i = 0; i < 52; i++)
+            {
+                ragdoll.Bodies[0].linearVelocity = Vector3.up;
+                ragdoll.Settle(0.1f);
+            }
+
+            Assert.That(ragdoll.IsResting, Is.True);
+        }
+
+        [Test]
+        public void Fallen_IgnoresOwnCapsuleAndNearbyCharacters_EvenAfterTheyAreReEnabled()
+        {
+            var ragdoll = NewEmber(Vector3.zero);
+            var other = NewEmber(new Vector3(1.5f, 0f, 0f));
+            Bind(other);
+            var otherController = other.GetComponent<CharacterController>();
+            var far = NewEmber(new Vector3(10f, 0f, 0f));
+            var unit = Bind(ragdoll);
+            Down(unit);
+
+            var own = ragdoll.GetComponent<CharacterController>();
+            foreach (var part in ragdoll.Colliders)
+            {
+                Assert.That(Physics.GetIgnoreCollision(part, own), Is.True, part.name);
+                Assert.That(Physics.GetIgnoreCollision(part, otherController), Is.True, part.name);
+                Assert.That(Physics.GetIgnoreCollision(part, far.GetComponent<CharacterController>()), Is.False, part.name);
+            }
+
+            // 껐다 켠 캐릭터(부활 자리로 옮길 때 UnitLink가 그런다)는 다음 검사에서 다시 무시한다.
+            otherController.enabled = false;
+            otherController.enabled = true;
+            Physics.SyncTransforms();
+            ragdoll.IgnoreNearbyCharacters();
+            Assert.That(ragdoll.Colliders.All(part => Physics.GetIgnoreCollision(part, otherController)), Is.True);
+
+            // 다른 엠버는 제 몸대로다(쓰러지지 않았다).
+            AssertStanding(other);
+            AssertStanding(far);
+        }
+
+        [Test]
+        public void Fallen_CharacterWalksThroughTheBody_NotOverIt()
+        {
+            // 무너진 몸(여기서는 서 있던 자세 그대로 켜진 충돌체)을 다른 캐릭터가 걸어 지나가도 막히거나 올라타지 않는다.
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            created.Add(floor);
+            floor.transform.position = Away + new Vector3(0f, -0.5f, 0f);
+            floor.transform.localScale = new Vector3(20f, 1f, 20f);
+            var ragdoll = NewEmber(Vector3.zero);
+            ragdoll.GetComponent<CharacterController>().enabled = false; // 쓰러진 몸의 캡슐은 따로 두고 래그돌만 본다.
+            CharacterController NewWalker()
+            {
+                var walker = new GameObject("Walker");
+                created.Add(walker);
+                walker.transform.position = Away + new Vector3(-2f, 0f, 0.1f);
+                var controller = walker.AddComponent<CharacterController>();
+                controller.center = new Vector3(0f, 0.9f, 0f);
+                controller.height = 1.8f;
+                controller.radius = 0.35f;
+                Physics.SyncTransforms();
+                return controller;
+            }
+
+            // 4m를 걸리고 (끝 x, 가장 높이 올라간 값)을 돌려준다. 먼저 바닥에 앉힌다(처음 움직일 때 피부 두께만큼 뜬다).
+            (float endX, float rise) Walk(CharacterController controller)
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    controller.Move(new Vector3(0.001f, -0.1f, 0f));
+                }
+
+                var startY = controller.transform.position.y;
+                var rise = 0f;
+                for (var i = 0; i < 60; i++)
+                {
+                    controller.Move(new Vector3(0.1f, -0.05f, 0f));
+                    rise = Mathf.Max(rise, controller.transform.position.y - startY);
+                }
+
+                return (controller.transform.position.x - Away.x, rise);
+            }
+
+            var walker = NewWalker();
+            Down(Bind(ragdoll));
+            ragdoll.IgnoreNearbyCharacters();
+            var (endX, rise) = Walk(walker);
+            Assert.That(endX, Is.GreaterThan(3.9f));
+            Assert.That(rise, Is.LessThan(0.01f));
+
+            // 대조: 충돌을 끄지 않은 캐릭터는 몸에 막히거나 올라탄다(이 시험이 부딪침을 볼 수 있다).
+            walker.enabled = false;
+            var control = NewWalker();
+            foreach (var part in ragdoll.Colliders)
+            {
+                Physics.IgnoreCollision(part, control, false);
+            }
+
+            var (controlEndX, controlRise) = Walk(control);
+            Assert.That(controlEndX < 3.9f || controlRise > 0.05f, Is.True, "control endX=" + controlEndX + " rise=" + controlRise);
+
+            // 사격(기본 레이어)은 몸을 보지 않는다.
+            var ray = new Ray(ragdoll.Bodies[0].transform.position + Vector3.up * 3f, Vector3.down);
+            Assert.That(Physics.Raycast(ray, out var hit, 10f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore), Is.True);
+            Assert.That(hit.collider.gameObject, Is.SameAs(floor));
+        }
+
+        private GameObject Block(Vector3 center, Vector3 size)
+        {
+            var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            created.Add(block);
+            block.transform.position = Away + center;
+            block.transform.localScale = size;
+            Physics.SyncTransforms();
+            return block;
+        }
+
+        [Test]
+        public void MovedWhileBeingDowned_BodyFallsFromWhereItWasSeen_AndRevivesAtTheObject()
+        {
+            // 공중에서 쓰러지면 Downed를 먼저 듣는 쪽(UnitLink)이 캡슐을 바닥에 내려놓은 뒤 뷰가 Downed를 전한다(#266).
+            // 몸은 옮겨지기 전에 보이던 월드 자리에서 그때의 낙하 속도로 떨어지기 시작해야 한다.
+            var ragdoll = NewEmber(Vector3.up * 6f);
+            var root = ragdoll.transform;
+            var hip = ragdoll.Bodies[0];
+            var hipLocal = hip.transform.localPosition;
+            var hipFromRoot = hip.transform.position - root.position;
+            var definition = new UnitDefinition(100, false, autoRevive: false, autoReviveDelay: 0f,
+                revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+            var unit = registry.Create(definition, Team.Player, root.position.ToNumerics());
+            unit.Downed += _ => root.position += Vector3.down * 5.5f; // 뷰보다 먼저 듣는다(UnitLink보다도 먼저 붙인다).
+            ragdoll.GetComponent<UnitLink>().Bind(unit);
+
+            ragdoll.Track(0.1f);
+            root.position += Vector3.down * 0.667f; // 6.67 m/s로 떨어지는 중
+            Physics.SyncTransforms();
+            ragdoll.Track(0.1f);
+            var seenHip = hip.transform.position;
+
+            Down(unit);
+
+            Assert.That(root.position.y - Away.y, Is.EqualTo(6f - 0.667f - 5.5f).Within(1e-3f)); // 캡슐은 내려갔다.
+            Assert.That(hip.transform.position, Is.EqualTo(seenHip).Using(new Vector3EqualityComparer(1e-3f)));
+            Assert.That(hip.position, Is.EqualTo(seenHip).Using(new Vector3EqualityComparer(1e-3f)));
+            foreach (var body in ragdoll.Bodies)
+            {
+                Assert.That(body.linearVelocity.y, Is.EqualTo(-6.67f).Within(1e-2f), body.name);
+                Assert.That(body.position, Is.EqualTo(body.transform.position).Using(new Vector3EqualityComparer(1e-3f)), body.name);
+            }
+
+            // 뒤로 넘어뜨리는 속도는 옮겨지기 전의 발 높이 기준이다(옮겨진 거리만큼 커지지 않는다).
+            Assert.That(new Vector2(hip.linearVelocity.x, hip.linearVelocity.z).magnitude, Is.LessThan(5f));
+
+            // 부활하면 뼈 자세가 돌아와 오브젝트(부활 자리) 기준의 정상 자세로 선다.
+            unit.Revive(unit.Position, 100);
+            AssertStanding(ragdoll);
+            Assert.That(hip.transform.localPosition, Is.EqualTo(hipLocal).Using(new Vector3EqualityComparer(1e-4f)));
+            Assert.That(hip.transform.position - root.position, Is.EqualTo(hipFromRoot).Using(new Vector3EqualityComparer(1e-3f)));
+        }
+
+        [Test]
+        public void RevivedElsewhere_ThenDownedAgainInTheSamePhysicsFrame_FallsFromTheNewPlace()
+        {
+            // 부활 자리로 옮긴 직후(물리 계산 전)의 강체는 예전 자리에 있다. 무너질 때 지금 뼈 자리에서 시작해야 한다.
+            var ragdoll = NewEmber(Vector3.zero);
+            var unit = Bind(ragdoll);
+            Down(unit);
+            unit.Revive(unit.Position + new System.Numerics.Vector3(10f, 0f, 0f), 100);
+            Down(unit);
+            foreach (var body in ragdoll.Bodies)
+            {
+                Assert.That(body.position, Is.EqualTo(body.transform.position).Using(new Vector3EqualityComparer(1e-3f)), body.name);
+                Assert.That(Quaternion.Angle(body.rotation, body.transform.rotation), Is.LessThan(0.1f), body.name);
+            }
+
+            Assert.That(ragdoll.Bodies[0].position.x - Away.x, Is.EqualTo(10f).Within(0.2f));
+        }
+
+        [Test]
+        public void Propped_IsNotFrozen_IsSlippery_UntilMaxStuckTime_AndRevivedRestoresMaterials()
+        {
+            // 쓰러진 뒤에도 선 자세 그대로(벽에 막힌 것과 같다): 버팀으로 보고 굳히지 않으며, 미끄럽게 해서 무너뜨린다.
+            Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            var ragdoll = NewEmber(Vector3.zero);
+            var unit = Bind(ragdoll);
+            Down(unit);
+            ragdoll.Collapse(0.02f);
+            Assert.That(ragdoll.IsPropped, Is.False); // 처음 잠깐은 저절로 넘어지게 둔다.
+
+            void StandStill()
+            {
+                foreach (var body in ragdoll.Bodies)
+                {
+                    body.linearVelocity = Vector3.zero;
+                    body.angularVelocity = Vector3.zero;
+                }
+            }
+
+            StandStill();
+            for (var i = 0; i < 10; i++)
+            {
+                ragdoll.Settle(0.1f);
+                ragdoll.Collapse(0.02f);
+            }
+
+            Assert.That(ragdoll.IsPropped, Is.True);
+            Assert.That(ragdoll.IsResting, Is.False); // 1초 동안 멈춰 있었지만 버티는 중이라 굳히지 않는다.
+            Assert.That(ragdoll.Colliders.All(c => c.sharedMaterial != null && c.sharedMaterial.staticFriction == 0f), Is.True);
+
+            for (var i = 0; i < 60 && !ragdoll.IsResting; i++)
+            {
+                StandStill();
+                ragdoll.Settle(0.1f);
+                ragdoll.Collapse(0.02f);
+            }
+
+            Assert.That(ragdoll.IsResting, Is.True); // maxStuckTime이 지나면 굳힌다.
+            Assert.That(ragdoll.Colliders.All(c => c.sharedMaterial == null), Is.True);
+            unit.Revive(unit.Position, 100);
+            AssertStanding(ragdoll);
+            Assert.That(ragdoll.Colliders.All(c => c.sharedMaterial == null), Is.True);
+        }
+
+        [Test]
+        public void LyingLow_IsNotPropped()
+        {
+            Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            var ragdoll = NewEmber(Vector3.zero);
+            Down(Bind(ragdoll));
+            // 몸 전체를 바닥 가까이로 눕힌다(앞으로 90° 돌림).
+            var pivot = Away;
+            foreach (var body in ragdoll.Bodies)
+            {
+                body.position = pivot + Quaternion.Euler(90f, 0f, 0f) * (body.position - pivot) + Vector3.up * 0.3f;
+            }
+
+            ragdoll.Settle(0.7f);
+            ragdoll.Collapse(0.02f);
+            Assert.That(ragdoll.IsPropped, Is.False);
+        }
+
+        [Test]
+        public void Resting_WakesWhenItsSupportGoesAway()
+        {
+            // 굳은 몸의 받침(여기서는 발밑 상자)이 꺼지면(부서지는 상자) 다시 움직여 떨어진다. 다른 것이 꺼져도 그대로다.
+            var support = Block(new Vector3(0f, -0.5f, 0f), new Vector3(4f, 1f, 4f));
+            var unrelated = Block(new Vector3(8f, 0.5f, 0f), Vector3.one);
+            var ragdoll = NewEmber(Vector3.zero);
+            Down(Bind(ragdoll));
+            for (var i = 0; i < 70 && !ragdoll.IsResting; i++)
+            {
+                foreach (var body in ragdoll.Bodies)
+                {
+                    body.linearVelocity = Vector3.zero;
+                }
+
+                ragdoll.Settle(0.1f);
+            }
+
+            Assert.That(ragdoll.IsResting, Is.True);
+            unrelated.GetComponent<Collider>().enabled = false;
+            ragdoll.WakeIfUnsupported();
+            Assert.That(ragdoll.IsResting, Is.True);
+
+            support.GetComponent<Collider>().enabled = false;
+            ragdoll.WakeIfUnsupported();
+            Assert.That(ragdoll.IsResting, Is.False);
+            AssertFallen(ragdoll);
+        }
+
+        [Test]
+        public void PartsAlreadyInsideAWall_IgnoreThatWallWhileFallen_ButNotTheFloor()
+        {
+            // 벽에 붙어 서서 총이 벽을 뚫고 있던 채 쓰러지면, 그 총은 벽과 부딪치지 않는다(벽이 밀어내며 몸을 띄우지 않게). 바닥은 그대로다.
+            var floor = Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f)).GetComponent<Collider>();
+            var ragdoll = NewEmber(Vector3.zero);
+            var weapon = ragdoll.Colliders.Single(c => c.name == "WeaponSocket");
+            var weaponCenter = weapon.bounds.center - Away;
+            var wall = Block(new Vector3(0f, 1f, weaponCenter.z + 0.05f + 0.2f), new Vector3(4f, 2f, 0.4f)).GetComponent<Collider>();
+            var unit = Bind(ragdoll);
+            Down(unit);
+            Assert.That(Physics.GetIgnoreCollision(weapon, wall), Is.True);
+            Assert.That(ragdoll.Colliders.All(c => !Physics.GetIgnoreCollision(c, floor)), Is.True);
+
+            unit.Revive(unit.Position, 100);
+            Assert.That(ragdoll.Colliders.All(c => !Physics.GetIgnoreCollision(c, wall)), Is.True);
+        }
+
+        [Test]
+        public void ManyCollidersNearby_StillFindsTheCharacter()
+        {
+            // 주변 검사 버퍼(64칸)보다 콜라이더가 많아도 캐릭터를 빠뜨리지 않는다(버퍼를 늘려 다시 모은다).
+            var ragdoll = NewEmber(Vector3.zero);
+            for (var i = 0; i < 100; i++)
+            {
+                Block(new Vector3(-1.5f + (i % 10) * 0.3f, 2.2f + (i / 10) * 0.05f, -1.5f + (i / 10) * 0.3f), Vector3.one * 0.05f);
+            }
+
+            var walker = new GameObject("Walker");
+            created.Add(walker);
+            walker.transform.position = Away + new Vector3(1.5f, 0f, 1.2f);
+            var controller = walker.AddComponent<CharacterController>();
+            Physics.SyncTransforms();
+            Down(Bind(ragdoll));
+            Assert.That(ragdoll.Colliders.All(part => Physics.GetIgnoreCollision(part, controller)), Is.True);
+        }
+
+        [Test]
+        public void Builder_RunAgainOnTheSameRagdoll_KeepsTheSameComponents()
+        {
+            // 이미 같은 구성이면 컴포넌트를 지우고 새로 만들지 않고 다시 쓴다(다시 돌려도 프리팹 파일이 바뀌지 않게).
+            var root = PrefabUtility.LoadPrefabContents(PrefabPath);
+            try
+            {
+                var before = root.GetComponentsInChildren<Component>(true)
+                    .Where(c => c is Rigidbody || c is Collider || c is Joint).Select(c => c.GetInstanceID()).OrderBy(id => id).ToList();
+                RagdollBuilder.Build(root, RagdollBuilder.EmberMapping);
+                var after = root.GetComponentsInChildren<Component>(true)
+                    .Where(c => c is Rigidbody || c is Collider || c is Joint).Select(c => c.GetInstanceID()).OrderBy(id => id).ToList();
+                Assert.That(after, Is.EqualTo(before));
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+    }
+}
