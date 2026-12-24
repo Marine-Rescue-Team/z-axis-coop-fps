@@ -58,6 +58,9 @@ namespace Game.Runtime.Feedback
 
         private static Collider[] nearby = new Collider[64];
 
+        // 애니메이터 기본 층의 앉은 이동 상태(서 있는 것 포함).
+        private static readonly int CrouchStateId = Animator.StringToHash("CrouchLocomotion");
+
         // 수평으로 이보다(m/s) 느리면 서 있던 것으로 본다.
         private const float StandingSpeed = 1f;
 
@@ -519,18 +522,13 @@ namespace Game.Runtime.Feedback
             }
         }
 
-        // 앉은 채(UnitMotorDriver.IsCrouched) 쓰러지면, 그 자세에서 이미 깊이 겹쳐 있던 두 뼈(정강이가 골반 상자에 파묻힌다)는 서로 부딪치지 않게 한다.
+        // 앉은 자세를 보이다(ShowsCrouch) 쓰러지면, 그 자세에서 이미 깊이 겹쳐 있던 두 뼈(정강이가 골반 상자에 파묻힌다)는 서로 부딪치지 않게 한다.
         // 그대로 켜면 겹침은 두 뼈를 밀어내고 관절 한계는 도로 당겨, 맞서는 힘이 몸을 띄우고 바닥을 따라 밀고 간다(#301).
         // 살짝 닿은 쌍(총을 든 팔과 가슴)은 그대로 부딪친다. 관절로 이은 두 뼈는 관절이 이미 충돌을 끈다. 되살아날 때 되돌린다.
         // 서 있거나 달릴 때는 하지 않는다. 달리며 접은 정강이도 잠깐 겹치지만, 부딪치지 않게 하면 다리가 골반 밑으로 접혀 들어가
         // 좁은 곳에서 무릎 꿇고 앉은 채 굳는다.
         private void IgnoreBonesAlreadyOverlapping()
         {
-            if (!TryGetComponent<UnitMotorDriver>(out var motor) || !motor.enabled || !motor.IsCrouched)
-            {
-                return;
-            }
-
             for (var i = 0; i < colliders.Count; i++)
             {
                 for (var j = i + 1; j < colliders.Count; j++)
@@ -554,6 +552,19 @@ namespace Game.Runtime.Feedback
                     }
                 }
             }
+        }
+
+        // 애니메이터가 앉은 자세를 보이고 있는지. 앉거나 일어서며 섞이는 중(지금 상태나 다음 상태)도 다리가 접혀 있으므로 든다.
+        // 모터나 앉기 입력이 아니라 화면에 나온 자세를 본다. 원격 캐릭터는 모터가 돌지 않고, 앉기를 푼 값이 쓰러짐보다 먼저 올 수도 있다.
+        private bool ShowsCrouch()
+        {
+            if (animator == null || !animator.isActiveAndEnabled || !animator.isInitialized || animator.runtimeAnimatorController == null)
+            {
+                return false;
+            }
+
+            return animator.GetCurrentAnimatorStateInfo(0).shortNameHash == CrouchStateId ||
+                   (animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).shortNameHash == CrouchStateId);
         }
 
         private static bool AreJoined(Rigidbody a, Rigidbody b)
@@ -793,6 +804,7 @@ namespace Game.Runtime.Feedback
             Array.Clear(itemTips, 0, itemTips.Length);
             Array.Clear(itemStillTime, 0, itemStillTime.Length);
             SavePose();
+            var crouched = ShowsCrouch(); // 애니메이터를 끄기 전에 본다.
             if (animator != null)
             {
                 animatorWasEnabled = animator.enabled;
@@ -860,7 +872,11 @@ namespace Game.Runtime.Feedback
             }
 
             IgnoreBodyForItems();
-            IgnoreBonesAlreadyOverlapping();
+            if (crouched)
+            {
+                IgnoreBonesAlreadyOverlapping();
+            }
+
             IgnoreNearbyCharacters();
             PushItemsOutOfWalls();
             IgnoreWallsAlreadyInside();

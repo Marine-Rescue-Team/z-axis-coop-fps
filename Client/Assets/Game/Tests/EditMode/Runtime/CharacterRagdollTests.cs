@@ -853,11 +853,17 @@ namespace Game.Runtime.Tests
             Assert.That(ragdoll.Colliders.All(c => !Physics.GetIgnoreCollision(c, wall)), Is.True);
         }
 
-        // 몸을 clip의 첫 프레임 자세로 둔다.
-        private static void Pose(CharacterRagdoll ragdoll, string clip)
+        // 애니메이션 드라이버처럼 앉기 값을 넣고 애니메이터를 seconds만큼 돌려 그 자세를 보이게 한다. 모터는 건드리지 않는다(원격 캐릭터와 같다).
+        private static void Show(CharacterRagdoll ragdoll, bool crouched, float seconds)
         {
-            var animator = ragdoll.Animator;
-            animator.runtimeAnimatorController.animationClips.First(c => c.name == clip).SampleAnimation(animator.gameObject, 0f);
+            ragdoll.Animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            ragdoll.Animator.SetInteger("AirPhase", (int)CharacterAirPhase.Ground);
+            ragdoll.Animator.SetBool("Crouched", crouched);
+            for (var t = 0f; t < seconds - 1e-4f; t += 0.02f)
+            {
+                ragdoll.Animator.Update(0.02f);
+            }
+
             Physics.SyncTransforms();
         }
 
@@ -871,11 +877,8 @@ namespace Game.Runtime.Tests
             var hip = Part("CC_Base_Hip");
             var calves = new[] { Part("CC_Base_L_Calf"), Part("CC_Base_R_Calf") };
             var unit = Bind(ragdoll);
-            var motor = ragdoll.GetComponent<UnitMotorDriver>();
-            motor.SetIntent(new MoveIntent(default, false, crouch: true));
-            motor.Step(0.02f);
-            Assert.That(motor.IsCrouched, Is.True);
-            Pose(ragdoll, "Ember_CrouchIdle");
+            Show(ragdoll, crouched: true, 0.5f);
+            Assert.That(ragdoll.GetComponent<UnitMotorDriver>().IsCrouched, Is.False); // 모터가 아니라 화면에 나온 자세를 본다.
             Down(unit);
             Assert.That(calves.All(calf => Physics.GetIgnoreCollision(hip, calf)), Is.True);
             for (var i = 0; i < parts.Count; i++)
@@ -892,15 +895,32 @@ namespace Game.Runtime.Tests
                 }
             }
 
-            // 되살아나면 되돌리고, 앉지 않았으면 정강이가 겹쳐 있어도(달리며 접은 다리) 그대로 부딪친다.
             unit.Revive(unit.Position, 100);
             Assert.That(calves.Any(calf => Physics.GetIgnoreCollision(hip, calf)), Is.False);
-            motor.SetIntent(MoveIntent.None);
-            motor.Step(0.02f);
-            Assert.That(motor.IsCrouched, Is.False);
-            Pose(ragdoll, "Ember_CrouchIdle");
+        }
+
+        [Test]
+        public void DownedWhileStandingUp_StillCountsAsCrouched_ButStandingDoesNot()
+        {
+            // #301: 앉기를 막 풀어 아직 다리가 접혀 있을 때도 앉은 때와 같다. 다 일어섰으면 다리가 겹쳐 있어도(달리며 접은 다리) 그대로 부딪친다.
+            var ragdoll = NewEmber(Vector3.zero);
+            var hip = ragdoll.Bodies[0].GetComponent<Collider>();
+            var calf = ragdoll.Bodies.Single(b => b.name == "CC_Base_L_Calf").GetComponent<Collider>();
+            var unit = Bind(ragdoll);
+            Show(ragdoll, crouched: true, 0.5f);
+            Show(ragdoll, crouched: false, 0.04f);
             Down(unit);
-            Assert.That(calves.Any(calf => Physics.GetIgnoreCollision(hip, calf)), Is.False);
+            Assert.That(Physics.GetIgnoreCollision(hip, calf), Is.True);
+
+            unit.Revive(unit.Position, 100);
+            Show(ragdoll, crouched: false, 0.5f);
+            ragdoll.Animator.runtimeAnimatorController.animationClips.First(c => c.name == "Ember_CrouchIdle")
+                .SampleAnimation(ragdoll.Animator.gameObject, 0f);
+            Physics.SyncTransforms();
+            Down(unit);
+            Assert.That(Physics.ComputePenetration(hip, hip.transform.position, hip.transform.rotation, calf, calf.transform.position,
+                calf.transform.rotation, out _, out var depth) && depth > 0.02f, Is.True);
+            Assert.That(Physics.GetIgnoreCollision(hip, calf), Is.False);
         }
 
         // 손에 든 무기(소켓 아래의 소총). 쓰러지면 이것이 손을 떠난다.
