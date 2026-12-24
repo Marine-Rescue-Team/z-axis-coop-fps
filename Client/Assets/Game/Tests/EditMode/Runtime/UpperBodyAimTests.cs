@@ -46,15 +46,20 @@ namespace Game.Runtime.Tests
 
         private static Quaternion Turn(float yaw) => Quaternion.AngleAxis(yaw, Vector3.up);
 
+        // 걷는 방향이 바뀌지 않고 있을 때의 자세. 두 팔의 몫이 다 넘어간 뒤다.
+        private static UpperBodyAimPose Solve(in UpperBodyAimSettings settings, Quaternion hipTurn, float fire, float reload,
+            float hornCall, float pitch, float weight) =>
+            UpperBodyAimPose.Solve(settings, hipTurn, fire, reload, hornCall, pitch, UpperBodyAimPose.ArmShare(settings, hipTurn), weight);
+
         [TestCase(-76f)]
         [TestCase(0f)]
         [TestCase(76f)]
         public void Fire_PointsTheGunForward_WhateverTheHipTurn(float hipYaw)
         {
-            var pose = UpperBodyAimPose.Solve(Settings, Turn(hipYaw), 1f, 0f, 0f, 0f, 1f);
+            var pose = Solve(Settings, Turn(hipYaw), 1f, 0f, 0f, 0f, 1f);
             // 보정 전 총구는 골반을 따라 돈다: 골반이 stanceHipYaw일 때 stanceGunYaw.
             var gun = Turn(hipYaw - Settings.stanceHipYaw + Settings.stanceGunYaw);
-            Assert.That(Yaw(pose.Pitch * pose.Twist * gun), Is.EqualTo(0f).Within(0.1f));
+            Assert.That(Yaw(pose.Pitch * pose.Arms * pose.Twist * gun), Is.EqualTo(0f).Within(0.1f));
             // 머리는 총을 맞추려고 더 돌린 만큼을 되돌려 클립의 방향을 본다.
             var head = Turn(hipYaw - Settings.stanceHipYaw);
             Assert.That(Yaw(pose.Neck * pose.Pitch * pose.Twist * head), Is.EqualTo(0f).Within(0.1f));
@@ -65,9 +70,23 @@ namespace Game.Runtime.Tests
         {
             foreach (var fire in new[] { 0f, 0.5f, 1f })
             {
-                var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), fire, 1f, 0f, 0f, 1f);
+                var pose = Solve(Settings, Turn(-70f), fire, 1f, 0f, 0f, 1f);
                 Assert.That(Yaw(pose.Twist), Is.EqualTo(70f + Settings.stanceHipYaw).Within(0.1f));
             }
+        }
+
+        // 총구를 맞추는 각도는 왼쪽으로 많이 틀었을 때만 팔이 맡는다. 제자리와 오른쪽에서는 전처럼 상체가 돈다.
+        [TestCase(5f, 0f)]
+        [TestCase(76f, 0f)]
+        [TestCase(-15f, 0f)]
+        [TestCase(-56f, 1f)]
+        [TestCase(-76f, 1f)]
+        public void Fire_TurnsTheArmsInsteadOfTheChest_OnlyWhenTurnedFarLeft(float hipYaw, float share)
+        {
+            var pose = Solve(Settings, Turn(hipYaw), 1f, 0f, 0f, 0f, 1f);
+            Assert.That(Yaw(pose.Arms), Is.EqualTo(-Settings.stanceGunYaw * share).Within(0.1f));
+            var other = Solve(Settings, Turn(hipYaw), 1f, 1f, 0f, 0f, 1f);
+            Assert.That(Yaw(other.Arms), Is.EqualTo(0f).Within(0.01f), "재장전은 총구를 맞추지 않는다");
         }
 
         // 골반이 나눠 맡아도(hipShare) 가슴과 머리가 향하는 방향은 같다.
@@ -80,8 +99,8 @@ namespace Game.Runtime.Tests
             {
                 foreach (var (fire, reload, hornCall) in new[] { (1f, 0f, 0f), (1f, 0.5f, 0f), (0f, 1f, 0f), (1f, 0f, 0.5f), (0f, 0f, 1f) })
                 {
-                    var pose = UpperBodyAimPose.Solve(Settings, Turn(hipYaw), fire, reload, hornCall, 20f, 1f);
-                    var before = UpperBodyAimPose.Solve(spineOnly, Turn(hipYaw), fire, reload, hornCall, 20f, 1f);
+                    var pose = Solve(Settings, Turn(hipYaw), fire, reload, hornCall, 20f, 1f);
+                    var before = Solve(spineOnly, Turn(hipYaw), fire, reload, hornCall, 20f, 1f);
                     var name = hipYaw + " " + fire + " " + reload + " " + hornCall;
                     Assert.That(Quaternion.Angle(pose.SpineTwist * pose.Hip, before.SpineTwist), Is.LessThan(0.1f), name);
                     Assert.That(Quaternion.Angle(pose.Neck, before.Neck), Is.LessThan(0.1f), name);
@@ -89,35 +108,10 @@ namespace Game.Runtime.Tests
                     Assert.That(Yaw(pose.Hip), Is.EqualTo(Settings.hipShare * (Settings.stanceHipYaw - hipYaw)).Within(0.1f), name);
                 }
 
-                Assert.That(Quaternion.Angle(UpperBodyAimPose.Solve(Settings, Turn(hipYaw), 0f, 0f, 0f, 20f, 1f).Hip, Quaternion.identity),
-                    Is.LessThan(0.01f), "걷기만 할 때");
-            }
-        }
-
-        [Test]
-        public void HornCall_LeavesTheChestALittleTowardTheWalk_AndTheHeadLooksForward()
-        {
-            float Left(float untwist, out UpperBodyAimPose pose)
-            {
-                pose = UpperBodyAimPose.Solve(Settings, Turn(Settings.stanceHipYaw - untwist), 0f, 0f, 1f, 0f, 1f);
-                return untwist - Yaw(pose.Twist);
-            }
-
-            var last = Left(-90f, out _);
-            for (var untwist = -90f; untwist <= 90f; untwist += 1f)
-            {
-                var left = Left(untwist, out var pose);
-                Assert.That(Yaw(pose.Neck * pose.Pitch * pose.Twist), Is.EqualTo(untwist).Within(0.1f), "머리 " + untwist);
-                Assert.That(Mathf.Abs(left - last), Is.LessThan(1f), "건너뛰지 않는다 " + untwist);
-                last = left;
-                if (Mathf.Abs(untwist) <= Settings.hornCallChestFrom)
-                {
-                    Assert.That(left, Is.EqualTo(0f).Within(0.1f), "제자리와 앞걸음 " + untwist);
-                }
-                else if (Mathf.Abs(untwist) >= Settings.hornCallChestFull)
-                {
-                    Assert.That(left, Is.EqualTo(Mathf.Sign(untwist) * Settings.hornCallChestYaw).Within(0.1f), "" + untwist);
-                }
+                // 걷기만 할 때도 골반은 같은 만큼 돌고, 가슴은 클립 그대로다.
+                var walk = Solve(Settings, Turn(hipYaw), 0f, 0f, 0f, 0f, 1f);
+                Assert.That(Yaw(walk.Hip), Is.EqualTo(Settings.hipShare * (Settings.stanceHipYaw - hipYaw)).Within(0.1f), "걷기 " + hipYaw);
+                Assert.That(Quaternion.Angle(walk.SpineTwist * walk.Hip, Quaternion.identity), Is.LessThan(0.1f), "걷기 " + hipYaw);
             }
         }
 
@@ -126,11 +120,11 @@ namespace Game.Runtime.Tests
         {
             foreach (var (fire, reload) in new[] { (0f, 0f), (1f, 0f), (0.5f, 1f) })
             {
-                var walking = UpperBodyAimPose.Solve(Settings, Turn(-70f), fire, reload, 1f, 0f, 1f);
-                Assert.That(Yaw(walking.Twist), Is.EqualTo(70f + Settings.stanceHipYaw - Settings.hornCallChestYaw).Within(0.1f));
+                var walking = Solve(Settings, Turn(-70f), fire, reload, 1f, 0f, 1f);
+                Assert.That(Yaw(walking.Twist), Is.EqualTo(70f + Settings.stanceHipYaw).Within(0.1f));
                 // 제자리(앉으면 골반이 앞으로 조금 기운다)에서는 호령 클립 그대로다.
                 var inPlace = Turn(Settings.stanceHipYaw) * Quaternion.AngleAxis(6f, Vector3.right);
-                var standing = UpperBodyAimPose.Solve(Settings, inPlace, fire, reload, 1f, 0f, 1f);
+                var standing = Solve(Settings, inPlace, fire, reload, 1f, 0f, 1f);
                 Assert.That(Quaternion.Angle(standing.Twist, Quaternion.identity), Is.LessThan(0.1f));
                 Assert.That(Quaternion.Angle(standing.Neck, Quaternion.identity), Is.LessThan(0.1f));
             }
@@ -141,7 +135,7 @@ namespace Game.Runtime.Tests
         {
             foreach (var (fire, reload) in new[] { (0f, 0f), (1f, 0f), (0f, 1f) })
             {
-                UpperBodyAimPose At(float hornCall) => UpperBodyAimPose.Solve(Settings, Turn(-70f), fire, reload, hornCall, 0f, 1f);
+                UpperBodyAimPose At(float hornCall) => Solve(Settings, Turn(-70f), fire, reload, hornCall, 0f, 1f);
                 for (var horn = 0f; horn < 1f; horn += 0.01f)
                 {
                     Assert.That(Quaternion.Angle(At(horn).Twist, At(horn + 0.01f).Twist), Is.LessThan(1f), fire + " " + reload + " " + horn);
@@ -152,7 +146,7 @@ namespace Game.Runtime.Tests
         [Test]
         public void WithoutUpperLayers_OnlyPitches()
         {
-            var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), 0f, 0f, 0f, 20f, 1f);
+            var pose = Solve(Settings, Turn(-70f), 0f, 0f, 0f, 20f, 1f);
             Assert.That(Quaternion.Angle(pose.Twist, Quaternion.identity), Is.LessThan(0.01f));
             Assert.That(Quaternion.Angle(pose.Pitch, Quaternion.AngleAxis(20f, Vector3.right)), Is.LessThan(0.01f));
             Assert.That(Quaternion.Angle(pose.Neck, Quaternion.identity), Is.LessThan(0.01f));
@@ -161,8 +155,8 @@ namespace Game.Runtime.Tests
         [Test]
         public void ZeroWeight_ChangesNothing()
         {
-            var pose = UpperBodyAimPose.Solve(Settings, Turn(-70f), 1f, 0.5f, 0.5f, 60f, 0f);
-            foreach (var turn in new[] { pose.Hip, pose.Twist, pose.Pitch, pose.Neck })
+            var pose = Solve(Settings, Turn(-70f), 1f, 0.5f, 0.5f, 60f, 0f);
+            foreach (var turn in new[] { pose.Hip, pose.Twist, pose.Pitch, pose.Neck, pose.Arms })
             {
                 Assert.That(Quaternion.Angle(turn, Quaternion.identity), Is.LessThan(0.01f));
             }
@@ -257,76 +251,176 @@ namespace Game.Runtime.Tests
             Assert.That(NewEmber().AimSettings, Is.EqualTo(Settings));
         }
 
-        private static readonly string[] LegBones = { "CC_Base_L_Thigh", "CC_Base_R_Thigh", "CC_Base_L_Foot", "CC_Base_R_Foot" };
-
-        // 옆걸음 자세에서 한 층의 무게만 1로 두고 보정한다.
-        private CharacterAnimationDriver NewStrafingEmber(string clip, string layerWeight, float hipShare, out Dictionary<string, Quaternion> clipLegs,
-            out Dictionary<string, Vector3> clipFeet, out Vector3 clipHip)
+        // 옆걸음 자세에서 한 층의 무게만 1로 두고(빈 이름이면 걷기만) 보정한다. before는 보정하기 전의 자세를 잰다.
+        private CharacterAnimationDriver NewStrafingEmber(string clip, string layerWeight, float hipShare, float pitch = 0f,
+            System.Action<CharacterAnimationDriver> before = null)
         {
             var driver = NewEmber();
             var settings = Settings;
             settings.hipShare = hipShare;
             typeof(CharacterAnimationDriver).GetField("aim", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(driver, settings);
-            typeof(CharacterAnimationState).GetProperty(layerWeight).SetValue(driver.State, 1f);
+            if (layerWeight != "")
+            {
+                typeof(CharacterAnimationState).GetProperty(layerWeight).SetValue(driver.State, 1f);
+            }
+
+            driver.SetRemotePose(true, false, pitch);
             driver.Animator.runtimeAnimatorController.animationClips.First(c => c.name == clip).SampleAnimation(driver.Animator.gameObject, 0.3f);
-            clipLegs = LegBones.ToDictionary(name => name, name => Bone(driver, name).rotation);
-            clipFeet = LegBones.Skip(2).ToDictionary(name => name, name => Bone(driver, name).position);
-            clipHip = Bone(driver, "CC_Base_Hip").position;
+            before?.Invoke(driver);
             driver.GetComponent<UpperBodyAim>().Apply(1f);
             return driver;
         }
 
-        [Test]
-        public void HipTurnsTowardTheAim_WhileTheLegsAndTheUpperBodyKeepTheirDirection([Values("Ember_Left", "Ember_Right", "Ember_CrouchLeft", "Ember_CrouchRight")] string clip,
-            [Values("FireWeight", "ReloadWeight", "HornCallWeight")] string layerWeight)
+        private static readonly string[] Sides = { "CC_Base_L_", "CC_Base_R_" };
+
+        // 무릎이 고관절과 발목을 잇는 선에서 튀어나온 방향.
+        private static Vector3 KneeOut(CharacterAnimationDriver driver, string side)
         {
-            var spineOnly = NewStrafingEmber(clip, layerWeight, 0f, out _, out _, out _);
-            var driver = NewStrafingEmber(clip, layerWeight, Settings.hipShare, out var clipLegs, out var clipFeet, out var clipHip);
+            var thigh = Bone(driver, side + "Thigh").position;
+            return Vector3.ProjectOnPlane(Bone(driver, side + "Calf").position - thigh, Bone(driver, side + "Foot").position - thigh);
+        }
+
+        [Test]
+        public void HipTurnsForward_WhileTheAnklesStay_AndTheKneesAndToesFollowPartly(
+            [Values("Ember_Left", "Ember_Right", "Ember_CrouchLeft", "Ember_CrouchRight")] string clip,
+            [Values("", "FireWeight", "ReloadWeight", "HornCallWeight")] string layerWeight)
+        {
+            var spineOnly = NewStrafingEmber(clip, layerWeight, 0f);
+            var clipHip = Quaternion.identity;
+            var ankles = new Vector3[2];
+            var toes = new Quaternion[2];
+            var knees = new Vector3[2];
+            var driver = NewStrafingEmber(clip, layerWeight, Settings.hipShare, before: ember =>
+            {
+                clipHip = Bone(ember, "CC_Base_Hip").rotation;
+                for (var i = 0; i < 2; i++)
+                {
+                    ankles[i] = Bone(ember, Sides[i] + "Foot").position;
+                    toes[i] = Bone(ember, Sides[i] + "Foot").rotation;
+                    knees[i] = KneeOut(ember, Sides[i]);
+                }
+            });
             foreach (var name in new[] { "CC_Base_Spine02", "CC_Base_Head", "Muzzle" })
             {
                 Assert.That(Quaternion.Angle(Bone(driver, name).rotation, Bone(spineOnly, name).rotation), Is.LessThan(0.2f), name);
             }
 
-            Assert.That(Quaternion.Angle(Bone(driver, "CC_Base_Hip").rotation, Bone(spineOnly, "CC_Base_Hip").rotation), Is.GreaterThan(10f));
-            Assert.That((Bone(driver, "CC_Base_Hip").position - clipHip).magnitude, Is.LessThan(1e-4f));
-            foreach (var leg in clipLegs)
+            var turn = Yaw(Bone(driver, "CC_Base_Hip").rotation * Quaternion.Inverse(clipHip));
+            Assert.That(Mathf.Abs(turn), Is.GreaterThan(30f));
+            for (var i = 0; i < 2; i++)
             {
-                Assert.That(Quaternion.Angle(Bone(driver, leg.Key).rotation, leg.Value), Is.LessThan(0.1f), leg.Key);
-            }
-
-            // 허벅지 관절이 골반을 따라 옮겨 간 만큼 발도 수평으로 옮겨 간다. 뜨거나 파묻히지는 않는다.
-            foreach (var foot in clipFeet)
-            {
-                var moved = Bone(driver, foot.Key).position - foot.Value;
-                Assert.That(moved.y, Is.EqualTo(0f).Within(1e-3f), foot.Key);
-                Assert.That(moved.magnitude, Is.LessThan(0.13f), foot.Key);
+                var foot = Bone(driver, Sides[i] + "Foot");
+                // 보폭 끝에서는 다리가 다 닿지 않아 조금 끌려온다.
+                Assert.That((foot.position - ankles[i]).magnitude, Is.LessThan(0.06f), Sides[i]);
+                Assert.That(Quaternion.Angle(foot.rotation * Quaternion.Inverse(toes[i]), Turn(turn * Settings.footFollow)), Is.LessThan(0.5f), Sides[i]);
+                var knee = KneeOut(driver, Sides[i]);
+                Assert.That(Vector3.Angle(knee, Turn(turn * Settings.kneeFollow) * knees[i]), Is.LessThan(60f), Sides[i] + "무릎이 뒤집히지 않는다");
             }
         }
 
+        // 왼쪽으로 걸으며 쏠 때 팔이 총구를 맞춘다. 위아래를 봐도 두 손은 총을 쥔 자리 그대로이고 총구는 상체가 맞출 때와 같은 곳을 향한다.
         [Test]
-        public void HipAndThighs_DoNotPileUp_AndComeBackWhenTheClipIsRewritten()
+        public void ArmsAimTheGun_AndKeepTheGrip_WhateverThePitch([Values(-80f, -50f, 0f, 50f, 80f)] float pitch,
+            [Values("Ember_Left", "Ember_CrouchLeft")] string clip)
         {
-            var driver = NewStrafingEmber("Ember_Left", "FireWeight", Settings.hipShare, out _, out _, out _);
-            var aim = driver.GetComponent<UpperBodyAim>();
-            var bones = driver.Animator.GetComponentsInChildren<Transform>(true);
-            var once = bones.Select(bone => bone.localRotation).ToArray();
-            void AssertSame(string when)
+            (Vector3, Quaternion) Grip(CharacterAnimationDriver ember)
             {
-                for (var i = 0; i < bones.Length; i++)
-                {
-                    Assert.That(Quaternion.Angle(bones[i].localRotation, once[i]), Is.LessThan(0.05f), bones[i].name + " " + when);
-                }
+                var left = Bone(ember, "CC_Base_L_Hand");
+                var right = Bone(ember, "CC_Base_R_Hand");
+                return (right.InverseTransformPoint(left.position), Quaternion.Inverse(right.rotation) * left.rotation);
             }
 
+            var grip = (Vector3.zero, Quaternion.identity);
+            var chest = Quaternion.identity;
+            var gun = Quaternion.identity;
+            var driver = NewStrafingEmber(clip, "FireWeight", Settings.hipShare, pitch, ember =>
+            {
+                grip = Grip(ember);
+                chest = Bone(ember, "CC_Base_Spine02").rotation;
+                gun = Bone(ember, "Muzzle").rotation;
+            });
+            var after = Grip(driver);
+            Assert.That((after.Item1 - grip.Item1).magnitude, Is.LessThan(0.005f));
+            Assert.That(Quaternion.Angle(after.Item2, grip.Item2), Is.LessThan(0.5f));
+            // 상체와 총이 한 덩어리로 돌 때보다 총이 더 돌고(앉아 걸을 때는 골반이 덜 틀려 몫이 조금 작다), 그 축은 숙인 가슴의 수직축이다.
+            var together = Bone(driver, "CC_Base_Spine02").rotation * Quaternion.Inverse(chest) * gun;
+            (Bone(driver, "Muzzle").rotation * Quaternion.Inverse(together)).ToAngleAxis(out var angle, out var axis);
+            Assert.That(angle, Is.InRange(-Settings.stanceGunYaw * 0.7f, -Settings.stanceGunYaw + 0.1f));
+            var chestUp = Quaternion.AngleAxis(UpperBodyAimPose.SpinePitch(Settings, pitch), Vector3.right) * Vector3.up;
+            Assert.That(Vector3.Angle(axis, chestUp), Is.LessThan(1f));
+        }
+
+        // 걷는 방향이 한 프레임에 뒤집혀도 가슴이 튀지 않고 조금 뒤에 자리를 잡는다. 총구는 그동안에도 같은 곳을 향한다.
+        [Test]
+        public void ReversingTheStride_MovesTheChestGradually_WhileFiring()
+        {
+            var driver = NewStrafingEmber("Ember_Right", "FireWeight", Settings.hipShare);
+            var settled = NewStrafingEmber("Ember_Left", "FireWeight", Settings.hipShare);
+            var clip = driver.Animator.runtimeAnimatorController.animationClips.First(c => c.name == "Ember_Left");
+            var chest = Bone(driver, "CC_Base_Spine02");
+            var clipHip = Vector3.zero;
+            var last = chest.rotation;
+            var offset = Vector3.zero;
+            for (var i = 0; i < 30; i++)
+            {
+                clip.SampleAnimation(driver.Animator.gameObject, 0.3f);
+                clipHip = Bone(driver, "CC_Base_Hip").position;
+                driver.GetComponent<UpperBodyAim>().Apply(1f / 60f);
+                var moved = Bone(driver, "CC_Base_Hip").position - clipHip;
+                if (i > 0)
+                {
+                    // 첫 프레임은 클립 자체가 바뀐다.
+                    Assert.That(Quaternion.Angle(chest.rotation, last), Is.LessThan(2f), i + "프레임");
+                    Assert.That((moved - offset).magnitude, Is.LessThan(Settings.hipMoveSpeed / 60f + 0.001f), i + "프레임");
+                }
+
+                Assert.That(Quaternion.Angle(Bone(driver, "Muzzle").rotation, Bone(settled, "Muzzle").rotation), Is.LessThan(0.5f), i + "프레임");
+                last = chest.rotation;
+                offset = moved;
+            }
+
+            AssertSamePose(driver, Pose(settled), "자리를 잡은 뒤");
+        }
+
+        [Test]
+        public void WholeBody_DoesNotPileUp_AndComesBackWhenTheClipIsRewritten([Values("", "FireWeight", "HornCallWeight")] string layerWeight)
+        {
+            var driver = NewStrafingEmber("Ember_Left", layerWeight, Settings.hipShare, 30f);
+            var aim = driver.GetComponent<UpperBodyAim>();
+            var once = Pose(driver);
             for (var i = 0; i < 5; i++)
             {
                 aim.Apply(0.02f);
             }
 
-            AssertSame("애니메이터가 다시 쓰지 않은 프레임");
+            AssertSamePose(driver, once, "애니메이터가 다시 쓰지 않은 프레임");
+            for (var i = 0; i < 3; i++)
+            {
+                driver.Animator.runtimeAnimatorController.animationClips.First(c => c.name == "Ember_Left").SampleAnimation(driver.Animator.gameObject, 0.3f);
+                aim.Apply(0.02f);
+                AssertSamePose(driver, once, "애니메이터가 다시 쓴 프레임");
+            }
+
+            // 골반의 자리는 그대로 두고 회전만 다시 쓴 프레임에도 골반이 더 옮겨 가지 않는다.
+            var hip = Bone(driver, "CC_Base_Hip");
+            var kept = hip.localPosition;
             driver.Animator.runtimeAnimatorController.animationClips.First(c => c.name == "Ember_Left").SampleAnimation(driver.Animator.gameObject, 0.3f);
+            hip.localPosition = kept;
             aim.Apply(0.02f);
-            AssertSame("애니메이터가 다시 쓴 프레임");
+            AssertSamePose(driver, once, "회전만 다시 쓴 프레임");
+        }
+
+        private static (Vector3, Quaternion)[] Pose(CharacterAnimationDriver driver) =>
+            driver.Animator.GetComponentsInChildren<Transform>(true).Select(bone => (bone.localPosition, bone.localRotation)).ToArray();
+
+        private static void AssertSamePose(CharacterAnimationDriver driver, (Vector3, Quaternion)[] expected, string when)
+        {
+            var bones = driver.Animator.GetComponentsInChildren<Transform>(true);
+            for (var i = 0; i < bones.Length; i++)
+            {
+                Assert.That((bones[i].localPosition - expected[i].Item1).magnitude, Is.LessThan(1e-4f), bones[i].name + " 자리, " + when);
+                Assert.That(Quaternion.Angle(bones[i].localRotation, expected[i].Item2), Is.LessThan(0.1f), bones[i].name + " 회전, " + when);
+            }
         }
 
         [Test]
@@ -387,9 +481,10 @@ namespace Game.Runtime.Tests
         [TestCase(80f, 0.75f, 80f)]
         public void DowningDamage_LeavesOnlyAShallowBend(float look, float hornCall, float left)
         {
-            Quaternion Head(float pitch, bool down)
+            CharacterAnimationDriver Posed(float pitch, bool down)
             {
                 var driver = NewEmber();
+                driver.Animator.runtimeAnimatorController.animationClips.First(c => c.name == "Ember_Left").SampleAnimation(driver.Animator.gameObject, 0.3f);
                 driver.SetRemotePose(true, false, pitch);
                 typeof(CharacterAnimationState).GetProperty("HornCallWeight").SetValue(driver.State, hornCall);
                 var definition = new UnitDefinition(100, removeOnDowned: false, autoRevive: false, autoReviveDelay: 0f,
@@ -403,10 +498,11 @@ namespace Game.Runtime.Tests
                     Assert.That(unit.State, Is.EqualTo(UnitLifeState.Downed));
                 }
 
-                return Bone(driver, "CC_Base_Head").rotation;
+                return driver;
             }
 
-            Assert.That(Quaternion.Angle(Head(look, true), Head(left, false)), Is.LessThan(0.1f));
+            // 옆으로 걷던 자세라 옮긴 골반과 다리도 처음부터 다시 맞춘 것과 같아야 한다.
+            AssertSamePose(Posed(look, true), Pose(Posed(left, false)), "쓰러진 순간");
         }
 
         // 플레이 중인 엠버를 복제한 것: 보정이 이미 붙어 있고, 골반은 기본 자세가 아니다.
