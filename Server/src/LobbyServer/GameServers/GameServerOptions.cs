@@ -13,6 +13,12 @@ public sealed class GameServerOptions : IValidatableObject
     /// <summary>방 서버에 더 넘길 실행 인자(예: -logFile 경로). 포트·방 코드·로비 주소·키는 로비 서버가 붙인다.</summary>
     public string[] ExtraArguments { get; set; } = [];
 
+    /// <summary>
+    /// 방 서버 로그를 남길 폴더. 정하면 방마다 <c>-logFile &lt;폴더&gt;/room-&lt;방 코드&gt;.log</c>를 붙인다.
+    /// 비어 있으면 Unity 기본 위치(Player.log)에 남아 여러 방의 로그가 섞인다.
+    /// </summary>
+    public string LogDirectory { get; set; } = "";
+
     /// <summary>클라에게 알려 줄 방 서버 주소. 외부 공개 주소 또는 개발 중 127.0.0.1.</summary>
     [Required]
     public string PublicHost { get; set; } = "127.0.0.1";
