@@ -66,6 +66,8 @@ namespace Game.Runtime.Tests
 
             Assert.That(hat.Min(p => p.x), Is.EqualTo(-head.WorldRadius).Within(0.05f));
             Assert.That(hat.Max(p => p.x), Is.EqualTo(head.WorldRadius).Within(0.05f));
+            // 앞뒤로도 구의 중심이 모자 가운데 근처다.
+            Assert.That((hat.Min(p => p.z) + hat.Max(p => p.z)) * 0.5f, Is.EqualTo(head.WorldCenter.z).Within(0.1f));
         }
 
         [Test]
@@ -86,6 +88,8 @@ namespace Game.Runtime.Tests
             Assert.That(material.GetTexture("_BaseMap")?.name, Is.EqualTo("ToySoldier_BaseColor"));
             Assert.That(material.GetTexture("_BumpMap")?.name, Is.EqualTo("ToySoldier_Normal"));
             Assert.That(material.GetTexture("_MetallicGlossMap")?.name, Is.EqualTo("ToySoldier_MetallicSmoothness"));
+            var normal = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(material.GetTexture("_BumpMap")));
+            Assert.That(normal.textureType, Is.EqualTo(TextureImporterType.NormalMap));
             // 금속·매끄러움은 색이 아니라 값이다.
             var metallic = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(material.GetTexture("_MetallicGlossMap")));
             Assert.That(metallic.sRGBTexture, Is.False);
