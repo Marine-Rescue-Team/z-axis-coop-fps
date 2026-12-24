@@ -438,6 +438,120 @@ namespace Game.Runtime.Tests
             Assert.That(Vector3.Distance(Spawned[0].transform.position, start), Is.LessThan(1e-4f));
         }
 
+        private static Unit UnitOf(CharacterAnimationDriver driver) => driver.GetComponent<UnitLink>().Unit;
+
+        private static void DownUnit(CharacterAnimationDriver driver)
+        {
+            var unit = UnitOf(driver);
+            unit.TakeDamage(new DamageInfo(unit.CurrentHealth, DamageKind.TerrainDevice));
+            Assert.That(unit.State, Is.EqualTo(UnitLifeState.Downed));
+        }
+
+        // 재장전 진행이 progress에 닿을 때까지 무기 뷰와 몸을 진행한다.
+        private static void RunReloadTo(CharacterAnimationDriver driver, Attack attack, float progress)
+        {
+            for (var i = 0; i < 1000 && attack.IsReloading && attack.ReloadProgress < progress; i++)
+            {
+                attack.Tick(Dt);
+                driver.Tick(Dt);
+            }
+        }
+
+        [Test]
+        public void Driver_DownedBeforeTheMagazineDrops_DropsNothingAndKeepsTheMagazineIn_UntilRevived()
+        {
+            // #269: 코어의 재장전은 쓰러진 동안에도 진행하지만, 쓰러진 몸(손을 놓은 총)은 재장전 표시를 하지 않는다.
+            CharacterAnimationDriver.HasGraphics = () => true;
+            var driver = NewBody(out var attack, out var magazine);
+            Assert.That(attack.StartReload(), Is.True);
+            RunReloadTo(driver, attack, 0.067f);
+            Assert.That(attack.ReloadProgress, Is.LessThan(Settings.magazineReleaseProgress));
+            DownUnit(driver);
+
+            var hiddenSeen = false;
+            var crossed = false;
+            for (var t = 0f; t < 2.2f; t += Dt)
+            {
+                crossed |= attack.IsReloading && attack.ReloadProgress > Settings.magazineReleaseProgress + 0.1f;
+                attack.Tick(Dt);
+                driver.Tick(Dt);
+                hiddenSeen |= !magazine.enabled;
+            }
+
+            Assert.That(crossed, Is.True, "코어의 재장전은 쓰러진 동안 버림 지점을 지났다");
+            Assert.That(driver.DroppedMagazineCount, Is.EqualTo(0));
+            Assert.That(MagazinesInScene, Is.EqualTo(0));
+            Assert.That(hiddenSeen, Is.False);
+
+            // 되살아나도 지나간 버림을 뒤늦게 하지 않고, 다음 재장전은 정상으로 한 번 떨어뜨린다.
+            var unit = UnitOf(driver);
+            unit.Revive(unit.Position, 100);
+            RunReload(driver, attack, 2.2f);
+            Assert.That(driver.DroppedMagazineCount, Is.EqualTo(0));
+            Assert.That(magazine.enabled, Is.True);
+            Assert.That(attack.TryFire(), Is.True);
+            Assert.That(attack.StartReload(), Is.True);
+            hiddenSeen = false;
+            for (var t = 0f; t < 2.2f; t += Dt)
+            {
+                attack.Tick(Dt);
+                driver.Tick(Dt);
+                hiddenSeen |= !magazine.enabled;
+            }
+
+            Assert.That(driver.DroppedMagazineCount, Is.EqualTo(1));
+            Assert.That(hiddenSeen, Is.True);
+            Assert.That(magazine.enabled, Is.True);
+        }
+
+        [Test]
+        public void Driver_DownedWhileTheMagazineIsOut_KeepsItHiddenWithoutAnotherDrop_AndRevivedShowsIt()
+        {
+            // 이미 탄창을 버려 숨긴 구간에 쓰러지면 숨긴 채 둔다(버린 탄창이 바닥에 있어 총에 다시 보이면 탄창이 둘이 된다).
+            CharacterAnimationDriver.HasGraphics = () => true;
+            var driver = NewBody(out var attack, out var magazine);
+            Assert.That(attack.StartReload(), Is.True);
+            RunReloadTo(driver, attack, Settings.magazineReleaseProgress + 0.05f);
+            Assert.That(magazine.enabled, Is.False);
+            Assert.That(driver.DroppedMagazineCount, Is.EqualTo(1));
+            DownUnit(driver);
+
+            var shownSeen = false;
+            for (var t = 0f; t < 2.2f; t += Dt)
+            {
+                attack.Tick(Dt);
+                driver.Tick(Dt);
+                shownSeen |= magazine.enabled;
+            }
+
+            Assert.That(attack.IsReloading, Is.False, "코어의 재장전은 쓰러진 동안 끝났다");
+            Assert.That(shownSeen, Is.False);
+            Assert.That(driver.DroppedMagazineCount, Is.EqualTo(1));
+
+            var unit = UnitOf(driver);
+            unit.Revive(unit.Position, 100);
+            driver.Tick(Dt);
+            Assert.That(magazine.enabled, Is.True);
+            Assert.That(driver.DroppedMagazineCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Driver_RevivedWhileTheCoreReloadIsStillGoing_TakesABaselineAndDoesNotDropLate()
+        {
+            // 쓰러진 동안 버림 지점을 지난 재장전이 되살아난 뒤에도 이어지면(코어가 부활 때 끝내지 않는 경우) 뒤늦게 떨어뜨리지 않는다.
+            CharacterAnimationDriver.HasGraphics = () => true;
+            var driver = NewBody(out var attack, out var magazine);
+            Assert.That(attack.StartReload(), Is.True);
+            RunReloadTo(driver, attack, 0.05f);
+            DownUnit(driver);
+            RunReloadTo(driver, attack, Settings.magazineReleaseProgress + 0.1f);
+            var unit = UnitOf(driver);
+            unit.Revive(unit.Position, 100);
+            RunReload(driver, attack, 2.2f);
+            Assert.That(driver.DroppedMagazineCount, Is.EqualTo(0));
+            Assert.That(magazine.enabled, Is.True);
+        }
+
         [Test]
         public void Driver_WithoutGraphics_DoesNotDropMagazines()
         {

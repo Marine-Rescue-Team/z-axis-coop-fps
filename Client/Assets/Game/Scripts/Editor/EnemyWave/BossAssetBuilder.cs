@@ -89,7 +89,7 @@ namespace Game.EnemyWave.Editor
 
         /// <summary>
         /// 가짜 산타(최종): 키다리처럼 18m까지 다가오고 매우 느리다(초당 2m). 전구가 감긴 돌격 소총(즉시 명중).
-        /// 한 발 10, 초당 5발(간격 0.2초), 25발 / 3초, 사거리 40m.
+        /// 한 발 10, 초당 5발(간격 0.2초), 25발 / 3초, 사거리 40m. 최종전에서 처치하면 바로 승리한다(#296).
         /// </summary>
         private static void BuildFakeSanta(Material material)
         {
@@ -97,7 +97,8 @@ namespace Game.EnemyWave.Editor
             var attack = WriteAsset<AttackDefinitionAsset>(EnemyDataFolder + "/FakeSantaAttack.asset",
                 data => SetAttack(data, 10, 0.2f, 40f, 25, 3f));
             var prefab = BuildPrefab(EnemyPrefabFolder + "/FakeSanta.prefab", unit, material, FakeSantaHeight);
-            WriteType(FakeSantaTypePath, "fake-santa", "가짜 산타", unit, prefab, attack, 18f, true, null);
+            WriteType(FakeSantaTypePath, "fake-santa", "가짜 산타", unit, prefab, attack, 18f, true, null,
+                winsMatchOnDefeat: true);
         }
 
         // 보스 공통: 쓰러진 몸이 남고(스포너가 남는 시간 뒤 제거), 점프하지 않고, 기절과 밀림에 면역.
@@ -131,12 +132,14 @@ namespace Game.EnemyWave.Editor
         /// bulb가 없으면 즉시 명중(총)이다. 공격 대상은 플레이어뿐이다(원거리 연결부는 플레이어만 노린다).
         /// </summary>
         private static void WriteType(string path, string id, string displayName, UnitDefinitionAsset unit,
-            GameObject prefab, AttackDefinitionAsset attack, float stopDistance, bool hitscan, GameObject bulb)
+            GameObject prefab, AttackDefinitionAsset attack, float stopDistance, bool hitscan, GameObject bulb,
+            bool winsMatchOnDefeat = false)
         {
             WriteAsset<EnemyTypeAsset>(path, data =>
             {
                 data.FindProperty("id").stringValue = id;
                 data.FindProperty("displayName").stringValue = displayName;
+                data.FindProperty("winsMatchOnDefeat").boolValue = winsMatchOnDefeat;
                 data.FindProperty("unit").objectReferenceValue = unit;
                 data.FindProperty("prefab").objectReferenceValue = prefab;
                 data.FindProperty("attack").objectReferenceValue = attack;

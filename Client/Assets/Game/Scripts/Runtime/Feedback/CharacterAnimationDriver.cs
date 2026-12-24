@@ -34,6 +34,9 @@ namespace Game.Runtime.Feedback
     /// 1인칭 클립(Ember_FirstPerson_Reload)은 탄창을 버리지 않고 빼서 다시 끼우므로 1인칭 무기의 탄창은 숨기지 않는다(다시 올라올 때 새 탄창으로 읽힌다).
     /// 남의 캐릭터와, 1인칭 무기가 꺼진 내 캐릭터(개발용 3인칭 보기)는 3인칭 몸의 무기 탄창 자리에서 떨어진다.
     /// 떨어지는 탄창의 모양·재질·크기는 떨어진 자리의 탄창 렌더러를 그대로 따른다. 그래픽이 없는 실행(전용 서버)은 띄우지 않는다.
+    /// 쓰러져 있는 동안(같은 오브젝트의 UnitLink.View.State가 Downed, #269)에는 코어의 재장전이 계속돼도 재장전 표시를 쓰러지기 직전 그대로 멈춘다:
+    /// 탄창을 새로 버리지 않고, 탄창 숨김도 그때 그대로다(버리기 전이면 꽂힌 채, 이미 버려 숨긴 구간이면 숨긴 채. 버린 탄창이 바닥에 있는데
+    /// 총에 탄창이 다시 보이면 탄창이 둘이 되기 때문이다). 되살아난 Tick은 그때의 재장전 진행을 기준으로만 잡는다(쓰러진 동안 지나간 버림을 뒤늦게 하지 않는다).
     /// 루트 모션은 쓰지 않는다(이동은 UnitMotorDriver가 한다).
     /// 이동·무기·스킬이 이번 프레임 몸을 옮긴 뒤에 읽도록 늦게 돈다.
     /// </summary>
@@ -102,6 +105,10 @@ namespace Game.Runtime.Feedback
         private IWeaponView seenWeapon;
         private IEmberKitView seenKit;
         private bool kickOnB;
+        private UnitLink link;
+        private bool wasDowned;
+        private bool aliveReloading;
+        private float aliveReloadProgress;
 
         /// <summary>계산 상태. 테스트와 확인용.</summary>
         internal CharacterAnimationState State => state ??= new CharacterAnimationState(settings);
@@ -152,6 +159,7 @@ namespace Game.Runtime.Feedback
             kitDriver = GetComponent<EmberKitDriver>();
             motor = GetComponent<UnitMotorDriver>();
             locality = GetComponent<PlayerLocality>();
+            link = GetComponent<UnitLink>();
             if (animator != null)
             {
                 animator.applyRootMotion = false;
@@ -169,6 +177,9 @@ namespace Game.Runtime.Feedback
             // 이미 켜져 있는 호령의 동작을 다시 틀지 않는다(첫 Step은 기준만 잡는다).
             seenWeapon = null;
             seenKit = null;
+            wasDowned = false;
+            aliveReloading = false;
+            aliveReloadProgress = 0f;
         }
 
         private void OnDisable()
@@ -216,21 +227,38 @@ namespace Game.Runtime.Feedback
             var view = weapon != null ? weapon.View : null;
             // 꺼진 모터는 스텝을 돌지 않아 접지·앉기 값이 맞지 않는다(처음 값은 공중). 없는 것과 같이 땅 위에 서 있는 것으로 본다.
             var activeMotor = motor != null && motor.enabled ? motor : null;
+            // 쓰러진 동안은 재장전 표시를 쓰러지기 직전 값으로 멈추고, 되살아난 Tick은 기준만 잡는다.
+            var downed = link != null && link.View != null && link.View.State == Game.Core.UnitLifeState.Downed;
+            var reloading = view != null && view.IsReloading;
+            var reloadProgress = view != null ? view.ReloadProgress : 0f;
+            var revived = wasDowned && !downed;
+            wasDowned = downed;
+            if (downed)
+            {
+                reloading = aliveReloading;
+                reloadProgress = aliveReloadProgress;
+            }
+            else
+            {
+                aliveReloading = reloading;
+                aliveReloadProgress = reloadProgress;
+            }
+
             var input = new CharacterAnimationInput
             {
                 Velocity = velocity,
                 Forward = transform.forward,
                 Charging = kit != null && kit.IsCharging,
                 ShotCount = view != null ? view.ShotCount : 0,
-                ShotSourceChanged = !ReferenceEquals(view, seenWeapon),
+                ShotSourceChanged = !ReferenceEquals(view, seenWeapon) || revived,
                 HornCallActive = kit != null && (kit.IsHornCallCasting || kit.IsHornCallActive),
                 HornCallCasting = kit != null && kit.IsHornCallCasting,
                 KitSourceChanged = !ReferenceEquals(kit, seenKit),
                 Airborne = activeMotor != null && !activeMotor.IsGrounded,
                 VerticalSpeed = verticalSpeed,
                 Crouched = activeMotor != null && activeMotor.IsCrouched,
-                Reloading = view != null && view.IsReloading,
-                ReloadProgress = view != null ? view.ReloadProgress : 0f,
+                Reloading = reloading,
+                ReloadProgress = reloadProgress,
             };
             seenWeapon = view;
             seenKit = kit;

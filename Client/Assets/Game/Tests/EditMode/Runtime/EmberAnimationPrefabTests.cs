@@ -188,10 +188,15 @@ namespace Game.Runtime.Tests
             // 소켓 아래의 무기(#236): 렌더러가 있고, 몸과 같이 프리팹에서는 누구의 것도 아니다(Default).
             // 내 캐릭터의 것만 실행 중에 PlayerLocality가 몸과 함께 LocalBody로 옮긴다(PlayerLocalityTests).
             Assert.That(socket.GetComponentsInChildren<MeshRenderer>(true), Is.Not.Empty);
-            foreach (var t in socket.GetComponentsInChildren<Transform>(true))
+            foreach (var renderer in socket.GetComponentsInChildren<Renderer>(true))
             {
-                Assert.That(t.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), t.name);
+                Assert.That(renderer.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), renderer.name);
             }
+
+            // 소켓 자체는 렌더러도 충돌체도 없는 손의 자리다(Default). 충돌 상자는 무기(Ember_Rifle) 뿌리에 있고 그쪽이 Ignore Raycast다(#269).
+            Assert.That(socket.GetComponent<Renderer>(), Is.Null);
+            Assert.That(socket.GetComponent<Collider>(), Is.Null);
+            Assert.That(socket.gameObject.layer, Is.EqualTo(0));
         }
 
         [Test]
@@ -380,8 +385,42 @@ namespace Game.Runtime.Tests
             var bindings = serialized.FindProperty("toggleAction.m_SingletonActionBindings");
             Assert.That(bindings.arraySize, Is.EqualTo(1));
             Assert.That(bindings.GetArrayElementAtIndex(0).FindPropertyRelative("m_Path").stringValue, Is.EqualTo("<Keyboard>/f8"));
-            var camera = serialized.FindProperty("firstPersonCamera").objectReferenceValue;
-            Assert.That(camera, Is.SameAs(Prefab.GetComponentInChildren<Camera>(true)));
+            var rig = Prefab.GetComponent<ThirdPersonViewRig>();
+            Assert.That(rig, Is.Not.Null);
+            Assert.That(serialized.FindProperty("rig").objectReferenceValue, Is.SameAs(rig));
+            Assert.That(rig.FirstPersonCamera, Is.SameAs(Prefab.GetComponentInChildren<Camera>(true)));
+        }
+
+        [Test]
+        public void ChargeThirdPersonView_UsesTheZoomView_WhichUsesTheRigAndTheDitherShader()
+        {
+            var charge = Prefab.GetComponent<ChargeThirdPersonView>();
+            var zoom = Prefab.GetComponent<ThirdPersonZoomView>();
+            Assert.That(charge, Is.Not.Null);
+            Assert.That(zoom, Is.Not.Null);
+            Assert.That(new SerializedObject(charge).FindProperty("zoom").objectReferenceValue, Is.SameAs(zoom));
+            var serialized = new SerializedObject(zoom);
+            Assert.That(serialized.FindProperty("rig").objectReferenceValue, Is.SameAs(Prefab.GetComponent<ThirdPersonViewRig>()));
+            var shader = serialized.FindProperty("ditherShader").objectReferenceValue as Shader;
+            Assert.That(shader, Is.Not.Null, "referenced so it ships in builds");
+            Assert.That(shader.name, Is.EqualTo("Hidden/Game/LitDitherFade"));
+            Assert.That(shader.isSupported, Is.True);
+            Assert.That(charge.Settings.bodyFadeEnd, Is.LessThan(charge.Settings.Offset.magnitude));
+            // 몸(내 몸 층)과 1인칭 팔·무기는 URP Lit이라 화면 점으로 섞을 수 있다.
+            foreach (var renderer in Prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                foreach (var material in renderer.sharedMaterials)
+                {
+                    Assert.That(material.shader.name, Is.EqualTo("Universal Render Pipeline/Lit"), renderer.name);
+                }
+            }
+        }
+
+        [Test]
+        public void ChargeBodyEffect_IsShownInMyOwnThirdPerson()
+        {
+            var feedback = Prefab.GetComponent<EmberKitFeedback>();
+            Assert.That(new SerializedObject(feedback).FindProperty("chargeBodyShownInOwnThirdPerson").boolValue, Is.True);
         }
     }
 }

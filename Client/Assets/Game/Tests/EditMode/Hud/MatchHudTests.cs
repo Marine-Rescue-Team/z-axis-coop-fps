@@ -573,6 +573,7 @@ namespace Game.Hud.Tests
             public bool IsInvincible { get; set; }
             public float StunRemaining { get; set; }
             public bool IsHeld { get; set; }
+            public UnityEngine.Vector3 DownedDirection { get; set; }
             public event System.Action Damaged { add { } remove { } }
             public event System.Action Downed { add { } remove { } }
             public event System.Action Revived { add { } remove { } }

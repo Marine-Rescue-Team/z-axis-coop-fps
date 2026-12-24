@@ -457,7 +457,9 @@ namespace Game.Enemies
 
             var x = (double)to.X - from.X;
             var z = (double)to.Z - from.Z;
-            attack.ApplyHit(hit, (float)Math.Sqrt(x * x + z * z));
+            // 쏜 방향(던지는 손 높이에서 대상의 몸 중심으로)으로 민다(#267, 쓰러지는 방향 표시). 무엇을 맞혔든 같은 길이다.
+            var shotDirection = LineOfSight.BodyCenter(target) - throwSightOrigin;
+            attack.ApplyHit(hit, (float)Math.Sqrt(x * x + z * z), shotDirection.ToNumerics());
         }
 
         /// <summary>즉시 명중 한 발이 맞히는 것. 벽에 막히면 null, 길 위에 맞힐 것이 없으면 target.</summary>

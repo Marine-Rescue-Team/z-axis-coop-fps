@@ -212,6 +212,20 @@ namespace Game.Enemies.Tests
             Assert.That(gate.CurrentDurability, Is.EqualTo(gate.MaxDurability));
         }
 
+        [Test]
+        public void Step_HitNow_DownsAlongTheShotDirection()
+        {
+            // 쓰러지는 방향 표시(#267): 쏜 방향(던지는 손 높이에서 몸 중심으로)의 수평 성분이 오른쪽이다.
+            var player = Player(Vector3.right * 5f, 45);
+
+            driver.Step(0.5f);
+
+            Assert.That(player.State, Is.EqualTo(UnitLifeState.Downed));
+            var direction = player.DownedDirection.ToUnity();
+            Assert.That(direction.x, Is.GreaterThan(0.9f));
+            Assert.That(Mathf.Abs(direction.z), Is.LessThan(1e-3f));
+        }
+
         // 콜라이더(1m 상자)가 있는 플레이어. 몸 중심은 발에서 GroundLift 위다(컨트롤러 없음).
         private Unit BoundPlayer(Vector3 offset)
         {
