@@ -54,7 +54,10 @@ namespace Game.Characters.Editor
         /// <summary>관절의 뼈 방향을 잴 끝 뼈. 비우면 Tip, 그것도 비우면 캐릭터 위쪽.</summary>
         public string AxisTip;
 
-        /// <summary>이 뼈 아래 붙은 물건(이름). 그 렌더러들의 메시 경계를 상자로 하나 더 붙인다(손에 든 무기가 바닥을 뚫지 않게).</summary>
+        /// <summary>
+        /// 이 뼈 아래 손에 든 물건을 놓는 소켓(이름). 그 아래 놓인 무기마다 자기 강체를 붙이고, 무기의 충돌체(없으면 메시 경계 상자)를 쓴다.
+        /// 쓰러지면 손을 놓아 따로 떨어진다(CharacterRagdoll.HeldItems).
+        /// </summary>
         public string Attachment;
     }
 
@@ -81,12 +84,18 @@ namespace Game.Characters.Editor
         internal const float MaxDepenetrationVelocity = 2f;
         internal const float SleepThreshold = 0.02f;
 
+        /// <summary>손에 든 물건(소총)의 질량, kg.</summary>
+        internal const float HeldItemMass = 3.5f;
+
+        /// <summary>손에 든 물건(무기)의 회전 감쇠. 뼈(AngularDamping)보다 작게 두어 놓인 뒤 굴러 눕게 한다.</summary>
+        internal const float HeldItemAngularDamping = 0.05f;
+
         /// <summary>
         /// 엠버 뼈대(CC_Base_*, 뼈 97개)의 래그돌 매핑. 11개 뼈: 골반(뿌리), 가슴, 머리(뿔 포함), 양 위팔·아래팔(손 포함), 양 허벅지·정강이(발 포함).
         /// 허리·목·손·발·손가락·발가락·꼬임 뼈와 꼬리·주머니는 부모 뼈를 따라간다. 골반은 정해 둔 상자(꼬리는 빼고 엉덩이까지),
         /// 가슴·머리·정강이(발굽 포함)는 그 뼈가 맡는 살 메시를 감싸는 상자,
         /// 팔·허벅지는 캡슐이고 반지름은 살 메시 두께(뼈 축에서 정점까지 거리의 중앙값 근처)에 맞췄다. 아래팔 캡슐은 손 너머까지 늘였다(주먹이 바닥을 뚫지 않게).
-        /// 오른 아래팔에는 손에 든 소총(WeaponSocket) 상자를 하나 더 붙인다. 질량 합 58kg.
+        /// 오른손 소켓(WeaponSocket) 아래의 소총(Ember_Rifle, 무기 프리팹에 자기 충돌 상자가 있다)에는 자기 강체를 붙인다(쓰러지면 손을 놓아 따로 떨어진다). 뼈 질량 합 58kg.
         /// </summary>
         internal static readonly RagdollBoneSpec[] EmberMapping =
         {
@@ -209,6 +218,7 @@ namespace Game.Characters.Editor
             var created = new Dictionary<string, Rigidbody>();
             var bodies = new List<Rigidbody>();
             var joined = new HashSet<(Rigidbody, Rigidbody)>();
+            var items = new List<Rigidbody>();
             foreach (var spec in mapping)
             {
                 var bone = Find(spec.Bone);
@@ -219,20 +229,11 @@ namespace Game.Characters.Editor
 
                 bone.gameObject.layer = IgnoreRaycastLayer;
                 var body = Single<Rigidbody, Rigidbody>(bone.gameObject, true);
-                body.mass = spec.Mass;
-                body.isKinematic = true;
-                body.interpolation = RigidbodyInterpolation.None;
-                body.collisionDetectionMode = CollisionDetectionMode.Discrete;
-                body.linearDamping = LinearDamping;
-                body.angularDamping = AngularDamping;
-                body.solverIterations = SolverIterations;
-                body.solverVelocityIterations = SolverVelocityIterations;
-                body.maxDepenetrationVelocity = MaxDepenetrationVelocity;
-                body.sleepThreshold = SleepThreshold;
+                SetUpBody(body, spec.Mass);
                 AddCollider(bone, spec, Find, skin);
                 if (spec.Attachment != null)
                 {
-                    AddAttachmentBox(bone, Find(spec.Attachment));
+                    items.AddRange(AddHeldItems(bone, Find(spec.Attachment)));
                 }
 
                 created[spec.Bone] = body;
@@ -262,9 +263,25 @@ namespace Game.Characters.Editor
             var serialized = new SerializedObject(ragdoll);
             serialized.FindProperty("animator").objectReferenceValue = animator;
             SetList(serialized.FindProperty("bodies"), bodies);
+            SetList(serialized.FindProperty("heldItems"), items);
             SetList(serialized.FindProperty("ignoredPairs"), RestOverlaps(bodies, joined));
             serialized.ApplyModifiedPropertiesWithoutUndo();
             return ragdoll;
+        }
+
+        // 평소(kinematic, 보간 없음, Discrete)와 떨림을 줄이는 수치. 무너질 때 CharacterRagdoll이 kinematic·충돌 방식·보간을 바꾼다.
+        private static void SetUpBody(Rigidbody body, float mass)
+        {
+            body.mass = mass;
+            body.isKinematic = true;
+            body.interpolation = RigidbodyInterpolation.None;
+            body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+            body.linearDamping = LinearDamping;
+            body.angularDamping = AngularDamping;
+            body.solverIterations = SolverIterations;
+            body.solverVelocityIterations = SolverVelocityIterations;
+            body.maxDepenetrationVelocity = MaxDepenetrationVelocity;
+            body.sleepThreshold = SleepThreshold;
         }
 
         private static void SetList<T>(SerializedProperty list, IReadOnlyList<T> values) where T : UnityEngine.Object
@@ -276,7 +293,8 @@ namespace Game.Characters.Editor
             }
         }
 
-        // 기본 자세에서 이미 겹친 두 충돌체(관절로 이어지지 않은 두 뼈의 것. 붙인 물건의 상자 포함)를 쌍으로 모은다.
+        // 기본 자세에서 이미 겹친 두 충돌체(관절로 이어지지 않은 두 뼈의 것)를 쌍으로 모은다. 손에 든 물건은 자기 강체라 들지 않는다
+        // (CharacterRagdoll이 몸 전체와 충돌을 끈다).
         // 겹친 채 켜면 서로 밀어내며 튀므로 실행 중에 이 쌍은 충돌을 끈다. 관절로 이은 두 뼈는 CharacterJoint가 이미 끈다.
         private static List<Collider> RestOverlaps(List<Rigidbody> bodies, HashSet<(Rigidbody, Rigidbody)> joined)
         {
@@ -444,19 +462,68 @@ namespace Game.Characters.Editor
             collider.enabled = false;
         }
 
-        // 뼈 아래 붙은 물건(손에 든 무기)의 메시 경계를 그 물건의 로컬 축 상자로 물건에 붙인다. 강체가 없는 자식의 충돌체라
-        // 가장 가까운 부모 강체(이 뼈)의 몸에 든다. 판정에서 빠지게 물건의 레이어도 Ignore Raycast로 둔다(렌더러는 자식이라 그대로다).
-        private static void AddAttachmentBox(Transform bone, Transform attachment)
+        // 손에 든 물건의 소켓(attachment, 뼈 아래) 아래에 놓인 무기마다(렌더러가 있는 소켓의 직접 자식) 자기 강체를 붙인다.
+        // 무기의 충돌 범위는 무기가 정한다: 무기(또는 그 자식)에 충돌체가 이미 있으면 그대로 쓰고(평소 꺼 둔다),
+        // 없으면 무기의 메시 경계를 무기의 로컬 축으로 감싼 상자를 무기 뿌리에 만든다(FitHeldItemBox).
+        // 충돌체가 붙은 오브젝트는 판정에서 빠지게 Ignore Raycast 레이어로 둔다(렌더러가 있는 오브젝트에 충돌체를 두지 않는다.
+        // 렌더러의 레이어는 PlayerLocality가 바꾼다). 소켓은 손의 자리일 뿐이라 강체·충돌체를 두지 않는다(예전에 만든 것은 지운다).
+        private static List<Rigidbody> AddHeldItems(Transform bone, Transform attachment)
         {
-            if (attachment.GetComponentInParent<Rigidbody>(true) != bone.GetComponent<Rigidbody>())
+            if (attachment == bone || attachment.parent.GetComponentInParent<Rigidbody>(true) != bone.GetComponent<Rigidbody>())
             {
                 throw new InvalidOperationException("RagdollBuilder: '" + attachment.name + "'이(가) '" + bone.name + "' 아래에 있지 않다.");
             }
 
-            attachment.gameObject.layer = IgnoreRaycastLayer;
+            Single<Rigidbody, Rigidbody>(attachment.gameObject, false);
+            Single<BoxCollider, Collider>(attachment.gameObject, false);
+            var items = new List<Rigidbody>();
+            foreach (Transform weapon in attachment)
+            {
+                if (weapon.GetComponentInChildren<Renderer>(true) == null)
+                {
+                    continue;
+                }
+
+                var colliders = weapon.GetComponentsInChildren<Collider>(true);
+                if (colliders.Length == 0)
+                {
+                    var box = weapon.gameObject.AddComponent<BoxCollider>();
+                    FitHeldItemBox(weapon, box);
+                    colliders = new Collider[] { box };
+                }
+
+                foreach (var collider in colliders)
+                {
+                    collider.enabled = false;
+                    collider.gameObject.layer = IgnoreRaycastLayer;
+                }
+
+                Single<CharacterJoint, Joint>(weapon.gameObject, false);
+                var body = Single<Rigidbody, Rigidbody>(weapon.gameObject, true);
+                SetUpBody(body, HeldItemMass);
+                // 손에서 놓인 무기는 뼈와 달리 관절이 없어, 굴러 넘어지게 회전 감쇠를 작게 둔다.
+                body.angularDamping = HeldItemAngularDamping;
+                items.Add(body);
+            }
+
+            if (items.Count == 0)
+            {
+                throw new InvalidOperationException("RagdollBuilder: '" + attachment.name + "' 아래에 렌더러가 있는 무기가 없다.");
+            }
+
+            return items;
+        }
+
+        /// <summary>
+        /// 무기의 메시 경계(모든 MeshFilter의 메시 경계 모서리)를 무기 weapon의 로컬 축으로 감싼 상자로 box를 맞춘다.
+        /// 무기 모델의 축이 무기 뿌리의 축과 맞으면 상자가 메시를 따라간다. 무기에 충돌체가 없을 때 빌더가 쓰고,
+        /// 새 무기 프리팹에 충돌체를 만들 때도 쓴다.
+        /// </summary>
+        internal static void FitHeldItemBox(Transform weapon, BoxCollider box)
+        {
             var found = false;
             var bounds = new Bounds();
-            foreach (var filter in attachment.GetComponentsInChildren<MeshFilter>(true))
+            foreach (var filter in weapon.GetComponentsInChildren<MeshFilter>(true))
             {
                 var mesh = filter.sharedMesh;
                 if (mesh == null)
@@ -469,7 +536,7 @@ namespace Game.Characters.Editor
                 {
                     var corner = local.center + Vector3.Scale(local.extents,
                         new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
-                    var point = attachment.InverseTransformPoint(filter.transform.TransformPoint(corner));
+                    var point = weapon.InverseTransformPoint(filter.transform.TransformPoint(corner));
                     if (!found)
                     {
                         bounds = new Bounds(point, Vector3.zero);
@@ -484,13 +551,11 @@ namespace Game.Characters.Editor
 
             if (!found)
             {
-                throw new InvalidOperationException("RagdollBuilder: '" + attachment.name + "' 아래에 메시가 없다.");
+                throw new InvalidOperationException("RagdollBuilder: '" + weapon.name + "' 아래에 메시가 없다.");
             }
 
-            var box = Single<BoxCollider, Collider>(attachment.gameObject, true);
             box.center = bounds.center;
             box.size = bounds.size;
-            box.enabled = false;
         }
 
         /// <summary>강체 body의 충돌체(그 뼈의 것과, 강체가 없는 자식에 붙인 물건의 것).</summary>

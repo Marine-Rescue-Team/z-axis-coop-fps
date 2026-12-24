@@ -22,6 +22,12 @@ namespace Game.Core
         /// <summary>마지막으로 쓰러진 위치. 한 번도 쓰러지지 않았으면 의미 없는 값.</summary>
         public Vector3 DownedPosition { get; private set; }
 
+        /// <summary>
+        /// 마지막으로 쓰러뜨린 피해의 방향(DamageInfo.Direction, #267). 방향 없는 피해였으면 Vector3.Zero.
+        /// Downed(와 그 앞의 Damaged)를 올리기 전에 정해지고 다음 쓰러짐까지 남는다. 표시(쓰러지는 방향)에만 쓴다.
+        /// </summary>
+        public Vector3 DownedDirection { get; private set; }
+
         /// <summary>게임에서 완전히 빠졌는지. 한 번 빠지면 되돌릴 수 없다.</summary>
         public bool IsRemoved { get; private set; }
 
@@ -90,6 +96,7 @@ namespace Game.Core
             {
                 State = UnitLifeState.Downed;
                 DownedPosition = Position;
+                DownedDirection = damage.Direction;
                 StunRemaining = 0f;
                 downedCount++;
             }
