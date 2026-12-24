@@ -278,7 +278,7 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void EmberKitView_HornCall_CastingUntilDriverRelease_ThenActive()
+        public void EmberKitView_HornCall_CastingUntilWindUp_ThenActive()
         {
             var player = objects.NewGameObject("Player");
             var driver = player.AddComponent<EmberKitDriver>();
@@ -293,17 +293,15 @@ namespace Game.Runtime.Tests
             driver.Bind(kit, motor);
             var view = driver.View;
 
-            Assert.That(driver.ReleaseHornCall(), Is.False, "시전 중이 아니면 아무 일도 하지 않는다");
             Assert.That(driver.UseSkill2(), Is.True);
             Assert.That(view.IsHornCallCasting, Is.True);
             Assert.That(view.IsHornCallActive, Is.False);
             Assert.That(view.IsHornCallOnSelf, Is.False);
 
-            Assert.That(driver.ReleaseHornCall(), Is.True);
+            kit.Tick(1f);
             Assert.That(view.IsHornCallCasting, Is.False);
             Assert.That(view.IsHornCallActive, Is.True);
             Assert.That(view.IsHornCallOnSelf, Is.True);
-            Assert.That(driver.ReleaseHornCall(), Is.False);
         }
 
         private static FieldInfo DriverWallHitField()

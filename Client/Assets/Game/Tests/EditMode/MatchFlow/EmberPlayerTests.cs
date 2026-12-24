@@ -253,7 +253,7 @@ namespace Game.MatchFlow.Tests
             runner.Restart();
 
             Assert.That(kitDriver.UseSkill2(), Is.True);
-            Assert.That(kitDriver.ReleaseHornCall(), Is.True);
+            ember.Kit.Tick(ember.Kit.Definition.HornCallWindUp);
 
             Assert.That(weapon.Attack.ReloadSpeedMultiplier,
                 Is.EqualTo(kitAsset.ToDefinition().HornCallReloadSpeedMultiplier));
@@ -418,7 +418,7 @@ namespace Game.MatchFlow.Tests
             Assert.That(ember.AddAlly(ally), Is.True);
             Assert.That(ember.AddAlly(ally), Is.False);
             Assert.That(kitDriver.UseSkill2(), Is.True);
-            Assert.That(kitDriver.ReleaseHornCall(), Is.True);
+            ember.Kit.Tick(ember.Kit.Definition.HornCallWindUp);
 
             var definition = kitAsset.ToDefinition();
             Assert.That(ember.Kit.HornCallTargets, Has.Member(ally));
@@ -428,7 +428,7 @@ namespace Game.MatchFlow.Tests
             // 새 판에서는 후보가 엠버 하나로 돌아간다. 이전 판의 아군(반경 안, 살아 있음)도 다시 더하지 않으면 걸리지 않는다.
             runner.Restart();
             Assert.That(kitDriver.UseSkill2(), Is.True);
-            Assert.That(kitDriver.ReleaseHornCall(), Is.True);
+            ember.Kit.Tick(ember.Kit.Definition.HornCallWindUp);
             Assert.That(ember.Kit.HornCallTargets, Has.No.Member(ally));
             Assert.That(ember.Kit.HornCallTargets, Has.Count.EqualTo(1));
         }
@@ -458,7 +458,7 @@ namespace Game.MatchFlow.Tests
             ember.AddAlly(ally);
 
             Assert.That(kitDriver.UseSkill2(), Is.True);
-            Assert.That(kitDriver.ReleaseHornCall(), Is.True);
+            ember.Kit.Tick(ember.Kit.Definition.HornCallWindUp);
 
             Assert.That(ember.Kit.HornCallTargets, Has.No.Member(ally));
             Assert.That(ally.MoveSpeedMultiplier, Is.EqualTo(1f));

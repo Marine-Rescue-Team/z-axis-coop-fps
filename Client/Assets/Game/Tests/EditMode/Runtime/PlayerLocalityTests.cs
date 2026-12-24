@@ -72,7 +72,9 @@ namespace Game.Runtime.Tests
                      {
                          Prefab.GetComponent<PlayerLook>(), Prefab.GetComponent<ChargeLookLock>(), Prefab.GetComponent<PlayerMoveInput>(),
                          Prefab.GetComponent<PlayerSkillInput>(), Prefab.GetComponent<PlayerWeapon>(), Prefab.GetComponent<PlayerCrosshair>(),
-                         Prefab.GetComponent<DevThirdPersonView>(),
+                         Prefab.GetComponent<DevThirdPersonView>(), Prefab.GetComponent<FirstPersonAnimationDriver>(),
+                         Prefab.GetComponent<ThirdPersonViewRig>(), Prefab.GetComponent<ThirdPersonZoomView>(), Prefab.GetComponent<ChargeThirdPersonView>(),
+                         Prefab.GetComponent<DownedThirdPersonView>(),
                      })
             {
                 Assert.That(behaviour, Is.Not.Null);
@@ -107,7 +109,9 @@ namespace Game.Runtime.Tests
                      {
                          other.GetComponent<PlayerLook>(), other.GetComponent<ChargeLookLock>(), other.GetComponent<PlayerMoveInput>(),
                          other.GetComponent<PlayerSkillInput>(), other.GetComponent<PlayerWeapon>(), other.GetComponent<PlayerCrosshair>(),
-                         other.GetComponent<DevThirdPersonView>(),
+                         other.GetComponent<DevThirdPersonView>(), other.GetComponent<FirstPersonAnimationDriver>(),
+                         other.GetComponent<ThirdPersonViewRig>(), other.GetComponent<ThirdPersonZoomView>(), other.GetComponent<ChargeThirdPersonView>(),
+                         other.GetComponent<DownedThirdPersonView>(),
                      })
             {
                 Assert.That(behaviour.enabled, Is.False, "남의 캐릭터는 내 입력을 받지 않는다: " + behaviour.GetType().Name);
@@ -293,6 +297,118 @@ namespace Game.Runtime.Tests
             }
 
             Assert.That(CountBodyPixels(camera), Is.GreaterThan(20), "Default 레이어의 소총은 이 자리에서 보인다");
+        }
+
+        [Test]
+        public void TwoEmbers_FirstPersonArms_OnlyTheLocalOnesAreShownAndDriven()
+        {
+            // 1인칭 팔·무기(#245)는 1인칭 보기 아래에 있어 내 캐릭터에서만 켜지고, 그 애니메이터를 움직이는 드라이버도 내 캐릭터에서만 돈다.
+            var mine = Spawn("Mine", Vector3.zero, 0f, true);
+            var other = Spawn("Other", new Vector3(0f, 0f, 3f), 180f, false);
+
+            foreach (var player in new[] { mine, other })
+            {
+                var driver = player.GetComponent<FirstPersonAnimationDriver>();
+                var view = player.GetComponent<PlayerLocality>().FirstPersonView.transform;
+                Assert.That(driver.Animator, Is.Not.Null);
+                Assert.That(driver.Animator.transform.IsChildOf(view), Is.True, "1인칭 팔은 1인칭 보기 아래에 있다");
+                Assert.That(driver.Animator.GetComponentsInChildren<Renderer>(true), Is.Not.Empty);
+            }
+
+            var mineDriver = mine.GetComponent<FirstPersonAnimationDriver>();
+            Assert.That(mineDriver.enabled, Is.True);
+            Assert.That(mineDriver.Animator.gameObject.activeInHierarchy, Is.True);
+            Assert.That(mineDriver.Animator.GetComponentsInChildren<Renderer>().Length, Is.GreaterThan(0), "내 1인칭 팔은 보인다");
+
+            var otherDriver = other.GetComponent<FirstPersonAnimationDriver>();
+            Assert.That(otherDriver.enabled, Is.False, "남의 1인칭 팔은 움직이지 않는다");
+            Assert.That(otherDriver.Animator.gameObject.activeInHierarchy, Is.False, "남의 1인칭 팔·무기는 그리지 않는다(남에게는 3인칭 몸과 손의 소총이 보인다)");
+
+            // 내 캐릭터를 내려놓고 남의 캐릭터를 내 캐릭터로 하면(한 PC의 내 캐릭터는 하나다) 팔도 그쪽으로 넘어간다.
+            mine.GetComponent<PlayerLocality>().IsLocalPlayer = false;
+            other.GetComponent<PlayerLocality>().IsLocalPlayer = true;
+            Assert.That(otherDriver.enabled, Is.True);
+            Assert.That(otherDriver.Animator.gameObject.activeInHierarchy, Is.True);
+            Assert.That(mineDriver.enabled, Is.False);
+            Assert.That(mineDriver.Animator.gameObject.activeInHierarchy, Is.False);
+        }
+
+        // 돌진 표시처럼 플레이어 아래에 붙어 내 줌아웃 동안 내 화면에서 가리는 표시(OwnZoomVisibility, #246).
+        private GameObject AttachMarkedEffect(GameObject player)
+        {
+            var effect = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            effect.name = "MarkedEffect";
+            effect.transform.SetParent(player.transform, false);
+            effect.transform.localPosition = new Vector3(0f, 1f, 0.5f);
+            effect.AddComponent<OwnZoomVisibility>().showWhenBodyVisible = false;
+            return effect;
+        }
+
+        [Test]
+        public void TwoEmbers_MyZoomFadesOnlyMyBodyAndHidesOnlyMyMarkedEffect()
+        {
+            // 돌진 줌아웃(#246)은 내 화면, 내 몸, 내게 붙은 표시만 바꾼다. 남의 엠버의 몸·소총·표시는 그동안에도 그대로다.
+            var mine = Spawn("Mine", new Vector3(0f, 500f, 0f), 0f, true);
+            var other = Spawn("Other", new Vector3(0f, 500f, 3f), 180f, false);
+            var myEffect = AttachMarkedEffect(mine).GetComponent<Renderer>();
+            var otherEffect = AttachMarkedEffect(other).GetComponent<Renderer>();
+            var zoom = mine.GetComponent<ThirdPersonZoomView>();
+            var rig = mine.GetComponent<ThirdPersonViewRig>();
+            Assert.That(zoom.enabled && rig.enabled, Is.True);
+            Assert.That(other.GetComponent<ThirdPersonZoomView>().enabled, Is.False);
+
+            var otherRenderers = BodyRenderers(other);
+            var otherMaterials = otherRenderers.Select(r => r.sharedMaterials).ToArray();
+            var myBody = BodyRenderers(mine);
+            var myMaterials = myBody.Select(r => r.sharedMaterials).ToArray();
+            var settings = ThirdPersonZoomSettings.Default;
+            const float dt = 1f / 60f;
+            var sawMyBodyDithered = false;
+            try
+            {
+                for (var frame = 0; frame < 30; frame++)
+                {
+                    zoom.Request(settings);
+                    zoom.Step(dt);
+                    rig.Apply();
+                    Assert.That(rig.IsThirdPerson, Is.True);
+
+                    for (var i = 0; i < otherRenderers.Length; i++)
+                    {
+                        Assert.That(otherRenderers[i].sharedMaterials, Is.EqualTo(otherMaterials[i]), "남의 몸 재질은 바꾸지 않는다: " + otherRenderers[i].name);
+                        Assert.That(otherRenderers[i].forceRenderingOff, Is.False, "남의 몸은 숨기지 않는다: " + otherRenderers[i].name);
+                        Assert.That(otherRenderers[i].gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer));
+                    }
+
+                    Assert.That(otherEffect.forceRenderingOff, Is.False, "남의 엠버에 붙은 표시는 내 줌아웃과 상관없이 보인다");
+                    Assert.That(myEffect.forceRenderingOff, Is.True, "내게 붙은 표시는 내 줌아웃 동안 내 화면에서 가린다");
+                    sawMyBodyDithered |= myBody.Any(r => !r.forceRenderingOff && r.sharedMaterials.Any(m => m != null && m.shader.name == "Hidden/Game/LitDitherFade"));
+                }
+
+                Assert.That(sawMyBodyDithered, Is.True, "내 몸은 화면 점으로 나타난다");
+                Assert.That(zoom.BodyFadeValue, Is.EqualTo(1f), "끝 자리에서는 내 몸이 다 보인다");
+            }
+            finally
+            {
+                // 1인칭으로 돌려 놓는다(3인칭 카메라와 디더 재질 정리).
+                for (var frame = 0; frame < 60 && zoom.Progress > 0f; frame++)
+                {
+                    zoom.Step(dt);
+                    rig.Apply();
+                }
+
+                if (rig.ViewCamera != null)
+                {
+                    Object.DestroyImmediate(rig.ViewCamera.gameObject);
+                }
+            }
+
+            Assert.That(rig.IsThirdPerson, Is.False);
+            Assert.That(myEffect.forceRenderingOff, Is.False);
+            for (var i = 0; i < myBody.Length; i++)
+            {
+                Assert.That(myBody[i].sharedMaterials, Is.EqualTo(myMaterials[i]), "1인칭으로 돌아오면 내 몸 재질을 되돌린다");
+            }
         }
 
         private static Bounds Bounds(Renderer[] renderers)

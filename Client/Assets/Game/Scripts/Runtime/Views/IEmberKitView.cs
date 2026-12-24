@@ -12,6 +12,9 @@ namespace Game.Runtime
         /// <summary>뿔 들이받기 돌진 중인지.</summary>
         bool IsCharging { get; }
 
+        /// <summary>지금(또는 마지막) 돌진 방향. 길이 1인 수평 벡터.</summary>
+        Vector3 ChargeDirection { get; }
+
         /// <summary>
         /// 방울 호령을 시전하는 중인지. 누른 순간부터 효과가 걸릴 때(호령 동작에서 팔이 내려오는 순간)까지. 몸의 호령 동작은
         /// 이것이나 IsHornCallActive가 켜지는 순간 시작한다.

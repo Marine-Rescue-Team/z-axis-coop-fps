@@ -121,6 +121,39 @@ namespace Game.Runtime
         private float standingHeight;
         private Vector3 standingCenter;
         private bool controllerCrouched;
+        private bool movedRemotely;
+
+        /// <summary>
+        /// 서버에서 다른 PC가 옮기는 플레이어인지(#195). true면 이 컴포넌트를 끄고, 위치는 바깥(위치 동기화)이 받은 값으로 옮긴다.
+        /// 돌진은 그 PC의 보고로 진행하고(EmberKitDriver.ReceiveReport), 넉백은 KnockedBack으로 그 PC에 넘긴다.
+        /// 접속이 끊기면 false로 바꾼다. 그때부터 여기서 중력, 넉백, 남은 돌진으로 움직인다. 기본 false.
+        /// </summary>
+        public bool MovedRemotely
+        {
+            get => movedRemotely;
+            set
+            {
+                if (value == movedRemotely)
+                {
+                    return;
+                }
+
+                movedRemotely = value;
+                enabled = !value;
+                ResetMotion();
+                // 받은 위치로 직접 옮긴 자리에서 이어 움직이게 한다(CharacterController는 옛 자리를 기억할 수 있다).
+                Physics.SyncTransforms();
+            }
+        }
+
+        /// <summary>다른 PC가 옮기는 유닛이 밀렸다. (수평 변위 m, 시간 초). 네트워크가 그 PC에 보내고, 받은 PC는 Knockback.ApplyReceived를 부른다.</summary>
+        public event System.Action<Vector3, float> KnockedBack;
+
+        /// <summary>KnockedBack을 올린다. Knockback이 부른다.</summary>
+        internal void RaiseKnockedBack(Vector3 displacement, float duration)
+        {
+            KnockedBack?.Invoke(displacement, duration);
+        }
 
         /// <summary>상태 효과용 최고 속도 배율. 기본 1.</summary>
         public float SpeedMultiplier { get; set; } = 1f;

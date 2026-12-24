@@ -188,16 +188,22 @@ namespace Game.Runtime.Tests
             // 소켓 아래의 무기(#236): 렌더러가 있고, 몸과 같이 프리팹에서는 누구의 것도 아니다(Default).
             // 내 캐릭터의 것만 실행 중에 PlayerLocality가 몸과 함께 LocalBody로 옮긴다(PlayerLocalityTests).
             Assert.That(socket.GetComponentsInChildren<MeshRenderer>(true), Is.Not.Empty);
-            foreach (var t in socket.GetComponentsInChildren<Transform>(true))
+            foreach (var renderer in socket.GetComponentsInChildren<Renderer>(true))
             {
-                Assert.That(t.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), t.name);
+                Assert.That(renderer.gameObject.layer, Is.EqualTo(PlayerLocality.OtherBodyLayer), renderer.name);
             }
+
+            // 소켓 자체는 렌더러도 충돌체도 없는 손의 자리다(Default). 충돌 상자는 무기(Ember_Rifle) 뿌리에 있고 그쪽이 Ignore Raycast다(#269).
+            Assert.That(socket.GetComponent<Renderer>(), Is.Null);
+            Assert.That(socket.GetComponent<Collider>(), Is.Null);
+            Assert.That(socket.gameObject.layer, Is.EqualTo(0));
         }
 
         [Test]
         public void FirstPersonRifle_MuzzleIsWiredToWeaponFeedback()
         {
-            // 1인칭 무기(#236): WeaponModel 아래 무기의 Muzzle이 총구 표시의 시작점이고, 재장전·폭주 표시는 WeaponModel에 붙는다.
+            // 1인칭 무기(#236, #245): WeaponModel 아래 1인칭 모델의 움직이는 총에 붙은 WeaponAnchor(3인칭 무기 모델과 같은 틀:
+            // 손잡이 원점, +Z 총구, 크기 1)가 재장전·폭주 표시의 자리이고, 그 아래 Muzzle이 총구 표시의 시작점이다.
             var camera = Prefab.GetComponentInChildren<Camera>(true);
             var weaponModel = camera.transform.Find("WeaponModel");
             Assert.That(weaponModel, Is.Not.Null);
@@ -208,10 +214,101 @@ namespace Game.Runtime.Tests
             Assert.That(muzzle, Is.Not.Null);
             Assert.That(muzzle.name, Is.EqualTo("Muzzle"));
             Assert.That(muzzle.IsChildOf(weaponModel), Is.True);
-            Assert.That(muzzle.parent, Is.Not.EqualTo(weaponModel), "총구는 무기 모델 프리팹 안의 Muzzle이다.");
-            Assert.That(feedback.FindProperty("weaponAnchor").objectReferenceValue, Is.EqualTo(weaponModel));
+
+            // 남의 캐릭터의 총구는 3인칭 몸의 손에 든 무기의 것이다(#193).
+            var otherMuzzle = (Transform)feedback.FindProperty("thirdPersonMuzzle").objectReferenceValue;
+            Assert.That(otherMuzzle, Is.Not.Null);
+            Assert.That(otherMuzzle.name, Is.EqualTo("Muzzle"));
+            Assert.That(otherMuzzle.IsChildOf(Prefab.GetComponent<CharacterAnimationDriver>().Animator.transform), Is.True);
+
+            var anchor = (Transform)feedback.FindProperty("weaponAnchor").objectReferenceValue;
+            Assert.That(anchor, Is.Not.Null);
+            Assert.That(anchor.name, Is.EqualTo("WeaponAnchor"));
+            Assert.That(anchor.parent.name, Is.EqualTo("Ember_Rifle"), "애니메이션으로 움직이는 1인칭 총을 따라간다.");
+            Assert.That(anchor.parent.GetComponent<MeshRenderer>(), Is.Not.Null);
+            Assert.That(anchor.IsChildOf(weaponModel), Is.True);
+            Assert.That(muzzle.parent, Is.EqualTo(anchor));
+            Assert.That(anchor.lossyScale.x, Is.EqualTo(1f).Within(1e-3f));
             Assert.That(new SerializedObject(Prefab.GetComponent<EmberKitFeedback>()).FindProperty("weaponAnchor").objectReferenceValue,
-                Is.EqualTo(weaponModel));
+                Is.EqualTo(anchor));
+        }
+
+        [Test]
+        public void FirstPersonModel_RestPoseInPrefabIsTheFirstIdleFrame()
+        {
+            // 플레이하지 않을 때(에디터의 Game 뷰, 프리팹 화면)에도 팔과 무기가 플레이 때의 대기 자세로 보이게,
+            // 대기 클립의 첫 프레임을 프리팹에 구워 둔다(#245). 모델이나 대기 클립을 바꾸면 다시 구워야 한다.
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(Prefab);
+            try
+            {
+                var animator = instance.GetComponent<FirstPersonAnimationDriver>().Animator;
+                var idle = animator.runtimeAnimatorController.animationClips.First(c => c.name.ToLowerInvariant().Contains("idle"));
+                var bones = animator.GetComponentsInChildren<Transform>(true);
+                var positions = bones.Select(b => b.localPosition).ToArray();
+                var rotations = bones.Select(b => b.localRotation).ToArray();
+
+                idle.SampleAnimation(animator.gameObject, 0f);
+
+                for (var i = 0; i < bones.Length; i++)
+                {
+                    Assert.That(Vector3.Distance(positions[i], bones[i].localPosition), Is.LessThan(1e-4f), bones[i].name + " 위치");
+                    Assert.That(Quaternion.Angle(rotations[i], bones[i].localRotation), Is.LessThan(0.1f), bones[i].name + " 회전");
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(instance);
+            }
+        }
+
+        [Test]
+        public void FirstPersonModel_HasAnimatorDrivenByDriver_WithClipsThatBindToTheModel()
+        {
+            // 1인칭 팔과 무기(#245): 대기·이동 블렌드, 쏘기 층의 FireA·FireB, 맨 위 재장전 층의 Reload(위치를 ReloadTime으로 정한다).
+            var driver = Prefab.GetComponent<FirstPersonAnimationDriver>();
+            Assert.That(driver, Is.Not.Null);
+            var animator = driver.Animator;
+            Assert.That(animator, Is.Not.Null);
+            var camera = Prefab.GetComponentInChildren<Camera>(true);
+            Assert.That(animator.transform.IsChildOf(camera.transform.Find("WeaponModel")), Is.True);
+            Assert.That(animator.applyRootMotion, Is.False);
+            Assert.That(camera.GetComponentInChildren<SkinnedMeshRenderer>(true), Is.Not.Null, "팔(스킨)이 1인칭 카메라 아래에 있다.");
+
+            var controller = (AnimatorController)animator.runtimeAnimatorController;
+            Assert.That(controller, Is.Not.Null);
+            var names = controller.layers.Select(l => l.name).ToList();
+            var fire = names.IndexOf(driver.FireLayer);
+            var reload = names.IndexOf(driver.ReloadLayer);
+            Assert.That(fire, Is.GreaterThan(0));
+            Assert.That(reload, Is.GreaterThan(fire), "재장전이 쏘기 위에서 팔을 갖는다.");
+            foreach (var index in new[] { fire, reload })
+            {
+                Assert.That(controller.layers[index].blendingMode, Is.EqualTo(AnimatorLayerBlendingMode.Override));
+                Assert.That(controller.layers[index].defaultWeight, Is.EqualTo(0f));
+            }
+
+            var reloadState = controller.layers[reload].stateMachine.states.Select(s => s.state).Single(s => s.name == "Reload");
+            Assert.That(reloadState.timeParameterActive, Is.True);
+            Assert.That(reloadState.timeParameter, Is.EqualTo("ReloadTime"));
+            Assert.That(((AnimationClip)reloadState.motion).isLooping, Is.False, "진행 1이 클립 끝이어야 한다(반복하면 처음으로 돌아간다).");
+            var fireStates = controller.layers[fire].stateMachine.states.Select(s => s.state.name);
+            Assert.That(fireStates, Is.SupersetOf(new[] { "FireA", "FireB" }));
+            var locomotion = (BlendTree)controller.layers[0].stateMachine.defaultState.motion;
+            Assert.That(locomotion.blendParameter, Is.EqualTo("Move"));
+            Assert.That(locomotion.children.Select(c => c.motion.name), Is.EqualTo(new[] { "Ember_FirstPerson_Idle", "Ember_FirstPerson_Move" }));
+
+            // 클립의 모든 곡선이 이 애니메이터 아래의 오브젝트를 가리킨다(경로가 어긋나면 팔이 움직이지 않는다).
+            foreach (var clip in controller.animationClips.Distinct())
+            {
+                foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+                {
+                    Assert.That(animator.transform.Find(binding.path), Is.Not.Null, clip.name + ": " + binding.path);
+                }
+            }
+
+            // 탄창은 재장전 동작에서 움직인다.
+            var reloadClip = (AnimationClip)reloadState.motion;
+            Assert.That(AnimationUtility.GetCurveBindings(reloadClip).Any(b => b.path.EndsWith("/Magazine")), Is.True);
         }
 
         [Test]
@@ -246,9 +343,43 @@ namespace Game.Runtime.Tests
             // 내 몸은 내 카메라에 보이지 않아도 이벤트가 와야 하므로 애니메이터를 통째로 멈추는 컬링은 쓰지 않는다.
             Assert.That(animator.cullingMode, Is.Not.EqualTo(AnimatorCullingMode.CullCompletely));
 
-            // 이벤트가 오지 않을 때 코어가 스스로 거는 최대 시전 시간은 이벤트 시각보다 길다.
+            // 효과는 코어가 건다(#195). 보이는 순간과 같도록 시전 시간은 이벤트 시각과 같아야 한다.
             var kit = AssetDatabase.LoadAssetAtPath<Game.Data.EmberKitAsset>("Assets/Game/Data/Heroes/EmberKit.asset");
-            Assert.That(kit.ToDefinition().HornCallWindUp, Is.GreaterThan(events[0].time));
+            Assert.That(kit.ToDefinition().HornCallWindUp, Is.EqualTo(events[0].time).Within(0.001f));
+        }
+
+        [Test]
+        public void FirstPersonHornCallClip_HasReleaseEventAtTheStrike_OnTheTopLayer_ThatTheArmsReceive()
+        {
+            // 1인칭 팔의 방울 호령(#261). 이 이벤트(팔을 내리치는 순간)와 같은 시각에 효과가 걸린다.
+            var driver = Prefab.GetComponent<FirstPersonAnimationDriver>();
+            var animator = driver.Animator;
+            var controller = (AnimatorController)animator.runtimeAnimatorController;
+            var names = controller.layers.Select(l => l.name).ToList();
+            var horn = names.IndexOf(driver.HornCallLayer);
+            Assert.That(horn, Is.EqualTo(names.Count - 1), "호령은 맨 위에서 쏘기·재장전 동작을 덮는다.");
+            Assert.That(controller.layers[horn].blendingMode, Is.EqualTo(AnimatorLayerBlendingMode.Override));
+            Assert.That(controller.layers[horn].defaultWeight, Is.EqualTo(0f));
+            var stateMachine = controller.layers[horn].stateMachine;
+            Assert.That(stateMachine.defaultState.motion, Is.Null, "켜질 때 호령 클립을 틀어 이벤트를 보내지 않게 빈 상태에서 시작한다.");
+            var hornState = stateMachine.states.Select(s => s.state).Single(s => s.name == "HornCall");
+            var clip = (AnimationClip)hornState.motion;
+            Assert.That(clip.name, Is.EqualTo("Ember_FirstPerson_HornCall"));
+            Assert.That(clip.isLooping, Is.False);
+            Assert.That(clip.length, Is.EqualTo(FirstPersonAnimationSettings.Default.hornCallLength).Within(0.01f));
+
+            var events = clip.events.Where(e => e.functionName == EmberAnimationEvents.HornCallReleaseEvent).ToArray();
+            Assert.That(events, Has.Length.EqualTo(1));
+            // 왼팔이 가장 빨리 내려와 멈추는 프레임(2~41프레임 클립의 25프레임). 3인칭 클립의 이벤트와 같은 시각이다.
+            Assert.That(events[0].time, Is.EqualTo(0.77f).Within(0.01f));
+            var kit = AssetDatabase.LoadAssetAtPath<Game.Data.EmberKitAsset>("Assets/Game/Data/Heroes/EmberKit.asset");
+            Assert.That(kit.ToDefinition().HornCallWindUp, Is.EqualTo(events[0].time).Within(0.001f));
+
+            var receivers = animator.GetComponents<MonoBehaviour>()
+                .Where(b => b.GetType().GetMethod(events[0].functionName, System.Type.EmptyTypes) != null).ToArray();
+            Assert.That(receivers, Has.Length.EqualTo(1));
+            Assert.That(receivers[0], Is.InstanceOf<EmberAnimationEvents>());
+            Assert.That(animator.cullingMode, Is.EqualTo(AnimatorCullingMode.AlwaysAnimate));
         }
 
         [Test]
@@ -260,8 +391,42 @@ namespace Game.Runtime.Tests
             var bindings = serialized.FindProperty("toggleAction.m_SingletonActionBindings");
             Assert.That(bindings.arraySize, Is.EqualTo(1));
             Assert.That(bindings.GetArrayElementAtIndex(0).FindPropertyRelative("m_Path").stringValue, Is.EqualTo("<Keyboard>/f8"));
-            var camera = serialized.FindProperty("firstPersonCamera").objectReferenceValue;
-            Assert.That(camera, Is.SameAs(Prefab.GetComponentInChildren<Camera>(true)));
+            var rig = Prefab.GetComponent<ThirdPersonViewRig>();
+            Assert.That(rig, Is.Not.Null);
+            Assert.That(serialized.FindProperty("rig").objectReferenceValue, Is.SameAs(rig));
+            Assert.That(rig.FirstPersonCamera, Is.SameAs(Prefab.GetComponentInChildren<Camera>(true)));
+        }
+
+        [Test]
+        public void ChargeThirdPersonView_UsesTheZoomView_WhichUsesTheRigAndTheDitherShader()
+        {
+            var charge = Prefab.GetComponent<ChargeThirdPersonView>();
+            var zoom = Prefab.GetComponent<ThirdPersonZoomView>();
+            Assert.That(charge, Is.Not.Null);
+            Assert.That(zoom, Is.Not.Null);
+            Assert.That(new SerializedObject(charge).FindProperty("zoom").objectReferenceValue, Is.SameAs(zoom));
+            var serialized = new SerializedObject(zoom);
+            Assert.That(serialized.FindProperty("rig").objectReferenceValue, Is.SameAs(Prefab.GetComponent<ThirdPersonViewRig>()));
+            var shader = serialized.FindProperty("ditherShader").objectReferenceValue as Shader;
+            Assert.That(shader, Is.Not.Null, "referenced so it ships in builds");
+            Assert.That(shader.name, Is.EqualTo("Hidden/Game/LitDitherFade"));
+            Assert.That(shader.isSupported, Is.True);
+            Assert.That(charge.Settings.bodyFadeEnd, Is.LessThan(charge.Settings.Offset.magnitude));
+            // 몸(내 몸 층)과 1인칭 팔·무기는 URP Lit이라 화면 점으로 섞을 수 있다.
+            foreach (var renderer in Prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                foreach (var material in renderer.sharedMaterials)
+                {
+                    Assert.That(material.shader.name, Is.EqualTo("Universal Render Pipeline/Lit"), renderer.name);
+                }
+            }
+        }
+
+        [Test]
+        public void ChargeBodyEffect_IsShownInMyOwnThirdPerson()
+        {
+            var feedback = Prefab.GetComponent<EmberKitFeedback>();
+            Assert.That(new SerializedObject(feedback).FindProperty("chargeBodyShownInOwnThirdPerson").boolValue, Is.True);
         }
     }
 }

@@ -5,7 +5,7 @@ using NUnit.Framework;
 namespace Game.Core.Tests
 {
     /// <summary>
-    /// 방울 호령의 시전(#219): 누르면 시전이 시작되고, ReleaseHornCall(호령 동작의 애니메이션 이벤트)이나 최대 시전 시간에 효과가 걸린다.
+    /// 방울 호령의 시전(#219): 누르면 시전이 시작되고, 시전 시간이 지난 Tick에 효과가 걸린다(#195).
     /// </summary>
     public class EmberHornCallWindUpTests
     {
@@ -66,8 +66,37 @@ namespace Game.Core.Tests
             }
         }
 
+        // 놓은 Kit의 호령은 판의 시간으로 끝난다(#295). 다시 이 Kit을 흘리면 두 곳에서 세지 않는다. 시전 중이면 버린다.
         [Test]
-        public void WindUpZero_AppliesOnPress_ReleaseDoesNothing()
+        public void HandOver_CountsOnce_WithRegistryOrKit_AndDropsCasting()
+        {
+            var kit = Kit();
+            var ally = Ally(Vector3.UnitX);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            kit.HandOverHornCall();
+            Assert.IsFalse(kit.IsHornCallCasting);
+
+            kit = Kit(0f);
+            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
+            var quarter = TestDefinitions.HornCallDuration * 0.25f;
+            kit.HandOverHornCall();
+            kit.HandOverHornCall();
+            registry.Tick(quarter);
+            Assert.AreEqual(quarter * 3f, kit.HornCallRemaining, 1e-4f);
+
+            kit.Tick(quarter);
+            registry.Tick(quarter);
+            Assert.AreEqual(quarter * 2f, kit.HornCallRemaining, 1e-4f);
+            AssertBuffed(ally);
+
+            kit.HandOverHornCall();
+            registry.Tick(quarter * 2.1f);
+            Assert.IsFalse(kit.IsHornCallActive);
+            AssertNotBuffed(ally);
+        }
+
+        [Test]
+        public void WindUpZero_AppliesOnPress()
         {
             var kit = Kit(0f);
 
@@ -75,8 +104,6 @@ namespace Game.Core.Tests
 
             Assert.IsFalse(kit.IsHornCallCasting);
             Assert.IsTrue(kit.IsHornCallActive);
-            AssertBuffed(kit.Hero);
-            Assert.IsFalse(kit.ReleaseHornCall());
             AssertBuffed(kit.Hero);
         }
 
@@ -99,33 +126,10 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void Release_AppliesOnce()
+        public void AtWindUp_AppliesOnce()
         {
             var kit = Kit();
             var ally = Ally(new Vector3(5, 0, 0));
-            Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
-            kit.Tick(0.4f);
-
-            Assert.IsTrue(kit.ReleaseHornCall());
-
-            Assert.IsFalse(kit.IsHornCallCasting);
-            Assert.IsTrue(kit.IsHornCallActive);
-            CollectionAssert.AreEquivalent(new[] { kit.Hero, ally }, kit.HornCallTargets);
-            AssertBuffed(kit.Hero);
-            AssertBuffed(ally);
-
-            // 두 번째 이벤트와 최대 시전 시간은 아무 일도 하지 않는다(배율이 두 번 곱해지지 않는다).
-            Assert.IsFalse(kit.ReleaseHornCall());
-            kit.Tick(WindUp);
-            AssertBuffed(kit.Hero);
-            AssertBuffed(ally);
-            Assert.AreEqual(2, kit.HornCallTargets.Count);
-        }
-
-        [Test]
-        public void NoRelease_AppliesItselfAtMaximumWindUp_ThenReleaseDoesNothing()
-        {
-            var kit = Kit();
             Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
 
             kit.Tick(WindUp - 0.01f);
@@ -135,22 +139,25 @@ namespace Game.Core.Tests
             kit.Tick(0.01f);
             Assert.IsFalse(kit.IsHornCallCasting);
             Assert.IsTrue(kit.IsHornCallActive);
-            AssertBuffed(kit.Hero);
+            Assert.AreEqual(TestDefinitions.HornCallDuration, kit.HornCallRemaining);
+            CollectionAssert.AreEquivalent(new[] { kit.Hero, ally }, kit.HornCallTargets);
 
-            Assert.IsFalse(kit.ReleaseHornCall());
+            // 시간이 더 지나도 배율이 두 번 곱해지지 않는다.
+            kit.Tick(WindUp);
             AssertBuffed(kit.Hero);
-            CollectionAssert.AreEqual(new[] { kit.Hero }, kit.HornCallTargets);
+            AssertBuffed(ally);
+            Assert.AreEqual(1, kit.HornCallApplyCount);
         }
 
         [Test]
-        public void Release_TargetsChosenByPositionAtRelease()
+        public void TargetsChosenByPositionAtWindUp()
         {
             var kit = Kit();
             var ally = Ally(new Vector3(TestDefinitions.HornCallRadius + 5f, 0, 0));
             Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
 
             ally.Unit.Position = new Vector3(TestDefinitions.HornCallRadius - 1f, 0, 0);
-            Assert.IsTrue(kit.ReleaseHornCall());
+            kit.Tick(WindUp);
 
             CollectionAssert.Contains(kit.HornCallTargets, ally);
             AssertBuffed(ally);
@@ -162,18 +169,17 @@ namespace Game.Core.Tests
             var kit = Kit();
             var hornCall = kit.Hero.Abilities.Get(AbilitySlot.Skill2);
             Assert.IsTrue(kit.Hero.Abilities.TryUse(AbilitySlot.Skill2));
-            kit.Tick(0.5f);
-            Assert.IsTrue(kit.ReleaseHornCall());
+            kit.Tick(WindUp);
             Assert.AreEqual(TestDefinitions.HornCallDuration, kit.HornCallRemaining);
 
             // 누른 뒤 6초: 스킬의 지속은 끝나 재사용 대기를 세기 시작하지만 효과는 건 뒤 6초까지 간다.
-            kit.Tick(TestDefinitions.HornCallDuration - 0.5f);
+            kit.Tick(TestDefinitions.HornCallDuration - WindUp);
             Assert.IsFalse(hornCall.IsActive);
             Assert.AreEqual(TestDefinitions.HornCallCooldown, hornCall.CooldownRemaining);
             Assert.IsTrue(kit.IsHornCallActive);
             AssertBuffed(kit.Hero);
 
-            kit.Tick(0.49f);
+            kit.Tick(WindUp - 0.01f);
             Assert.IsTrue(kit.IsHornCallActive);
             AssertBuffed(kit.Hero);
 
@@ -184,14 +190,14 @@ namespace Game.Core.Tests
             AssertNotBuffed(kit.Hero);
 
             // 재사용 대기는 누른 뒤 6초 + 14초에 끝난다(시전 시간과 상관없다).
-            kit.Tick(TestDefinitions.HornCallCooldown - 0.51f - 0.01f);
+            kit.Tick(TestDefinitions.HornCallCooldown - WindUp - 0.01f - 0.01f);
             Assert.IsFalse(kit.Hero.Abilities.CanUse(AbilitySlot.Skill2));
             kit.Tick(0.02f);
             Assert.IsTrue(kit.Hero.Abilities.CanUse(AbilitySlot.Skill2));
         }
 
         [Test]
-        public void EmberDownedBeforeRelease_CastDropped_NothingApplied()
+        public void EmberDownedBeforeWindUp_CastDropped_NothingApplied()
         {
             var kit = Kit();
             var ally = Ally(new Vector3(5, 0, 0));
@@ -202,7 +208,6 @@ namespace Game.Core.Tests
             Assert.AreNotEqual(UnitLifeState.Alive, emberUnit.State);
 
             Assert.IsFalse(kit.IsHornCallCasting);
-            Assert.IsFalse(kit.ReleaseHornCall());
             kit.Tick(WindUp * 2f);
             Assert.IsFalse(kit.IsHornCallActive);
             Assert.AreEqual(0, kit.HornCallTargets.Count);
@@ -211,7 +216,7 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void EmberRemovedBeforeRelease_CastDropped()
+        public void EmberRemovedBeforeWindUp_CastDropped()
         {
             var kit = Kit();
             var ally = Ally(new Vector3(5, 0, 0));
@@ -219,7 +224,6 @@ namespace Game.Core.Tests
 
             emberUnit.Remove();
 
-            Assert.IsFalse(kit.ReleaseHornCall());
             kit.Tick(WindUp * 2f);
             AssertNotBuffed(ally);
         }

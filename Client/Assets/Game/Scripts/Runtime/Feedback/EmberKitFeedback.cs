@@ -31,6 +31,11 @@ namespace Game.Runtime.Feedback
         [Tooltip("지속(FeedbackLifetime 0). 돌진 동안 bodyAnchor 위치·회전에 붙어 있다(+Z가 몸 정면). 다른 사람이 보는 표시.")]
         [SerializeField] private GameObject chargeBodyPrefab;
 
+        [Tooltip("돌진 중 내 화면이 줌아웃 3인칭(ThirdPersonZoomView)일 때 chargeBodyPrefab을 나에게도 보일지. " +
+                 "켜면 3인칭 몸이 다 나타난 뒤에만 그리고(카메라가 가까운 동안은 눈 앞을 가리지 않게 숨긴다), 끄면 줌아웃 동안 내 화면에서는 그리지 않는다. " +
+                 "다른 사람과 개발용 3인칭에는 어느 쪽이든 보인다. 띄운 것에 OwnZoomVisibility를 붙여 정한다(프리팹은 고치지 않는다).")]
+        [SerializeField] private bool chargeBodyShownInOwnThirdPerson = true;
+
         [Tooltip("1회. ChargePushed마다 밀려난 유닛의 오브젝트 위치에 띄워 그 오브젝트에 붙인다. 회전은 월드 기본(+Y 위). 오브젝트를 못 찾으면 띄우지 않는다.")]
         [SerializeField] private GameObject pushedPrefab;
 
@@ -168,6 +173,16 @@ namespace Game.Runtime.Feedback
             if (instances.Toggle(ref chargeBody, charging))
             {
                 chargeBody.Instance = SpawnAttached(chargeBodyPrefab, BodyAnchor);
+                if (chargeBody.Instance != null)
+                {
+                    var visibility = chargeBody.Instance.GetComponent<OwnZoomVisibility>();
+                    if (visibility == null)
+                    {
+                        visibility = chargeBody.Instance.AddComponent<OwnZoomVisibility>();
+                    }
+
+                    visibility.showWhenBodyVisible = chargeBodyShownInOwnThirdPerson;
+                }
             }
 
             // 보이지 않는 동안(active false)에도 켜짐을 따라가 두므로, 다시 보일 때 이미 켜져 있던 호령은 띄우지 않는다.
