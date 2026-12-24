@@ -19,7 +19,7 @@ namespace Game.Runtime.Feedback
         [Tooltip("뒤로 달리기 클립의 1배속 이동 속도, m/s.")]
         [Min(0.01f)] public float backwardClipSpeed;
 
-        [Tooltip("옆으로 달리기 클립(오른쪽, 왼쪽은 그 거울)의 1배속 이동 속도, m/s.")]
+        [Tooltip("옆으로 달리기 클립(오른쪽과 왼쪽이 같다)의 1배속 이동 속도, m/s.")]
         [Min(0.01f)] public float sideClipSpeed;
 
         [Tooltip("앉아서 앞으로 가는 클립의 1배속 이동 속도, m/s. 앉아 있을 때 재생 속도를 이 세 값으로 맞춘다(#230).")]
@@ -28,7 +28,7 @@ namespace Game.Runtime.Feedback
         [Tooltip("앉아서 뒤로 가는 클립의 1배속 이동 속도, m/s.")]
         [Min(0.01f)] public float crouchBackwardClipSpeed;
 
-        [Tooltip("앉아서 옆으로 가는 클립(오른쪽, 왼쪽은 그 거울)의 1배속 이동 속도, m/s.")]
+        [Tooltip("앉아서 옆으로 가는 클립(오른쪽과 왼쪽이 같다)의 1배속 이동 속도, m/s.")]
         [Min(0.01f)] public float crouchSideClipSpeed;
 
         [Tooltip("이동 재생 속도의 하한과 상한(배).")]
