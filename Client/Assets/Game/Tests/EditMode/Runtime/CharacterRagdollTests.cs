@@ -902,7 +902,7 @@ namespace Game.Runtime.Tests
         [Test]
         public void DownedWhileStandingUp_StillCountsAsCrouched_ButStandingDoesNot()
         {
-            // #301: 앉기를 막 풀어 아직 다리가 접혀 있을 때도 앉은 때와 같다. 다 일어섰으면 다리가 겹쳐 있어도(달리며 접은 다리) 그대로 부딪친다.
+            // #301: 앉기를 막 풀어 아직 다리가 접혀 있을 때도 앉은 때와 같다. 다 일어섰으면 한 다리가 겹쳐 있어도(달리며 접은 다리) 그대로 부딪친다.
             var ragdoll = NewEmber(Vector3.zero);
             var hip = ragdoll.Bodies[0].GetComponent<Collider>();
             var calf = ragdoll.Bodies.Single(b => b.name == "CC_Base_L_Calf").GetComponent<Collider>();
@@ -914,13 +914,97 @@ namespace Game.Runtime.Tests
 
             unit.Revive(unit.Position, 100);
             Show(ragdoll, crouched: false, 0.5f);
+            FoldLeg(ragdoll, "L");
+            Down(unit);
+            Assert.That(IsDeep(hip, calf), Is.True);
+            Assert.That(Physics.GetIgnoreCollision(hip, calf), Is.False);
+        }
+
+        private static Transform Bone(CharacterRagdoll ragdoll, string bone) => ragdoll.Bodies.Single(b => b.name == bone).transform;
+
+        // 한 다리만 앉은 자세처럼 접어 정강이를 골반에 파묻는다. 나머지 몸은 지금 자세 그대로 둔다.
+        private static void FoldLeg(CharacterRagdoll ragdoll, string side)
+        {
+            var leg = new[] { Bone(ragdoll, "CC_Base_" + side + "_Thigh"), Bone(ragdoll, "CC_Base_" + side + "_Calf") };
+            var all = ragdoll.Animator.GetComponentsInChildren<Transform>(true);
+            var before = all.Select(t => (t.localPosition, t.localRotation)).ToArray();
             ragdoll.Animator.runtimeAnimatorController.animationClips.First(c => c.name == "Ember_CrouchIdle")
                 .SampleAnimation(ragdoll.Animator.gameObject, 0f);
+            for (var i = 0; i < all.Length; i++)
+            {
+                if (!leg.Contains(all[i]))
+                {
+                    all[i].SetLocalPositionAndRotation(before[i].localPosition, before[i].localRotation);
+                }
+            }
+
             Physics.SyncTransforms();
+        }
+
+        private static bool IsDeep(Collider a, Collider b) => Physics.ComputePenetration(a, a.transform.position, a.transform.rotation,
+            b, b.transform.position, b.transform.rotation, out _, out var depth) && depth > 0.02f;
+
+        [TestCase("L", "Hip x L_Calf", false)]
+        [TestCase("R", "Hip x R_Calf", false)]
+        [TestCase("L,R", "Hip x L_Calf, Hip x R_Calf", true)]
+        [TestCase("crossed", "Hip x R_Calf, R_Thigh x L_Calf, L_Calf x R_Calf", true)]
+        public void DownedWhileStanding_LegsDeepInEachOtherDoNotCollide_OnlyWhenBothLegsAreTangled(string pose, string calfPairs,
+            bool ignored)
+        {
+            // #301: 옆걸음은 두 정강이가 함께 골반에 파묻히거나 두 다리가 엇갈려 겹친다. 그대로 부딪치면 누운 채 미끄러지거나 선 채 굳는다.
+            // 앞으로 달리며 정강이 하나만 접혔을 때는 끄지 않는다(끄면 좁은 곳에서 무릎 꿇고 앉은 채 굳는다). 멈춰 있어도 자세만으로 정한다.
+            var ragdoll = NewEmber(Vector3.zero);
+            var parts = ragdoll.Bodies.Select(b => b.GetComponent<Collider>()).ToList();
+            var unit = Bind(ragdoll);
+            Show(ragdoll, crouched: false, 0.5f);
+            if (pose == "crossed")
+            {
+                var forward = ragdoll.transform.forward;
+                Bone(ragdoll, "CC_Base_L_Thigh").Rotate(forward, 20f, Space.World);
+                Bone(ragdoll, "CC_Base_R_Thigh").Rotate(forward, -20f, Space.World);
+                Physics.SyncTransforms();
+            }
+            else
+            {
+                foreach (var side in pose.Split(','))
+                {
+                    FoldLeg(ragdoll, side);
+                }
+            }
+
             Down(unit);
-            Assert.That(Physics.ComputePenetration(hip, hip.transform.position, hip.transform.rotation, calf, calf.transform.position,
-                calf.transform.rotation, out _, out var depth) && depth > 0.02f, Is.True);
-            Assert.That(Physics.GetIgnoreCollision(hip, calf), Is.False);
+            var deep = new List<(Collider A, Collider B)>();
+            var shallow = new List<(Collider A, Collider B)>();
+            for (var i = 0; i < parts.Count; i++)
+            {
+                for (var j = i + 1; j < parts.Count; j++)
+                {
+                    var (a, b) = (parts[i], parts[j]);
+                    var joined = (a.TryGetComponent<Joint>(out var ja) && ja.connectedBody == b.attachedRigidbody) ||
+                                 (b.TryGetComponent<Joint>(out var jb) && jb.connectedBody == a.attachedRigidbody);
+                    var always = Enumerable.Range(0, ragdoll.IgnoredPairCount).Select(ragdoll.IgnoredPair)
+                        .Any(p => (p.Item1 == a && p.Item2 == b) || (p.Item1 == b && p.Item2 == a));
+                    if (!joined && !always)
+                    {
+                        (IsDeep(a, b) ? deep : shallow).Add((a, b));
+                    }
+                }
+            }
+
+            // 만든 자세가 뜻한 대로 겹쳤는지.
+            Assert.That(string.Join(", ", deep.Where(p => p.A.name.EndsWith("Calf") || p.B.name.EndsWith("Calf"))
+                .Select(p => (p.A.name + " x " + p.B.name).Replace("CC_Base_", ""))), Is.EqualTo(calfPairs));
+
+            Assert.That(deep.Where(p => Physics.GetIgnoreCollision(p.A, p.B) != ignored).Select(p => p.A.name + " x " + p.B.name), Is.Empty);
+            Assert.That(shallow.Where(p => Physics.GetIgnoreCollision(p.A, p.B)).Select(p => p.A.name + " x " + p.B.name), Is.Empty);
+
+            unit.Revive(unit.Position, 100);
+            Assert.That(deep.Where(p => Physics.GetIgnoreCollision(p.A, p.B)).Select(p => p.A.name + " x " + p.B.name), Is.Empty);
+
+            // 되살아나 선 자세로 다시 쓰러지면 앞서 끈 것이 남지 않는다.
+            Show(ragdoll, crouched: false, 0.5f);
+            Down(unit);
+            Assert.That(deep.Where(p => Physics.GetIgnoreCollision(p.A, p.B)).Select(p => p.A.name + " x " + p.B.name), Is.Empty);
         }
 
         // 손에 든 무기(소켓 아래의 소총). 쓰러지면 이것이 손을 떠난다.
