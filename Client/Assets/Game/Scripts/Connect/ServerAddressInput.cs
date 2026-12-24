@@ -21,13 +21,18 @@ namespace Game.Connect
             error = null;
             var portPart = (portText ?? string.Empty).Trim();
 
-            // 콜론이 하나면 "주소:포트", 둘 이상이면 IPv6 주소다.
-            var colon = host.IndexOf(':');
-            var pasted = colon >= 0 && colon == host.LastIndexOf(':');
+            // 콜론이 하나면 "주소:포트", 둘 이상이면 IPv6 주소다. IPv6에 포트를 붙일 때는 "[주소]:포트"로 쓴다.
+            var colon = host.LastIndexOf(':');
+            var pasted = colon >= 0 && (colon == host.IndexOf(':') || host[Math.Max(0, colon - 1)] == ']');
             if (pasted)
             {
-                portPart = host.Substring(colon + 1);
-                host = host.Substring(0, colon);
+                portPart = host.Substring(colon + 1).Trim();
+                host = host.Substring(0, colon).Trim();
+            }
+
+            if (host.StartsWith("[") && host.EndsWith("]"))
+            {
+                host = host.Substring(1, host.Length - 2);
             }
 
             if (Uri.CheckHostName(host) == UriHostNameType.Unknown)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Game.Shared.Rooms;
+using Mirror;
 using UnityEngine;
 
 namespace Game.Net
@@ -47,7 +48,22 @@ namespace Game.Net
             }
 
             Set(RoomSessionState.Connecting, RoomSessionEnd.None);
-            network.ConnectTo(new RoomInfo { Code = string.Empty, Host = host, Port = port });
+            try
+            {
+                network.ConnectTo(new RoomInfo { Code = string.Empty, Host = host, Port = port });
+            }
+            catch (Exception e)
+            {
+                // 전송 계층은 쓸 수 없는 주소(예: 0.0.0.0)에서 끊김을 알리지 않고 예외를 낸다.
+                Debug.LogWarning($"[Room] 접속을 시작하지 못했다: {e.Message}");
+                network.StopClient();
+            }
+
+            // 접속을 시작하지 못했는데 끊김 알림도 없었으면 "접속 중"에 머물지 않게 여기서 끝낸다.
+            if (State == RoomSessionState.Connecting && !NetworkClient.active)
+            {
+                Set(RoomSessionState.Offline, RoomSessionEnd.CouldNotConnect);
+            }
         }
 
         public void Leave()

@@ -41,6 +41,12 @@ namespace Game.Net
         {
             autoCreatePlayer = false;
             base.Awake();
+            if (singleton != this)
+            {
+                // 접속을 유지한 채 이 씬을 다시 열면 새로 생긴 쪽을 Mirror가 프레임 끝에 파괴한다.
+                // 그 전에 다른 코드가 이것을 찾아 쓰지 않도록 바로 끈다.
+                gameObject.SetActive(false);
+            }
         }
 
         /// <summary>이 프로세스를 방 서버로 연다. 클라로 접속 중이면 열지 않는다.</summary>

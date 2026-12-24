@@ -10,6 +10,9 @@ namespace Game.Connect.Tests
         [TestCase("localhost", "65535", "localhost", 65535)]
         [TestCase("10.0.0.2:7100", "7777", "10.0.0.2", 7100, Description = "붙여 넣은 포트가 포트 칸보다 앞선다")]
         [TestCase("::1", "7777", "::1", 7777, Description = "콜론이 여럿이면 IPv6 주소")]
+        [TestCase("[::1]:7100", "7777", "::1", 7100)]
+        [TestCase("[::1]", "7777", "::1", 7777)]
+        [TestCase("127.0.0.1 : 7100", "7777", "127.0.0.1", 7100)]
         public void Reads(string host, string port, string expectedHost, int expectedPort)
         {
             Assert.That(ServerAddressInput.TryParse(host, port, out var parsedHost, out var parsedPort, out var error), Is.True);
@@ -24,6 +27,8 @@ namespace Game.Connect.Tests
         [TestCase("a b")]
         [TestCase("http://127.0.0.1")]
         [TestCase(":7777")]
+        [TestCase("[]")]
+        [TestCase("]:7777")]
         public void RejectsHost(string host)
         {
             Assert.That(ServerAddressInput.TryParse(host, "7777", out _, out _, out var error), Is.False);

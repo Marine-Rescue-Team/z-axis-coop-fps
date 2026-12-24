@@ -143,7 +143,7 @@ namespace Game.Connect
             var formColumn = AddColumn(column, "Form", 16f);
             form = formColumn.gameObject;
             hostField = AddField(formColumn, "Host", "서버 주소 (IP)", ServerAddressInput.DefaultHost, 64);
-            portField = AddField(formColumn, "Port", "포트", ServerAddressInput.DefaultPort, 5);
+            portField = AddField(formColumn, "Port", "포트", ServerAddressInput.DefaultPort, 16);
             portField.contentType = InputField.ContentType.IntegerNumber;
             AddButton(formColumn, "ConnectButton", "접속", Connect, out _);
 
@@ -223,6 +223,7 @@ namespace Game.Connect
         {
             var rect = AddPanel(parent, name, FieldColor);
             SetRowSize(rect, 68f);
+            rect.gameObject.AddComponent<RectMask2D>();
             var field = rect.gameObject.AddComponent<InputField>();
             var text = NewText(rect, "Text", 32, TextAnchor.MiddleLeft);
             Stretch(text.rectTransform, 20f);
