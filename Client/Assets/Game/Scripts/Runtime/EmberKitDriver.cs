@@ -32,8 +32,9 @@ namespace Game.Runtime
     /// <para>
     /// 네트워크(#195, Mirror는 쓰지 않는다). 캐릭터를 조종하는 PC가 자기 캐릭터를 옮기고, 쓸 수 있는지와 효과는 서버가 정한다.
     /// <list type="number">
-    /// <item>내 PC: 복제 유닛이면 Bind 대신 ApplyState로 서버의 상태를 받는다. UseSkill1/UseSkill2/UseUltimate는 요청만 보낸다(Reported). 예측하지 않는다.
-    /// 돌진이 허락된 값을 받으면 그때부터 받은 방향으로 자기 캐릭터를 옮기며 앞을 살펴, 시작·상자·벽·끝을 보고한다(Reported).</item>
+    /// <item>내 PC: 복제 유닛이면 Bind 대신 ApplyState로 서버의 상태를 받는다. UseSkill1/UseSkill2/UseUltimate는 받은 값으로 보아 쓸 수 있으면
+    /// 번호를 붙인 요청을 보내고(Reported) 답을 기다리지 않고 시작한다(#298). 돌진은 바로 자기 캐릭터를 옮기며 앞을 살펴, 시작·상자·벽·끝을
+    /// 보고한다(Reported). 호령과 폭주는 표시만 시작한다(ReplicaEmberKitView의 예측). 서버가 거절했으면 돌진은 그 자리에서 멈추고 표시는 받은 값으로 돌아간다.</item>
     /// <item>서버: 그 캐릭터의 UnitMotorDriver.MovedRemotely를 켜 두면 여기서 이동과 앞 살핌을 하지 않는다. 받은 요청과 보고는 ReceiveReport로 넘긴다.
     /// 적을 끌고 미는 것은 받은 위치로 지금과 같이 한다. 접속이 끊겨 MovedRemotely가 꺼지면 남은 돌진부터 여기서 한다.</item>
     /// <item>모든 클라: 한 번뿐인 표시(Happened)를 ApplyEvent로 받는다. 나머지는 상태에서 끌어낸다.</item>
@@ -102,7 +103,9 @@ namespace Game.Runtime
         private Func<DestructibleLink, float, bool> hitCrate;
         private PlayerLocality locality;
         private UnitLink link;
-        private int seenChargeCount;
+        private ReplicaAbilitiesView replicaAbilities;
+        private int lastRequest;
+        private bool resumeCharge;
         private bool chargeEndPending;
 
         // 진짜 유닛일 때, 끌고 가는 적을 마지막으로 옮겼을 때의 엠버 자리.
@@ -128,18 +131,13 @@ namespace Game.Runtime
 
         /// <summary>
         /// 뿔 들이받기. 방향의 Y는 버린다. 쓰면 true. 앉아 있었으면 일어서서 돌진하고, 일어설 수 없는 자리면 쓰지 않는다(#98).
-        /// 복제 유닛이면 요청만 보내고 false(쓸 수 있는지 아직 모른다). 머리 위가 막혔는지는 이 PC만 알므로 보내기 전에 본다.
+        /// 복제 유닛인 내 캐릭터면 받은 값으로 보아 쓸 수 있을 때 요청을 보내고 바로 돌진한다(#298).
         /// </summary>
         public bool UseSkill1(Vector3 direction)
         {
             if (Kit == null)
             {
-                if (replica != null && CanStand())
-                {
-                    Report(SkillAction.UseSkill1, direction);
-                }
-
-                return false;
+                return TryPredictCharge(direction);
             }
 
             Kit.ChargeMovedRemotely = motor && motor.MovedRemotely;
@@ -157,13 +155,13 @@ namespace Game.Runtime
             return true;
         }
 
-        /// <summary>방울 호령. 쓰면 true. 효과는 시전 시간이 지나면 걸린다. 복제 유닛이면 요청만 보내고 false.</summary>
+        /// <summary>방울 호령. 쓰면 true. 효과는 시전 시간이 지나면 걸린다. 복제 유닛인 내 캐릭터면 요청을 보내고 동작과 표시를 바로 시작한다.</summary>
         public bool UseSkill2()
         {
             return Use(AbilitySlot.Skill2, SkillAction.UseSkill2);
         }
 
-        /// <summary>붉은 코 폭주. 게이지가 가득일 때만 쓰인다. 쓰면 true. 복제 유닛이면 요청만 보내고 false.</summary>
+        /// <summary>붉은 코 폭주. 게이지가 가득일 때만 쓰인다. 쓰면 true. 복제 유닛인 내 캐릭터면 요청을 보내고 바로 시작한다.</summary>
         public bool UseUltimate()
         {
             return Use(AbilitySlot.Ultimate, SkillAction.UseUltimate);
@@ -176,20 +174,60 @@ namespace Game.Runtime
                 return Kit.Hero.Abilities.TryUse(slot);
             }
 
-            if (replica != null)
+            return TryPredict(slot, request);
+        }
+
+        private bool TryPredictCharge(Vector3 direction)
+        {
+            if (!CanStand() || !EmberKit.TryFlatten(direction.ToNumerics(), out var flat)
+                || !TryPredict(AbilitySlot.Skill1, SkillAction.UseSkill1, flat.ToUnity()))
             {
-                Report(request);
+                return false;
             }
 
-            return false;
+            resumeCharge = false;
+            replicaCharge.Start(flat, replica.Definition.Charge.Duration);
+            Report(SkillAction.ChargeBegan, transform.position);
+            if (motor)
+            {
+                motor.CrouchBlocked = true;
+            }
+
+            return true;
+        }
+
+        // 받은 값으로 보아 쓸 수 있으면 요청을 보내고 내 화면에서는 쓴 것으로 친다. 쓸 수 없으면 혼자 하는 판처럼 아무 일도 하지 않는다.
+        private bool TryPredict(AbilitySlot slot, SkillAction request, Vector3 direction = default)
+        {
+            if (replica == null || !isActiveAndEnabled || !IsMovedHere || !replicaAbilities.Get(slot).CanUse)
+            {
+                return false;
+            }
+
+            // 앞 돌진의 끝을 아직 알리지 않았으면 새 요청보다 먼저 알린다. 뒤에 가면 새 돌진을 끝낸다.
+            ReportChargeEnd();
+            replica.IsMovedHere = true;
+            replica.Predict(slot, ++lastRequest);
+            Report(request, direction, number: lastRequest);
+            return true;
         }
 
         // ---- 네트워크(#195) ----
 
         /// <summary>
-        /// 클라 쪽: 서버의 스킬 상태를 적용한다. 처음이거나 유닛 번호가 바뀌었으면 새 뷰를 만들고 KitChanged를 올린다. EmberPlayer.ApplySkills가 부른다.
+        /// 서버 쪽: 지금 Kit이 붙은 유닛의 번호(PlayerSnapshot.UnitSerial). EmberPlayer가 Bind할 때 정한다. 다른 유닛에 온 보고는 버린다.
         /// </summary>
-        public void ApplyState(EmberKitSnapshot state, EmberKitDefinition definition, UnitMotorDriver emberMotor)
+        public int UnitSerial { get; set; }
+
+        /// <summary>서버 쪽: 몇 번 요청까지 처리했는지(EmberKitSnapshot.SettledRequest). 유닛이 바뀌거나 접속이 끊겨도 이어진다.</summary>
+        public int SettledRequest { get; private set; }
+
+        /// <summary>
+        /// 클라 쪽: 서버의 스킬 상태를 적용한다. 처음이거나 유닛 번호가 바뀌었으면 새 뷰를 만들고 KitChanged를 올린다. EmberPlayer.ApplySkills가 부른다.
+        /// abilities는 그 유닛의 HUD 뷰이고, 쓸 수 있는지(게이지 포함)를 여기서 본다.
+        /// </summary>
+        public void ApplyState(EmberKitSnapshot state, EmberKitDefinition definition, UnitMotorDriver emberMotor,
+            ReplicaAbilitiesView abilities)
         {
             if (replica != null && replica.State.UnitSerial == state.UnitSerial)
             {
@@ -202,9 +240,14 @@ namespace Game.Runtime
             controller = motor.GetComponent<CharacterController>();
             replica = new ReplicaEmberKitView(state, definition, replicaCharge);
             View = replica;
+            replicaAbilities = abilities;
+            abilities.SetSkills(replica);
 
-            // 이미 돌진 중인 값을 처음 받았으면(다시 접속) 남은 만큼 이어서 옮긴다.
-            seenChargeCount = state.Skill1.Active ? state.ChargeCount - 1 : state.ChargeCount;
+            // 다시 접속한 PC의 번호는 서버가 이미 처리한 번호 다음부터 매긴다. 그러지 않으면 첫 요청이 이미 처리된 것으로 보인다.
+            lastRequest = Mathf.Max(lastRequest, state.SettledRequest);
+
+            // 이미 돌진 중인 값을 처음 받았으면(다시 접속) 남은 만큼 이어서 옮긴다. 그 뒤의 돌진은 내가 쓴 것뿐이라 받은 값으로 시작하지 않는다.
+            resumeCharge = state.Skill1.Active;
             KitChanged?.Invoke(this);
         }
 
@@ -214,7 +257,13 @@ namespace Game.Runtime
         /// </summary>
         public void ReceiveReport(SkillReport report, Component target)
         {
-            if (Kit == null || !isActiveAndEnabled || !report.IsFinite)
+            // 거절하는 요청도 처리한 것으로 알려야 보낸 PC가 예측을 되돌린다.
+            if (report.IsRequest)
+            {
+                SettledRequest = report.Number;
+            }
+
+            if (Kit == null || !isActiveAndEnabled || !report.IsFinite || report.UnitSerial != UnitSerial)
             {
                 return;
             }
@@ -314,9 +363,21 @@ namespace Game.Runtime
             return start + direction * Mathf.Clamp(Vector3.Dot(point - start, direction), 0f, length);
         }
 
-        private void Report(SkillAction action, Vector3 vector = default, Vector3 normal = default, Component target = null)
+        private void Report(SkillAction action, Vector3 vector = default, Vector3 normal = default, Component target = null,
+            int number = 0)
         {
-            Reported?.Invoke(new SkillReport(action, vector.ToNumerics(), normal.ToNumerics()), target);
+            Reported?.Invoke(new SkillReport(action, vector.ToNumerics(), normal.ToNumerics(), number,
+                replica.State.UnitSerial), target);
+        }
+
+        // 돌진의 마지막 이동은 지난 프레임의 모터가 했다. 그 위치 다음에 끝을 알린다.
+        private void ReportChargeEnd()
+        {
+            if (chargeEndPending)
+            {
+                chargeEndPending = false;
+                Report(SkillAction.ChargeEnded);
+            }
         }
 
         private UnitLink Link => link != null ? link : link = GetComponent<UnitLink>();
@@ -335,7 +396,7 @@ namespace Game.Runtime
             }
         }
 
-        // 복제 유닛의 한 프레임. 받은 남은 시간을 줄이고, 내 캐릭터면 받은 배율을 이동에 넣고 허락받은 돌진으로 옮긴다.
+        // 복제 유닛의 한 프레임. 받은 남은 시간을 줄이고, 내 캐릭터면 받은 배율을 이동에 넣고 돌진으로 옮긴다.
         private void StepReplica(float dt)
         {
             var movedHere = IsMovedHere && motor;
@@ -350,25 +411,26 @@ namespace Game.Runtime
 
         private void MoveReplica(float dt)
         {
-            // 돌진의 마지막 이동은 지난 프레임의 모터가 했다. 그 위치 다음에 끝을 알린다.
-            if (chargeEndPending)
-            {
-                chargeEndPending = false;
-                Report(SkillAction.ChargeEnded);
-            }
-
+            ReportChargeEnd();
             var state = replica.State;
             var alive = Link != null && Link.Unit != null && Link.Unit.State == UnitLifeState.Alive;
-            if (!state.Skill1.Active || !alive)
+            if (!alive)
             {
+                replica.ClearPredictions();
                 replicaCharge.Stop();
             }
-            else if (state.ChargeCount != seenChargeCount)
+            else if (!replica.IsWaiting(AbilitySlot.Skill1) && !state.Skill1.Active)
             {
-                seenChargeCount = state.ChargeCount;
+                // 서버가 거절했거나, 끌려가던 적이 벽에 막혀 끝냈다. 그 자리에서 멈춘다.
+                replicaCharge.Stop();
+            }
+            else if (resumeCharge)
+            {
                 replicaCharge.Start(state.ChargeDirection, state.Skill1.ActiveRemaining);
                 Report(SkillAction.ChargeBegan, transform.position);
             }
+
+            resumeCharge = false;
 
             replicaCharge.Tick(dt, replica.Definition, controller);
             hitCrate ??= HitCrate;
@@ -600,6 +662,7 @@ namespace Game.Runtime
                 replicaCharge.Reset(controller);
                 chargeEndPending = false;
                 replica = null;
+                replicaAbilities = null;
             }
 
             Kit = null;
@@ -615,7 +678,9 @@ namespace Game.Runtime
             Kit?.ReleaseCarry();
             if (replica != null)
             {
+                replica.ClearPredictions();
                 replicaCharge.Reset(controller);
+                chargeEndPending = false;
             }
         }
 

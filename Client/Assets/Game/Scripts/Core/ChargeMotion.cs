@@ -5,7 +5,7 @@ namespace Game.Core
 {
     /// <summary>
     /// 돌진 한 번의 이동을 Tick마다 셈한다. 상자에 닿으면 그 자리에서 잠깐 멈췄다가 이어 간다(#127).
-    /// 권한 쪽(EmberKit)과, 허락받은 돌진으로 자기 캐릭터를 옮기는 PC(Game.Runtime의 ReplicaCharge, #195)가 함께 쓴다.
+    /// 권한 쪽(EmberKit)과, 돌진으로 자기 캐릭터를 옮기는 PC(Game.Runtime의 ReplicaCharge, #195)가 함께 쓴다.
     /// </summary>
     public sealed class ChargeMotion
     {

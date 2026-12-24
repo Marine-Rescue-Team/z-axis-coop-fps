@@ -294,9 +294,7 @@ namespace Game.Core
         /// </summary>
         public bool TryCharge(Vector3 direction)
         {
-            var flat = new Vector3(direction.X, 0f, direction.Z);
-            var length = flat.Length();
-            if (!(length > 0f) || float.IsInfinity(length))
+            if (!TryFlatten(direction, out var flat))
             {
                 return false;
             }
@@ -307,7 +305,7 @@ namespace Game.Core
             }
 
             var previous = nextChargeDirection;
-            nextChargeDirection = flat / length;
+            nextChargeDirection = flat;
             if (Hero.Abilities.TryUse(AbilitySlot.Skill1))
             {
                 return true;
@@ -315,6 +313,20 @@ namespace Game.Core
 
             nextChargeDirection = previous;
             return false;
+        }
+
+        /// <summary>돌진 방향: Y를 버리고 길이 1로 맞춘다. 수평 길이가 0이거나 숫자가 아니면 false.</summary>
+        public static bool TryFlatten(Vector3 direction, out Vector3 flat)
+        {
+            flat = new Vector3(direction.X, 0f, direction.Z);
+            var length = flat.Length();
+            if (!(length > 0f) || float.IsInfinity(length))
+            {
+                return false;
+            }
+
+            flat /= length;
+            return true;
         }
 
         /// <summary>
@@ -450,7 +462,7 @@ namespace Game.Core
             return true;
         }
 
-        /// <summary>엠버를 옮기는 PC가 허락받은 돌진을 start에서 시작했다. 적과 닿는 판정과 돌진 시간이 여기서 시작한다.</summary>
+        /// <summary>엠버를 옮기는 PC가 돌진 이동을 start에서 시작했다. 적과 닿는 판정과 돌진 시간이 여기서 시작한다.</summary>
         public void BeginRemoteCharge(Vector3 start)
         {
             if (!chargeMovedRemotely || !IsCharging || IsChargeBegun)
@@ -479,8 +491,8 @@ namespace Game.Core
             : chargeMovedRemotely ? Math.Max(0f, Definition.Charge.Duration - chargeElapsed)
             : charge.ActiveRemaining;
 
-        /// <summary>다른 PC에 보낼 지금 상태를 꺼낸다(#195). unitSerial은 이 엠버의 유닛 번호(PlayerSnapshot.UnitSerial)다.</summary>
-        public EmberKitSnapshot CaptureSnapshot(int unitSerial)
+        /// <summary>다른 PC에 보낼 지금 상태를 꺼낸다(#195). unitSerial은 이 엠버의 유닛 번호(PlayerSnapshot.UnitSerial), settledRequest는 처리한 요청의 번호다.</summary>
+        public EmberKitSnapshot CaptureSnapshot(int unitSerial, int settledRequest = 0)
         {
             var attack = Hero.Attack;
             return new EmberKitSnapshot(unitSerial,
@@ -488,7 +500,7 @@ namespace Game.Core
                 Capture(hornCall), Capture(frenzy), Hero.Abilities.SharedGapRemaining, ChargeCount, IsChargeBegun,
                 ChargeDirection, IsHornCallCasting, IsHornCallActive, IsHornCallActive && hornCallTargets.Contains(Hero),
                 HornCallApplyCount, Hero.MoveSpeedMultiplier, attack.ReloadSpeedMultiplier, attack.FireRateMultiplier,
-                attack.DamageMultiplier, attack.AmmoFreeCount > 0);
+                attack.DamageMultiplier, attack.AmmoFreeCount > 0, settledRequest);
         }
 
         private static AbilitySnapshot Capture(Ability ability)

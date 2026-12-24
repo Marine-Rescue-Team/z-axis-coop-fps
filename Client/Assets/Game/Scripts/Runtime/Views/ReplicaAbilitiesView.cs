@@ -8,13 +8,15 @@ namespace Game.Runtime
     /// 판이 없는 PC에서 서버가 보낸 값으로 채우는 IAbilitiesView(#194, #195). EmberKit을 돌리지 않는다.
     /// 게이지는 PlayerSnapshot에서, 켜짐과 재사용 대기는 스킬 상태(EmberKitSnapshot)에서 온다. 스킬 상태를 아직 받지 않았으면
     /// 스킬 1과 스킬 2는 비어 있는 자리로 두고(HUD에 보이지 않는다), 궁극기 칸은 게이지를 보이기 위해 채운다.
-    /// CanUse는 HUD 표시용이다. 실제로 쓸 수 있는지는 서버가 정한다.
+    /// 내 캐릭터가 방금 쓴 스킬은 답이 오기 전부터 사용 중과 대기로 보인다(#298, ReplicaEmberKitView의 예측).
+    /// CanUse는 HUD와, 내 PC가 요청을 보내고 바로 시작해도 되는지(EmberKitDriver)에 쓴다. 실제로 쓸 수 있는지는 서버가 정한다.
     /// </summary>
     public sealed class ReplicaAbilitiesView : IAbilitiesView
     {
         private readonly Unit owner;
         private readonly AbilitySlotNames names;
         private ReplicaEmberKitView skills;
+        private int gauge;
 
         public ReplicaAbilitiesView(Unit owner, AbilitySlotNames names)
         {
@@ -22,14 +24,15 @@ namespace Game.Runtime
             this.names = names;
         }
 
-        public int GaugeCurrent { get; private set; }
+        /// <summary>궁극기를 쓰는 동안은 0이다. 서버는 쓰는 순간 비우고 끝날 때까지 채우지 않지만, 비운 값이 스킬 값보다 늦게 올 수 있다.</summary>
+        public int GaugeCurrent => skills != null && skills.IsFrenzyActive ? 0 : gauge;
 
         public int GaugeMax { get; private set; }
 
         /// <summary>받은 게이지 값을 넣는다.</summary>
         public void SetGauge(int current, int max)
         {
-            GaugeCurrent = current;
+            gauge = current;
             GaugeMax = max;
         }
 
@@ -50,16 +53,9 @@ namespace Game.Runtime
                     : default;
             }
 
-            var state = skills.State;
-            var definition = skills.Definition;
-            var (ability, full) = slot switch
-            {
-                AbilitySlot.Skill1 => (state.Skill1, definition.Charge),
-                AbilitySlot.Skill2 => (state.Skill2, definition.HornCall),
-                AbilitySlot.Ultimate => (state.Ultimate, definition.Frenzy),
-                _ => throw new ArgumentOutOfRangeException(nameof(slot)),
-            };
-            canUse = canUse && !ability.Active && ability.CooldownRemaining <= 0f && state.SharedGapRemaining <= 0f;
+            var ability = skills.AbilityOf(slot);
+            var full = skills.DefinitionOf(slot);
+            canUse = canUse && !ability.Active && ability.CooldownRemaining <= 0f && skills.SharedGapRemaining <= 0f;
             return new AbilitySlotState(names.Of(slot), ability.Active, ability.ActiveRemaining, full.Duration,
                 ability.CooldownRemaining, full.Cooldown, canUse);
         }
