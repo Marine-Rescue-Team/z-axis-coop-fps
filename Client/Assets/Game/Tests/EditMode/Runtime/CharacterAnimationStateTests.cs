@@ -81,11 +81,11 @@ namespace Game.Runtime.Tests
         [Test]
         public void Blend_BetweenSideAndBackDiagonal_PicksOne_AndIsUnchangedElsewhere([Values(-1f, 1f)] float side)
         {
-            for (var angle = 0f; angle <= 180f; angle += 11.25f)
+            for (var angle = 0f; angle <= 180f; angle += 5f)
             {
                 var state = new CharacterAnimationState(Settings);
                 Run(state, 1f, Input(Toward(side * angle)));
-                var expected = angle <= 90f || angle >= 135f ? angle : angle < 120f ? 90f : 135f;
+                var expected = angle <= 90f || angle >= 135f ? angle : angle < 114f ? 90f : 135f;
                 Assert.That(Mathf.DeltaAngle(BlendAngle(state), side * expected), Is.EqualTo(0f).Within(0.1f), "" + angle);
                 Assert.That(state.Blend.magnitude, Is.EqualTo(1f).Within(1e-3f));
                 Assert.That(state.PlaybackSpeed, Is.EqualTo(5.5f / state.ClipSpeed(state.Blend)).Within(0.01f), "보이는 클립의 속도로 맞춘다");
@@ -116,8 +116,60 @@ namespace Game.Runtime.Tests
             Assert.That(last, Is.EqualTo(90f).Within(0.1f).Or.EqualTo(135f).Within(0.1f));
         }
 
+        // 방향을 바꿀 때 블렌드가 한 프레임에 건너뛰면 골반과 발이 튄다. 부드럽게 따라가는 속도가 한 프레임에 옮겨 가는 만큼(0.75m/s마다 0.5)이
+        // 원래 있던 움직임이고, 자세를 바꾸는 단계가 거기에 더하는 것은 0.25초에 최대 2만큼이다.
         [Test]
-        public void Blend_MovesGraduallyBetweenSideAndBackDiagonal_ButTurnsStraightAroundAtOnce()
+        public void Blend_NeverJumps_WhenChangingBetweenAnyDirections([Values(30, 60, 144)] int fps)
+        {
+            var dt = 1f / fps;
+            for (var from = 0; from < 360; from += 15)
+            {
+                for (var to = 0; to < 360; to += 15)
+                {
+                    // 0.06초와 0.13초는 앞의 전환이 끝나기 전에 되돌아가는 빠른 키 번갈아 누르기다.
+                    foreach (var hold in new[] { 0.06f, 0.13f, 0.6f })
+                    {
+                        var state = new CharacterAnimationState(Settings);
+                        for (var i = 0; i < fps; i++)
+                        {
+                            state.Step(dt, Input(Toward(from)));
+                        }
+
+                        var frames = Mathf.RoundToInt(hold * fps);
+                        for (var i = 0; i < frames * 4; i++)
+                        {
+                            var blend = state.Blend;
+                            var velocity = state.SmoothedVelocity;
+                            state.Step(dt, Input(Toward(i / frames % 2 == 0 ? to : from)));
+                            var moved = (state.SmoothedVelocity - velocity).magnitude / Settings.fullBlendSpeed;
+                            Assert.That((state.Blend - blend).magnitude, Is.LessThan(moved + 2f * dt / 0.25f + 0.01f),
+                                from + " -> " + to + " " + hold + "초마다, 프레임 " + i);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 정지에서 출발하면 처음부터 한 자세로 걷는다. 원본과 복제는 속도가 부동소수 오차만큼 달라도 같아야 한다.
+        [Test]
+        public void Blend_StartingFromRest_TakesOneSideAtOnce([Values(30, 60, 144)] int fps, [Values(-1f, 1f)] float side)
+        {
+            for (var angle = 100f; angle <= 140f; angle += 2.5f)
+            {
+                var states = new[] { new CharacterAnimationState(Settings), new CharacterAnimationState(Settings) };
+                for (var i = 0; i < fps; i++)
+                {
+                    states[0].Step(1f / fps, Input(Toward(side * (angle - 0.001f))));
+                    states[1].Step(1f / fps, Input(Toward(side * (angle + 0.001f))));
+                    var expected = side * (angle < 114f ? 90f : Mathf.Max(135f, angle));
+                    Assert.That(BlendAngle(states[0]), Is.EqualTo(expected).Within(0.1f), angle + "도, 프레임 " + i);
+                    Assert.That((states[0].Blend - states[1].Blend).magnitude, Is.LessThan(0.001f), angle + "도, 프레임 " + i);
+                }
+            }
+        }
+
+        [Test]
+        public void Blend_MovesGraduallyBetweenSideAndBackDiagonal_ButTurnsStraightAroundWithoutSideSteps()
         {
             foreach (var (from, to) in new[] { (90f, 135f), (135f, 90f), (-90f, -135f), (-135f, -90f) })
             {
