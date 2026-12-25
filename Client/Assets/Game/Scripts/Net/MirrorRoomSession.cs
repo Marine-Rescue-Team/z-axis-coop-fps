@@ -4,6 +4,7 @@ using Game.Core;
 using Game.Shared.Rooms;
 using Mirror;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Game.Net
 {
@@ -24,6 +25,9 @@ namespace Game.Net
 
         // 연결이 끝나 접속 씬을 다시 여는 중. 이 오브젝트는 곧 사라지므로 새 접속을 받지 않는다.
         private bool replaced;
+
+        // 씬을 여는 도중에 연결이 끝났다. 이때는 Mirror가 접속 씬으로 돌아가지 않으므로 다 열린 뒤 여기서 돌아간다.
+        private bool returnAfterLoad;
 
         public RoomSessionState State { get; private set; }
 
@@ -51,6 +55,12 @@ namespace Game.Net
 
         private void Update()
         {
+            if (returnAfterLoad)
+            {
+                ReturnWhenLoaded();
+                return;
+            }
+
             var sync = MatchSync.Current;
             if (sync == null || (State != RoomSessionState.InRoom && State != RoomSessionState.InMatch))
             {
@@ -132,8 +142,26 @@ namespace Game.Net
             }
 
             var wasInside = State != RoomSessionState.Connecting;
-            replaced = wasInside && !string.IsNullOrEmpty(network.offlineScene) && !Utils.IsSceneActive(network.offlineScene);
+            if (wasInside && !string.IsNullOrEmpty(network.offlineScene))
+            {
+                returnAfterLoad = NetworkManager.loadingSceneAsync != null;
+                replaced = returnAfterLoad || !Utils.IsSceneActive(network.offlineScene);
+            }
+
             Set(RoomSessionState.Offline, Describe(RoomNetworkManager.LastNotice, wasInside));
+        }
+
+        private void ReturnWhenLoaded()
+        {
+            if (NetworkManager.loadingSceneAsync != null)
+            {
+                return;
+            }
+
+            // Mirror가 돌아갈 때처럼 DontDestroyOnLoad에서 꺼내, 접속 씬의 새 오브젝트로 바뀌게 한다.
+            returnAfterLoad = false;
+            SceneManager.MoveGameObjectToScene(gameObject, SceneManager.GetActiveScene());
+            SceneManager.LoadScene(network.offlineScene);
         }
 
         private void UpdateMembers(uint host)
@@ -147,8 +175,7 @@ namespace Game.Net
                 }
             }
 
-            // 모든 PC에서 같은 순서가 되게 방장, 그다음은 들어온 순서로 둔다.
-            latestIds.Sort((a, b) => a == host ? (b == host ? 0 : -1) : b == host ? 1 : a.CompareTo(b));
+            SortMembers(latestIds, host);
             if (Members != null && memberHost == host && SameIds())
             {
                 return;
@@ -158,14 +185,25 @@ namespace Game.Net
             memberIds.Clear();
             memberIds.AddRange(latestIds);
             var me = NetworkClient.localPlayer != null ? NetworkClient.localPlayer.netId : 0;
-            var members = new RoomMember[memberIds.Count];
+            Members = Describe(memberIds, host, me);
+            Changed?.Invoke();
+        }
+
+        /// <summary>모든 PC에서 같은 순서가 되게 방장, 그다음은 들어온 순서로 둔다.</summary>
+        internal static void SortMembers(List<uint> ids, uint host)
+        {
+            ids.Sort((a, b) => a == b ? 0 : a == host ? -1 : b == host ? 1 : a.CompareTo(b));
+        }
+
+        internal static RoomMember[] Describe(IReadOnlyList<uint> ids, uint host, uint me)
+        {
+            var members = new RoomMember[ids.Count];
             for (var i = 0; i < members.Length; i++)
             {
-                members[i] = new RoomMember($"플레이어 {i + 1}", memberIds[i] == host, memberIds[i] == me);
+                members[i] = new RoomMember($"플레이어 {i + 1}", ids[i] == host, ids[i] == me);
             }
 
-            Members = members;
-            Changed?.Invoke();
+            return members;
         }
 
         private bool SameIds()
