@@ -198,7 +198,10 @@ namespace Game.Runtime.Feedback
     /// <list type="bullet">
     /// <item>속도는 몸 기준(앞 y, 오른쪽 x)으로 바꾼 뒤 velocitySmoothTime으로 부드럽게 따라간다. 돌진 중에는 0을 따라간다(돌진 동작이 덮는다).</item>
     /// <item>블렌드 방향은 속도 방향, 길이는 속도 / fullBlendSpeed(최대 1). 느리면 가운데(서기)와 섞인다.</item>
-    /// <item>재생 속도는 속도 / 그 방향의 클립 속도(앞·뒤·옆 클립 속도로 만든 타원). 블렌드 길이만큼 1배에서 그 값으로 섞고 하한·상한으로 자른다.</item>
+    /// <item>옆(90도)과 뒤쪽 대각선(135도) 사이의 방향은 둘 중 한쪽으로 정한다(#302). 옆 클립은 골반을 가는 쪽으로 틀고 앞으로 걷고, 뒤쪽 대각선은
+    /// 반대로 틀고 뒤로 걸어서, 둘을 섞은 채 계속 움직이면(벽에 비껴 미끄러질 때 등) 두 다리의 움직임이 지워진다. 바꾸는 각도는 가는 쪽과 돌아오는 쪽을 다르게 두고,
+    /// 바뀔 때는 그때의 블렌드에서 새 블렌드로 BackingBlendTime 동안 옮겨 간다. 나머지 방향은 그대로다.</item>
+    /// <item>재생 속도는 속도 / 블렌드 방향의 클립 속도(앞·뒤·옆 클립 속도로 만든 타원). 블렌드 길이만큼 1배에서 그 값으로 섞고 하한·상한으로 자른다.</item>
     /// <item>반동: 발 수가 는 만큼이 이번 프레임의 반동 횟수(KicksThisFrame)다. 한 프레임에 두 발이면 2다. 발 수를 내는 쪽이 바뀌었거나
     /// (새 판, 다시 연결) 발 수가 줄었으면 그 값을 새 기준으로 삼기만 하고 반동으로 세지 않는다. 돌진 중의 발도 센다(무게가 0이라 보이지 않는다).</item>
     /// <item>쏘기 무게는 마지막 발 뒤 fireHoldTime 동안 1을 향해, 그 뒤 0을 향해 일정한 빠르기로 간다. 돌진 중에는 더 빨리 0으로 간다.</item>
@@ -241,6 +244,25 @@ namespace Game.Runtime.Feedback
         // 프레임 시간을 더한 airTime이 fallDelay와 같아야 할 때 부동소수 오차로 넘는 것을 막는 여유, 초.
         // 15fps에서 1/15초를 세 번 더하면 0.20000002가 되어, 0.2초 "넘게"가 아닌데도 낙하로 갔다.
         private const float FallDelayTolerance = 1e-4f;
+
+        // 도(앞이 0, 옆이 90). 옆걸음과 뒤쪽 대각선 사이에서 바꾸는 각도. 둘 사이의 여유 안에서 흔들리면 바꾸지 않는다.
+        private const float SideAngle = 90f;
+        private const float BackDiagonalAngle = 135f;
+        private const float StartBackingAngle = 120f;
+        private const float StopBackingAngle = 105f;
+
+        // 블렌드 길이가 이보다 짧으면 서 있는 것과 같아, 여유도 옮겨 가는 시간도 없이 가까운 쪽을 고른다.
+        // 가르는 각도는 한가운데(112.5도)에서 조금 비킨다. 딱 그 각도로 미끄러지기 시작할 때 원본과 복제가 계산 오차로 갈리지 않게 한다.
+        private const float StandingBlend = 0.1f;
+        private const float StandingBackingAngle = 114f;
+
+        // 초. 옆걸음과 뒤쪽 대각선을 바꾸는 데 걸리는 시간. 골반이 100도쯤 돌아간다.
+        private const float BackingBlendTime = 0.25f;
+
+        // 뒤쪽 대각선(뒷걸음) 쪽인지와, 바뀌는 순간의 블렌드, 거기서 옮겨 간 정도 0~1.
+        private bool backing;
+        private Vector2 backingFrom;
+        private float backingProgress = 1f;
 
         public CharacterAnimationState(CharacterAnimationSettings settings)
         {
@@ -319,6 +341,8 @@ namespace Game.Runtime.Feedback
             SmoothedVelocity = Vector2.zero;
             Blend = Vector2.zero;
             PlaybackSpeed = 1f;
+            backing = false;
+            backingProgress = 1f;
             FireWeight = 0f;
             Charging = false;
             sinceLastShot = float.PositiveInfinity;
@@ -387,10 +411,9 @@ namespace Game.Runtime.Feedback
             }
             else
             {
-                var direction = SmoothedVelocity / speed;
-                var amount = Mathf.Clamp01(speed / settings.fullBlendSpeed);
-                Blend = direction * amount;
-                var matched = speed / ClipSpeed(direction, Crouched);
+                Blend = StepBlend(dt, SmoothedVelocity / speed, Mathf.Clamp01(speed / settings.fullBlendSpeed));
+                var amount = Blend.magnitude;
+                var matched = amount > 0f ? speed / ClipSpeed(Blend / amount, Crouched) : 1f;
                 PlaybackSpeed = Mathf.Clamp(Mathf.Lerp(1f, matched, amount), settings.minPlaybackSpeed,
                     Mathf.Max(settings.minPlaybackSpeed, settings.maxPlaybackSpeed));
             }
@@ -413,6 +436,30 @@ namespace Game.Runtime.Feedback
 
             StepAir(dt, input, speed);
             StepReload(dt, input);
+        }
+
+        // 옆과 뒤쪽 대각선 사이가 아니면 움직이는 방향 그대로다. 옮겨 가는 동안에도 블렌드가 한 프레임에 건너뛰지 않는다.
+        private Vector2 StepBlend(float dt, Vector2 moving, float amount)
+        {
+            var angle = Mathf.Atan2(Mathf.Abs(moving.x), moving.y) * Mathf.Rad2Deg;
+            if (backingProgress >= 1f && Blend.magnitude < StandingBlend)
+            {
+                backing = angle > StandingBackingAngle;
+            }
+            else if (backing ? angle < StopBackingAngle : angle > StartBackingAngle)
+            {
+                backing = !backing;
+                backingFrom = Blend;
+                backingProgress = 0f;
+            }
+
+            var shown = backing ? Mathf.Max(angle, BackDiagonalAngle) : Mathf.Min(angle, SideAngle);
+            var radians = shown * Mathf.Deg2Rad;
+            var target = shown == angle
+                ? moving * amount
+                : new Vector2(Mathf.Sign(moving.x) * Mathf.Sin(radians), Mathf.Cos(radians)) * amount;
+            backingProgress = Mathf.MoveTowards(backingProgress, 1f, dt / BackingBlendTime);
+            return Vector2.Lerp(backingFrom, target, backingProgress);
         }
 
         private void StepReload(float dt, in CharacterAnimationInput input)
