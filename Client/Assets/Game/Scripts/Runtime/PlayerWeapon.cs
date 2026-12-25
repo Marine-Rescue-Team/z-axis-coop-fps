@@ -149,6 +149,12 @@ namespace Game.Runtime
             AttackChanged?.Invoke(this);
         }
 
+        /// <summary>
+        /// 켜진 동안 발사 입력으로 쏘지 않는다(#321). 재장전 입력과 시간은 그대로 흐른다. 꺼질 때 발사 버튼을 누르고 있으면 이어서 쏜다.
+        /// 같은 오브젝트의 EmberPlayer가 매 프레임, 이 컴포넌트의 Update보다 먼저 맞춘다. 서버가 보고를 처리하는 데에는 쓰지 않는다.
+        /// </summary>
+        public bool FireBlocked { get; set; }
+
         // Awake가 불리지 않는 경우(에디트 모드 테스트)에도 쓸 수 있게 처음 쓸 때 찾는다.
         private UnitLink Link => link != null ? link : link = GetComponent<UnitLink>();
 
@@ -391,7 +397,8 @@ namespace Game.Runtime
             }
 
             // Attack 안내대로 누르고 있는 동안 프레임마다 한 번만 부른다. 연사 속도는 Attack이 맞춘다.
-            if (fireHeld && !triggerBlocked && attack.TryFire())
+            // 막힌 동안(FireBlocked)에는 부르지 않으므로 빈 탄창의 자동 재장전도 시작하지 않는다.
+            if (fireHeld && !triggerBlocked && !FireBlocked && attack.TryFire())
             {
                 Shoot(attack);
             }
