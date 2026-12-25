@@ -819,6 +819,12 @@ namespace Game.Core
                 target.TakeDamage(new DamageInfo(Definition.ChargeDamage, DamageKind.Skill, ember, ChargeDirection));
             }
 
+            // 복제 유닛은 피해가 걸리지 않는다. 이 피해로 쓰러질 대상이면 서버에서는 여기 쓰러져 남으므로 끌고 가지 않는다(#195).
+            if (target.IsReplica && target.CanBeDamaged && target.CurrentHealth <= Definition.ChargeDamage)
+            {
+                return true;
+            }
+
             // 밀리지 않는 대상(Definition.ImmuneToPush, 보스)은 피해만 받고 끌려가지 않는다. 끌고 가지 않으므로 끝에 밀리지도 않는다.
             if (IsCharging && target.State == UnitLifeState.Alive && !target.IsRemoved
                 && !target.Definition.ImmuneToPush)

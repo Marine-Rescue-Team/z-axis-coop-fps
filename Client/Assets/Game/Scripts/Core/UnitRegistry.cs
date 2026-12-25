@@ -55,6 +55,19 @@ namespace Game.Core
             return unit;
         }
 
+        /// <summary>
+        /// 복제 유닛을 GetUnits에 나오게 한다. 판이 없는 PC가 대상을 고르는 데만 쓴다(#195). 번호가 없어 TryGet으로는 찾지 못하고, 이벤트와 시간은 다루지 않는다.
+        /// </summary>
+        public void AddReplica(Unit unit)
+        {
+            if (unit == null || !unit.IsReplica)
+            {
+                throw new ArgumentException("복제 유닛만 넣을 수 있다.", nameof(unit));
+            }
+
+            units.Add(unit);
+        }
+
         public bool TryGet(int id, out Unit unit)
         {
             return unitsById.TryGetValue(id, out unit);

@@ -20,7 +20,7 @@ namespace Game.PlayMode.Tests
     /// 내 PC(client, 복제), 서버의 진짜 엠버(server, 위치도 늦게 따라온다), 남의 PC에서 보는 내 엠버(watcher, 옆자리의 복제).
     /// 적과 상자는 서버의 것 하나를 함께 본다.
     /// </summary>
-    public class NetworkSkillPlayTests : PlayTestFixture
+    public partial class NetworkSkillPlayTests : PlayTestFixture
     {
         private float Delay = 0.1f;
         private float Jitter = 0.1f;

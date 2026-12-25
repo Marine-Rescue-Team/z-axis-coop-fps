@@ -34,7 +34,7 @@ namespace Game.Runtime
     /// <list type="number">
     /// <item>내 PC: 복제 유닛이면 Bind 대신 ApplyState로 서버의 상태를 받는다. UseSkill1/UseSkill2/UseUltimate는 받은 값으로 보아 쓸 수 있으면
     /// 번호를 붙인 요청을 보내고(Reported) 답을 기다리지 않고 시작한다(#298). 돌진은 바로 자기 캐릭터를 옮기며 앞을 살펴, 시작·상자·벽·끝을
-    /// 보고한다(Reported). 호령과 폭주는 표시만 시작한다(ReplicaEmberKitView의 예측). 서버가 거절했으면 돌진은 그 자리에서 멈추고 표시는 받은 값으로 돌아간다.</item>
+    /// 보고한다(Reported). 그동안 끌고 가는 적은 내 화면에서 먼저 옮겨 보인다(ChargeCarryPreview). 호령과 폭주는 표시만 시작한다(ReplicaEmberKitView의 예측). 서버가 거절했으면 돌진은 그 자리에서 멈추고 표시는 받은 값으로 돌아간다.</item>
     /// <item>서버: 그 캐릭터의 UnitMotorDriver.MovedRemotely를 켜 두면 여기서 이동과 앞 살핌을 하지 않는다. 받은 요청과 보고는 ReceiveReport로 넘긴다.
     /// 적을 끌고 미는 것은 받은 위치로 지금과 같이 한다. 접속이 끊겨 MovedRemotely가 꺼지면 남은 돌진부터 여기서 한다.</item>
     /// <item>모든 클라: 한 번뿐인 표시(Happened)를 ApplyEvent로 받는다. 나머지는 상태에서 끌어낸다.</item>
@@ -107,6 +107,7 @@ namespace Game.Runtime
         private int lastRequest;
         private bool resumeCharge;
         private bool chargeEndPending;
+        private ChargeCarryPreview carryPreview;
 
         // 진짜 유닛일 때, 끌고 가는 적을 마지막으로 옮겼을 때의 엠버 자리.
         private Vector3 carriedFrom;
@@ -193,6 +194,12 @@ namespace Game.Runtime
                 motor.CrouchBlocked = true;
             }
 
+            if (carryPreview == null)
+            {
+                carryPreview = gameObject.AddComponent<ChargeCarryPreview>();
+            }
+
+            carryPreview.Begin(Link, controller, replica, replicaCharge);
             return true;
         }
 
@@ -325,7 +332,8 @@ namespace Game.Runtime
 
             if (skillEvent.Effect == SkillEffect.ChargePushed)
             {
-                if (target != null)
+                // 내 화면에서 먼저 민 적이면 그때 이미 보였다.
+                if (target != null && (carryPreview == null || !carryPreview.OnServerPushed(target.GetComponent<UnitLink>())))
                 {
                     replica.RaiseChargePushed(target.transform);
                 }
@@ -558,33 +566,40 @@ namespace Game.Runtime
                 return ChargeCarry.Radius(controller);
             }
 
-            return UnitLink.TryFind(unit, out var link) ? ChargeCarry.Radius(link.GetComponent<CharacterController>()) : 0f;
+            return ChargeCarry.RadiusOf(unit);
         }
 
         private void OnChargePushed(Unit target, System.Numerics.Vector3 displacement)
         {
             // 막힘 알림은 밀기 시작한 Kit에 넘긴다. 그사이 다른 Kit에 다시 연결돼도 그 돌진이 민 대상이다.
             var kit = Kit;
-            // 줄 선 적들이 이동 순서와 상관없이 같은 거리를 가도록, 돌진 방향으로 앞에 있는 적부터 옮기게 한다.
-            // 띄워서 민다(#159). 높이가 0이면 수평 밀림(Knockback.ApplyFrontFirst)과 같다.
             var push = displacement.ToUnity();
-            push.y = 0f;
-            var distance = push.magnitude;
-            if (float.IsNaN(distance) || float.IsInfinity(distance))
+            if (float.IsNaN(push.sqrMagnitude) || float.IsInfinity(push.sqrMagnitude))
             {
                 return;
             }
 
-            // 변위에는 세기(끌려간 시간이 길수록 약하다)가 이미 곱해져 있다. 높이와 시간도 같은 세기로 줄인다(높이 × 세기, 시간 × √세기).
-            var arc = new LaunchArc(kit.Definition.PushDistance, kit.Definition.PushHeight, kit.Definition.PushDuration)
-                .Weakened(kit.PushScaleOf(target));
             if (Happened != null && UnitLink.TryFind(target, out var targetLink))
             {
                 Happened.Invoke(new SkillEvent(SkillEffect.ChargePushed), targetLink);
             }
 
-            Launch.ApplyFrontFirstWithHit(target, push, new LaunchArc(distance, arc.Height, arc.Duration),
-                kit.ChargeDirection.ToUnity(), blocker => OnPushBlocked(kit, target, blocker));
+            LaunchPushed(kit, target, push, blocker => OnPushBlocked(kit, target, blocker));
+        }
+
+        /// <summary>
+        /// 돌진이 끝나 민 적(kit.ChargePushed)을 띄워 민다(#159). 높이가 0이면 수평 밀림(Knockback.ApplyFrontFirst)과 같다.
+        /// 줄 선 적들이 이동 순서와 상관없이 같은 거리를 가도록, 돌진 방향으로 앞에 있는 적부터 옮기게 한다.
+        /// </summary>
+        internal static void LaunchPushed(EmberKit kit, Unit target, Vector3 push, Action<RaycastHit> blocked)
+        {
+            push.y = 0f;
+
+            // 변위에는 세기(끌려간 시간이 길수록 약하다)가 이미 곱해져 있다. 높이와 시간도 같은 세기로 줄인다(높이 × 세기, 시간 × √세기).
+            var arc = new LaunchArc(kit.Definition.PushDistance, kit.Definition.PushHeight, kit.Definition.PushDuration)
+                .Weakened(kit.PushScaleOf(target));
+            Launch.ApplyFrontFirstWithHit(target, push, new LaunchArc(push.magnitude, arc.Height, arc.Duration),
+                kit.ChargeDirection.ToUnity(), blocked);
         }
 
         private void OnPushBlocked(EmberKit kit, Unit target, RaycastHit blocker)
@@ -660,6 +675,7 @@ namespace Game.Runtime
             if (replica != null)
             {
                 replicaCharge.Reset(controller);
+                ClearCarryPreview();
                 chargeEndPending = false;
                 replica = null;
                 replicaAbilities = null;
@@ -680,7 +696,16 @@ namespace Game.Runtime
             {
                 replica.ClearPredictions();
                 replicaCharge.Reset(controller);
+                ClearCarryPreview();
                 chargeEndPending = false;
+            }
+        }
+
+        private void ClearCarryPreview()
+        {
+            if (carryPreview != null)
+            {
+                carryPreview.Clear();
             }
         }
 

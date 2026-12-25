@@ -176,8 +176,7 @@ namespace Game.Runtime
         private static bool Apply(Unit unit, Vector3 displacement, float duration, Action<RaycastHit> blocked,
             bool frontFirst, Vector3 forward, Action<bool> begin, bool received = false)
         {
-            // 복제 유닛은 서버가 보낸 것(ApplyReceived)만 받는다. 이 PC가 스스로 판정한 것까지 받으면 두 번 밀린다.
-            if (unit == null || (unit.IsReplica && !received) || unit.IsRemoved || unit.State != UnitLifeState.Alive
+            if (unit == null || unit.IsRemoved || unit.State != UnitLifeState.Alive
                 || !(duration >= 0f) || float.IsInfinity(duration))
             {
                 return false;
@@ -193,6 +192,13 @@ namespace Game.Runtime
 
             if (!UnitLink.TryFind(unit, out var link) || !link.gameObject.activeInHierarchy
                 || !link.TryGetComponent<UnitMotorDriver>(out var motor))
+            {
+                return false;
+            }
+
+            // 복제 유닛은 서버가 보낸 것(ApplyReceived)만 받는다. 이 PC가 스스로 판정한 것까지 받으면 두 번 밀린다.
+            // 내 화면에서 먼저 옮겨 보이는 적(ChargeCarryPreview)은 표시라서 받는다.
+            if (unit.IsReplica && !received && !motor.SteppedOutside)
             {
                 return false;
             }
@@ -254,6 +260,9 @@ namespace Game.Runtime
             }
         }
 
+        /// <summary>남은 밀어내기가 있는지.</summary>
+        internal bool IsPushing => pushes.Count > 0;
+
         private void Update()
         {
             // 앞에서부터 밀기는 프레임마다 한 번, 처음 도는 Knockback이 모두를 순서대로 옮긴다.
@@ -269,8 +278,9 @@ namespace Game.Runtime
         /// <summary>
         /// 앞에서부터 밀기(ApplyFrontFirst)로 넣은 모든 밀어내기를 한 프레임 진행한다. 대상을 각자의 앞 방향으로 앞에 있는 것부터
         /// 늘어놓아 바로 옮긴다. Update가 프레임마다 한 번 부른다(EditMode 테스트에서 직접 부를 수 있게 internal).
+        /// 바깥이 움직이는 대상(UnitMotorDriver.SteppedOutside)은 steppedOutside로 그 바깥이 부를 때만 옮긴다.
         /// </summary>
-        internal static void StepFrontFirst(float deltaTime)
+        internal static void StepFrontFirst(float deltaTime, bool steppedOutside = false)
         {
             FrontFirstOrder.Clear();
             for (var i = FrontFirstActive.Count - 1; i >= 0; i--)
@@ -287,7 +297,10 @@ namespace Game.Runtime
                     continue;
                 }
 
-                FrontFirstOrder.Add((knockback, front));
+                if ((knockback.motor != null && knockback.motor.SteppedOutside) == steppedOutside)
+                {
+                    FrontFirstOrder.Add((knockback, front));
+                }
             }
 
             FrontFirstOrder.Sort((a, b) => b.Front.CompareTo(a.Front));
