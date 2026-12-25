@@ -3,6 +3,7 @@
     "rootNamespace": "Game.Connect",
     "references": [
         "Game.Net",
+        "Game.Runtime",
         "Unity.InputSystem",
         "UnityEngine.UI"
     ],

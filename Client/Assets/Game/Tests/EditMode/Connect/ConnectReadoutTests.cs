@@ -15,6 +15,11 @@ namespace Game.Connect.Tests
         [TestCase(RoomSessionEnd.None, "")]
         [TestCase(RoomSessionEnd.CouldNotConnect, ConnectReadout.CouldNotConnectText)]
         [TestCase(RoomSessionEnd.ConnectionLost, ConnectReadout.ConnectionLostText)]
+        [TestCase(RoomSessionEnd.VersionMismatch, ConnectReadout.VersionMismatchText)]
+        [TestCase(RoomSessionEnd.RoomFull, ConnectReadout.RoomFullText)]
+        [TestCase(RoomSessionEnd.AlreadyStarted, ConnectReadout.AlreadyStartedText)]
+        [TestCase(RoomSessionEnd.NotReady, ConnectReadout.NotReadyText)]
+        [TestCase(RoomSessionEnd.HostLeft, ConnectReadout.HostLeftText)]
         public void Offline_ShowsFormAndWhyItEnded(RoomSessionEnd end, string status)
         {
             var readout = ConnectReadout.From(new StubSession { LastEnd = end });
@@ -23,6 +28,16 @@ namespace Game.Connect.Tests
             Assert.That(readout.ShowLeave, Is.False);
             Assert.That(readout.ShowStart, Is.False);
             Assert.That(readout.Status, Is.EqualTo(status));
+        }
+
+        [Test]
+        public void OnlyInMatch_IsHidden()
+        {
+            foreach (RoomSessionState state in Enum.GetValues(typeof(RoomSessionState)))
+            {
+                var readout = ConnectReadout.From(new StubSession { State = state });
+                Assert.That(readout.Visible, Is.EqualTo(state != RoomSessionState.InMatch), state.ToString());
+            }
         }
 
         [Test]

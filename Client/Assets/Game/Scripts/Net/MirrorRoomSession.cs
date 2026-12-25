@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Core;
 using Game.Shared.Rooms;
 using Mirror;
 using UnityEngine;
@@ -8,22 +9,29 @@ namespace Game.Net
 {
     /// <summary>
     /// <see cref="RoomNetworkManager"/>로 실제 방 서버에 접속하는 <see cref="IRoomSession"/>.
-    /// 지금은 접속, 취소, 나가기, 끊김까지 된다. 명단과 방장, 시작 요청은 서버의 판 흐름(#189)이 정한 형식으로 이 클래스에 잇는다.
-    /// 그 전까지 <see cref="Members"/>는 null이고 화면은 "접속됨"만 보여 준다.
+    /// 입장하면 Mirror가 게임 씬을 열고 거기서 시작을 기다린다. 명단은 서버가 만든 캐릭터(<see cref="RoomPlayer"/>)로,
+    /// 방장과 판 상태는 <see cref="MatchSync"/>로 안다. 서버는 이름을 보내지 않으므로 방장을 앞에 두고 번호를 붙인다.
+    /// 연결이 끝나면 Mirror가 접속 씬(offlineScene)을 다시 열고 이 오브젝트는 새것으로 바뀐다. 끝난 이유는 LastNotice로 이어받는다.
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(RoomNetworkManager))]
     public sealed class MirrorRoomSession : MonoBehaviour, IRoomSession
     {
         private RoomNetworkManager network;
+        private readonly List<uint> memberIds = new List<uint>();
+        private readonly List<uint> latestIds = new List<uint>();
+        private uint memberHost;
+
+        // 연결이 끝나 접속 씬을 다시 여는 중. 이 오브젝트는 곧 사라지므로 새 접속을 받지 않는다.
+        private bool replaced;
 
         public RoomSessionState State { get; private set; }
 
         public RoomSessionEnd LastEnd { get; private set; }
 
-        public IReadOnlyList<RoomMember> Members => null;
+        public IReadOnlyList<RoomMember> Members { get; private set; }
 
-        public int Capacity => network.maxConnections;
+        public int Capacity => PlayerCountScaling.FullPlayerCount;
 
         public event Action Changed;
 
@@ -32,6 +40,7 @@ namespace Game.Net
             network = GetComponent<RoomNetworkManager>();
             network.ClientConnected += OnConnected;
             network.ClientDisconnected += OnDisconnected;
+            LastEnd = Describe(RoomNetworkManager.LastNotice, true);
         }
 
         private void OnDestroy()
@@ -40,9 +49,30 @@ namespace Game.Net
             network.ClientDisconnected -= OnDisconnected;
         }
 
+        private void Update()
+        {
+            var sync = MatchSync.Current;
+            if (sync == null || (State != RoomSessionState.InRoom && State != RoomSessionState.InMatch))
+            {
+                return;
+            }
+
+            if (sync.State != MatchState.Waiting)
+            {
+                if (State != RoomSessionState.InMatch)
+                {
+                    Set(RoomSessionState.InMatch, RoomSessionEnd.None);
+                }
+
+                return;
+            }
+
+            UpdateMembers(sync.HostNetId);
+        }
+
         public void Connect(string host, ushort port)
         {
-            if (State != RoomSessionState.Offline)
+            if (State != RoomSessionState.Offline || replaced)
             {
                 return;
             }
@@ -68,20 +98,22 @@ namespace Game.Net
 
         public void Leave()
         {
-            if (State == RoomSessionState.Offline)
+            if (State == RoomSessionState.Connecting)
             {
-                return;
+                // 먼저 Offline으로 바꾼다. 취소하면서 생기는 ClientDisconnected를 끊김으로 알리지 않는다.
+                Set(RoomSessionState.Offline, RoomSessionEnd.None);
             }
 
-            // 먼저 Offline으로 바꾼다. StopClient가 부르는 ClientDisconnected를 끊김으로 알리지 않는다.
-            Set(RoomSessionState.Offline, RoomSessionEnd.None);
-            network.StopClient();
+            // 방 안에서는 서버가 끊어 줄 때까지(최대 1초) 상태가 그대로다.
+            network.Leave();
         }
 
         public void RequestStart()
         {
-            // 서버가 받을 요청이 아직 없다(#189). 명단이 null이라 화면은 시작 버튼을 보이지 않는다.
-            Debug.LogWarning("[Room] 시작 요청은 서버의 판 흐름(#189)이 들어온 뒤에 보낼 수 있다.");
+            if (MatchSync.Current != null)
+            {
+                MatchSync.Current.RequestStart();
+            }
         }
 
         private void OnConnected()
@@ -94,11 +126,77 @@ namespace Game.Net
 
         private void OnDisconnected()
         {
-            if (State != RoomSessionState.Offline)
+            if (State == RoomSessionState.Offline)
             {
-                Set(RoomSessionState.Offline, State == RoomSessionState.InRoom
-                    ? RoomSessionEnd.ConnectionLost
-                    : RoomSessionEnd.CouldNotConnect);
+                return;
+            }
+
+            var wasInside = State != RoomSessionState.Connecting;
+            replaced = wasInside && !string.IsNullOrEmpty(network.offlineScene) && !Utils.IsSceneActive(network.offlineScene);
+            Set(RoomSessionState.Offline, Describe(RoomNetworkManager.LastNotice, wasInside));
+        }
+
+        private void UpdateMembers(uint host)
+        {
+            latestIds.Clear();
+            foreach (var identity in NetworkClient.spawned.Values)
+            {
+                if (identity != null && identity.TryGetComponent<RoomPlayer>(out _))
+                {
+                    latestIds.Add(identity.netId);
+                }
+            }
+
+            // 모든 PC에서 같은 순서가 되게 방장, 그다음은 들어온 순서로 둔다.
+            latestIds.Sort((a, b) => a == host ? (b == host ? 0 : -1) : b == host ? 1 : a.CompareTo(b));
+            if (Members != null && memberHost == host && SameIds())
+            {
+                return;
+            }
+
+            memberHost = host;
+            memberIds.Clear();
+            memberIds.AddRange(latestIds);
+            var me = NetworkClient.localPlayer != null ? NetworkClient.localPlayer.netId : 0;
+            var members = new RoomMember[memberIds.Count];
+            for (var i = 0; i < members.Length; i++)
+            {
+                members[i] = new RoomMember($"플레이어 {i + 1}", memberIds[i] == host, memberIds[i] == me);
+            }
+
+            Members = members;
+            Changed?.Invoke();
+        }
+
+        private bool SameIds()
+        {
+            if (memberIds.Count != latestIds.Count)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < memberIds.Count; i++)
+            {
+                if (memberIds[i] != latestIds[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static RoomSessionEnd Describe(RoomNotice notice, bool wasInside)
+        {
+            switch (notice)
+            {
+                case RoomNotice.None: return RoomSessionEnd.None;
+                case RoomNotice.VersionMismatch: return RoomSessionEnd.VersionMismatch;
+                case RoomNotice.RoomFull: return RoomSessionEnd.RoomFull;
+                case RoomNotice.AlreadyStarted: return RoomSessionEnd.AlreadyStarted;
+                case RoomNotice.NotReady: return RoomSessionEnd.NotReady;
+                case RoomNotice.HostLeft: return RoomSessionEnd.HostLeft;
+                default: return wasInside ? RoomSessionEnd.ConnectionLost : RoomSessionEnd.CouldNotConnect;
             }
         }
 
@@ -106,6 +204,11 @@ namespace Game.Net
         {
             State = state;
             LastEnd = end;
+            if (state != RoomSessionState.InRoom)
+            {
+                Members = null;
+            }
+
             Changed?.Invoke();
         }
     }

@@ -1,7 +1,9 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using Game.Net;
 using kcp2k;
+using Mirror;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -9,7 +11,7 @@ using UnityEngine.TestTools;
 namespace Game.PlayMode.Tests
 {
     // 접속 화면이 보는 실제 연결(#201): 접속, 나가기, 끊김, 실패가 IRoomSession의 상태로 바르게 나온다.
-    // 서버 쪽은 Mirror의 NetworkServer가 아니라 전송 계층만 띄운다(한 프로세스에서 RoomNetworkManager는 서버와 클라를 겸하지 않는다).
+    // 서버 쪽은 Mirror의 NetworkServer가 아니라 전송 계층만 띄우고 입장 답만 보낸다(한 프로세스에서 RoomNetworkManager는 서버와 클라를 겸하지 않는다).
     public class MirrorRoomSessionPlayTests
     {
         private const ushort Port = 17791;
@@ -19,18 +21,22 @@ namespace Game.PlayMode.Tests
         private GameObject clientObject;
         private MirrorRoomSession session;
         private KcpTransport server;
+        private RoomNotice refusal;
+        private readonly HashSet<int> answered = new HashSet<int>();
 
         [SetUp]
         public void SetUp()
         {
             clientObject = CreateClient("Client");
             session = clientObject.GetComponent<MirrorRoomSession>();
+            refusal = RoomNotice.None;
+            answered.Clear();
             server = new GameObject("Server").AddComponent<KcpTransport>();
             server.port = Port;
             server.OnServerConnected = _ => { };
             server.OnServerConnectedWithAddress = (_, _) => { };
             server.OnServerDisconnected = _ => { };
-            server.OnServerDataReceived = (_, _, _) => { };
+            server.OnServerDataReceived = (id, _, _) => Answer(id);
             server.OnServerError = (_, _, _) => { };
             server.ServerStart();
         }
@@ -38,7 +44,8 @@ namespace Game.PlayMode.Tests
         [TearDown]
         public void TearDown()
         {
-            session.Leave();
+            // 방 안에서 나가기는 서버의 답을 기다리므로 여기서는 바로 끊는다.
+            clientObject.GetComponent<RoomNetworkManager>().StopClient();
             server.ServerStop();
             Object.DestroyImmediate(clientObject);
             Object.DestroyImmediate(server.gameObject);
@@ -52,7 +59,7 @@ namespace Game.PlayMode.Tests
             yield return WaitFor(RoomSessionState.InRoom);
 
             session.Leave();
-            Assert.That(session.State, Is.EqualTo(RoomSessionState.Offline));
+            yield return WaitFor(RoomSessionState.Offline);
             Assert.That(session.LastEnd, Is.EqualTo(RoomSessionEnd.None), "내가 나간 것은 끊김이 아니다");
 
             // 접속 중에 취소하고 바로 다시 접속해도 앞 시도의 끊김이 섞이지 않는다.
@@ -72,6 +79,16 @@ namespace Game.PlayMode.Tests
             yield return WaitFor(RoomSessionState.Offline);
 
             Assert.That(session.LastEnd, Is.EqualTo(RoomSessionEnd.ConnectionLost));
+        }
+
+        [UnityTest]
+        public IEnumerator Refused_TellsWhy()
+        {
+            refusal = RoomNotice.RoomFull;
+            session.Connect("127.0.0.1", Port);
+            yield return WaitFor(RoomSessionState.Offline);
+
+            Assert.That(session.LastEnd, Is.EqualTo(RoomSessionEnd.RoomFull));
         }
 
         [UnityTest]
@@ -106,6 +123,23 @@ namespace Game.PlayMode.Tests
             Assert.That(found.Single(), Is.SameAs(session));
             yield return null;
             Assert.That(GameObject.Find("Duplicate"), Is.Null);
+        }
+
+        // 연결마다 처음 오는 것이 입장 요청이다. 거기에만 답하고 나머지는 읽지 않는다.
+        private void Answer(int connectionId)
+        {
+            if (!answered.Add(connectionId))
+            {
+                return;
+            }
+
+            using var message = NetworkWriterPool.Get();
+            using var batch = NetworkWriterPool.Get();
+            NetworkMessages.Pack(new JoinResponseMessage { Refusal = refusal }, message);
+            var batcher = new Batcher(server.GetBatchThreshold(Channels.Reliable));
+            batcher.AddMessage(message.ToArraySegment(), Time.realtimeSinceStartupAsDouble);
+            batcher.GetBatch(batch);
+            server.ServerSend(connectionId, batch.ToArraySegment(), Channels.Reliable);
         }
 
         private static GameObject CreateClient(string name)

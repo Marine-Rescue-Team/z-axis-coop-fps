@@ -10,10 +10,18 @@ namespace Game.Connect
         internal const string ConnectingText = "접속 중...";
         internal const string CouldNotConnectText = "접속하지 못했습니다. 주소와 포트를 확인하세요.";
         internal const string ConnectionLostText = "서버와 연결이 끊겼습니다.";
+        internal const string VersionMismatchText = "서버와 게임 버전이 다릅니다.";
+        internal const string RoomFullText = "방이 가득 찼습니다.";
+        internal const string AlreadyStartedText = "이미 시작한 방입니다.";
+        internal const string NotReadyText = "서버가 아직 준비 중입니다. 잠시 뒤 다시 접속하세요.";
+        internal const string HostLeftText = "방장이 나가 방이 끝났습니다.";
         internal const string NoMemberListText = "접속했습니다. 서버의 대기 명단을 기다리는 중입니다.";
         internal const string ReadyText = "모두 모였습니다. 시작할 수 있습니다.";
         internal const string WaitingForHostText = "방장이 시작하기를 기다리는 중입니다.";
         internal const string EmptySeatText = "빈자리";
+
+        /// <summary>화면을 보일지. 판이 시작되면 숨는다.</summary>
+        public bool Visible { get; private set; } = true;
 
         /// <summary>주소 입력과 접속 버튼.</summary>
         public bool ShowForm { get; private set; }
@@ -43,6 +51,8 @@ namespace Game.Connect
                     return new ConnectReadout { ShowLeave = true, LeaveText = "취소", Status = ConnectingText };
                 case RoomSessionState.InRoom:
                     return InRoom(session.Members, session.Capacity);
+                case RoomSessionState.InMatch:
+                    return new ConnectReadout { Visible = false };
                 default:
                     return new ConnectReadout { ShowForm = true, Status = Describe(session.LastEnd) };
             }
@@ -86,6 +96,11 @@ namespace Game.Connect
             {
                 case RoomSessionEnd.CouldNotConnect: return CouldNotConnectText;
                 case RoomSessionEnd.ConnectionLost: return ConnectionLostText;
+                case RoomSessionEnd.VersionMismatch: return VersionMismatchText;
+                case RoomSessionEnd.RoomFull: return RoomFullText;
+                case RoomSessionEnd.AlreadyStarted: return AlreadyStartedText;
+                case RoomSessionEnd.NotReady: return NotReadyText;
+                case RoomSessionEnd.HostLeft: return HostLeftText;
                 default: return string.Empty;
             }
         }

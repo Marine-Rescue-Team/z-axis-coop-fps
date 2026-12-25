@@ -14,6 +14,9 @@ namespace Game.Net
 
         /// <summary>방에 들어와 시작을 기다리는 중.</summary>
         InRoom,
+
+        /// <summary>판이 시작됐다. 결과 화면까지 포함한다. 접속 화면은 보이지 않는다.</summary>
+        InMatch,
     }
 
     /// <summary>마지막 접속이 왜 끝났는지.</summary>
@@ -22,11 +25,26 @@ namespace Game.Net
         /// <summary>아직 접속한 적이 없거나 내가 나갔다.</summary>
         None,
 
-        /// <summary>접속하지 못했다(주소가 틀림, 서버가 꺼짐, 방이 참).</summary>
+        /// <summary>접속하지 못했다(주소가 틀림, 서버가 꺼짐).</summary>
         CouldNotConnect,
 
         /// <summary>방에 있다가 연결이 끊겼다.</summary>
         ConnectionLost,
+
+        /// <summary>서버와 게임 버전이 다르다.</summary>
+        VersionMismatch,
+
+        /// <summary>방의 정원이 찼다.</summary>
+        RoomFull,
+
+        /// <summary>이미 시작한 방이다.</summary>
+        AlreadyStarted,
+
+        /// <summary>서버가 아직 방을 열지 못했다.</summary>
+        NotReady,
+
+        /// <summary>방장이 나가 방이 끝났다.</summary>
+        HostLeft,
     }
 
     /// <summary>대기 중인 방의 한 사람.</summary>
@@ -71,7 +89,7 @@ namespace Game.Net
         /// <summary>방 서버에 접속한다. Offline이 아니면 아무것도 하지 않는다.</summary>
         void Connect(string host, ushort port);
 
-        /// <summary>접속을 취소하거나 방에서 나간다.</summary>
+        /// <summary>접속을 취소하거나 방에서 나간다. 방에서 나갈 때는 연결이 끝난 뒤에 Offline이 된다.</summary>
         void Leave();
 
         /// <summary>시작을 요청한다. 방장인지와 인원은 서버가 다시 확인한다.</summary>

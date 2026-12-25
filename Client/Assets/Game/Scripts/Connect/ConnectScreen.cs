@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Game.Net;
+using Game.Runtime;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
@@ -9,7 +10,8 @@ namespace Game.Connect
 {
     /// <summary>
     /// 접속 화면(#201): 서버 주소와 포트를 넣어 접속하고, 방에 모인 사람을 보며 기다리다가, 방장이 시작한다. 방 코드 입장은 #153 뒤에 붙인다.
-    /// 같은 씬의 <see cref="IRoomSession"/>을 찾아 그 값만 보여 주고 요청만 보낸다. 판으로 넘어가는 것은 서버가 정한다(이 화면은 씬과 함께 사라진다).
+    /// 같은 씬의 <see cref="IRoomSession"/>을 찾아 그 값만 보여 주고 요청만 보낸다. 입장하면 게임 씬이 먼저 열리고 거기서 기다리므로,
+    /// 이 화면은 RoomNetworkManager 오브젝트의 자식으로 두어 게임 씬 위에 남기고 판이 시작되면 숨긴다.
     /// <para>
     /// 글자를 입력받아야 해서 HUD(OnGUI)와 달리 uGUI를 쓴다. 새 Input System만 쓰는 이 프로젝트의 빌드에서 OnGUI는 입력을 받지 않는다.
     /// 모양과 배치는 임시이고 1920×1080 기준이다. 화면 부품은 켜질 때 코드로 만들므로 씬에서 이을 참조가 없다.
@@ -28,6 +30,7 @@ namespace Game.Connect
 
         private IRoomSession session;
         private Font font;
+        private GameObject root;
         private RectTransform column;
         private RectTransform seatList;
         private GameObject form;
@@ -48,16 +51,24 @@ namespace Game.Connect
                 return;
             }
 
-            // 판에서 돌아오면 커서가 잠겨 있을 수 있다.
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
             Build();
             session.Changed += Refresh;
             Refresh();
         }
 
+        // 보이는 동안 커서를 쥔다. 대기하는 게임 씬에서 PlayerLook이 클릭으로 커서를 잠그지 않게 한다.
+        private void LateUpdate()
+        {
+            if (root.activeSelf && (Cursor.lockState != CursorLockMode.None || !Cursor.visible))
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+        }
+
         private void OnDestroy()
         {
+            CursorClaims.Release(this);
             if (session != null)
             {
                 session.Changed -= Refresh;
@@ -91,6 +102,7 @@ namespace Game.Connect
         private void Refresh()
         {
             var readout = ConnectReadout.From(session);
+            Show(readout.Visible);
             form.SetActive(readout.ShowForm);
             startButton.gameObject.SetActive(readout.ShowStart);
             startButton.interactable = readout.CanStart;
@@ -112,25 +124,42 @@ namespace Game.Connect
             }
         }
 
+        private void Show(bool visible)
+        {
+            if (visible)
+            {
+                CursorClaims.Acquire(this);
+            }
+            else if (root.activeSelf)
+            {
+                // 판이 시작됐다. 한 번 더 클릭하지 않아도 조작되게 커서를 잠근다.
+                CursorClaims.Release(this);
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+
+            root.SetActive(visible);
+        }
+
         // ---- 화면 부품 만들기 ----
 
         private void Build()
         {
             // 글꼴에 없는 한글은 운영체제 글꼴로 그려진다.
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (EventSystem.current == null)
-            {
-                var events = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
-                events.transform.SetParent(transform, false);
-            }
-
-            var root = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            root = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             root.transform.SetParent(transform, false);
             root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler = root.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.matchWidthOrHeight = 1f;
+
+            if (EventSystem.current == null)
+            {
+                var events = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+                events.transform.SetParent(root.transform, false);
+            }
 
             var background = AddPanel(root.transform, "Background", Background);
             background.anchorMin = Vector2.zero;
