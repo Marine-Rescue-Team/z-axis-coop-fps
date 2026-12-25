@@ -18,6 +18,7 @@ MonoBehaviour:
   corpseLingerTime: 5
   prefab: {fileID: 3783122252958708289, guid: 2cab7093076c5884a9ef458a747ae806, type: 3}
   attack: {fileID: 11400000, guid: 456931cb083a51246ac55197b533f397, type: 2}
+  winsMatchOnDefeat: 1
   gateArrivalDelay: 1.5
   preferredDistance: 18
   distanceTolerance: 0

@@ -334,6 +334,81 @@ namespace Game.MatchFlow.Tests
             Assert.That(Enumerable.Range(0, plan.RoundCount).All(index => plan.GetBossWaves(index) == null), Is.True);
         }
 
+        // 처치하면 승리하는 보스(#296): 적 종류 에셋 가운데 가짜 산타만 켜져 있다.
+        // 보스 에셋을 다시 만드는 메뉴(Game/Dev/Build Boss Assets)가 이 값을 끄면 여기서 드러난다.
+        [Test]
+        public void OnlyFakeSantaType_WinsMatchOnDefeat()
+        {
+            var names = AssetDatabase.FindAssets($"t:{nameof(EnemyTypeAsset)}", new[] { "Assets/Game/Data" })
+                .Select(guid => AssetDatabase.LoadAssetAtPath<EnemyTypeAsset>(AssetDatabase.GUIDToAssetPath(guid)))
+                .Where(type => type.WinsMatchOnDefeat).Select(type => type.name);
+
+            Assert.That(names, Is.EqualTo(new[] { "FakeSantaType" }));
+        }
+
+        // 실제 판 계획과 실제 적 종류 에셋: 최종전에서 가짜 산타를 처치하면 다른 보스가 남아 있어도 승리하고, 다른 보스만으로는 승리하지 않는다.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void PlaceholderPlan_FinalRound_IsWonByFakeSantaOnly(bool killFakeSanta)
+        {
+            var plan = AssetDatabase.LoadAssetAtPath<MatchPlanAsset>("Assets/Game/Data/Waves/MatchPlanPlaceholder.asset");
+
+            AssertFinalRoundIsWonByFakeSantaOnly(plan, killFakeSanta);
+        }
+
+        // 새로 만든 판 계획(웨이브 툴이 쓰는 것과 같은 필드): 계획에 따로 적지 않아도 가짜 산타를 보스로 넣기만 하면 같은 규칙이다.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void NewPlanWithFakeSanta_FinalRound_IsWonByFakeSantaOnly(bool killFakeSanta)
+        {
+            var runner = CreateRunner(out _);
+            var data = new SerializedObject(runner.Plan);
+            var bosses = data.FindProperty("rounds").GetArrayElementAtIndex(2).FindPropertyRelative("bosses");
+            var names = new[] { "ToySoldierType", "TreeManType", "FakeSantaType" };
+            for (var index = 0; index < names.Length; index++)
+            {
+                bosses.GetArrayElementAtIndex(index).FindPropertyRelative("enemy").objectReferenceValue =
+                    AssetDatabase.LoadAssetAtPath<EnemyTypeAsset>($"Assets/Game/Data/Enemies/{names[index]}.asset");
+            }
+
+            data.ApplyModifiedPropertiesWithoutUndo();
+
+            AssertFinalRoundIsWonByFakeSantaOnly(runner.Plan, killFakeSanta);
+        }
+
+        /// <summary>계획의 최종전 보스 구간까지 건너뛴 뒤 가짜 산타만, 또는 가짜 산타를 뺀 나머지 보스를 모두 쓰러뜨리고 승패를 본다.</summary>
+        private void AssertFinalRoundIsWonByFakeSantaOnly(MatchPlanAsset plan, bool killFakeSanta)
+        {
+            var runner = CreateRunner(out var input);
+            MatchFlowTestObjects.Set(runner, "plan", plan);
+            runner.Restart();
+            var spawned = new List<(int Round, string Id, Unit Unit)>();
+            runner.Rounds.BossSpawnRequested += (rounds, boss) =>
+            {
+                var unit = AddEnemy(runner, removeOnDowned: false);
+                rounds.TrackBoss(unit);
+                spawned.Add((rounds.Round, boss.EnemyId, unit));
+            };
+            while (!runner.Rounds.IsFinalRound || runner.Rounds.Section != RoundSection.Boss)
+            {
+                Assert.That(input.TrySkip(), Is.True);
+            }
+
+            var final = spawned.Where(boss => boss.Round == runner.Rounds.RoundCount).ToArray();
+            Assert.That(final.Count(boss => boss.Id == "fake-santa"), Is.EqualTo(1));
+            Assert.That(final.Length, Is.GreaterThan(1));
+            foreach (var boss in final.Where(boss => boss.Id == "fake-santa" == killFakeSanta))
+            {
+                boss.Unit.TakeDamage(new DamageInfo(boss.Unit.MaxHealth, DamageKind.NormalAttack));
+            }
+
+            runner.Rounds.Tick(0.1f);
+            runner.Current.Tick(0.1f);
+
+            Assert.That(final.Any(boss => boss.Unit.State == UnitLifeState.Alive), Is.True);
+            Assert.That(runner.Current.State, Is.EqualTo(killFakeSanta ? MatchState.Won : MatchState.InProgress));
+        }
+
         // 보스 구간 구성을 넣으면 그 라운드의 계획에 들어가고, 그 구성에만 있는 적 종류도 계획에서 찾는다.
         [Test]
         public void PlanWithBossWaves_PutsThemInRoundPlanAndFindsTheirEnemy()
