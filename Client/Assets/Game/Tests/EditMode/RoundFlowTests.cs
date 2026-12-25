@@ -329,6 +329,173 @@ namespace Game.Core.Tests
             Assert.That(match.EndReason, Is.EqualTo(MatchEndReason.BaseDestroyed));
         }
 
+        // ---------- 처치하면 승리하는 보스(#296) ----------
+
+        // 보스 셋(0초에 일반 적 1마리 뒤). victoryIndexes의 보스가 처치하면 승리하는 보스다.
+        private static RoundPlan VictoryBossRound(RoundWaveDefinition bossWaves, params int[] victoryIndexes)
+        {
+            var bosses = Enumerable.Range(0, 3)
+                .Select(index => new BossSpawn($"boss{index}", index, victoryIndexes.Contains(index))).ToArray();
+            return new RoundPlan(Waves(), bosses, bossWaves);
+        }
+
+        private static void Kill(Unit unit)
+        {
+            unit.TakeDamage(Damage(unit.MaxHealth));
+        }
+
+        [Test]
+        public void VictoryBossDown_InFinalRound_WinsWithOtherBossesAndEnemiesAlive()
+        {
+            var flow = new RoundFlow(new[] { VictoryBossRound(BossWaves(5), 1) });
+            var match = new Match(BaseDurability, flow);
+            var spawner = new FakeSpawner(flow, match.Registry);
+            match.Start();
+            flow.Tick(0.5f);
+            flow.Tick(0.5f);
+            Assume.That(spawner.CountSpawns("guard"), Is.EqualTo(1));
+
+            Kill(spawner.Bosses[1]);
+            flow.Tick(10f);
+            match.Tick(0.1f);
+
+            Assert.That(match.State, Is.EqualTo(MatchState.Won));
+            Assert.That(match.EndReason, Is.EqualTo(MatchEndReason.Victory));
+            // 남은 보스 둘과 일반 적 둘은 그대로이고, 보스 구간의 일반 적은 더 나오지 않는다.
+            Assert.That(match.Registry.CountAlive(Team.Enemy), Is.EqualTo(4));
+            Assert.That(spawner.CountSpawns("guard"), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void OtherBossesDown_InFinalRound_DoNotWinUntilVictoryBossIsDown()
+        {
+            var flow = new RoundFlow(new[] { VictoryBossRound(null, 1) });
+            var match = new Match(BaseDurability, flow);
+            var spawner = new FakeSpawner(flow, match.Registry);
+            match.Start();
+            flow.Tick(0.5f);
+
+            Kill(spawner.Bosses[0]);
+            Kill(spawner.Bosses[2]);
+            flow.Tick(0.1f);
+            match.Tick(0.1f);
+
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Boss));
+            Assert.That(match.State, Is.EqualTo(MatchState.InProgress));
+
+            Kill(spawner.Bosses[1]);
+            flow.Tick(0.1f);
+            match.Tick(0.1f);
+
+            Assert.That(match.State, Is.EqualTo(MatchState.Won));
+        }
+
+        // 최종전이 아닌 라운드에서는 그 보스를 처치해도 나머지를 모두 처치해야 전환으로 간다.
+        [Test]
+        public void VictoryBossDown_InEarlierRound_StillNeedsEveryBossDown()
+        {
+            var flow = new RoundFlow(new[] { VictoryBossRound(null, 1), Round(1) });
+            var spawner = new FakeSpawner(flow, new UnitRegistry());
+            flow.Tick(0.5f);
+
+            Kill(spawner.Bosses[1]);
+            flow.Tick(0.1f);
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Boss));
+
+            spawner.KillAliveBosses();
+            flow.Tick(0.1f);
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Transition));
+        }
+
+        // 내보내지 못한 보스는 추적되지 않는다. 처치하면 승리하는 보스가 나오지 못했으면 나온 보스를 모두 처치할 때 끝난다(판이 멈추지 않게).
+        [Test]
+        public void VictoryBossNotSpawned_ClearsWhenSpawnedBossesAreDown()
+        {
+            var registry = new UnitRegistry();
+            var flow = new RoundFlow(new[] { VictoryBossRound(null, 1) });
+            var tracked = new List<Unit>();
+            flow.BossSpawnRequested += (source, boss) =>
+            {
+                if (!boss.WinsMatchOnDefeat)
+                {
+                    var unit = registry.Create(TestDefinitions.Boss(), Team.Enemy, Vector3.Zero);
+                    tracked.Add(unit);
+                    source.TrackBoss(unit);
+                }
+            };
+            flow.Tick(0.5f);
+
+            Kill(tracked[0]);
+            flow.Tick(0.1f);
+            Assert.That(flow.Section, Is.EqualTo(RoundSection.Boss));
+
+            Kill(tracked[1]);
+            flow.Tick(0.1f);
+            Assert.That(flow.IsCleared, Is.True);
+        }
+
+        // 같은 순간이면 패배: 처치 전, 처치와 라운드 진행 확인 사이, 확인과 Match.Tick 사이의 어느 때 패배 조건이 차도 패배다.
+        [TestCase(0, MatchEndReason.BaseDestroyed)]
+        [TestCase(1, MatchEndReason.BaseDestroyed)]
+        [TestCase(2, MatchEndReason.BaseDestroyed)]
+        [TestCase(0, MatchEndReason.AllPlayersDowned)]
+        [TestCase(1, MatchEndReason.AllPlayersDowned)]
+        [TestCase(2, MatchEndReason.AllPlayersDowned)]
+        public void VictoryBossDown_AtSameMomentAsDefeat_IsDefeat(int defeatStep, MatchEndReason reason)
+        {
+            var flow = new RoundFlow(new[] { VictoryBossRound(null, 1) });
+            var match = new Match(BaseDurability, flow);
+            var spawner = new FakeSpawner(flow, match.Registry);
+            var players = Enumerable.Range(0, 3)
+                .Select(_ => match.AddPlayer(TestDefinitions.Boss(), Vector3.Zero)).ToArray();
+            match.Start();
+            flow.Tick(0.5f);
+
+            void DefeatAt(int step)
+            {
+                if (step != defeatStep)
+                {
+                    return;
+                }
+
+                if (reason == MatchEndReason.BaseDestroyed)
+                {
+                    match.Base.TakeDamage(Damage(BaseDurability));
+                }
+                else
+                {
+                    Array.ForEach(players, Kill);
+                }
+            }
+
+            DefeatAt(0);
+            Kill(spawner.Bosses[1]);
+            DefeatAt(1);
+            flow.Tick(0.1f);
+            Assert.That(flow.IsCleared, Is.True);
+            DefeatAt(2);
+            match.Tick(0.1f);
+
+            Assert.That(match.State, Is.EqualTo(MatchState.Lost));
+            Assert.That(match.EndReason, Is.EqualTo(reason));
+        }
+
+        [Test]
+        public void SkipSection_InFinalBossSectionWithVictoryBoss_DownsAllBossesAndWins()
+        {
+            var flow = new RoundFlow(new[] { VictoryBossRound(null, 1) });
+            var match = new Match(BaseDurability, flow);
+            var spawner = new FakeSpawner(flow, match.Registry);
+            match.Start();
+            flow.SkipSection();
+
+            Assert.That(flow.SkipSection(), Is.True);
+            match.Tick(0.1f);
+
+            Assert.That(spawner.Bosses.All(boss => boss.State == UnitLifeState.Downed), Is.True);
+            Assert.That(match.State, Is.EqualTo(MatchState.Won));
+        }
+
         [Test]
         public void SkipSection_AdvancesOneSectionEachTimeUpToVictory()
         {

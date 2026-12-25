@@ -6,15 +6,17 @@ namespace Game.Core
 {
     /// <summary>
     /// 한 판의 라운드 진행(기획서 "한 판의 흐름"). 라운드마다 일반 구간 → 보스 구간 → 2초 전환을 거쳐 다음 라운드로 가고,
-    /// 마지막 라운드(최종전)의 보스를 모두 처치하면 Cleared가 된다. 승리 조건(IVictoryCondition)으로 Match에 넘기면
+    /// 마지막 라운드(최종전)의 보스 구간이 끝나면 Cleared가 된다. 승리 조건(IVictoryCondition)으로 Match에 넘기면
     /// Cleared가 된 뒤의 Match.Tick에서 승리한다. 패배는 Match가 이벤트에서 먼저 확정하므로 같은 순간이면 패배다.
     /// <para>
     /// 일반 구간: 그 라운드의 WaveRunner를 흘린다. 일반 적이 모두 나오면(WaveRunner.IsFinished) 보스 구간으로 넘어간다.
     /// 보스 구간: 들어갈 때 보스마다 BossSpawnRequested를 올린다. 내보내는 쪽은 만든 유닛을 TrackBoss로 알려 준다.
     /// 알려 준 보스가 모두 쓰러지거나 빠지면 끝난다. 알려 준 보스가 없으면 다음 Tick에 바로 끝난다(멈춰 있지 않게).
+    /// 처치하면 승리하는 보스(#296): 최종전에서는 BossSpawn.WinsMatchOnDefeat인 보스(가짜 산타)가 하나라도 쓰러지거나 빠지면
+    /// 다른 보스가 남아 있어도 보스 구간이 끝난다. 남은 보스와 일반 적은 그대로 둔다. 그런 보스가 없으면 모두 처치해야 끝난다.
     /// 보스 구간의 일반 적(#254): 계획에 보스 구간 구성(RoundPlan.BossWaves)이 있으면 보스 구간에 들어갈 때 그 구성의 새 WaveRunner로
     /// Waves를 바꾸고(SectionChanged 전에), 보스 구간 동안 흘린다. 시각은 보스 구간 시작부터 잰다. 인원별 보정은 일반 구간과 같다.
-    /// 보스를 모두 처치해 구간이 끝나면 아직 나오지 않은 적은 더 나오지 않고(그 Tick에는 웨이브를 흘리지 않는다), 이미 나온 적은 그대로 둔다.
+    /// 보스를 처치해 구간이 끝나면 아직 나오지 않은 적은 더 나오지 않고(그 Tick에는 웨이브를 흘리지 않는다), 이미 나온 적은 그대로 둔다.
     /// 구성이 다 나와도 반복하지 않는다. 구성이 없으면 Waves는 일반 구간의 것 그대로이고 보스 구간 동안 흐르지 않는다.
     /// 전환: TransitionDuration초 뒤 다음 라운드의 일반 구간을 새 WaveRunner로 시작한다. 남은 일반 적은 그대로 둔다.
     /// </para>
@@ -37,11 +39,17 @@ namespace Game.Core
 
         private readonly RoundPlan[] rounds;
         private readonly List<Unit> bosses = new List<Unit>();
+
+        // bosses 가운데 처치하면 승리하는 보스. 최종전에서만 담긴다.
+        private readonly List<Unit> victoryBosses = new List<Unit>();
         private double transitionElapsed;
         private bool busy;
 
         // 이번 보스 구간에 보스 구간 구성의 WaveRunner(Waves)를 흘리는 중이다.
         private bool bossWavesRunning;
+
+        // 지금 BossSpawnRequested로 요청 중인 보스가 처치하면 승리하는 보스다. 그 알림 안의 TrackBoss가 본다.
+        private bool requestingVictoryBoss;
 
         /// <summary>라운드 수. 마지막 라운드가 최종전이다.</summary>
         public int RoundCount => rounds.Length;
@@ -59,7 +67,7 @@ namespace Game.Core
 
         public bool IsFinalRound => Round == RoundCount;
 
-        /// <summary>최종전의 보스를 모두 처치했다(승리 조건).</summary>
+        /// <summary>최종전의 보스 구간이 끝났다(승리 조건). 처치하면 승리하는 보스를 처치했거나 보스를 모두 처치했다.</summary>
         public bool IsCleared => Section == RoundSection.Cleared;
 
         /// <summary>지금 라운드의 계획.</summary>
@@ -142,8 +150,8 @@ namespace Game.Core
 
                         break;
                     case RoundSection.Boss:
-                        // 보스를 먼저 본다. 모두 처치했으면 이번 Tick에는 보스 구간의 일반 적을 더 내보내지 않는다.
-                        if (AliveBossCount == 0)
+                        // 보스를 먼저 본다. 구간이 끝났으면 이번 Tick에는 보스 구간의 일반 적을 더 내보내지 않는다.
+                        if (IsBossSectionOver())
                         {
                             FinishBoss();
                         }
@@ -171,7 +179,8 @@ namespace Game.Core
 
         /// <summary>
         /// 이번 보스 구간의 보스로 추적한다. 보스 구간이 아니거나, null이거나, 이미 추적 중이면 false.
-        /// 보통 BossSpawnRequested 안에서 만든 유닛을 넘긴다.
+        /// BossSpawnRequested 안에서 만든 유닛을 넘긴다. 처치하면 승리하는 보스인지는 그때 요청 중인 보스로 정하므로,
+        /// 알림 밖에서 넘긴 유닛은 보통 보스로 추적한다.
         /// </summary>
         public bool TrackBoss(Unit boss)
         {
@@ -181,6 +190,11 @@ namespace Game.Core
             }
 
             bosses.Add(boss);
+            if (requestingVictoryBoss)
+            {
+                victoryBosses.Add(boss);
+            }
+
             return true;
         }
 
@@ -230,7 +244,7 @@ namespace Game.Core
             return true;
         }
 
-        /// <summary>최종전의 보스를 모두 처치했으면 true. 상태를 바꾸지 않는다.</summary>
+        /// <summary>최종전의 보스 구간이 끝났으면(IsCleared) true. 상태를 바꾸지 않는다.</summary>
         public bool IsMet(Match match)
         {
             return IsCleared;
@@ -240,6 +254,7 @@ namespace Game.Core
         {
             Section = RoundSection.Boss;
             bosses.Clear();
+            victoryBosses.Clear();
             bossWavesRunning = CurrentPlan.HasBossWaves;
             if (bossWavesRunning)
             {
@@ -249,13 +264,28 @@ namespace Game.Core
             SectionChanged?.Invoke(this);
             foreach (var boss in CurrentPlan.Bosses)
             {
-                BossSpawnRequested?.Invoke(this, boss);
+                requestingVictoryBoss = IsFinalRound && boss.WinsMatchOnDefeat;
+                try
+                {
+                    BossSpawnRequested?.Invoke(this, boss);
+                }
+                finally
+                {
+                    requestingVictoryBoss = false;
+                }
             }
+        }
+
+        /// <summary>처치하면 승리하는 보스가 하나라도 쓰러지거나 빠졌거나(최종전), 살아 있는 보스가 없다.</summary>
+        private bool IsBossSectionOver()
+        {
+            return victoryBosses.Exists(boss => !IsAlive(boss)) || AliveBossCount == 0;
         }
 
         private void FinishBoss()
         {
             bosses.Clear();
+            victoryBosses.Clear();
             bossWavesRunning = false;
             transitionElapsed = 0d;
             Section = IsFinalRound ? RoundSection.Cleared : RoundSection.Transition;
