@@ -62,6 +62,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 8802897792711008866, guid: e7379f56ccffc5547a7b6c8a05591c5a, type: 3}
       insertIndex: -1
       addedObject: {fileID: 3422139323904632542}
+    - targetCorrespondingSourceObject: {fileID: 8802897792711008866, guid: e7379f56ccffc5547a7b6c8a05591c5a, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4495091438042918917}
   m_SourcePrefab: {fileID: 100100000, guid: e7379f56ccffc5547a7b6c8a05591c5a, type: 3}
 --- !u!1 &6094825698060346405 stripped
 GameObject:
@@ -97,6 +100,22 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f55720ef87cd5ea40b9623db82f47c08, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Net::Game.Net.RoomPlayer
+  syncMethod: 0
+  syncDirection: 0
+  syncMode: 0
+  syncInterval: 0
+--- !u!114 &4495091438042918917
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6094825698060346405}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce994b4e2895c9b478fadb0f419fe529, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Net::Game.Net.PlayerMoveSync
   syncMethod: 0
   syncDirection: 0
   syncMode: 0

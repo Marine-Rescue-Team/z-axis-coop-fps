@@ -63,14 +63,17 @@ flowchart LR
 
 ### 3.2 내 캐릭터의 이동: 내 PC가 확정하고 서버는 확인만
 
-- 입력 → `UnitMotor` → `CharacterController`는 지금처럼 내 PC에서 돈다. 위치와 바라보는 방향은 `NetworkTransform`(ClientToServer)으로 보낸다.
+- 입력 → `UnitMotor` → `CharacterController`는 지금처럼 내 PC에서 돈다. 위치, 방향, 시선 각도, 앉기, 접지를 한 묶음으로 초당 30회(임시 값) 서버에 보낸다. 서버는 확인한 값을 같은 묶음으로 다른 PC에 보내고, 다른 PC는 보간해 그린다.
+- 구현(#190): `Game.Net`의 `PlayerMoveSync`. Mirror의 `NetworkTransform`은 쓰지 않는다. 서버가 자리를 옮기기 전에 떠난 위치가 늦게 도착하면 캐릭터를 되돌리는데, 이것을 가려낼 번호가 없기 때문이다.
 - 서버는 받은 위치로 그 플레이어 오브젝트를 옮기고, `UnitLink`가 지금처럼 오브젝트 위치를 `Unit.Position`에 쓴다. 서버의 판정(돌진 밀어내기, 거리, 폭발 범위)은 이 위치로 한다.
 - 서버는 최고 속도만 확인한다. 이동 계산을 서버에서 다시 돌리지 않는다. 최고 속도는 고정값이 아니라 그때의 상태로 정한다.
   - 기본 이동 속도 × `Hero.MoveSpeedMultiplier`(방울 호령)
   - 돌진 중이면 돌진 속도
   - 넉백을 받는 중이면 그 변위
   - 넘으면 서버가 마지막으로 받아들인 위치로 되돌리라고 그 클라에 보낸다.
-- **서버가 위치를 정하는 순간**에는 서버가 내 PC에 순간이동을 보낸다. 내 PC가 위치를 확정하므로, 이 경우가 아니면 서버의 위치가 다음 전송에 덮어써진다.
+  - 순간 속도가 아니라 시간이 흐른 만큼 쌓이는 거리로 본다(`MoveBudget`, 최대 1초). 과속으로 되돌린 뒤에는 이 거리를 다시 채우지 않는다. 위치가 몰려 도착하거나 몇 개 빠져도 정상 이동은 걸리지 않는다. 떨어지는 속도는 보지 않는다.
+  - 돌진을 서버에 알리는 #195 전까지는 서버가 돌진 중인지 몰라 늘 돌진 속도까지 받아들인다.
+- **서버가 위치를 정하는 순간**에는 서버가 내 PC에 순간이동을 보낸다. 내 PC가 위치를 확정하므로, 이 경우가 아니면 서버의 위치가 다음 전송에 덮어써진다. 순간이동마다 자리 번호를 올리고, 옛 번호로 온 위치는 버린다.
   - 부활(`Unit.Revived`, 거점 앞 부활 지점)
   - 새 판 시작 위치
   - 속도 초과 보정
@@ -119,9 +122,9 @@ sequenceDiagram
 | 판 | `MatchState`, `MatchEndReason`, 방장, 인원 | 서버 | 판 오브젝트의 SyncVar |
 | 거점 | `CurrentDurability`, 파괴 | 서버 | SyncVar, 피격 이벤트는 ClientRpc |
 | 웨이브 | 현재 웨이브, 생성 수·전체 수 | 서버 | SyncVar (HUD 웨이브 표시) |
-| 플레이어 위치 | 위치, 몸 방향, 시선 상하 각도, 앉기 | 내 PC | NetworkTransform (ClientToServer), 앉기는 Command → SyncVar |
+| 플레이어 위치 | 위치, 몸 방향, 시선 상하 각도, 앉기, 접지 | 내 PC | `PlayerMoveSync`: Command → ClientRpc (Unreliable, 한 묶음) |
 | 플레이어 상태 | `CurrentHealth`, `UnitLifeState`, `InvincibleRemaining`, 이름 | 서버 | SyncVar |
-| 플레이어 부활 | 부활 위치 | 서버 | TargetRpc 순간이동 |
+| 플레이어 부활·재시작 | 자리와 자리 번호 | 서버 | TargetRpc 순간이동 |
 | 무기 | 남은 탄, 재장전 중 | 내 PC 예측, 서버 정본 | 내 PC가 먼저 세고, 서버 값이 다르면 TargetRpc로 맞춤 |
 | 사격 표시 | 원점, 방향, 맞은 지점, 부위 | 쏜 PC | Command → ClientRpc (쏜 사람 제외) |
 | 사격 결과 | 피해량, 머리, 처치 | 서버 | TargetRpc (쏜 사람에게, 조준점 표시용) |
@@ -221,7 +224,7 @@ flowchart BT
 |---|---|---|---|
 | 1 | Mirror를 게임 프로젝트에 추가, `Game.Net`·`Game.Server` 어셈블리 생성, 서버 빌드 메뉴와 실행 인자(포트) | `Client/` | 없음 |
 | 2 | 접속과 판 흐름: `Waiting` 판, 접속마다 `AddPlayer`, 방장 시작, 시작 전 나감 `RemovePlayer`, 판 상태 동기화 | `Client/` 서버 코드 | 1 |
-| 3 | 플레이어 이동 동기화: NetworkTransform, 서버 속도 확인, 부활·시작 위치 순간이동 | `Client/` | 2 |
+| 3 | 플레이어 이동 동기화: 위치 전송, 서버 속도 확인, 부활·시작 위치 순간이동 | `Client/` | 2 |
 | 4 | 표시 코드의 상태 인터페이스(3.6의 A안): `Feedback/*`와 HUD가 코어 객체 대신 인터페이스를 보게 | `Client/` (클라 담당) | 없음 (1과 병행) |
 | 5 | 사격: 명중 보고, 서버 `Attack` 확인과 피해, 사격 표시·결과 전달, 탄 보정 | `Client/` | 3, 4 |
 | 6 | 플레이어 상태 동기화: 체력, 쓰러짐, 무적, 게이지 | `Client/` | 4 |

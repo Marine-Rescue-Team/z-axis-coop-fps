@@ -174,6 +174,22 @@ namespace Game.Runtime
         /// <summary>앉아 있는지. 몸 판정은 이미 낮아져 있다. 눈높이(PlayerLook)가 이걸 본다.</summary>
         public bool IsCrouched => state.IsCrouched;
 
+        /// <summary>
+        /// 다른 PC가 옮기는 유닛의 앉음을 받은 값으로 맞춘다(#190). 이 컴포넌트가 꺼져 있어도 몸 판정 높이와 IsCrouched가 바뀐다.
+        /// 스스로 움직이는 유닛에는 부르지 않는다(앉기는 이동 의도로 정한다).
+        /// </summary>
+        public void SetRemoteCrouch(bool crouched)
+        {
+            if (controller == null)
+            {
+                controller = GetComponent<CharacterController>();
+            }
+
+            CaptureStandingShape();
+            state = new MotorState(state.Velocity, state.IsGrounded, crouched);
+            ApplyCrouchShape(crouched);
+        }
+
         /// <summary>지금 자리에서 서 있을 수 있는지(#98). 서 있으면 true, 앉아 있으면 머리 위에 일어설 공간이 있을 때만 true.</summary>
         public bool CanStand
         {
