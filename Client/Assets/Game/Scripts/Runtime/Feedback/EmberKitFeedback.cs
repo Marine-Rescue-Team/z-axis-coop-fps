@@ -9,6 +9,7 @@ namespace Game.Runtime.Feedback
     /// 지속 표시는 매 프레임(LateUpdate) 스킬 상태를 보고 켜고 끈다.
     /// 방울 호령 범위(#220)는 1회 표시다: 호령 효과가 꺼짐 → 켜짐으로 바뀐 순간(효과가 걸린 순간)에 한 번 띄우고, 프리팹의 FeedbackLifetime으로 스스로 사라진다.
     /// 호령이 이어지거나 끝나는 것과는 상관없다(호령은 걸린 순간 반경 안의 아군에게만 걸리고, 남는 구역이 없다).
+    /// 붉은 코 폭주 표시는 내 화면에 보이는 무기에 붙인다. 남의 캐릭터(PlayerLocality)는 1인칭 보기가 꺼져 있으므로 3인칭 몸의 무기(thirdPersonWeaponAnchor)다.
     /// 벽 균열(#170): ChargeWallHit(돌진으로 몸이 벽에 부딪힘)마다 그 지점에 wallCrackPrefab을 띄운다.
     /// 프리팹에 FeedbackDecalFade가 있으면 다 사라져 꺼진 것을 다시 쓰고, 동시에 wallCrackMaxCount개까지만 둔다(넘으면 가장 오래된 것을 옮겨 쓴다).
     /// </summary>
@@ -24,6 +25,9 @@ namespace Game.Runtime.Feedback
 
         [Tooltip("무기(1인칭 WeaponModel). 비우면 폭주 표시를 띄우지 않는다.")]
         [SerializeField] private Transform weaponAnchor;
+
+        [Tooltip("남의 캐릭터의 무기. 3인칭 몸의 손에 든 무기(WeaponSocket 아래 Ember_Rifle). weaponAnchor와 같은 틀이다(손잡이 원점, +Z 총구, 크기 1). 비우면 weaponAnchor.")]
+        [SerializeField] private Transform thirdPersonWeaponAnchor;
 
         [Tooltip("지속(FeedbackLifetime 0). 뿔 들이받기 돌진(IsCharging) 동안 screenAnchor 위치·회전에 붙어 있다(프리팹 안에서 카메라 앞에 둔다).")]
         [SerializeField] private GameObject chargeScreenPrefab;
@@ -47,7 +51,7 @@ namespace Game.Runtime.Feedback
         [Tooltip("지속(FeedbackLifetime 0). 방울 호령이 엠버 자신에게 걸린 동안(IsHornCallOnSelf) screenAnchor에 붙어 있다.")]
         [SerializeField] private GameObject hornCallBuffPrefab;
 
-        [Tooltip("지속(FeedbackLifetime 0). 붉은 코 폭주가 켜진 동안 weaponAnchor 위치·회전에 붙어 있다(무기를 덮어 색이 바뀌어 보이게).")]
+        [Tooltip("지속(FeedbackLifetime 0). 붉은 코 폭주가 켜진 동안 weaponAnchor(남의 캐릭터면 thirdPersonWeaponAnchor) 위치·회전에 붙어 있다(무기를 덮어 색이 바뀌어 보이게).")]
         [SerializeField] private GameObject frenzyPrefab;
 
         [Tooltip("1회. ChargeWallHit(돌진으로 엠버나 적의 몸이 벽에 부딪힘)마다 부딪힌 지점에 월드로 띄운다(붙이지 않음). " +
@@ -61,6 +65,7 @@ namespace Game.Runtime.Feedback
         private readonly FeedbackInstances instances = new FeedbackInstances();
 
         private EmberKitDriver driver;
+        private PlayerLocality locality;
         private IEmberKitView kit;
         private FeedbackSlot chargeScreen;
         private FeedbackSlot chargeBody;
@@ -103,6 +108,10 @@ namespace Game.Runtime.Feedback
 
         private Transform BodyAnchor => bodyAnchor != null ? bodyAnchor : transform;
 
+        private Transform WeaponAnchor => IsOtherPlayer && thirdPersonWeaponAnchor != null ? thirdPersonWeaponAnchor : weaponAnchor;
+
+        private bool IsOtherPlayer => locality != null && !locality.IsLocalPlayer;
+
         private void Awake()
         {
             Initialize();
@@ -120,6 +129,7 @@ namespace Game.Runtime.Feedback
             }
 
             driver = GetComponent<EmberKitDriver>();
+            locality = GetComponent<PlayerLocality>();
             driver.KitChanged += OnKitChanged;
             OnKitChanged(driver);
         }
@@ -202,9 +212,15 @@ namespace Game.Runtime.Feedback
                 hornCallBuff.Instance = SpawnAttached(hornCallBuffPrefab, screenAnchor);
             }
 
+            // 켜져 있는 동안 내 캐릭터인지가 바뀌면(접속하자마자 이미 폭주 중) 보이는 무기로 옮겨 다시 띄운다.
+            if (frenzy.Instance != null && frenzy.Instance.transform.parent != WeaponAnchor)
+            {
+                instances.Toggle(ref frenzy, false);
+            }
+
             if (instances.Toggle(ref frenzy, frenzyOn))
             {
-                frenzy.Instance = SpawnAttached(frenzyPrefab, weaponAnchor);
+                frenzy.Instance = SpawnAttached(frenzyPrefab, WeaponAnchor);
             }
         }
 

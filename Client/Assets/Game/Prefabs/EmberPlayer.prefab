@@ -487,6 +487,7 @@ MonoBehaviour:
   screenAnchor: {fileID: 7904714356791554536}
   bodyAnchor: {fileID: 0}
   weaponAnchor: {fileID: 3251736433374733694}
+  thirdPersonWeaponAnchor: {fileID: 3532559644250392190}
   chargeScreenPrefab: {fileID: 5996097737480689526, guid: a4bba40b5330b284cb6a818546939a77, type: 3}
   chargeBodyPrefab: {fileID: 3471169115840684509, guid: a3828abac9e2e8e48b64dd87d5c50af5, type: 3}
   chargeBodyShownInOwnThirdPerson: 1

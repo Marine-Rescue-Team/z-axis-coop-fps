@@ -300,8 +300,15 @@ namespace Game.Runtime.Tests
             Assert.That(anchor.IsChildOf(weaponModel), Is.True);
             Assert.That(muzzle.parent, Is.EqualTo(anchor));
             Assert.That(anchor.lossyScale.x, Is.EqualTo(1f).Within(1e-3f));
-            Assert.That(new SerializedObject(Prefab.GetComponent<EmberKitFeedback>()).FindProperty("weaponAnchor").objectReferenceValue,
-                Is.EqualTo(anchor));
+            var kitFeedback = new SerializedObject(Prefab.GetComponent<EmberKitFeedback>());
+            Assert.That(kitFeedback.FindProperty("weaponAnchor").objectReferenceValue, Is.EqualTo(anchor));
+
+            // 남의 캐릭터의 폭주 표시는 3인칭 몸의 무기에 붙는다(#195). 1인칭과 같은 틀이라 같은 프리팹이 맞는다.
+            var otherWeapon = (Transform)kitFeedback.FindProperty("thirdPersonWeaponAnchor").objectReferenceValue;
+            Assert.That(otherWeapon, Is.EqualTo(otherMuzzle.parent));
+            Assert.That(otherWeapon.lossyScale.x, Is.EqualTo(1f).Within(1e-3f));
+            Assert.That(Vector3.Distance(otherWeapon.InverseTransformPoint(otherMuzzle.position),
+                anchor.InverseTransformPoint(muzzle.position)), Is.LessThan(1e-3f));
         }
 
         [Test]

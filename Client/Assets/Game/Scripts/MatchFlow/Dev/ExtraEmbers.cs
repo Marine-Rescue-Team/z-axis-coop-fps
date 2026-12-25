@@ -234,6 +234,7 @@ namespace Game.MatchFlow.Dev
 
             server.GetComponent<CharacterAnimationDriver>().enabled = false;
             server.GetComponent<PlayerWeaponFeedback>().enabled = false;
+            server.GetComponent<EmberKitFeedback>().enabled = false;
             server.GetComponent<UnitFeedback>().enabled = false;
             server.GetComponent<UnitOverheadFeedback>().enabled = false;
             loopbackClient = mine;
