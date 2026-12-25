@@ -56,8 +56,10 @@ flowchart LR
   1. 서버가 방을 열면 `Match`를 `Waiting`으로 만든다.
   2. 접속한 플레이어마다 `Match.AddPlayer`. 코어가 이미 `Waiting`에서만 추가를 허용하므로 **판이 시작된 뒤 들어오는 입장은 막힌다.**
   3. 방장이 시작하면 `Match.Start`.
-  4. 접속이 끊기면 `Match.RemovePlayer`. 코어가 남은 인원으로 패배를 다시 판정한다.
-- 재시작(`MatchRestartInput`)은 서버에 요청하고 서버가 새 `Match`를 만든다. 3인 플레이에서 누가 재시작할 수 있는지는 기획서에서 아직 정하지 않았다(8절).
+  4. 시작 전에 나가면 `RemovePlayer`. **시작한 뒤에 끊기면 판에서 빼지 않는다.** 캐릭터는 아무 키도 누르지 않는 플레이어처럼 남는다(#297).
+- 방장은 먼저 들어온 사람이다. 시작 전에 방장이 나가거나 끊기면 방이 바로 끝난다. 시작한 뒤에는 스스로 나가면 바로, 끊기면 60초 뒤에 끝난다(`RoomRoster`. 60초는 임시 값). 게임 창을 닫은 것은 끊긴 것으로 본다. 판이 이기거나 져도 방장이 남아 있으면 방은 끝나지 않는다.
+- 구현(#189): 서버의 판 흐름은 `Game.Server`의 `RoomMatchServer`, 클라에 보내는 판 상태는 `Game.Net`의 `MatchSync`, 접속한 캐릭터는 `Prefabs/Net/NetEmberPlayer`(엠버 프리팹의 변형)의 `RoomPlayer`.
+- 재시작(`MatchRestartInput`)은 서버에 요청하고 서버가 새 `Match`를 만든다. 3인 플레이에서 재시작은 방장만, 패배한 판에서만 할 수 있다(#207).
 
 ### 3.2 내 캐릭터의 이동: 내 PC가 확정하고 서버는 확인만
 
@@ -140,7 +142,7 @@ sequenceDiagram
 
 | 파일 | 지금 | 바꿀 것 |
 |---|---|---|
-| `MatchFlow/MatchRunner.cs` | 씬 `Start`에서 판 생성·시작, `LateUpdate`에서 `Tick` | 서버에서만 실행. `Waiting`으로 만들고 접속마다 `AddPlayer`, 방장 시작에 `Start`, 끊김에 `RemovePlayer`. 클라에는 판 상태만 보냄 |
+| `MatchFlow/MatchRunner.cs` | 씬 `Start`에서 판 생성·시작, `LateUpdate`에서 `Tick` | 서버에서만 실행. `Waiting`으로 만들고 접속마다 `AddPlayer`, 방장 시작에 `Start`, 시작 전 나감에 `RemovePlayer`. 클라에는 판 상태만 보냄 |
 | `MatchFlow/EmberPlayer.cs` | `MatchCreated`마다 Unit에 잇고 `EmberKit`을 만들어 무기·스킬에 넘김 | 서버: 지금과 같음(플레이어 오브젝트마다). 내 PC: `EmberKit`을 만들지 않고, 서버가 보낸 배율·상태를 무기와 이동에 반영. 다른 PC: 표시만 |
 | `MatchFlow/MatchRestartInput.cs` | `MatchRunner.Restart` 직접 호출 | 서버에 재시작 요청(Command) |
 | `Runtime/PlayerWeapon.cs` | `TryFire` 후 레이캐스트, `ApplyHit` 직접 호출 | 내 PC: `TryFire`·레이캐스트·`ResolveZone`까지 하고 `ApplyHit` 대신 명중 보고. 서버: 보고를 받아 `TryFire`·`ApplyHit`. `Shot` 이벤트는 표시용으로 유지 |
@@ -218,7 +220,7 @@ flowchart BT
 | # | 작업 | 폴더 | 의존 |
 |---|---|---|---|
 | 1 | Mirror를 게임 프로젝트에 추가, `Game.Net`·`Game.Server` 어셈블리 생성, 서버 빌드 메뉴와 실행 인자(포트) | `Client/` | 없음 |
-| 2 | 접속과 판 흐름: `Waiting` 판, 접속마다 `AddPlayer`, 방장 시작, 끊김 `RemovePlayer`, 판 상태 동기화 | `Client/` 서버 코드 | 1 |
+| 2 | 접속과 판 흐름: `Waiting` 판, 접속마다 `AddPlayer`, 방장 시작, 시작 전 나감 `RemovePlayer`, 판 상태 동기화 | `Client/` 서버 코드 | 1 |
 | 3 | 플레이어 이동 동기화: NetworkTransform, 서버 속도 확인, 부활·시작 위치 순간이동 | `Client/` | 2 |
 | 4 | 표시 코드의 상태 인터페이스(3.6의 A안): `Feedback/*`와 HUD가 코어 객체 대신 인터페이스를 보게 | `Client/` (클라 담당) | 없음 (1과 병행) |
 | 5 | 사격: 명중 보고, 서버 `Attack` 확인과 피해, 사격 표시·결과 전달, 탄 보정 | `Client/` | 3, 4 |
@@ -235,8 +237,6 @@ flowchart BT
 
 | 항목 | 누가 | 영향 |
 |---|---|---|
-| 3인 플레이의 재시작 권한(방장만 / 누구나 / 투표) | 기획 | 2번 판 흐름 |
-| 판이 시작된 뒤 입장 허용 여부. 지금 코어는 막는다 | 기획 | 2번 판 흐름, 로비 서버 |
-| 끊긴 플레이어의 재접속 허용 여부 | 기획 | 2번 판 흐름 |
+| 끊긴 방장을 기다리는 시간(지금 60초), 재접속할 때 같은 사람인지 알아보는 방법. 재접속 자체는 허용으로 정해짐(#207) | 기획·서버 | 재접속 작업 |
 | 표시 코드 인터페이스 방식(3.6의 A안 / B안) | 클라·서버 | 4번 |
 | 서버 틱과 전송 주기(위치 전송 Hz) | 서버 | 3, 8번. 적 수가 정해지면 측정해 정함 |

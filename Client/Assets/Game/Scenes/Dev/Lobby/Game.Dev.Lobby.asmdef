@@ -5,7 +5,10 @@
         "Game.Lobby",
         "Game.Net",
         "Game.Shared",
-        "Mirror"
+        "Mirror",
+        "Game.Core",
+        "Game.Runtime",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
