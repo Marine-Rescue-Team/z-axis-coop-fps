@@ -65,6 +65,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 8802897792711008866, guid: e7379f56ccffc5547a7b6c8a05591c5a, type: 3}
       insertIndex: -1
       addedObject: {fileID: 4495091438042918917}
+    - targetCorrespondingSourceObject: {fileID: 8802897792711008866, guid: e7379f56ccffc5547a7b6c8a05591c5a, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6120473958821640193}
   m_SourcePrefab: {fileID: 100100000, guid: e7379f56ccffc5547a7b6c8a05591c5a, type: 3}
 --- !u!1 &6094825698060346405 stripped
 GameObject:
@@ -116,6 +119,22 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ce994b4e2895c9b478fadb0f419fe529, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Net::Game.Net.PlayerMoveSync
+  syncMethod: 0
+  syncDirection: 0
+  syncMode: 0
+  syncInterval: 0
+--- !u!114 &6120473958821640193
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6094825698060346405}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4f0a7e11c08546bfb8263d8db70a1345, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Net::Game.Net.PlayerWeaponSync
   syncMethod: 0
   syncDirection: 0
   syncMode: 0
