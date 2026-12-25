@@ -94,6 +94,12 @@ namespace Game.Net
             authenticator = Admission;
             SceneManager.sceneLoaded += PrepareScene;
             base.Awake();
+            if (singleton != this)
+            {
+                // 접속을 유지한 채 이 씬을 다시 열면 새로 생긴 쪽을 Mirror가 프레임 끝에 파괴한다.
+                // 그 전에 다른 코드가 이것을 찾아 쓰지 않도록 바로 끈다.
+                gameObject.SetActive(false);
+            }
         }
 
         public override void OnDestroy()
