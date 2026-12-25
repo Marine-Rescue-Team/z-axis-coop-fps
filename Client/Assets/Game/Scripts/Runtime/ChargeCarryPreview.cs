@@ -14,7 +14,9 @@ namespace Game.Runtime
     /// <item>순서: 받은 위치로 옮기는 쪽(EnemySync.Update)이 매 프레임 적을 옮긴 뒤, 무기(PlayerWeapon)가 조준하기 전에 돈다. 그때의 자리를 받은 위치로
     /// 기억하고, 보이던 자리로 되돌려 이어 움직인다. 그 적의 이동(UnitMotorDriver, Knockback)도 여기서만 돌린다(SteppedOutside).</item>
     /// <item>넘어가기: 받은 위치는 왕복 지연과 보간만큼 늦게 같은 길을 온다. 땅에 내린 적은 받은 위치가 그 자리에 올 때까지 기다렸다가 남은 차이를 줄이며
-    /// 넘긴다. 서버가 다르게 움직였으면(닿지 않음, 다른 자리에 내림) 서버의 움직임이 끝났을 때 넘긴다. 거절됐거나 적이 쓰러지면 바로 넘긴다.</item>
+    /// 넘긴다. 서버가 다른 자리에 내렸으면 받은 위치가 더 다가오지 않을 때 넘긴다. 거절됐거나 적이 쓰러지면 바로 넘긴다.</item>
+    /// <item>내 화면에서만 닿은 적: 내가 보는 적은 서버보다 늦어, 옆으로 걷는 적은 서버에서 닿지 않을 수 있다. 닿았는지는 그만큼 앞선 옆 위치로 보고,
+    /// 그래도 틀렸으면(서버가 준 피해가 올 때가 지나도 없음) 돌진이 끝나기를 기다리지 않고 바로 넘긴다.</item>
     /// </list>
     /// EmberKitDriver가 처음 돌진할 때 붙이고, 연결이 풀리거나 꺼지면 Clear로 모두 되돌린다.
     /// </summary>
@@ -28,6 +30,25 @@ namespace Game.Runtime
         // 받은 위치가 이만큼 가까이 왔으면 따라온 것으로 본다, m. 임시 값.
         private const float CaughtUpDistance = 0.3f;
 
+        // 받은 위치가 이만큼 더 다가오지 않으면 서버의 움직임이 끝난 것으로 본다, 초. 임시 값.
+        private const float StillTime = 0.1f;
+
+        // 내가 보는 적이 답(answerDelay)보다 더 늦는 시간, 초. 적을 이어 그리느라 늦는다. 접속 빌드에서 잰 값이다.
+        private const float EnemyFollowDelay = 0.08f;
+
+        // 서버가 닿았다는 피해가 올 때에서 더 기다리는 시간, 초. 임시 값.
+        private const float AnswerSlack = 0.15f;
+
+        // 서버가 돌진을 시작한 답이 없으면 내 돌진이 끝나고 이만큼 뒤에 넘긴다, 초. 임시 값.
+        private const float NoAnswerLimit = 1f;
+
+        // 적의 걷는 속도를 재는 가장 짧은 시간, 초. 임시 값.
+        private const float MinVelocityTime = 0.05f;
+
+        // 앞서 보는 옆 거리에서 빼는 여유와 그 한도, m. 여유가 없으면 조금씩 흔들리며 다가오는 적을 놓친다. 임시 값.
+        private const float LeadSlack = 0.2f;
+        private const float MaxLead = 2f;
+
         // 받은 위치로 넘어가는 빠르기, m/s와 걸리는 시간의 범위, 초. 임시 값.
         private const float ReturnSpeed = 6f;
         private const float MinReturnTime = 0.15f;
@@ -37,6 +58,7 @@ namespace Game.Runtime
 
         private readonly ChargeCarry carry = new ChargeCarry();
         private readonly List<Entry> entries = new List<Entry>();
+        private readonly List<(UnitLink Link, Unit Unit, Vector3 From)> candidates = new List<(UnitLink, Unit, Vector3)>();
         private Action<CharacterController, DestructibleLink> passCrate;
 
         private EmberKit kit;
@@ -47,6 +69,14 @@ namespace Game.Runtime
         private ReplicaEmberKitView replica;
         private int serverCharges;
         private Vector3 carriedFrom;
+
+        // 이 돌진이 시작된 뒤와 내 화면에서 끝난 뒤 흐른 시간.
+        private float elapsed;
+        private float sinceEnd;
+
+        // 서버가 이 돌진을 시작한 것을 알았는지와, 요청부터 그때까지 걸린 시간. 답이 오기 전에는 지난 돌진의 값을 쓴다.
+        private bool answered;
+        private float answerDelay = 0.15f;
 
         /// <summary>돌진을 시작했다. 시작점은 지금 자리다. view에는 이 돌진의 예측이 이미 들어 있어야 한다.</summary>
         public void Begin(UnitLink emberLink, CharacterController body, ReplicaEmberKitView view, ReplicaCharge ownCharge)
@@ -64,6 +94,10 @@ namespace Game.Runtime
             charge = ownCharge;
             serverCharges = view.State.ChargeCount;
             carriedFrom = transform.position;
+            elapsed = 0f;
+            sinceEnd = 0f;
+            answered = false;
+            candidates.Clear();
 
             var registry = new UnitRegistry();
             foreach (var link in UnitLink.Linked)
@@ -71,6 +105,7 @@ namespace Game.Runtime
                 if (link != null && link.Unit.IsReplica && link.Unit.Team != ember.Unit.Team)
                 {
                     registry.AddReplica(link.Unit);
+                    candidates.Add((link, link.Unit, link.transform.position));
                 }
             }
 
@@ -139,6 +174,16 @@ namespace Game.Runtime
             // 서버가 이 돌진을 처리했고 끝냈는지. 돌진 횟수가 늘지 않았으면 거절한 것이다.
             var serverDone = !replica.IsWaiting(AbilitySlot.Skill1) && !replica.State.Skill1.Active;
             var rejected = serverDone && replica.State.ChargeCount == serverCharges;
+            elapsed += dt;
+            sinceEnd += charge.IsCharging ? 0f : dt;
+            if (!answered && replica.State.ChargeCount != serverCharges)
+            {
+                answered = true;
+                answerDelay = elapsed;
+            }
+
+            // 판이 끝나면 서버의 돌진은 끝나지 않는다.
+            serverDone |= sinceEnd > (answered ? answerDelay + FollowSlack : NoAnswerLimit);
             if (rejected)
             {
                 kit?.ReleaseCarry();
@@ -192,7 +237,13 @@ namespace Game.Runtime
             }
 
             ghost.Position = transform.position.ToNumerics();
+            LeadCandidates();
             kit.Tick(dt);
+            foreach (var candidate in candidates)
+            {
+                candidate.Link.SyncPosition();
+            }
+
             TakeCarried();
             carry.Step(kit, controller, dt, null, carriedFrom, passCrate ??= PassCrate);
             TakeCarried();
@@ -208,6 +259,32 @@ namespace Game.Runtime
             TakeCarried();
             kit.FinishCarry();
             kit = null;
+        }
+
+        // 닿았는지 보기 전에, 아직 끌지 않는 적을 서버가 볼 옆 위치로 옮겨 둔다. 앞뒤로 옮기면 멀리서 끌려오므로 옆으로만 옮긴다.
+        private void LeadCandidates()
+        {
+            var forward = kit.ChargeDirection.ToUnity();
+            var right = new Vector3(forward.z, 0f, -forward.x);
+            for (var i = candidates.Count - 1; i >= 0; i--)
+            {
+                var (link, unit, from) = candidates[i];
+                if (link == null || !ReferenceEquals(link.Unit, unit) || Find(unit) != null)
+                {
+                    candidates.RemoveAt(i);
+                    continue;
+                }
+
+                var position = link.transform.position;
+                if (elapsed >= MinVelocityTime)
+                {
+                    var speed = Vector3.Dot(position - from, right) / elapsed;
+                    var lead = speed * (answerDelay + EnemyFollowDelay);
+                    position += right * (Mathf.Sign(lead) * Mathf.Clamp(Mathf.Abs(lead) - LeadSlack, 0f, MaxLead));
+                }
+
+                unit.Position = position.ToNumerics();
+            }
         }
 
         // 새로 끌고 가게 된 적의 이동을 맡는다.
@@ -234,6 +311,8 @@ namespace Game.Runtime
                 entries.Add(new Entry
                 {
                     Unit = unit, Link = link, Motor = motor, Shown = position, Received = entry?.Received ?? position,
+                    TouchedAt = elapsed, HealthBefore = unit.CurrentHealth,
+                    Hurts = unit.CanBeDamaged && replica.Definition.ChargeDamage > 0,
                 });
             }
         }
@@ -272,14 +351,22 @@ namespace Game.Runtime
                 if (!entry.Returning)
                 {
                     entry.SinceServerDone += serverDone ? dt : 0f;
+                    var gap = Vector3.Distance(entry.Shown, entry.Received);
+                    entry.StillFor = serverDone && entry.IsResting && gap > entry.Gap - 0.005f ? entry.StillFor + dt : 0f;
+                    entry.Gap = gap;
+
+                    // 서버가 닿았으면 피해가 먼저 온다. 피해를 받지 않는 적은 알 수 없어 끝까지 기다린다.
+                    var missed = answered && entry.Hurts && !entry.ServerPushed && entry.Unit.CurrentHealth >= entry.HealthBefore
+                        && elapsed > entry.TouchedAt + answerDelay + AnswerSlack;
                     var wait = FollowSlack + (entry.ServerPushed ? replica.Definition.PushDuration : 0f);
                     var caughtUp = serverDone && entry.IsResting
-                        && (Vector3.Distance(entry.Shown, entry.Received) <= CaughtUpDistance || entry.SinceServerDone >= wait);
-                    if (!rejected && !caughtUp && entry.Unit.State == UnitLifeState.Alive)
+                        && (gap <= CaughtUpDistance || entry.StillFor >= StillTime || entry.SinceServerDone >= wait);
+                    if (!rejected && !missed && !caughtUp && entry.Unit.State == UnitLifeState.Alive)
                     {
                         continue;
                     }
 
+                    kit?.ReleaseCarried(entry.Unit);
                     StopMoving(entry);
                     entry.Returning = true;
                     entry.Offset = entry.Shown - entry.Received;
@@ -382,6 +469,15 @@ namespace Game.Runtime
             public bool Pushed;
             public bool ServerPushed;
             public float SinceServerDone;
+
+            // 닿은 때와 그때의 체력, 서버가 닿았으면 체력이 줄 적인지.
+            public float TouchedAt;
+            public int HealthBefore;
+            public bool Hurts;
+
+            // 받은 위치와의 거리와, 그것이 더 줄지 않은 시간.
+            public float Gap;
+            public float StillFor;
 
             // 받은 위치로 넘어가는 중. Offset을 ReturnTime 동안 줄인다.
             public bool Returning;

@@ -21,7 +21,7 @@ namespace Game.PlayMode.Tests
         {
             var link = TestStage.Enemy(runner, position, health);
             var echo = new GameObject("Echo").AddComponent<EnemyEcho>();
-            echo.Open(link, Delay + Jitter + 0.1f);
+            echo.Open(link, Delay + Jitter);
             foreach (var other in Object.FindObjectsByType<CharacterController>(FindObjectsSortMode.None))
             {
                 var mine = other.gameObject == client.gameObject || other.GetComponent<EnemyEcho>() != null;
@@ -134,6 +134,72 @@ namespace Game.PlayMode.Tests
             Assert.That(echo.transform.position.z, Is.GreaterThan(3f));
             yield return WaitSeconds(MaxRoundTrip + 1.5f);
             Assert.That(echo.transform.position.x, Is.EqualTo(6f).Within(0.01f));
+            AssertFollowing(echo);
+        }
+
+        // 돌진이 끝나기를 기다리지 않는다. 닿은 알림이 올 때가 지나면 바로 놓는다.
+        [UnityTest]
+        public IEnumerator Carried_WhenTheServerDidNotTouch_IsLetGoAtOnce()
+        {
+            Delay = 0.04f;
+            Jitter = 0f;
+            yield return Open();
+            var echo = Echo(new Vector3(0f, 0f, 2.5f));
+            yield return WaitSeconds(1f);
+            echo.Real.transform.position = new Vector3(6f, 0f, 2.5f);
+            Physics.SyncTransforms();
+            yield return Tap(Key.LeftShift);
+            var motor = echo.GetComponent<UnitMotorDriver>();
+            yield return WaitUntil(() => motor.enabled, 0.2f, "내 화면에서는 닿는다");
+            yield return WaitUntil(() => !motor.enabled, 0.35f, "바로 놓는다");
+            Assert.That(clientKit.View.IsCharging, Is.True);
+            yield return WaitSeconds(1.5f);
+            AssertFollowing(echo);
+        }
+
+        // 옆으로 빠져나가는 적. 늦게 보이는 자리로는 닿지만 서버에서는 이미 벗어났다.
+        [UnityTest]
+        public IEnumerator Carried_NotAnEnemyWalkingOutOfTheWay([Values(0.04f, 0.125f)] float delay)
+        {
+            const float speed = 2.5f;
+            Delay = delay;
+            Jitter = 0f;
+            yield return Open();
+            var echo = Echo(new Vector3(0f, 0f, 2.5f));
+            yield return WaitSeconds(1f);
+            var real = echo.Real.transform;
+            real.GetComponent<UnitMotorDriver>().enabled = false;
+            var touch = Time.time + 1f;
+            var used = false;
+            while (Time.time < touch + 1f)
+            {
+                // 내 화면에서는 닿을 때 옆으로 1.35m(닿는 반경 1.5m)에 있다.
+                real.position = new Vector3(1.35f + speed * (Time.time - touch + delay + 0.1f), 0f, 2.5f);
+                if (!used && Time.time >= touch - 0.1f)
+                {
+                    used = clientKit.UseSkill1(Vector3.forward);
+                    Assert.That(used, Is.True);
+                }
+
+                yield return null;
+                Assert.That(echo.GetComponent<UnitMotorDriver>().enabled, Is.False);
+            }
+
+            Assert.That(echo.Real.Unit.CurrentHealth, Is.EqualTo(echo.Real.Unit.MaxHealth), "서버에서는 닿지 않았다");
+        }
+
+        // 판이 끝나면 서버의 돌진은 끝나지 않는다. 그래도 서버의 자리로 돌아온다.
+        [UnityTest]
+        public IEnumerator Carried_WhenTheMatchIsLost_ComesBack()
+        {
+            yield return Open();
+            var echo = Echo(new Vector3(0f, 0f, 2.5f));
+            yield return WaitSeconds(1f);
+            yield return Tap(Key.LeftShift);
+            yield return WaitUntil(() => echo.Real.Unit.IsHeld, 1f, "서버도 끈다");
+            runner.Current.Base.TakeDamage(new DamageInfo(100000000, DamageKind.NormalAttack));
+            yield return WaitSeconds(MaxRoundTrip + 1.5f);
+            Assert.That(server.Kit.IsCharging, Is.True);
             AssertFollowing(echo);
         }
 
@@ -292,12 +358,18 @@ namespace Game.PlayMode.Tests
         }
     }
 
-    /// <summary>서버의 적을 delay초 늦게 따라가는 복제 적. EnemySync가 하듯 Update에서 받은 자리로 옮긴다.</summary>
+    /// <summary>
+    /// 서버의 적을 늦게 따라가는 복제 적. EnemySync가 하듯 Update에서 받은 자리로 옮긴다. 상태는 delay초 뒤에 바로, 위치는 이어 그리느라 더 늦게 온다.
+    /// </summary>
     public sealed class EnemyEcho : MonoBehaviour
     {
         private const int IgnoreRaycastLayer = 2;
 
-        private readonly Queue<(float At, Vector3 Position, UnitSnapshot State)> sent = new Queue<(float, Vector3, UnitSnapshot)>();
+        // 위치를 이어 그리느라 더 늦는 시간, 초.
+        private const float FollowDelay = 0.1f;
+
+        private readonly Queue<(float At, Vector3 Position)> moves = new Queue<(float, Vector3)>();
+        private readonly Queue<(float At, UnitSnapshot State)> states = new Queue<(float, UnitSnapshot)>();
         private float delay;
 
         public UnitLink Real { get; private set; }
@@ -343,17 +415,21 @@ namespace Game.PlayMode.Tests
             Link.Bind(Unit.CreateReplica(old.Definition, Team.Enemy, new System.Numerics.Vector3(position.x, position.y, position.z),
                 new UnitSnapshot(100, 100, UnitLifeState.Alive)));
             Real = null;
-            sent.Clear();
+            moves.Clear();
+            states.Clear();
             Received = position;
         }
 
         private void Update()
         {
-            while (sent.Count > 0 && sent.Peek().At <= Time.time - delay)
+            while (states.Count > 0 && states.Peek().At <= Time.time - delay)
             {
-                var (_, position, state) = sent.Dequeue();
-                Received = position;
-                Link.ApplySnapshot(state);
+                Link.ApplySnapshot(states.Dequeue().State);
+            }
+
+            while (moves.Count > 0 && moves.Peek().At <= Time.time - delay - FollowDelay)
+            {
+                Received = moves.Dequeue().Position;
             }
 
             transform.position = Received;
@@ -363,7 +439,8 @@ namespace Game.PlayMode.Tests
         {
             if (Real != null)
             {
-                sent.Enqueue((Time.time, Real.transform.position, Real.Unit.CaptureSnapshot()));
+                states.Enqueue((Time.time, Real.Unit.CaptureSnapshot()));
+                moves.Enqueue((Time.time, Real.transform.position));
             }
         }
     }

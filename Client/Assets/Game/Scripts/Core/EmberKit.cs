@@ -853,6 +853,19 @@ namespace Game.Core
             carriedHolds.RemoveAt(index);
         }
 
+        /// <summary>
+        /// 끌고 가던 적 하나를 밀지 않고 놓는다. 이번 돌진에는 다시 닿지 않는다. 서버가 끌지 않은 것을 안 PC의 미리 보기(#195)가 쓴다.
+        /// 끌고 가는 적이 아니면 아무 일도 하지 않는다.
+        /// </summary>
+        public void ReleaseCarried(Unit target)
+        {
+            var index = carried.IndexOf(target);
+            if (index >= 0)
+            {
+                carriedHolds[index].End();
+            }
+        }
+
         // 끌고 가던 적을 모두 놓고, push면 살아 있는 적마다 ChargePushed를 올린다(놓은 뒤에 올린다).
         private void EndCarry(bool push)
         {
