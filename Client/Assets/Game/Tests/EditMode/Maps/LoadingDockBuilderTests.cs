@@ -301,11 +301,7 @@ namespace Game.Maps.Tests
         private static GameObject Create(MapLayout layout)
         {
             var materials = new LoadingDockBuilder.MapMaterials((name, color) => null);
-            var woodenCrate = AssetDatabase.LoadAssetAtPath<GameObject>(LoadingDockBuilder.WoodenCratePath);
-            var giftCrate = AssetDatabase.LoadAssetAtPath<GameObject>(LoadingDockBuilder.GiftCratePath);
-            Assert.That(woodenCrate, Is.Not.Null);
-            Assert.That(giftCrate, Is.Not.Null);
-            return LoadingDockBuilder.CreateMapObject(layout, materials, woodenCrate, giftCrate, null, null);
+            return LoadingDockBuilder.CreateMapObject(layout, materials, LoadingDockBuilder.MapModels.Load(), null, null);
         }
 
         private static MapPropData Prop(MapLayoutData data, string name) => data.props.Single(prop => prop.name == name);

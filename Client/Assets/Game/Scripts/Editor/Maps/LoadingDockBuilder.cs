@@ -66,6 +66,8 @@ namespace Game.Maps.Editor
 
         internal const string WoodenCratePath = PrefabFolder + "/Crates/WoodenCrate.prefab";
         internal const string GiftCratePath = PrefabFolder + "/Crates/GiftCrate.prefab";
+        internal const string GiftCrateLongPath = PrefabFolder + "/Crates/GiftCrateLong.prefab";
+        internal const string PropArtFolder = GameFolder + "/Art/Props/LoadingDock";
         private const string EmberPrefabPath = PrefabFolder + "/EmberPlayer.prefab";
         private const string HudPrefabPath = PrefabFolder + "/UI/MatchHud.prefab";
         private const string EmberUnitPath = GameFolder + "/Data/Heroes/Ember.asset";
@@ -90,8 +92,11 @@ namespace Game.Maps.Editor
         // 거점 표시는 문 앞면에서 조금 앞.
         private const float GateFeedbackForward = 1.1f;
 
-        // 트리 잎(더미): 겹친 원기둥 세 단. 아래에서 위로 지름 비율과 높이(m).
-        private static readonly (float DiameterRatio, float Height)[] TreeTiers = { (1f, 1.6f), (0.72f, 1.4f), (0.42f, 1.2f) };
+        // 평면도에서 긴 변이 짧은 변의 이 배수 이상인 선물 상자는 납작하고 긴 모델을 쓴다.
+        private const float LongGiftRatio = 1.25f;
+
+        // 갠트리 보 가운데에 매단 발판(장식)의 한 변(m).
+        private const float CranePlatformSize = 4f;
 
         [MenuItem("Game/Dev/Build Loading Dock Scene")]
         public static void Build()
@@ -196,7 +201,7 @@ namespace Game.Maps.Editor
         // Write가 읽는 에셋. 씬을 닫기 전에 있는지만 확인한다(읽는 것은 새 씬을 연 뒤: Write의 설명).
         private static readonly string[] RequiredAssetPaths =
         {
-            WoodenCratePath, GiftCratePath, EmberPrefabPath, HudPrefabPath, EmberUnitPath, PotbellyTypePath, LankyTypePath,
+            WoodenCratePath, GiftCratePath, GiftCrateLongPath, EmberPrefabPath, HudPrefabPath, EmberUnitPath, PotbellyTypePath, LankyTypePath,
             GateDamagedPath, GateDestroyedPath,
         };
 
@@ -216,8 +221,7 @@ namespace Game.Maps.Editor
             // 참조가 null로 저장된다(라운드의 적 종류, MatchRunner의 플레이어 정의).
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             progress.SceneClosed = true;
-            var woodenCrate = LoadRequired<GameObject>(WoodenCratePath);
-            var giftCrate = LoadRequired<GameObject>(GiftCratePath);
+            var models = MapModels.Load();
             var emberPrefab = LoadRequired<GameObject>(EmberPrefabPath);
             var hudPrefab = LoadRequired<GameObject>(HudPrefabPath);
             var emberUnit = LoadRequired<UnitDefinitionAsset>(EmberUnitPath);
@@ -230,7 +234,7 @@ namespace Game.Maps.Editor
             EnsureFolder(DevFolder, "LoadingDock");
 
             var materials = new MapMaterials(WriteMaterial);
-            var mapPrefab = BuildMapPrefab(layout, materials, woodenCrate, giftCrate, gateDamaged, gateDestroyed);
+            var mapPrefab = BuildMapPrefab(layout, materials, models, gateDamaged, gateDestroyed);
             progress.PrefabSaved = true;
             var round = BuildRound(layout, potbelly, lanky);
 
@@ -269,14 +273,10 @@ namespace Game.Maps.Editor
             public readonly Material Stairs;
             public readonly Material Railing;
             public readonly Material Wall;
-            public readonly Material Ice;
             public readonly Material Entrance;
             public readonly Material Gate;
             public readonly Material Conveyor;
-            public readonly Material Gantry;
             public readonly Material Icicle;
-            public readonly Material TreeTrunk;
-            public readonly Material TreeFoliage;
 
             public MapMaterials(Func<string, Color, Material> make)
             {
@@ -286,27 +286,81 @@ namespace Game.Maps.Editor
                 Stairs = make("LoadingDock_Stairs", new Color(0.8f, 0.8f, 0.8f));
                 Railing = make("LoadingDock_Railing", new Color(1f, 0.55f, 0.2f));
                 Wall = make("LoadingDock_Wall", new Color(0.16f, 0.16f, 0.18f));
-                Ice = make("LoadingDock_IcePillar", new Color(0.31f, 0.4f, 0.88f));
                 Entrance = make("LoadingDock_Entrance", new Color(1f, 0.42f, 0.6f));
                 Gate = make("LoadingDock_Gate", new Color(0.91f, 0.83f, 0.45f));
                 Conveyor = make("LoadingDock_Conveyor", new Color(0.42f, 0.42f, 0.42f));
-                Gantry = make("LoadingDock_Gantry", new Color(0.75f, 0.47f, 0.23f));
                 Icicle = make("LoadingDock_Icicle", new Color(0.55f, 0.84f, 0.93f));
-                TreeTrunk = make("LoadingDock_TreeTrunk", new Color(0.52f, 0.3f, 0.18f));
-                TreeFoliage = make("LoadingDock_TreeFoliage", new Color(0.19f, 0.41f, 0.3f));
             }
 
             public IEnumerable<Material> All => new[]
             {
-                Floor2, Floor15, Floor1, Stairs, Railing, Wall, Ice, Entrance, Gate, Conveyor, Gantry, Icicle, TreeTrunk,
-                TreeFoliage,
+                Floor2, Floor15, Floor1, Stairs, Railing, Wall, Entrance, Gate, Conveyor, Icicle,
             };
         }
 
-        private static GameObject BuildMapPrefab(MapLayout layout, MapMaterials materials, GameObject woodenCrate,
-            GameObject giftCrate, GameObject gateDamaged, GameObject gateDestroyed)
+        /// <summary>모양 하나. 메시는 콜라이더가 쓰는 기본 도형과 같은 크기로 맞춰 두어(Art/Props/LoadingDock) 스케일을 그대로 쓴다.</summary>
+        internal readonly struct MapModel
         {
-            var root = CreateMapObject(layout, materials, woodenCrate, giftCrate, gateDamaged, gateDestroyed);
+            private readonly Mesh mesh;
+            private readonly Material material;
+
+            public MapModel(string mesh, string material)
+            {
+                this.mesh = LoadRequired<Mesh>($"{PropArtFolder}/{mesh}.fbx");
+                this.material = LoadRequired<Material>($"{PropArtFolder}/{material}.mat");
+            }
+
+            /// <summary>기본 도형의 모양만 바꾼다. 콜라이더는 그대로다.</summary>
+            public void Show(GameObject target)
+            {
+                target.GetComponent<MeshFilter>().sharedMesh = mesh;
+                target.GetComponent<Renderer>().sharedMaterial = material;
+            }
+
+            /// <summary>모양만 있는 오브젝트를 만든다. scale은 모델의 폭 1에 곱하는 값(m).</summary>
+            public void Place(Transform parent, string name, Vector3 position, float scale)
+            {
+                var model = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+                Show(model);
+                model.transform.SetParent(parent, false);
+                model.transform.localPosition = position;
+                model.transform.localScale = Vector3.one * scale;
+            }
+        }
+
+        /// <summary>
+        /// 맵에 놓는 프랍의 모델(#314)과 상자 프리팹. 빌드와 테스트가 같은 것을 쓴다(읽기만 한다).
+        /// 상자, 갠트리는 한 변 1인 정육면체, 얼음 기둥은 기본 원기둥(지름 1, 높이 2)에 맞췄다. 선물 상자의 리본은 위로 나온다.
+        /// 트리는 바닥, 발판은 매다는 고리가 원점이고 폭이 1이다.
+        /// </summary>
+        internal sealed class MapModels
+        {
+            public GameObject WoodenCrate { get; private set; }
+            public GameObject GiftCrate { get; private set; }
+            public GameObject GiftCrateLong { get; private set; }
+            public MapModel IcePillar { get; private set; }
+            public MapModel GantryPillar { get; private set; }
+            public MapModel GantryBeam { get; private set; }
+            public MapModel CranePlatform { get; private set; }
+            public MapModel Tree { get; private set; }
+
+            public static MapModels Load() => new MapModels
+            {
+                WoodenCrate = LoadRequired<GameObject>(WoodenCratePath),
+                GiftCrate = LoadRequired<GameObject>(GiftCratePath),
+                GiftCrateLong = LoadRequired<GameObject>(GiftCrateLongPath),
+                IcePillar = new MapModel("IcePillar", "IcePillar"),
+                GantryPillar = new MapModel("GantryPillar", "GantryCrane"),
+                GantryBeam = new MapModel("GantryBeam", "GantryCrane"),
+                CranePlatform = new MapModel("CranePlatform", "CranePlatform"),
+                Tree = new MapModel("ChristmasTree", "ChristmasTree"),
+            };
+        }
+
+        private static GameObject BuildMapPrefab(MapLayout layout, MapMaterials materials, MapModels models,
+            GameObject gateDamaged, GameObject gateDestroyed)
+        {
+            var root = CreateMapObject(layout, materials, models, gateDamaged, gateDestroyed);
             try
             {
                 var prefab = PrefabUtility.SaveAsPrefabAsset(root, MapPrefabPath);
@@ -322,8 +376,8 @@ namespace Game.Maps.Editor
         /// 배치대로 맵 오브젝트를 만든다(저장하지 않는다). 프리팹으로 저장하는 것은 BuildMapPrefab이다.
         /// 테스트는 이것으로 에셋을 덮어쓰지 않고 배치가 오브젝트에 반영되는지 본다. 돌려받은 오브젝트는 부른 쪽이 지운다.
         /// </summary>
-        internal static GameObject CreateMapObject(MapLayout layout, MapMaterials materials, GameObject woodenCrate,
-            GameObject giftCrate, GameObject gateDamaged, GameObject gateDestroyed)
+        internal static GameObject CreateMapObject(MapLayout layout, MapMaterials materials, MapModels models,
+            GameObject gateDamaged, GameObject gateDestroyed)
         {
             var root = new GameObject(Path.GetFileNameWithoutExtension(MapPrefabPath));
             try
@@ -341,12 +395,12 @@ namespace Game.Maps.Editor
                 BuildStairs(layout, Group(root.transform, MapObjectNames.Stairs), materials);
                 BuildWalls(layout, Group(root.transform, MapObjectNames.Walls), materials);
                 BuildRailings(layout, Group(root.transform, MapObjectNames.Railings), materials);
-                BuildGantry(layout, rails, materials);
-                BuildProps(layout, materials, woodenCrate, giftCrate, Group(root.transform, MapObjectNames.Crates),
+                BuildGantry(layout, rails, models);
+                BuildProps(layout, materials, models, Group(root.transform, MapObjectNames.Crates),
                     Group(root.transform, MapObjectNames.GiftBoxes), Group(root.transform, MapObjectNames.IcePillars),
                     Group(root.transform, MapObjectNames.Conveyors), rails);
                 BuildIcicleMarks(layout, Group(root.transform, MapObjectNames.Icicles), materials);
-                BuildTree(layout, Group(root.transform, MapObjectNames.Tree), materials);
+                BuildTree(layout, Group(root.transform, MapObjectNames.Tree), models);
                 BuildGate(layout, Group(root.transform, MapObjectNames.Gate), materials, gateDamaged, gateDestroyed);
                 BuildEntrances(layout, Group(root.transform, MapObjectNames.Entrances), materials);
 
@@ -500,18 +554,23 @@ namespace Game.Maps.Editor
             }
         }
 
-        private static void BuildGantry(MapLayout layout, Transform parent, MapMaterials materials)
+        /// <summary>갠트리 레일 보와, 보 가운데에 매단 발판. 발판은 장식이라 콜라이더가 없다.</summary>
+        private static void BuildGantry(MapLayout layout, Transform parent, MapModels models)
         {
+            var bottom = layout.GantryTop - layout.GantryBeamThickness;
             for (var i = 0; i < layout.GantryBeams.Count; i++)
             {
-                PlaceBox(layout, parent, MapObjectNames.GantryBeam(i), layout.GantryBeams[i],
-                    layout.GantryTop - layout.GantryBeamThickness, layout.GantryTop,
-                    materials.Gantry);
+                var area = layout.GantryBeams[i];
+                var beam = PlaceBox(layout, parent, MapObjectNames.GantryBeam(i), area, bottom, layout.GantryTop, null);
+                models.GantryBeam.Show(beam);
+                TurnToLongSide(beam.transform, area);
+                models.CranePlatform.Place(parent, MapObjectNames.CranePlatform(i),
+                    layout.ToUnity(area.CenterX, area.CenterY, bottom), CranePlatformSize);
             }
         }
 
-        private static void BuildProps(MapLayout layout, MapMaterials materials, GameObject woodenCrate,
-            GameObject giftCrate, Transform crates, Transform giftBoxes, Transform icePillars, Transform conveyors, Transform rails)
+        private static void BuildProps(MapLayout layout, MapMaterials materials, MapModels models,
+            Transform crates, Transform giftBoxes, Transform icePillars, Transform conveyors, Transform rails)
         {
             foreach (var prop in layout.Props)
             {
@@ -519,19 +578,29 @@ namespace Game.Maps.Editor
                 switch (prop.Kind)
                 {
                     case PropKind.WoodenCrate:
-                        PlaceCrate(layout, crates, woodenCrate, WoodenCrateSize, prop, floor);
+                        PlaceCrate(layout, crates, models.WoodenCrate, WoodenCrateSize, prop, floor);
                         break;
                     case PropKind.GiftCrate:
-                        PlaceCrate(layout, giftBoxes, giftCrate, GiftCrateSize, prop, floor);
+                        if (IsLong(prop.Area))
+                        {
+                            TurnToLongSide(PlaceCrate(layout, giftBoxes, models.GiftCrateLong, GiftCrateSize, prop, floor),
+                                prop.Area);
+                        }
+                        else
+                        {
+                            PlaceCrate(layout, giftBoxes, models.GiftCrate, GiftCrateSize, prop, floor);
+                        }
+
                         break;
                     case PropKind.IcePillar:
                         // 원기둥이라 돌리지 않는다(검증기가 rotation 0만 받는다, CheckPropRotations).
-                        PlaceCylinder(layout, icePillars, prop.Name, prop.Area.CenterX, prop.Area.CenterY,
-                            prop.Area.SizeX, floor, floor + prop.Height, materials.Ice, true);
+                        models.IcePillar.Show(PlaceCylinder(layout, icePillars, prop.Name, prop.Area.CenterX,
+                            prop.Area.CenterY, prop.Area.SizeX, floor, floor + prop.Height));
                         break;
                     case PropKind.GantryPillar:
-                        Rotate(PlaceBox(layout, rails, prop.Name, prop.Area, floor, floor + prop.Height, materials.Gantry)
-                            .transform, prop);
+                        var pillar = PlaceBox(layout, rails, prop.Name, prop.Area, floor, floor + prop.Height, null);
+                        models.GantryPillar.Show(pillar);
+                        Rotate(pillar.transform, prop);
                         break;
                     case PropKind.Conveyor:
                         Rotate(PlaceBox(layout, conveyors, prop.Name, prop.Area, floor, floor + prop.Height,
@@ -555,26 +624,21 @@ namespace Game.Maps.Editor
             }
         }
 
-        /// <summary>왼쪽 위 트리 더미. 줄기만 콜라이더가 있고, 잎은 겹친 원기둥이다.</summary>
-        private static void BuildTree(MapLayout layout, Transform parent, MapMaterials materials)
+        /// <summary>왼쪽 위 트리. 줄기는 보이지 않는 콜라이더이고, 모델은 잎 영역의 짧은 변에 폭을 맞춘다(높이는 폭의 약 1.5배).</summary>
+        private static void BuildTree(MapLayout layout, Transform parent, MapModels models)
         {
             var area = layout.TreeFoliage;
             var floor = layout.FloorAt(area.CenterX, area.CenterY);
-            var bottom = floor + layout.TreeTrunkHeight;
-            PlaceCylinder(layout, parent, MapObjectNames.TreeTrunk, area.CenterX, area.CenterY, layout.TreeTrunkDiameter, floor,
-                bottom, materials.TreeTrunk, true);
-            var diameter = Mathf.Min(area.SizeX, area.SizeY);
-            for (var i = 0; i < TreeTiers.Length; i++)
-            {
-                var (ratio, height) = TreeTiers[i];
-                PlaceCylinder(layout, parent, MapObjectNames.TreeFoliage(i + 1), area.CenterX, area.CenterY, diameter * ratio,
-                    bottom, bottom + height, materials.TreeFoliage, false);
-                bottom += height;
-            }
+            var trunk = PlaceCylinder(layout, parent, MapObjectNames.TreeTrunk, area.CenterX, area.CenterY,
+                layout.TreeTrunkDiameter, floor, floor + layout.TreeTrunkHeight);
+            Object.DestroyImmediate(trunk.GetComponent<Renderer>());
+            Object.DestroyImmediate(trunk.GetComponent<MeshFilter>());
+            models.Tree.Place(parent, MapObjectNames.TreeModel, layout.ToUnity(area.CenterX, area.CenterY, floor),
+                Mathf.Min(area.SizeX, area.SizeY));
         }
 
         /// <summary>파괴 가능한 상자 프리팹을 놓고 크기를 평면도에 맞춘다. 콜라이더와 재생성 검사는 스케일을 따른다.</summary>
-        private static void PlaceCrate(MapLayout layout, Transform parent, GameObject prefab, float prefabSize, Prop prop,
+        private static Transform PlaceCrate(MapLayout layout, Transform parent, GameObject prefab, float prefabSize, Prop prop,
             float floor)
         {
             var crate = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
@@ -584,6 +648,23 @@ namespace Game.Maps.Editor
                 floor + prop.Height * 0.5f);
             crate.transform.localScale = new Vector3(prop.Area.SizeX, prop.Height, prop.Area.SizeY) / prefabSize;
             Rotate(crate.transform, prop);
+            return crate.transform;
+        }
+
+        private static bool IsLong(MapRect area) =>
+            Mathf.Max(area.SizeX, area.SizeY) >= Mathf.Min(area.SizeX, area.SizeY) * LongGiftRatio;
+
+        /// <summary>
+        /// 긴 변이 로컬 x인 모델을 놓인 자리의 긴 변에 맞춘다. 90도 돌리고 가로세로 스케일을 바꾸므로 콜라이더가 차지하는 자리는 그대로다.
+        /// </summary>
+        private static void TurnToLongSide(Transform target, MapRect area)
+        {
+            if (area.SizeY > area.SizeX)
+            {
+                var scale = target.localScale;
+                target.localScale = new Vector3(scale.z, scale.y, scale.x);
+                target.localRotation *= Quaternion.Euler(0f, 90f, 0f);
+            }
         }
 
         /// <summary>
@@ -600,25 +681,21 @@ namespace Game.Maps.Editor
 
         /// <summary>
         /// 평면도 점 (x, y)에 bottom~top 높이의 원기둥을 세운다. 기본 원기둥은 지름 1, 높이 2다.
-        /// 콜라이더를 남길 때는 캡슐 대신 볼록 메시 콜라이더(둥근 끝 없음)로 바꾼다.
+        /// 콜라이더는 캡슐 대신 볼록 메시 콜라이더(둥근 끝 없음)로 바꾼다.
         /// </summary>
-        private static void PlaceCylinder(MapLayout layout, Transform parent, string name, float x, float y,
-            float diameter, float bottom, float top, Material material, bool collides)
+        private static GameObject PlaceCylinder(MapLayout layout, Transform parent, string name, float x, float y,
+            float diameter, float bottom, float top)
         {
             var cylinder = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             cylinder.name = name;
             Object.DestroyImmediate(cylinder.GetComponent<Collider>());
-            if (collides)
-            {
-                var collider = cylinder.AddComponent<MeshCollider>();
-                collider.sharedMesh = cylinder.GetComponent<MeshFilter>().sharedMesh;
-                collider.convex = true;
-            }
-
-            cylinder.GetComponent<Renderer>().sharedMaterial = material;
+            var collider = cylinder.AddComponent<MeshCollider>();
+            collider.sharedMesh = cylinder.GetComponent<MeshFilter>().sharedMesh;
+            collider.convex = true;
             cylinder.transform.SetParent(parent, false);
             cylinder.transform.localPosition = layout.ToUnity(x, y, (bottom + top) * 0.5f);
             cylinder.transform.localScale = new Vector3(diameter, (top - bottom) * 0.5f, diameter);
+            return cylinder;
         }
 
         /// <summary>
