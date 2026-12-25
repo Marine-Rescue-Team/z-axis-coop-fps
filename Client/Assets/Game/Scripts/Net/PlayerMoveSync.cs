@@ -45,7 +45,7 @@ namespace Game.Net
         private PlayerMoveState accepted;
         private double accruedAt;
 
-        /// <summary>이 캐릭터가 보는 위아래 각도, 도(PlayerLook.Pitch와 같다). 남의 캐릭터는 받은 값이다. 상체 방향(#300)이 읽을 값.</summary>
+        /// <summary>이 캐릭터가 보는 위아래 각도, 도(PlayerLook.Pitch와 같다). 남의 캐릭터는 받은 값이다.</summary>
         public float Pitch { get; private set; }
 
         /// <summary>서버: 과속으로 되돌린 횟수. 확인용.</summary>
@@ -161,7 +161,7 @@ namespace Game.Net
             Pitch = move.Pitch;
             transform.SetPositionAndRotation(move.Position, Quaternion.Euler(0f, move.Yaw, 0f));
             motor.SetRemoteCrouch(move.Crouched);
-            bodyAnimation.SetRemotePose(move.Grounded, move.Crouched);
+            bodyAnimation.SetRemotePose(move.Grounded, move.Crouched, move.Pitch);
         }
 
         // 새 유닛(출발, 재시작)이거나 부활했으면 서버가 오브젝트를 이미 그 자리로 옮겼다. 번호를 올리고 그 PC에 알린다.
@@ -300,7 +300,7 @@ namespace Game.Net
             transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
             Pitch = pitch;
             motor.SetRemoteCrouch(pose.Crouched);
-            bodyAnimation.SetRemotePose(pose.Grounded, pose.Crouched);
+            bodyAnimation.SetRemotePose(pose.Grounded, pose.Crouched, pitch);
         }
 
         private struct Received : Snapshot
