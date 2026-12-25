@@ -113,8 +113,8 @@ namespace Game.Core.Tests
         public const float HornCallReloadSpeedMultiplier = 1.3f;
         public const float HornCallRadius = 10f;
 
-        /// <summary>임시 값(#219): 방울 호령 최대 시전 시간. EmberKit.asset의 값이고, TestDefinitions.EmberKit의 기본은 0(누르는 순간 건다)이다.</summary>
-        public const float HornCallWindUp = 0.9f;
+        /// <summary>임시 값(#219): 방울 호령 시전 시간. 호령 클립의 이벤트 시각과 같다. EmberKit.asset의 값이고, TestDefinitions.EmberKit의 기본은 0(누르는 순간 건다)이다.</summary>
+        public const float HornCallWindUp = 0.7666667f;
 
         /// <summary>기획서에 없는 임시 값(벽에 막혀 돌진이 끝나는 각도).</summary>
         public const float ChargeWallStopAngle = 45f;
@@ -123,8 +123,8 @@ namespace Game.Core.Tests
         public const float ChargeCrateHitPause = 0.03f;
 
         /// <summary>
-        /// 엠버 스킬: 기획서 v0.9.1 수치. 공용 간격, 폭주 중 게이지 충전, 돌진 피해, 폭주 재사용 대기, 호령 최대 시전 시간만 바꿀 수 있다.
-        /// 호령 최대 시전 시간의 기본은 0(누르는 순간 건다)이다.
+        /// 엠버 스킬: 기획서 v0.9.1 수치. 공용 간격, 폭주 중 게이지 충전, 돌진 피해, 폭주 재사용 대기, 호령 시전 시간만 바꿀 수 있다.
+        /// 호령 시전 시간의 기본은 0(누르는 순간 건다)이다.
         /// </summary>
         public static EmberKitDefinition EmberKit(float sharedGap = EmberSharedGap, bool frenzyChargesGauge = false,
             int chargeDamage = ChargeDamage, float frenzyCooldown = FrenzyCooldown,

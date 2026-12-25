@@ -240,9 +240,9 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
-        public void Collect_IncludesDownedUnit_WhileItsColliderIsOn()
+        public void Collect_SkipsDownedPlayer_WhoseBodyIsOff_UntilRevived()
         {
-            // 쓰러진 플레이어도 CharacterController(몸)가 남아 있으면 길을 막는다.
+            // 쓰러진 플레이어의 몸은 UnitLink(DownedBodyColliders)가 꺼 두어 길을 막지 않는다(#266). 부활하면 다시 막는다.
             var enemy = CreateEnemy(Origin);
             var avoidance = enemy.gameObject.AddComponent<BlockAvoidance>();
             Bind(enemy, Team.Enemy);
@@ -252,6 +252,10 @@ namespace Game.Enemies.Tests
             Assert.That(downed.State, Is.EqualTo(UnitLifeState.Downed));
             Assert.That(downed.IsRemoved, Is.False);
 
+            Assert.That(Collect(avoidance).Count, Is.EqualTo(0));
+
+            Assert.That(downed.Revive(downed.Position, downed.MaxHealth), Is.True);
+            Physics.SyncTransforms();
             var results = Collect(avoidance);
 
             Assert.That(results.Count, Is.EqualTo(1));

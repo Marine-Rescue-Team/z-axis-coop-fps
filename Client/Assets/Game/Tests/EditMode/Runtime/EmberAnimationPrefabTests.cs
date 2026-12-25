@@ -215,6 +215,12 @@ namespace Game.Runtime.Tests
             Assert.That(muzzle.name, Is.EqualTo("Muzzle"));
             Assert.That(muzzle.IsChildOf(weaponModel), Is.True);
 
+            // 남의 캐릭터의 총구는 3인칭 몸의 손에 든 무기의 것이다(#193).
+            var otherMuzzle = (Transform)feedback.FindProperty("thirdPersonMuzzle").objectReferenceValue;
+            Assert.That(otherMuzzle, Is.Not.Null);
+            Assert.That(otherMuzzle.name, Is.EqualTo("Muzzle"));
+            Assert.That(otherMuzzle.IsChildOf(Prefab.GetComponent<CharacterAnimationDriver>().Animator.transform), Is.True);
+
             var anchor = (Transform)feedback.FindProperty("weaponAnchor").objectReferenceValue;
             Assert.That(anchor, Is.Not.Null);
             Assert.That(anchor.name, Is.EqualTo("WeaponAnchor"));
@@ -337,15 +343,15 @@ namespace Game.Runtime.Tests
             // 내 몸은 내 카메라에 보이지 않아도 이벤트가 와야 하므로 애니메이터를 통째로 멈추는 컬링은 쓰지 않는다.
             Assert.That(animator.cullingMode, Is.Not.EqualTo(AnimatorCullingMode.CullCompletely));
 
-            // 이벤트가 오지 않을 때 코어가 스스로 거는 최대 시전 시간은 이벤트 시각보다 길다.
+            // 효과는 코어가 건다(#195). 보이는 순간과 같도록 시전 시간은 이벤트 시각과 같아야 한다.
             var kit = AssetDatabase.LoadAssetAtPath<Game.Data.EmberKitAsset>("Assets/Game/Data/Heroes/EmberKit.asset");
-            Assert.That(kit.ToDefinition().HornCallWindUp, Is.GreaterThan(events[0].time));
+            Assert.That(kit.ToDefinition().HornCallWindUp, Is.EqualTo(events[0].time).Within(0.001f));
         }
 
         [Test]
         public void FirstPersonHornCallClip_HasReleaseEventAtTheStrike_OnTheTopLayer_ThatTheArmsReceive()
         {
-            // 1인칭 팔의 방울 호령(#261). 내 캐릭터는 이 이벤트(팔을 내리치는 순간)에 효과가 걸린다.
+            // 1인칭 팔의 방울 호령(#261). 이 이벤트(팔을 내리치는 순간)와 같은 시각에 효과가 걸린다.
             var driver = Prefab.GetComponent<FirstPersonAnimationDriver>();
             var animator = driver.Animator;
             var controller = (AnimatorController)animator.runtimeAnimatorController;
@@ -367,7 +373,7 @@ namespace Game.Runtime.Tests
             // 왼팔이 가장 빨리 내려와 멈추는 프레임(2~41프레임 클립의 25프레임). 3인칭 클립의 이벤트와 같은 시각이다.
             Assert.That(events[0].time, Is.EqualTo(0.77f).Within(0.01f));
             var kit = AssetDatabase.LoadAssetAtPath<Game.Data.EmberKitAsset>("Assets/Game/Data/Heroes/EmberKit.asset");
-            Assert.That(kit.ToDefinition().HornCallWindUp, Is.GreaterThan(events[0].time));
+            Assert.That(kit.ToDefinition().HornCallWindUp, Is.EqualTo(events[0].time).Within(0.001f));
 
             var receivers = animator.GetComponents<MonoBehaviour>()
                 .Where(b => b.GetType().GetMethod(events[0].functionName, System.Type.EmptyTypes) != null).ToArray();
@@ -385,8 +391,42 @@ namespace Game.Runtime.Tests
             var bindings = serialized.FindProperty("toggleAction.m_SingletonActionBindings");
             Assert.That(bindings.arraySize, Is.EqualTo(1));
             Assert.That(bindings.GetArrayElementAtIndex(0).FindPropertyRelative("m_Path").stringValue, Is.EqualTo("<Keyboard>/f8"));
-            var camera = serialized.FindProperty("firstPersonCamera").objectReferenceValue;
-            Assert.That(camera, Is.SameAs(Prefab.GetComponentInChildren<Camera>(true)));
+            var rig = Prefab.GetComponent<ThirdPersonViewRig>();
+            Assert.That(rig, Is.Not.Null);
+            Assert.That(serialized.FindProperty("rig").objectReferenceValue, Is.SameAs(rig));
+            Assert.That(rig.FirstPersonCamera, Is.SameAs(Prefab.GetComponentInChildren<Camera>(true)));
+        }
+
+        [Test]
+        public void ChargeThirdPersonView_UsesTheZoomView_WhichUsesTheRigAndTheDitherShader()
+        {
+            var charge = Prefab.GetComponent<ChargeThirdPersonView>();
+            var zoom = Prefab.GetComponent<ThirdPersonZoomView>();
+            Assert.That(charge, Is.Not.Null);
+            Assert.That(zoom, Is.Not.Null);
+            Assert.That(new SerializedObject(charge).FindProperty("zoom").objectReferenceValue, Is.SameAs(zoom));
+            var serialized = new SerializedObject(zoom);
+            Assert.That(serialized.FindProperty("rig").objectReferenceValue, Is.SameAs(Prefab.GetComponent<ThirdPersonViewRig>()));
+            var shader = serialized.FindProperty("ditherShader").objectReferenceValue as Shader;
+            Assert.That(shader, Is.Not.Null, "referenced so it ships in builds");
+            Assert.That(shader.name, Is.EqualTo("Hidden/Game/LitDitherFade"));
+            Assert.That(shader.isSupported, Is.True);
+            Assert.That(charge.Settings.bodyFadeEnd, Is.LessThan(charge.Settings.Offset.magnitude));
+            // 몸(내 몸 층)과 1인칭 팔·무기는 URP Lit이라 화면 점으로 섞을 수 있다.
+            foreach (var renderer in Prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                foreach (var material in renderer.sharedMaterials)
+                {
+                    Assert.That(material.shader.name, Is.EqualTo("Universal Render Pipeline/Lit"), renderer.name);
+                }
+            }
+        }
+
+        [Test]
+        public void ChargeBodyEffect_IsShownInMyOwnThirdPerson()
+        {
+            var feedback = Prefab.GetComponent<EmberKitFeedback>();
+            Assert.That(new SerializedObject(feedback).FindProperty("chargeBodyShownInOwnThirdPerson").boolValue, Is.True);
         }
     }
 }

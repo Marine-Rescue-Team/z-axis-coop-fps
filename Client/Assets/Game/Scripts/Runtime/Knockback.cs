@@ -91,11 +91,20 @@ namespace Game.Runtime
         /// 다음이면 밀지 않고(구독도 남기지 않고) false: 유닛이 없거나 살아 있지 않음, 연결된 오브젝트(UnitLink)가 없거나 꺼져 있음,
         /// 그 오브젝트의 UnitMotorDriver가 없거나 꺼져 있음, 이미 붙은 Knockback이 꺼져 있음,
         /// 수평 변위의 제곱 길이가 0이거나 유한하지 않음, duration이 음수·NaN·무한대.
+        /// 다른 PC가 옮기는 플레이어면(UnitMotorDriver.MovedRemotely) 여기서 밀지 않고 그 PC에 넘긴 뒤 true. 복제 유닛은 밀지 않고 false.
         /// 여러 번 부르면 각각의 밀어내기가 겹쳐 더해진다.
         /// </summary>
         public static bool Apply(Unit unit, Vector3 displacement, float duration)
         {
             return Apply(unit, displacement, duration, null);
+        }
+
+        /// <summary>
+        /// 서버가 보낸 밀어내기(UnitMotorDriver.KnockedBack)를 이 PC가 옮기는 내 캐릭터의 복제 유닛에 적용한다(#195). 나머지는 Apply와 같다.
+        /// </summary>
+        public static bool ApplyReceived(Unit unit, Vector3 displacement, float duration)
+        {
+            return Apply(unit, displacement, duration, null, false, default, null, received: true);
         }
 
         /// <summary>
@@ -165,9 +174,10 @@ namespace Game.Runtime
         }
 
         private static bool Apply(Unit unit, Vector3 displacement, float duration, Action<RaycastHit> blocked,
-            bool frontFirst, Vector3 forward, Action<bool> begin)
+            bool frontFirst, Vector3 forward, Action<bool> begin, bool received = false)
         {
-            if (unit == null || unit.IsRemoved || unit.State != UnitLifeState.Alive
+            // 복제 유닛은 서버가 보낸 것(ApplyReceived)만 받는다. 이 PC가 스스로 판정한 것까지 받으면 두 번 밀린다.
+            if (unit == null || (unit.IsReplica && !received) || unit.IsRemoved || unit.State != UnitLifeState.Alive
                 || !(duration >= 0f) || float.IsInfinity(duration))
             {
                 return false;
@@ -182,7 +192,18 @@ namespace Game.Runtime
             }
 
             if (!UnitLink.TryFind(unit, out var link) || !link.gameObject.activeInHierarchy
-                || !link.TryGetComponent<UnitMotorDriver>(out var motor) || !motor.enabled)
+                || !link.TryGetComponent<UnitMotorDriver>(out var motor))
+            {
+                return false;
+            }
+
+            if (motor.MovedRemotely)
+            {
+                motor.RaiseKnockedBack(displacement, duration);
+                return true;
+            }
+
+            if (!motor.enabled)
             {
                 return false;
             }

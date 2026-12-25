@@ -6,7 +6,7 @@ namespace Game.Runtime
     /// <summary>
     /// 표시 코드(피드백, HUD)가 보는 유닛 하나의 읽기 전용 상태(network-boundary.md 3.6의 A안). 표시는 이것만 보고 코어 Unit은 보지 않는다.
     /// 지금은 코어 Unit을 감싼 CoreUnitView가 채운다(UnitLink.View, MatchViews.LocalPlayer).
-    /// 멀티플레이의 클라에는 코어 객체가 없으므로 서버가 보낸 값으로 채우는 구현이 따로 생긴다. 그래서 이벤트는 코어 객체를 넘기지 않는다.
+    /// 멀티플레이의 클라에는 판이 없으므로 서버가 보낸 값으로만 움직이는 복제 유닛(Unit.CreateReplica, #194)을 같은 CoreUnitView가 감싼다.
     /// </summary>
     public interface IUnitView
     {

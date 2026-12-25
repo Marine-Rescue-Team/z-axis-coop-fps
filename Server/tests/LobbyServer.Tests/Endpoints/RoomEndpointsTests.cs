@@ -106,6 +106,23 @@ public sealed class RoomEndpointsTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Fact]
+    public async Task HostStop_KillsRunningRoomServers()
+    {
+        using var client = factory.CreateClient();
+        launcher.OnLaunched = launch => _ = Task.Run(() => SendStatusAsync(client, launch, RoomState.Waiting, 0));
+        var created = await client.PostAsJsonAsync(LobbyApiPaths.Rooms,
+            new CreateRoomRequest { ProtocolVersion = ProtocolVersion.Current }, Json);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var process = Assert.Single(launcher.Launched).Process;
+        Assert.False(process.Killed);
+
+        // 로비 서버가 꺼질 때(Ctrl+C 등) 띄운 방 서버가 남지 않아야 한다.
+        await factory.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHost>().StopAsync();
+
+        Assert.True(process.Killed);
+    }
+
     private static async Task SendStatusAsync(HttpClient client, GameServerLaunch launch, RoomState state, int playerCount)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, LobbyApiPaths.GameServerStatus(launch.RoomCode))

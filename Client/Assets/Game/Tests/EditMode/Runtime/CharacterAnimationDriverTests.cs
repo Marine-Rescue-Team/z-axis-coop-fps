@@ -220,45 +220,47 @@ namespace Game.Runtime.Tests
                 () => System.Array.Empty<Hero>());
         }
 
+        // 효과는 코어의 시전 시간이 건다(#195). 클립 이벤트는 표시일 뿐이라 언제 와도 앞당기지 않는다.
         [Test]
-        public void HornCallReleaseEvent_DuringGesture_AppliesTheEffectThroughKitDriver()
+        public void HornCallReleaseEvent_DoesNotApplyTheEffect()
         {
             var ember = NewEmber();
             var kit = NewKit(new UnitRegistry());
             ember.KitDriver.Bind(kit, ember.Motor);
             ember.Animation.Tick(Dt);
-
             Assert.That(ember.KitDriver.UseSkill2(), Is.True);
             ember.Animation.Tick(Dt);
             Assert.That(ember.Animation.IsHornCallGesturePlaying, Is.True);
-            Assert.That(kit.IsHornCallCasting, Is.True);
 
             ember.Events.HornCallRelease();
-            Assert.That(kit.IsHornCallCasting, Is.False);
+            Assert.That(kit.IsHornCallCasting, Is.True);
+
+            kit.Tick(1f);
             Assert.That(kit.IsHornCallActive, Is.True);
         }
 
+        // 다른 PC가 옮기는 캐릭터(#195): 받은 땅에 닿음과 앉음이 이 PC의 모터보다 먼저다.
         [Test]
-        public void HornCallReleaseEvent_FromThePreviousMatchGesture_DoesNotReleaseTheNewCast()
+        public void RemotePose_DrivesAirborneAndCrouched()
         {
-            // 호령 직후 재시작하면 앞 판의 클립이 아직 돌아 이벤트를 보낸다. 새 판의 시전(동작은 아직 시작 전)을 앞당기면 안 된다.
             var ember = NewEmber();
-            var registry = new UnitRegistry();
-            var first = NewKit(registry);
-            ember.KitDriver.Bind(first, ember.Motor);
+            ember.Motor.enabled = false;
             ember.Animation.Tick(Dt);
-            Assert.That(ember.KitDriver.UseSkill2(), Is.True);
-            ember.Animation.Tick(Dt);
-            Assert.That(ember.Animation.IsHornCallGesturePlaying, Is.True);
+            Assert.That(ember.Animation.State.Crouched, Is.False);
 
-            var second = NewKit(registry);
-            ember.KitDriver.Bind(second, ember.Motor);
+            ember.Animation.SetRemotePose(grounded: true, crouched: true);
             ember.Animation.Tick(Dt);
-            Assert.That(ember.KitDriver.UseSkill2(), Is.True);
+            Assert.That(ember.Animation.State.Crouched, Is.True);
+            Assert.That(ember.Animation.State.AirPhase, Is.EqualTo(CharacterAirPhase.Ground));
 
-            ember.Events.HornCallRelease();
-            Assert.That(second.IsHornCallCasting, Is.True, "앞 판 동작의 이벤트로 새 시전을 마치지 않는다");
-            Assert.That(second.IsHornCallActive, Is.False);
+            ember.Animation.SetRemotePose(grounded: false, crouched: false);
+            for (var i = 0; i < 30; i++)
+            {
+                ember.Animation.Tick(Dt);
+            }
+
+            Assert.That(ember.Animation.State.Crouched, Is.False);
+            Assert.That(ember.Animation.State.AirPhase, Is.Not.EqualTo(CharacterAirPhase.Ground));
         }
     }
 }

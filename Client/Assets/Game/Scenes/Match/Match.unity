@@ -201,6 +201,7 @@ GameObject:
   - component: {fileID: 273015213}
   - component: {fileID: 273015212}
   - component: {fileID: 273015218}
+  - component: {fileID: 273015219}
   m_Layer: 0
   m_Name: Match
   m_TagString: Untagged
@@ -390,6 +391,22 @@ MonoBehaviour:
       m_Flags: 0
     m_Flags: 0
     m_Priority: 0
+--- !u!114 &273015219
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 273015209}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 810a0adfe875481098a2bd621ba73961, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.MatchFlow::Game.MatchFlow.Dev.ExtraEmbers
+  extraCount: 0
+  showReplicas: 0
+  replicaOffset: {x: 0, y: 0, z: -3}
+  emberPrefab: {fileID: 4253616878096611114, guid: e7379f56ccffc5547a7b6c8a05591c5a, type: 3}
 --- !u!1 &595780557
 GameObject:
   m_ObjectHideFlags: 0

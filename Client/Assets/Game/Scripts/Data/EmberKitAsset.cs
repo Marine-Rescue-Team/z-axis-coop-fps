@@ -112,10 +112,10 @@ namespace Game.Data
         [Tooltip("반경, m. 쓰는 순간 엠버에서 이 거리 안의 아군(엠버 포함)이 대상이다.")]
         [SerializeField, Min(0f)] private float hornCallRadius = 10f;
 
-        [Tooltip("최대 시전 시간, 초. 누르면 호령 동작이 바로 시작되고, 효과는 동작에서 팔이 내려오는 순간(Ember_HornCall 클립의 " +
-            "애니메이션 이벤트 HornCallRelease) 걸린다. 이벤트가 이 시간 안에 오지 않으면(몸이 없거나 동작이 미뤄지거나 끊긴 경우) " +
-            "이 시간에 걸린다. 이벤트 시각보다 조금 길게 둔다. 0이면 누르는 순간 건다. 임시 값.")]
-        [SerializeField, Min(0f)] private float hornCallWindUp = 0.9f;
+        [Tooltip("시전 시간, 초. 누르면 호령 동작이 바로 시작되고, 이 시간 뒤에 효과가 걸린다. 동작에서 팔이 내려오는 순간(Ember_HornCall과 " +
+            "Ember_FirstPerson_HornCall 클립의 이벤트 HornCallRelease)과 같은 값으로 둔다. 클립 이벤트를 옮기면 함께 고친다. " +
+            "0이면 누르는 순간 건다. 임시 값.")]
+        [SerializeField, Min(0f)] private float hornCallWindUp = 0.7666667f;
 
         /// <summary>HUD에 보일 스킬 이름(#212). 규칙에는 쓰지 않는다.</summary>
         public AbilitySlotNames Names => names;

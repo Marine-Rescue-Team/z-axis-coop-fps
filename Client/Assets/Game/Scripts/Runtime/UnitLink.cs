@@ -14,7 +14,7 @@ namespace Game.Runtime
     /// 다음 LateUpdate는 옮겨진 위치를 그대로 Unit에 다시 쓴다(덮어쓰지 않는다).
     /// </para>
     /// <para>
-    /// 쓰러진 적의 몸: 연결된 유닛이 쓰러진 적이면 몸 콜라이더를 판정에서 뺀다(규칙은 DownedBodyColliders 한 곳).
+    /// 쓰러진 몸: 연결된 유닛이 쓰러진 적·플레이어면 몸 콜라이더를 판정에서 뺀다(규칙은 DownedBodyColliders 한 곳).
     /// 되살아나거나 제거되지 않은 채 연결이 풀리면(Unbind, 다른 유닛 Bind, 파괴) 되돌린다. 이미 쓰러진 유닛을 Bind하면 바로 뺀다.
     /// 적이 Removed 돼 연결이 풀리면(쓰러진 뒤든 살아 있을 때든) 뺀 채로 둔다. 오브젝트가 남아도 시체가 막지 않게 하기 위해서다.
     /// 풀 때 유닛의 상태(IsRemoved)로 정하므로, Removed를 먼저 듣는 쪽(예: UnitRegistry.UnitRemoved)이 그 안에서 Unbind해도 같다.
@@ -91,7 +91,7 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// 연결을 푼다. 연결돼 있지 않으면 아무 일도 하지 않는다. 쓰러진 적의 몸을 빼 두었다면 되돌린다.
+        /// 연결을 푼다. 연결돼 있지 않으면 아무 일도 하지 않는다. 쓰러진 몸을 빼 두었다면 되돌린다.
         /// 다만 이미 제거된 적(Removed 처리 중에 부른 경우)의 몸은 뺀 채로 둔다.
         /// </summary>
         public void Unbind()
@@ -169,6 +169,22 @@ namespace Game.Runtime
             return damageable != null;
         }
 
+        /// <summary>
+        /// 연결된 복제 유닛(Unit.CreateReplica)에 받은 값을 적용한다(#194). 적용하기 전에 오브젝트의 지금 위치를 유닛에 맞춘다.
+        /// 그래서 쓰러짐과 부활은 지금 자리에서 일어나고 오브젝트를 옮기지 않는다. 옮기는 것은 위치 동기화의 몫이다.
+        /// 연결된 유닛이 없거나 복제가 아니면 예외.
+        /// </summary>
+        public void ApplySnapshot(UnitSnapshot snapshot)
+        {
+            if (Unit == null)
+            {
+                throw new InvalidOperationException("연결된 유닛이 없다.");
+            }
+
+            SyncPosition();
+            Unit.ApplySnapshot(snapshot);
+        }
+
         /// <summary>오브젝트 위치를 Unit.Position에 옮긴다. 연결 전이거나 제거된 유닛이면 아무 일도 하지 않는다.</summary>
         internal void SyncPosition()
         {
@@ -183,6 +199,8 @@ namespace Game.Runtime
         private void LateUpdate()
         {
             SyncPosition();
+            // 판이 없는 PC의 복제 유닛은 시간을 흘려 줄 UnitRegistry가 없다. 진짜 유닛이면 아무 일도 하지 않는다.
+            Unit?.TickReplica(Time.deltaTime);
         }
 
         // 도메인 리로드를 끈 채 플레이를 다시 시작해도 이전 플레이의 연결이 남지 않게 비운다.
@@ -221,7 +239,7 @@ namespace Game.Runtime
                 return;
             }
 
-            // 쓰러진 적이면 몸 콜라이더(CharacterController 포함)가 꺼져 있어 아래는 위치만 옮긴다. 옮긴 뒤에 몸을 되돌린다.
+            // 쓰러진 적·플레이어면 몸 콜라이더(CharacterController 포함)가 꺼져 있어 아래는 위치만 옮긴다. 옮긴 뒤에 몸을 되돌린다.
             // CharacterController가 켜져 있으면 transform을 직접 옮겨도 컨트롤러가 이전 위치로 되돌릴 수 있어 잠깐 끈다.
             var controller = GetComponent<CharacterController>();
             var controllerWasEnabled = controller != null && controller.enabled;

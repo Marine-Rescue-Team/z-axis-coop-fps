@@ -7,17 +7,23 @@ namespace Game.Core
 {
     /// <summary>
     /// 게임 규칙상의 유닛 하나. 플레이어, 일반 적, 보스가 모두 이 클래스를 쓴다.
-    /// UnitRegistry.Create로만 만든다.
+    /// 판의 유닛은 UnitRegistry.Create로만 만든다. 판이 없는 PC에서 받은 값을 보이기 위한 유닛은 CreateReplica로 만든다(IsReplica).
     /// </summary>
     public sealed class Unit : IDamageable
     {
         public int Id { get; }
         public Team Team { get; }
         public UnitDefinition Definition { get; }
-        public int MaxHealth { get; }
+        public int MaxHealth { get; private set; }
         public int CurrentHealth { get; private set; }
         public Vector3 Position { get; set; }
         public UnitLifeState State { get; private set; }
+
+        /// <summary>
+        /// 표시용 복제인지(#194, CreateReplica). 체력, 생사, 무적은 받은 값(ApplySnapshot)으로만 바뀌고
+        /// TakeDamage, Stun, Revive는 아무 일도 하지 않는다. 읽는 값(CanBeDamaged 등)은 진짜 유닛과 같은 뜻이다.
+        /// </summary>
+        public bool IsReplica { get; private set; }
 
         /// <summary>마지막으로 쓰러진 위치. 한 번도 쓰러지지 않았으면 의미 없는 값.</summary>
         public Vector3 DownedPosition { get; private set; }
@@ -82,9 +88,107 @@ namespace Game.Core
             State = UnitLifeState.Alive;
         }
 
+        /// <summary>
+        /// 판(UnitRegistry) 없이 받은 값으로만 움직이는 표시용 유닛을 만든다. 처음 상태는 initial 그대로이고 이벤트는 올리지 않는다
+        /// (이미 쓰러져 있으면 쓰러진 채로 시작한다). 이후에는 ApplySnapshot으로 바꾸고 TickReplica로 무적 시간을 흘린다.
+        /// 최대 체력은 definition이 아니라 받은 값을 쓴다. Id는 판의 번호가 아니므로 0이다.
+        /// 빠지는 것은 Remove로 알린다. 효과(AddEffect, Hold)는 거는 쪽이 끝내는 표시라 진짜 유닛과 같이 걸린다.
+        /// </summary>
+        public static Unit CreateReplica(UnitDefinition definition, Team team, Vector3 position, UnitSnapshot initial)
+        {
+            if (definition == null)
+            {
+                throw new ArgumentNullException(nameof(definition));
+            }
+
+            if (team == Team.Environment)
+            {
+                throw new ArgumentException("Team.Environment는 캐릭터가 아닌 대상 전용이라 유닛을 만들 수 없다.", nameof(team));
+            }
+
+            var unit = new Unit(0, team, definition, position) { IsReplica = true };
+            unit.TakeValues(initial);
+            unit.IsRemoved = initial.Removed;
+            return unit;
+        }
+
+        /// <summary>지금 상태를 보낼 값으로 꺼낸다.</summary>
+        public UnitSnapshot CaptureSnapshot()
+        {
+            return new UnitSnapshot(CurrentHealth, MaxHealth, State, InvincibleRemaining, DownedDirection, IsRemoved);
+        }
+
+        /// <summary>
+        /// 복제 유닛을 받은 값에 맞추고, 바뀐 것을 진짜 유닛과 같은 순서로 알린다. 값을 모두 바꾼 뒤에 이벤트를 올린다.
+        /// 살아 있는 채 체력이 줄었으면 Damaged, 쓰러졌으면 Damaged → Downed, 되살아났으면 Revived, 빠졌으면 그 뒤에 Removed.
+        /// 같은 값이면 아무것도 올리지 않는다. Damaged의 피해량은 줄어든 체력이고 가해자와 종류는 알 수 없다(null, NormalAttack).
+        /// 두 값 사이에 쓰러짐과 부활이 모두 지나갔으면 그 이벤트는 올리지 않는다(마지막 상태만 맞춘다).
+        /// 위치는 받지 않는다. 쓰러진 위치는 지금 Position이고, 되살아날 때도 Position을 바꾸지 않는다.
+        /// 이미 빠진 유닛이면 아무 일도 하지 않는다. 복제가 아니면 예외.
+        /// </summary>
+        public void ApplySnapshot(UnitSnapshot snapshot)
+        {
+            if (!IsReplica)
+            {
+                throw new InvalidOperationException("받은 값은 복제 유닛(CreateReplica)에만 적용할 수 있다.");
+            }
+
+            if (IsRemoved)
+            {
+                return;
+            }
+
+            var before = State;
+            var lost = CurrentHealth - snapshot.Health;
+            TakeValues(snapshot);
+            var downed = before == UnitLifeState.Alive && State == UnitLifeState.Downed;
+            if (downed)
+            {
+                BeginDowned(snapshot.DownedDirection);
+            }
+
+            try
+            {
+                if (downed || (before == UnitLifeState.Alive && lost > 0))
+                {
+                    RaiseDamaged(new DamageInfo(lost, DamageKind.NormalAttack, null,
+                        downed ? snapshot.DownedDirection : Vector3.Zero), downed);
+                }
+                else if (before == UnitLifeState.Downed && State == UnitLifeState.Alive)
+                {
+                    Revived?.Invoke(this);
+                }
+            }
+            finally
+            {
+                if (snapshot.Removed)
+                {
+                    Remove();
+                }
+            }
+        }
+
+        /// <summary>복제 유닛의 남은 무적 시간을 이 PC에서 줄인다. 복제가 아니거나 0 이하·NaN이면 아무 일도 하지 않는다(진짜 유닛은 UnitRegistry.Tick).</summary>
+        public void TickReplica(float deltaTime)
+        {
+            if (IsReplica && deltaTime > 0f)
+            {
+                TickInvincibility(deltaTime);
+            }
+        }
+
+        private void TakeValues(UnitSnapshot snapshot)
+        {
+            MaxHealth = snapshot.MaxHealth;
+            CurrentHealth = snapshot.Health;
+            State = snapshot.State;
+            InvincibleRemaining = snapshot.InvincibleRemaining;
+            DownedDirection = snapshot.DownedDirection;
+        }
+
         public void TakeDamage(DamageInfo damage)
         {
-            if (!CanBeDamaged || damage.Amount <= 0)
+            if (IsReplica || !CanBeDamaged || damage.Amount <= 0)
             {
                 return;
             }
@@ -94,13 +198,24 @@ namespace Game.Core
             var downed = CurrentHealth == 0;
             if (downed)
             {
-                State = UnitLifeState.Downed;
-                DownedPosition = Position;
-                DownedDirection = damage.Direction;
-                StunRemaining = 0f;
-                downedCount++;
+                BeginDowned(damage.Direction);
             }
 
+            RaiseDamaged(damage, downed);
+        }
+
+        private void BeginDowned(Vector3 direction)
+        {
+            State = UnitLifeState.Downed;
+            DownedPosition = Position;
+            DownedDirection = direction;
+            StunRemaining = 0f;
+            downedCount++;
+        }
+
+        // 상태를 바꾼 뒤 Damaged를 올리고, 쓰러뜨린 피해면 이어서 쓰러짐을 마친다.
+        private void RaiseDamaged(DamageInfo damage, bool downed)
+        {
             var downedCountAtDamage = downedCount;
             try
             {
@@ -132,7 +247,8 @@ namespace Game.Core
             {
                 Downed?.Invoke(this);
 
-                if (Definition.RemoveOnDowned && State == UnitLifeState.Downed)
+                // 복제는 받은 값(UnitSnapshot.Removed)으로만 빠진다.
+                if (!IsReplica && Definition.RemoveOnDowned && State == UnitLifeState.Downed)
                 {
                     Remove();
                 }
@@ -150,11 +266,11 @@ namespace Game.Core
 
         /// <summary>
         /// 쓰러진 유닛을 되살린다. 쓰러진 상태가 아니거나 제거된 유닛이면 아무 일도 하지 않고 false.
-        /// 언제 어디서 되살릴지는 호출하는 쪽이 정한다. 체력은 1과 최대 체력 사이로 맞춘다.
+        /// 언제 어디서 되살릴지는 호출하는 쪽이 정한다. 체력은 1과 최대 체력 사이로 맞춘다. 복제 유닛이면 false(ApplySnapshot으로만 되살아난다).
         /// </summary>
         public bool Revive(Vector3 position, int health)
         {
-            if (State != UnitLifeState.Downed || IsRemoved)
+            if (IsReplica || State != UnitLifeState.Downed || IsRemoved)
             {
                 return false;
             }
@@ -168,7 +284,7 @@ namespace Game.Core
         }
 
         /// <summary>
-        /// 무적 시간을 흘린다. UnitRegistry.Tick에서만 부른다. 남은 시간이 정확히 0이 되면 그 순간부터 피해를 받는다.
+        /// 무적 시간을 흘린다. UnitRegistry.Tick(복제는 TickReplica)에서만 부른다. 남은 시간이 정확히 0이 되면 그 순간부터 피해를 받는다.
         /// </summary>
         internal void TickInvincibility(float deltaTime)
         {
@@ -185,7 +301,7 @@ namespace Game.Core
         /// </summary>
         public bool Stun(float duration)
         {
-            if (State != UnitLifeState.Alive || IsRemoved || Definition.ImmuneToStun || !(duration > 0f)
+            if (IsReplica || State != UnitLifeState.Alive || IsRemoved || Definition.ImmuneToStun || !(duration > 0f)
                 || float.IsInfinity(duration))
             {
                 return false;
