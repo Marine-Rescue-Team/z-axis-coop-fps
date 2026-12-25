@@ -38,6 +38,7 @@ namespace Game.Runtime.Feedback
     /// 탄창을 새로 버리지 않고, 탄창 숨김도 그때 그대로다(버리기 전이면 꽂힌 채, 이미 버려 숨긴 구간이면 숨긴 채. 버린 탄창이 바닥에 있는데
     /// 총에 탄창이 다시 보이면 탄창이 둘이 되기 때문이다). 되살아난 Tick은 그때의 재장전 진행을 기준으로만 잡는다(쓰러진 동안 지나간 버림을 뒤늦게 하지 않는다).
     /// 루트 모션은 쓰지 않는다(이동은 UnitMotorDriver가 한다).
+    /// 상체와 총을 보는 방향으로 돌리는 일은 UpperBodyAim이 한다(#300). 여기서 켜질 때 붙이고, 보는 위아래 각도(LookPitch)를 낸다.
     /// 이동·무기·스킬이 이번 프레임 몸을 옮긴 뒤에 읽도록 늦게 돈다.
     /// </summary>
     [DefaultExecutionOrder(20)]
@@ -55,7 +56,7 @@ namespace Game.Runtime.Feedback
         private static readonly int HornCallStateId = Animator.StringToHash("HornCall");
         private static readonly int ReloadTimeId = Animator.StringToHash("ReloadTime");
 
-        /// <summary>탄창을 띄울 수 있는지(그래픽 장치가 있는지). 전용 서버는 그래픽이 없다. 테스트가 바꾼다.</summary>
+        /// <summary>화면에만 쓰는 것(떨어지는 탄창, 상체 조준 보정)을 할지(그래픽 장치가 있는지). 전용 서버는 그래픽이 없다. 테스트가 바꾼다.</summary>
         internal static Func<bool> HasGraphics = () => SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
 
         [Tooltip("몸 모델의 애니메이터.")]
@@ -90,6 +91,9 @@ namespace Game.Runtime.Feedback
 
         [SerializeField] private CharacterAnimationSettings settings = CharacterAnimationSettings.Default;
 
+        [Tooltip("상체와 총을 보는 방향으로 돌리는 수치(UpperBodyAim).")]
+        [SerializeField] private UpperBodyAimSettings aim = UpperBodyAimSettings.Default;
+
         private CharacterAnimationState state;
         private PlayerWeapon weapon;
         private EmberKitDriver kitDriver;
@@ -99,6 +103,7 @@ namespace Game.Runtime.Feedback
         private int gestureLayerIndex = -1;
         private int reloadLayerIndex = -1;
         private PlayerLocality locality;
+        private PlayerLook look;
         private Vector3 lastVelocity;
         private readonly List<DroppedMagazine> dropped = new List<DroppedMagazine>();
         private Vector3 lastPosition;
@@ -108,7 +113,7 @@ namespace Game.Runtime.Feedback
         private bool kickOnB;
         private UnitLink link;
         private bool wasDowned;
-        private (bool Grounded, bool Crouched)? remotePose;
+        private (bool Grounded, bool Crouched, float Pitch)? remotePose;
         private bool aliveReloading;
         private float aliveReloadProgress;
 
@@ -153,13 +158,31 @@ namespace Game.Runtime.Feedback
         }
 
         /// <summary>
-        /// 다른 PC가 옮기는 캐릭터의 땅에 닿음과 앉음을 넣는다(#195). 위치 동기화가 받을 때마다 부른다.
+        /// 다른 PC가 옮기는 캐릭터의 땅에 닿음과 앉음(#195), 보는 위아래 각도(#300)를 넣는다. 위치 동기화가 받을 때마다 부른다.
         /// 한 번이라도 부르면 이 PC의 UnitMotorDriver 대신 받은 값으로 공중과 앉은 동작을 정한다.
         /// </summary>
-        public void SetRemotePose(bool grounded, bool crouched)
+        /// <param name="pitch">그 PC의 PlayerLook.Pitch, 도(아래가 양수). 받은 그대로 보이므로 위치처럼 사이를 채운 값을 매 프레임 넣는다.</param>
+        public void SetRemotePose(bool grounded, bool crouched, float pitch)
         {
-            remotePose = (grounded, crouched);
+            remotePose = (grounded, crouched, float.IsNaN(pitch) ? 0f : Mathf.Clamp(pitch, -90f, 90f));
         }
+
+        /// <summary>이 캐릭터가 보는 위아래 각도, 도(아래가 양수). 내 캐릭터는 PlayerLook, 남의 캐릭터는 SetRemotePose로 받은 값이다(받기 전에는 0).</summary>
+        public float LookPitch
+        {
+            get
+            {
+                if (locality != null && locality.IsLocalPlayer)
+                {
+                    return look != null ? look.Pitch : 0f;
+                }
+
+                return remotePose.HasValue ? remotePose.Value.Pitch : 0f;
+            }
+        }
+
+        /// <summary>상체 조준 보정의 수치.</summary>
+        internal UpperBodyAimSettings AimSettings => aim;
 
         /// <summary>마지막으로 튼 호령 동작이 끊기지 않고 이어지고 있는지(CharacterAnimationState.HornCallGesturePlaying).</summary>
         public bool IsHornCallGesturePlaying => State.HornCallGesturePlaying;
@@ -170,10 +193,22 @@ namespace Game.Runtime.Feedback
             kitDriver = GetComponent<EmberKitDriver>();
             motor = GetComponent<UnitMotorDriver>();
             locality = GetComponent<PlayerLocality>();
+            look = GetComponent<PlayerLook>();
             link = GetComponent<UnitLink>();
             if (animator != null)
             {
                 animator.applyRootMotion = false;
+            }
+
+            if (HasGraphics())
+            {
+                // 플레이 중인 캐릭터를 복제하면 이미 붙어 있다.
+                if (!TryGetComponent<UpperBodyAim>(out var upperBody))
+                {
+                    upperBody = gameObject.AddComponent<UpperBodyAim>();
+                }
+
+                upperBody.Initialize(this);
             }
         }
 

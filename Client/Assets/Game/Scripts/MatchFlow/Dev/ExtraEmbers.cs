@@ -241,13 +241,15 @@ namespace Game.MatchFlow.Dev
             return server;
         }
 
-        // 위치 동기화 대신 원본의 옆자리를 따라가고, 땅에 닿음과 앉음을 동작에 넣는다. 서버 쪽 진짜 엠버는 접속 중에 모터가 꺼져 있어 내 엠버의 것을 본다.
+        // 위치 동기화 대신 원본의 옆자리를 따라가고, 땅에 닿음과 앉음, 보는 위아래 각도를 동작에 넣는다. 서버 쪽 진짜 엠버는 접속 중에 모터와 시점이 꺼져 있어 내 엠버의 것을 본다.
         private void Follow(Mirrored pair)
         {
             var source = pair.Source.transform;
-            var motor = (pair.Source == loopbackServer && loopbackClient != null ? loopbackClient : pair.Source).GetComponent<UnitMotorDriver>();
+            var mover = pair.Source == loopbackServer && loopbackClient != null ? loopbackClient : pair.Source;
+            var motor = mover.GetComponent<UnitMotorDriver>();
             pair.Replica.transform.SetPositionAndRotation(source.position + replicaOffset, source.rotation);
-            pair.Replica.GetComponent<CharacterAnimationDriver>().SetRemotePose(motor.IsGrounded, motor.IsCrouched);
+            pair.Replica.GetComponent<CharacterAnimationDriver>().SetRemotePose(motor.IsGrounded, motor.IsCrouched,
+                mover.GetComponent<PlayerLook>().Pitch);
         }
 
         private void AddReplica(EmberPlayer source)
