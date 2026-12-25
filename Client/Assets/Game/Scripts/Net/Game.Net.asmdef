@@ -6,7 +6,10 @@
         "Game.Shared",
         "Game.Core",
         "Game.Runtime",
-        "Game.MatchFlow"
+        "Game.MatchFlow",
+        "Game.Data",
+        "Game.Pooling",
+        "Game.Waves"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

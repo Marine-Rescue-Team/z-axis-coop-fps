@@ -8,7 +8,10 @@
         "UnityEditor.TestRunner",
         "Game.Net",
         "Game.Core",
-        "Mirror"
+        "Mirror",
+        "Game.Runtime",
+        "Game.Data",
+        "Game.Pooling"
     ],
     "includePlatforms": [
         "Editor"

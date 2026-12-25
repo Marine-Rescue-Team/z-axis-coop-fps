@@ -107,9 +107,11 @@ sequenceDiagram
 ### 3.4 적의 길찾기와 이동: 서버에서만
 
 - 서버에서만 도는 것: `WaveSpawner`, `WaveRunner`, `WaveEnemyInitializer`, `EnemyContext`, `EnemyNavigator`, `GateAttackerDriver`, `RangedHarasserDriver`, `BlockAvoidance`, `EnemyProjectile`의 폭발 판정(`AreaBlast.Apply`, 넉백)
-- 클라는 적의 위치·방향을 `NetworkTransform`(ServerToClient)으로 받아 보간해 그린다. 두뇌와 길찾기 컴포넌트는 클라에서 끈다.
-- 적 생성과 반환: 서버가 `NetworkServer.Spawn`/`Unspawn`한다. 지금의 `PoolService`는 Mirror의 생성·반환 처리기(`NetworkClient.RegisterPrefab`의 spawn/unspawn 핸들러)에 연결해 클라에서도 풀을 쓴다.
-- 쓰러진 적은 `removeOnDowned`로 바로 제거된다. 서버가 쓰러짐 이벤트를 보낸 뒤 연출 시간이 지나면 반환한다(#145의 약 5초).
+- 구현(#191): `Game.Net`의 `EnemySync`(`MatchSync` 프리팹에 함께 있음)가 모든 적을 보낸다. 적마다 네트워크 오브젝트(`NetworkIdentity`)를 두지 않는다. 동시에 최대 30마리라 한 묶음으로 충분하고, 적 프리팹을 혼자 하는 판과 그대로 함께 쓸 수 있기 때문이다.
+- 적은 서버가 나온 순서대로 붙인 번호로 가리킨다. 한 방에서 번호를 다시 쓰지 않아, 재시작하거나 풀에서 같은 오브젝트가 다시 나와도 늦게 온 정보가 새 적에 섞이지 않는다. 사격 보고(#193)도 맞은 적을 이 번호로 가리킨다.
+- 나옴, 상태, 사라짐은 바뀔 때 빠짐없이 보낸다(Reliable). 위치와 방향은 초당 20회(임시 값) 한 묶음으로 보낸다(Unreliable).
+- 클라는 `EnemyReplicas`가 같은 `PoolService`에서 적을 꺼내 복제 유닛에 잇고, 받은 위치를 보간해 옮긴다. 두뇌는 초기화하지 않아 생기지 않고, 이동 계산(`UnitMotorDriver`)은 끈다. `WaveSpawner`는 클라에 판이 없어 돌지 않는다.
+- 쓰러진 적은 서버의 `WaveSpawner`가 남는 시간(#145의 약 5초) 뒤에 제거한다. 클라는 쓰러짐을 상태로 받고, 서버에서 제거되면 풀에 돌려놓는다.
 - 키다리의 투척물은 서버가 던지고 폭발을 판정한다. 클라에는 "던짐(출발점, 목표, 비행 시간)"과 "폭발(지점)" 이벤트만 보내고, 날아가는 모습은 클라가 그 값으로 그린다.
 - 플레이어에게 걸리는 넉백(폭발, 돌진에 밀림 등)은 서버가 정하고 그 플레이어의 PC에 보낸다. 플레이어 위치는 내 PC가 확정하므로, 실제로 미는 것은 내 PC의 `Knockback`이다.
 - 서버의 `BlockAvoidance`가 플레이어를 피하려면 서버에도 플레이어의 몸 콜라이더가 있어야 한다. 서버의 플레이어 오브젝트는 받은 위치로 옮겨지므로 그대로 쓸 수 있다.
@@ -132,14 +134,14 @@ sequenceDiagram
 | 스킬 | 슬롯별 재사용 대기 남은 시간, 켜짐 여부 | 서버 | SyncVar (주인 전용) |
 | 스킬 효과 | 이동 속도 배율, 재장전·연사 배율, 탄 소모 없음, 점프 막힘, 돌진 중·방향 | 서버 | SyncVar. 내 PC가 이 값을 `UnitMotorDriver`와 자기 `Attack`에 반영 |
 | 스킬 표시 | 돌진 시작·끝, 호령 범위, 폭주 시작·끝 | 서버 | ClientRpc |
-| 적 위치 | 위치, 방향 | 서버 | NetworkTransform (ServerToClient), 보간 |
-| 적 상태 | 종류, 체력, 쓰러짐 | 서버 | 생성 데이터 + SyncVar |
+| 적 위치 | 위치, 방향 | 서버 | `EnemySync`: ClientRpc (Unreliable, 모든 적 한 묶음), 보간 |
+| 적 상태 | 번호, 종류, 체력, 쓰러짐, 제거 | 서버 | `EnemySync`: ClientRpc (Reliable), 접속할 때 있던 적은 생성 데이터 |
 | 적 공격 | 근접 타격, 투척(출발·목표·시간), 폭발 | 서버 | ClientRpc |
 | 넉백 | 변위, 지속 시간 | 서버 | TargetRpc (밀리는 플레이어에게) |
 | 파괴 가능한 물체 | 체력, 부서짐, 재생성 | 서버 | 씬 오브젝트(sceneId)의 SyncVar |
 
 - 위치는 Unreliable 채널, 상태와 이벤트는 Reliable 채널을 쓴다.
-- 이벤트성 표시(사격 궤적, 폭발, 피격 효과)는 늦게 들어온 사람에게 다시 보낼 필요가 없으므로 ClientRpc로 보낸다. 상태(체력, 부서짐)는 SyncVar로 보내 접속 시점과 상관없이 맞춘다.
+- 이벤트성 표시(사격 궤적, 폭발, 피격 효과)는 늦게 들어온 사람에게 다시 보낼 필요가 없으므로 ClientRpc로 보낸다. 상태(체력, 부서짐)는 SyncVar나, 접속할 때의 값을 함께 보내는 방식(적: `EnemySync`)으로 보내 접속 시점과 상관없이 맞춘다.
 
 ### 3.6 클라 코드에서 바꿀 곳
 
@@ -156,7 +158,7 @@ sequenceDiagram
 | `Runtime/DestructibleLink.cs` | `ResetNew`, 재생성 대기 직접 셈 | 서버에서만 체력·재생성을 셈. 클라는 부서짐 SyncVar로 콜라이더·렌더러를 켜고 끔 |
 | `Runtime/GateLink.cs` | 새 판마다 `Bind(match.Base)` | 서버에서만 Bind. 클라는 체력 SyncVar로 표시 |
 | `Runtime/Feedback/*` | 코어 이벤트(`Damaged`, `Downed` 등)를 직접 들음 | 서버가 보낸 SyncVar 훅과 ClientRpc를 듣게 바꿈. 클라에는 코어 객체가 없음 |
-| `Enemies/*`, `Waves/*` | 씬에서 바로 동작 | 서버에서만 켬. 적 프리팹에 NetworkIdentity·NetworkTransform 추가, 풀을 Mirror 생성 처리기에 연결 |
+| `Enemies/*`, `Waves/*` | 씬에서 바로 동작 | 서버에서만 돎. 적 프리팹은 그대로 두고 `EnemySync`가 보냄. 클라는 같은 풀에서 꺼냄 |
 | `MatchScene/LevelNavMeshBaker.cs` | 씬 시작(`Awake`) 때 NavMesh 굽기 | 서버 빌드에서도 맵 메시를 모아 구워지는지 확인. 클라에서는 적 길찾기를 하지 않으므로 굽지 않아도 됨 |
 
 **피드백 코드의 영향이 가장 크다.** 지금 `UnitFeedback`, `GateFeedback`, `DestructibleFeedback`, `EmberKitFeedback`, `PlayerWeaponFeedback`과 HUD(#36)는 코어 객체의 이벤트를 직접 듣는다. 클라에는 코어 객체가 없어지므로 이 코드들이 볼 자리를 새로 정해야 한다. 아래 둘 중에서 고른다.
