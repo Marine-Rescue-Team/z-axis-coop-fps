@@ -42,6 +42,8 @@ namespace Game.EnemyWave.Editor
         private const string LankyAttackPath = EnemyDataFolder + "/LankyAttack.asset";
         private const string LankyTypePath = EnemyDataFolder + "/LankyType.asset";
         private const string LankyPrefabPath = EnemyPrefabFolder + "/Lanky.prefab";
+        private const string LankyModelPath = GameFolder + "/Art/Characters/Lanky/Model/Lanky.fbx";
+        private const string LankyMaterialPath = GameFolder + "/Art/Characters/Lanky/Materials/Lanky_Body.mat";
         private const string LankyProjectilePath = EnemyPrefabFolder + "/LankyProjectile.prefab";
 
         // #35의 임시 더미. 더 만들지 않고, 남아 있으면 지운다.
@@ -158,8 +160,9 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("magazineSize").intValue = 0;
                 data.FindProperty("reloadTime").floatValue = 0f;
             });
-            var prefab = BuildEnemyPrefab<GateAttackerDriver>(PotbellyPrefabPath, unit, material,
-                PotbellyRadius, PotbellyHeight);
+            var prefab = BuildEnemyPrefab<GateAttackerDriver>(PotbellyPrefabPath, unit,
+                PotbellyRadius, PotbellyHeight,
+                root => AddCapsuleVisual(root, material, PotbellyRadius, PotbellyHeight));
             return WriteAsset<EnemyTypeAsset>(PotbellyTypePath, data =>
             {
                 data.FindProperty("id").stringValue = "potbelly";
@@ -228,8 +231,8 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("magazineSize").intValue = 0;
                 data.FindProperty("reloadTime").floatValue = 0f;
             });
-            var prefab = BuildEnemyPrefab<RangedHarasserDriver>(LankyPrefabPath, unit, material,
-                LankyRadius, LankyHeight);
+            var prefab = BuildEnemyPrefab<RangedHarasserDriver>(LankyPrefabPath, unit,
+                LankyRadius, LankyHeight, AddLankyVisual);
             var projectile = BuildLankyProjectilePrefab(material);
             return WriteAsset<EnemyTypeAsset>(LankyTypePath, data =>
             {
@@ -250,8 +253,8 @@ namespace Game.EnemyWave.Editor
             });
         }
 
-        private static GameObject BuildEnemyPrefab<T>(string path, UnitDefinitionAsset unit, Material material,
-            float radius, float height) where T : MonoBehaviour
+        private static GameObject BuildEnemyPrefab<T>(string path, UnitDefinitionAsset unit,
+            float radius, float height, Action<GameObject> addVisual) where T : MonoBehaviour
         {
             var root = new GameObject(Path.GetFileNameWithoutExtension(path));
             try
@@ -282,11 +285,7 @@ namespace Game.EnemyWave.Editor
                 head.transform.localPosition = new Vector3(0f, headHeight, 0f);
                 head.AddComponent<HeadHitbox>().Radius = headRadius;
 
-                // 기본 캡슐은 반지름 0.5, 높이 2다. 치수를 CharacterController와 같게 늘린다.
-                var visual = PlacePrimitive(PrimitiveType.Capsule, "Visual", bodyCenter,
-                    new Vector3(radius * 2f, height * 0.5f, radius * 2f), material);
-                Object.DestroyImmediate(visual.GetComponent<Collider>());
-                visual.transform.SetParent(root.transform, false);
+                addVisual(root);
 
                 return SavePrefab(root, path);
             }
@@ -294,6 +293,26 @@ namespace Game.EnemyWave.Editor
             {
                 Object.DestroyImmediate(root);
             }
+        }
+
+        /// <summary>모델이 없는 적의 임시 겉모습. 기본 캡슐(반지름 0.5, 높이 2)을 CharacterController와 같은 치수로 늘린다.</summary>
+        private static void AddCapsuleVisual(GameObject root, Material material, float radius, float height)
+        {
+            var visual = PlacePrimitive(PrimitiveType.Capsule, "Visual", new Vector3(0f, height * 0.5f, 0f),
+                new Vector3(radius * 2f, height * 0.5f, radius * 2f), material);
+            Object.DestroyImmediate(visual.GetComponent<Collider>());
+            visual.transform.SetParent(root.transform, false);
+        }
+
+        /// <summary>
+        /// 키다리 모델(#272). 키 200cm와 발 위치(원점)는 모델 가져오기 설정(Scale Factor 2)에서 맞춘다. 판정은 바꾸지 않는다.
+        /// </summary>
+        private static void AddLankyVisual(GameObject root)
+        {
+            var visual = (GameObject)PrefabUtility.InstantiatePrefab(LoadRequired<GameObject>(LankyModelPath));
+            visual.name = "Visual";
+            visual.transform.SetParent(root.transform, false);
+            visual.GetComponentInChildren<SkinnedMeshRenderer>().sharedMaterial = LoadRequired<Material>(LankyMaterialPath);
         }
 
         /// <summary>

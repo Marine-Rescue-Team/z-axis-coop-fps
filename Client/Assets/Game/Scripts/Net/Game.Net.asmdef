@@ -3,7 +3,10 @@
     "rootNamespace": "Game.Net",
     "references": [
         "Mirror",
-        "Game.Shared"
+        "Game.Shared",
+        "Game.Core",
+        "Game.Runtime",
+        "Game.MatchFlow"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

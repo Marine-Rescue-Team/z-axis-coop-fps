@@ -5,7 +5,10 @@
         "Game.Server",
         "Game.Shared",
         "UnityEngine.TestRunner",
-        "UnityEditor.TestRunner"
+        "UnityEditor.TestRunner",
+        "Game.Net",
+        "Game.Core",
+        "Mirror"
     ],
     "includePlatforms": [
         "Editor"

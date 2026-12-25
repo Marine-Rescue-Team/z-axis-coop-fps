@@ -61,9 +61,9 @@ namespace Game.Runtime.Tests
             Assert.That(children["Ember_CrouchBackward"], Is.EqualTo(Vector2.down));
             Assert.That(children["Ember_CrouchRight"], Is.EqualTo(Vector2.right));
             Assert.That(children["Ember_CrouchLeft"], Is.EqualTo(Vector2.left));
-            foreach (var child in tree.children)
+            foreach (var clip in tree.children.Select(c => c.motion).OfType<AnimationClip>())
             {
-                Assert.That(((AnimationClip)child.motion).isLooping, Is.True, child.motion.name);
+                Assert.That(clip.isLooping, Is.True, clip.name);
             }
 
             Assert.That(states["Jump"].motion.name, Is.EqualTo("Ember_Jump"));
@@ -113,6 +113,77 @@ namespace Game.Runtime.Tests
 
             Assert.That(To("Locomotion", "CrouchLocomotion").conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.If));
             Assert.That(To("CrouchLocomotion", "Locomotion").conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.IfNot));
+        }
+
+        // 여덟 방향(#302): 섞인 두 클립의 걸음이 어긋나거나 서로 반대로 걸으면 발이 가는 방향으로 뻗는 폭이 줄거나 걸음마다 달라진다.
+        // 고치기 전 대각선의 가장 짧은 걸음은 서기 앞쪽 0.23m, 뒤쪽 0.04m였다. 곧은 방향은 뒷걸음이 0.40m로 가장 짧다. 몸을 기준으로 두 발이 서로 반대로 움직이는지도 본다.
+        [Test]
+        public void EveryDirection_StepsWithBothFeetInTurn_AlongTheMove([Values(false, true)] bool crouched,
+            [Values(-1, 0, 1)] int right, [Values(-1, 0, 1)] int forward)
+        {
+            if (right == 0 && forward == 0)
+            {
+                return;
+            }
+
+            const float dt = 1f / 60f;
+            var move = new Vector3(right, 0f, forward).normalized;
+            var instance = Object.Instantiate(Prefab);
+            try
+            {
+                var animator = instance.GetComponent<CharacterAnimationDriver>().Animator;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                animator.Rebind();
+                animator.SetFloat("MoveX", move.x);
+                animator.SetFloat("MoveY", move.z);
+                animator.SetFloat("MoveSpeed", 1f);
+                animator.SetBool("Crouched", crouched);
+                var bones = animator.GetComponentsInChildren<Transform>(true);
+                var feet = new[] { "CC_Base_L_Foot", "CC_Base_R_Foot" }.Select(name => bones.Single(b => b.name == name)).ToArray();
+                for (var i = 0; i < 60; i++)
+                {
+                    animator.Update(dt);
+                }
+
+                // 클립 한 바퀴(2초). 한 걸음 주기는 서기 0.67초, 앉기 0.8초다.
+                var reach = new float[2, 120];
+                for (var i = 0; i < 120; i++)
+                {
+                    animator.Update(dt);
+                    for (var foot = 0; foot < 2; foot++)
+                    {
+                        reach[foot, i] = Vector3.Dot(animator.transform.InverseTransformPoint(feet[foot].position), move);
+                    }
+                }
+
+                var cycle = crouched ? 48 : 41;
+                for (var start = 0; start + cycle <= 120; start++)
+                {
+                    for (var foot = 0; foot < 2; foot++)
+                    {
+                        var step = Enumerable.Range(start, cycle).Select(i => reach[foot, i]).ToArray();
+                        Assert.That(step.Max() - step.Min(), Is.GreaterThan(right != 0 && forward != 0 ? 0.42f : 0.39f), "발 " + foot + ", " + start + "프레임부터의 보폭");
+                    }
+                }
+
+                float left = 0f, rightMean = 0f, together = 0f;
+                for (var i = 0; i < 120; i++)
+                {
+                    left += reach[0, i] / 120f;
+                    rightMean += reach[1, i] / 120f;
+                }
+
+                for (var i = 0; i < 120; i++)
+                {
+                    together += (reach[0, i] - left) * (reach[1, i] - rightMean);
+                }
+
+                Assert.That(together, Is.LessThan(0f), "두 발이 번갈아 나간다");
+            }
+            finally
+            {
+                Object.DestroyImmediate(instance);
+            }
         }
 
         [Test]
