@@ -200,7 +200,8 @@ namespace Game.Maps.Tests
             var checkedCount = 0;
             foreach (var collider in instance.transform.Find(group).GetComponentsInChildren<Collider>(true))
             {
-                var renderer = collider.GetComponentInChildren<Renderer>(true);
+                // 임시 모양이 모델과 함께 남아 있지 않게 하나뿐인지도 본다.
+                var renderer = collider.GetComponentsInChildren<Renderer>(true).Single();
                 Assert.That(renderer.GetComponent<MeshFilter>().sharedMesh.name, Is.Not.EqualTo("Cube").And.Not.EqualTo("Cylinder"),
                     collider.name);
                 Assert.That(renderer.sharedMaterial.GetTexture("_BaseMap"), Is.Not.Null, collider.name);

@@ -168,7 +168,8 @@ namespace Game.Maps.Tests
 
         /// <summary>
         /// 돌리지 않은 물체(0도, 360도는 읽을 때 0으로 접힌다)는 회전을 건드리지 않는다: localRotation이 정확히 단위 회전이고,
-        /// 상자 프리팹 인스턴스에는 단위 회전이 아닌 회전 오버라이드가 생기지 않는다. 회전을 넣기 전 프리팹과 바이트 단위로 같게 빌드되는 근거다.
+        /// 상자 프리팹 인스턴스에는 단위 회전이 아닌 회전 오버라이드가 생기지 않는다.
+        /// 세로로 긴 선물 상자(1, 7)만 모델을 긴 변에 맞추느라 90도 돌아 있다(#314). 차지하는 자리는 LongGiftBoxes_KeepTheirFootprint가 본다.
         /// </summary>
         [Test]
         public void UnturnedProps_GetNoRotationOverride()
@@ -184,6 +185,12 @@ namespace Game.Maps.Tests
             Assert.That(built.Select(t => t.name), Is.EquivalentTo(names));
             foreach (var prop in built)
             {
+                if (prop.name == "Gift Box 1" || prop.name == "Gift Box 7")
+                {
+                    Assert.That(Quaternion.Angle(prop.localRotation, Quaternion.Euler(0f, 90f, 0f)), Is.LessThan(0.01f), prop.name);
+                    continue;
+                }
+
                 var rotation = prop.localRotation;
                 Assert.That((rotation.x, rotation.y, rotation.z, rotation.w), Is.EqualTo((0f, 0f, 0f, 1f)), prop.name);
                 foreach (var modification in PrefabUtility.GetPropertyModifications(prop.gameObject)
@@ -287,6 +294,35 @@ namespace Game.Maps.Tests
             for (var i = 0; i < watched.Length; i++)
             {
                 Assert.That(File.ReadAllBytes(watched[i]), Is.EqualTo(before[i]), watched[i]);
+            }
+        }
+
+        /// <summary>긴 선물 상자는 배치를 돌려도 콜라이더의 네 모서리가 평면도 자리와 같다. 모델 때문에 돌린 90도가 판정을 바꾸지 않는다.</summary>
+        [TestCase("Gift Box 1", 0f)]
+        [TestCase("Gift Box 1", 30f)]
+        [TestCase("Gift Box 5", 0f)]
+        [TestCase("Gift Box 7", 0f)]
+        public void LongGiftBoxes_KeepTheirFootprint(string name, float rotation)
+        {
+            var data = LoadingDockLayoutFile.LoadData();
+            Prop(data, name).rotation = rotation;
+            var layout = new MapLayout(data);
+            changed = Create(layout);
+
+            var area = layout.Props.Single(prop => prop.Name == name).Area;
+            var box = Find(changed, $"{MapObjectNames.GiftBoxes}/{name}");
+            var half = box.GetComponent<BoxCollider>().size * 0.5f;
+            var center = box.localPosition;
+            foreach (var x in new[] { -1f, 1f })
+            {
+                foreach (var z in new[] { -1f, 1f })
+                {
+                    var expected = center + Quaternion.Euler(0f, rotation, 0f)
+                        * new Vector3(area.SizeX * 0.5f * x, 0f, area.SizeY * 0.5f * z);
+                    var nearest = new[] { -1f, 1f }.SelectMany(a => new[] { -1f, 1f }.Select(b =>
+                        Vector3.Distance(expected, box.TransformPoint(new Vector3(half.x * a, 0f, half.z * b))))).Min();
+                    Assert.That(nearest, Is.LessThan(1e-3f), $"{name} ({x}, {z})");
+                }
             }
         }
 

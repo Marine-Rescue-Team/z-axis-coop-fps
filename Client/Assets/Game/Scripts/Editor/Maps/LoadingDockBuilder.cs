@@ -201,8 +201,12 @@ namespace Game.Maps.Editor
         // Write가 읽는 에셋. 씬을 닫기 전에 있는지만 확인한다(읽는 것은 새 씬을 연 뒤: Write의 설명).
         private static readonly string[] RequiredAssetPaths =
         {
-            WoodenCratePath, GiftCratePath, GiftCrateLongPath, EmberPrefabPath, HudPrefabPath, EmberUnitPath, PotbellyTypePath, LankyTypePath,
-            GateDamagedPath, GateDestroyedPath,
+            WoodenCratePath, GiftCratePath, GiftCrateLongPath, EmberPrefabPath, HudPrefabPath, EmberUnitPath,
+            PotbellyTypePath, LankyTypePath, GateDamagedPath, GateDestroyedPath,
+            PropArtFolder + "/IcePillar.fbx", PropArtFolder + "/IcePillar.mat",
+            PropArtFolder + "/GantryPillar.fbx", PropArtFolder + "/GantryBeam.fbx", PropArtFolder + "/GantryCrane.mat",
+            PropArtFolder + "/CranePlatform.fbx", PropArtFolder + "/CranePlatform.mat",
+            PropArtFolder + "/ChristmasTree.fbx", PropArtFolder + "/ChristmasTree.mat",
         };
 
         /// <summary>Write가 어디까지 했는지. 중간에 실패했을 때 무엇이 바뀌었는지 알리는 데 쓴다.</summary>
