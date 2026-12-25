@@ -12,7 +12,8 @@ namespace Game.Runtime.Feedback
     /// 구성(뼈별 강체·충돌체·CharacterJoint)은 손으로 붙이지 않는다. 에디터 메뉴 Game/Characters/Build Ember Ragdoll(RagdollBuilder)이
     /// 뼈 이름 매핑에서 만들어 bodies에 넣는다. 첫 칸이 뿌리(골반)이고, 나머지 뼈(손가락, 손, 발, 목 등)는 부모 뼈를 따라간다.
     /// 평소에는 강체를 kinematic, 충돌체를 끈 채 두어 애니메이션·판정·성능에 영향이 없다.
-    /// 래그돌 뼈끼리는 부딪친다(팔이 몸통을 뚫지 않게). 다만 기본 자세에서 이미 겹친 쌍(ignoredPairs, 빌더가 잰다)은 무너질 때 충돌을 끈다.
+    /// 래그돌 뼈끼리는 부딪친다(팔이 몸통을 뚫지 않게). 다만 기본 자세에서 이미 겹친 쌍(ignoredPairs, 빌더가 잰다)과
+    /// 앉은 채 또는 두 다리가 함께 파묻힌 자세(옆걸음)로 쓰러지는 순간 깊이 겹친 쌍(정강이와 골반 등)은 무너질 때 충돌을 끈다.
     /// </para>
     /// <list type="bullet">
     /// <item>쓰러지면: 뼈의 로컬 자세를 기억하고, 애니메이터를 끄고, 강체를 움직이게(연속 충돌) 하고 충돌체를 켠다. 쓰러지기 직전 이 오브젝트가
@@ -56,6 +57,9 @@ namespace Game.Runtime.Feedback
         internal static Func<bool> HasGraphics = () => SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
 
         private static Collider[] nearby = new Collider[64];
+
+        // 애니메이터 기본 층의 앉은 이동 상태(서 있는 것 포함).
+        private static readonly int CrouchStateId = Animator.StringToHash("CrouchLocomotion");
 
         // 수평으로 이보다(m/s) 느리면 서 있던 것으로 본다.
         private const float StandingSpeed = 1f;
@@ -150,6 +154,7 @@ namespace Game.Runtime.Feedback
         private static PhysicsMaterial Slippery;
         private PhysicsMaterial[] originalMaterials = Array.Empty<PhysicsMaterial>();
         private bool isSlippery;
+        // 쓰러질 때 이미 겹쳐 있어 충돌을 끈 쌍(두 칸씩: 뼈와 벽, 뼈와 뼈). 되살아날 때 되돌린다.
         private readonly List<Collider> startInside = new List<Collider>();
         private float nextDirectionTime;
         private readonly List<Collider> supports = new List<Collider>();
@@ -517,6 +522,76 @@ namespace Game.Runtime.Feedback
             }
         }
 
+        // 앉은 자세를 보이다(ShowsCrouch) 쓰러지거나 정강이가 둘 이상의 쌍에서 깊이 겹친 자세로 쓰러지면, 그 순간 이미 깊이 겹쳐 있던 두 뼈는
+        // 서로 부딪치지 않게 한다. 그대로 켜면 겹침은 두 뼈를 밀어내고 관절 한계는 도로 당겨, 맞서는 힘이 몸을 띄우고 바닥을 따라 밀고 가거나
+        // 선 채로 굳힌다(#301). 살짝 닿은 쌍은 그대로 부딪친다. 관절로 이은 두 뼈는 관절이 이미 충돌을 끈다. 되살아날 때 되돌린다.
+        // 옆걸음은 두 정강이가 모두 골반에 파묻히거나 두 다리가 엇갈려 겹친다. 앞으로 달릴 때는 접은 정강이 하나만 겹치고, 그것만으로는
+        // 끄지 않는다. 끄면 다리가 골반 밑으로 접혀 들어가 좁은 곳에서 무릎 꿇고 앉은 채 굳는다. 걷는 속도나 방향이 아니라 자세를 본다.
+        // 벽에 막히거나 방향을 바꾸는 동안에는 속도가 자세와 다르다.
+        private void IgnoreBonesAlreadyOverlapping(bool crouched)
+        {
+            var first = startInside.Count;
+            var calfPairs = 0;
+            for (var i = 0; i < colliders.Count; i++)
+            {
+                for (var j = i + 1; j < colliders.Count; j++)
+                {
+                    var a = colliders[i];
+                    var b = colliders[j];
+                    if (a == null || b == null || a.attachedRigidbody == b.attachedRigidbody || AreJoined(a.attachedRigidbody, b.attachedRigidbody) ||
+                        Physics.GetIgnoreCollision(a, b))
+                    {
+                        continue;
+                    }
+
+                    var poseA = a.transform;
+                    var poseB = b.transform;
+                    if (Physics.ComputePenetration(a, poseA.position, poseA.rotation, b, poseB.position, poseB.rotation, out _, out var depth) &&
+                        depth > 0.02f)
+                    {
+                        startInside.Add(a);
+                        startInside.Add(b);
+                        if (IsCalf(a) || IsCalf(b))
+                        {
+                            calfPairs++;
+                        }
+                    }
+                }
+            }
+
+            if (!crouched && calfPairs < 2)
+            {
+                startInside.RemoveRange(first, startInside.Count - first);
+                return;
+            }
+
+            for (var i = first; i < startInside.Count; i += 2)
+            {
+                Physics.IgnoreCollision(startInside[i], startInside[i + 1], true);
+            }
+        }
+
+        private static bool IsCalf(Collider part) => part.name.EndsWith("_Calf", StringComparison.Ordinal);
+
+        // 애니메이터가 앉은 자세를 보이고 있는지. 앉거나 일어서며 섞이는 중(지금 상태나 다음 상태)도 다리가 접혀 있으므로 든다.
+        // 모터나 앉기 입력이 아니라 화면에 나온 자세를 본다. 원격 캐릭터는 모터가 돌지 않고, 앉기를 푼 값이 쓰러짐보다 먼저 올 수도 있다.
+        private bool ShowsCrouch()
+        {
+            if (animator == null || !animator.isActiveAndEnabled || !animator.isInitialized || animator.runtimeAnimatorController == null)
+            {
+                return false;
+            }
+
+            return animator.GetCurrentAnimatorStateInfo(0).shortNameHash == CrouchStateId ||
+                   (animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).shortNameHash == CrouchStateId);
+        }
+
+        private static bool AreJoined(Rigidbody a, Rigidbody b)
+        {
+            return (a.TryGetComponent<Joint>(out var jointA) && jointA.connectedBody == b) ||
+                   (b.TryGetComponent<Joint>(out var jointB) && jointB.connectedBody == a);
+        }
+
         // 굳은 몸의 받침이 꺼지거나 없어지면(부서진 상자 등) 다시 움직이게 해 떨어지게 한다.
         internal void WakeIfUnsupported()
         {
@@ -748,6 +823,7 @@ namespace Game.Runtime.Feedback
             Array.Clear(itemTips, 0, itemTips.Length);
             Array.Clear(itemStillTime, 0, itemStillTime.Length);
             SavePose();
+            var crouched = ShowsCrouch(); // 애니메이터를 끄기 전에 본다.
             if (animator != null)
             {
                 animatorWasEnabled = animator.enabled;
@@ -815,6 +891,7 @@ namespace Game.Runtime.Feedback
             }
 
             IgnoreBodyForItems();
+            IgnoreBonesAlreadyOverlapping(crouched);
             IgnoreNearbyCharacters();
             PushItemsOutOfWalls();
             IgnoreWallsAlreadyInside();
