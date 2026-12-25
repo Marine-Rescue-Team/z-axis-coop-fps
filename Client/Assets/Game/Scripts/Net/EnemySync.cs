@@ -40,6 +40,56 @@ namespace Game.Net
         /// <summary>클라: 이 PC에 보이는 적들. 아직 하나도 받지 않았으면 null.</summary>
         public EnemyReplicas Replicas => replicas;
 
+        /// <summary>
+        /// 이 오브젝트가 지금 나타내는 적의 번호. 서버와 클라 모두에서 쓴다(#193, #195). 적이 아니거나 이미 사라졌으면 false.
+        /// 서버에서 방금 나온 적은 이번 프레임 끝에 클라에 알려지므로, 그 전에 보낸 번호는 클라가 모를 수 있다.
+        /// </summary>
+        public bool TryGetId(UnitLink link, out uint id)
+        {
+            id = 0;
+            if (link == null)
+            {
+                return false;
+            }
+
+            if (!isServer)
+            {
+                return replicas != null && replicas.TryGetId(link, out id);
+            }
+
+            foreach (var enemy in tracked)
+            {
+                if (ReferenceEquals(enemy.Link, link) && enemy.IsPresent)
+                {
+                    id = enemy.Id;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>번호로 적을 찾는다. 서버와 클라 모두에서 쓴다. 없는 번호거나 이미 사라졌으면 false. 쓰러져 남아 있는 적은 찾는다.</summary>
+        public bool TryGetEnemy(uint id, out UnitLink link)
+        {
+            link = null;
+            if (!isServer)
+            {
+                return replicas != null && replicas.TryGet(id, out link);
+            }
+
+            foreach (var enemy in tracked)
+            {
+                if (enemy.Id == id && enemy.IsPresent)
+                {
+                    link = enemy.Link;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public override void OnStartServer()
         {
             waves = FindAnyObjectByType<WaveSpawner>();
@@ -145,9 +195,7 @@ namespace Game.Net
             for (var i = tracked.Count - 1; i >= 0; i--)
             {
                 var enemy = tracked[i];
-
-                // 풀에 돌아간 오브젝트는 이미 다른 적으로 나와 있을 수 있어 유닛으로 견준다.
-                if (enemy.Unit.IsRemoved || enemy.Link == null || !ReferenceEquals(enemy.Link.Unit, enemy.Unit))
+                if (!enemy.IsPresent)
                 {
                     tracked.RemoveAt(i);
                     if (enemy.Announced)
@@ -282,6 +330,9 @@ namespace Game.Net
             public Unit Unit;
             public bool Announced;
             public UnitSnapshot Sent;
+
+            // 풀에 돌아간 오브젝트는 이미 다른 적으로 나와 있을 수 있어 유닛으로 견준다.
+            public bool IsPresent => !Unit.IsRemoved && Link != null && ReferenceEquals(Link.Unit, Unit);
         }
     }
 }

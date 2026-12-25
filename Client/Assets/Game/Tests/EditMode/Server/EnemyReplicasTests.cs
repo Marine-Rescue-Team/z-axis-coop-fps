@@ -125,6 +125,30 @@ namespace Game.Server.Tests
         }
 
         [Test]
+        public void TryGetId_FollowsTheEnemy_NotTheReusedBody()
+        {
+            replicas.Spawn(Data(1, Vector3.zero));
+            replicas.Spawn(Data(2, Vector3.one));
+            replicas.TryGet(1, out var first);
+            replicas.TryGet(2, out var second);
+
+            Assert.That(replicas.TryGetId(first, out var id), Is.True);
+            Assert.That(id, Is.EqualTo(1));
+            Assert.That(replicas.TryGetId(second, out id), Is.True);
+            Assert.That(id, Is.EqualTo(2));
+
+            replicas.Remove(1);
+            Assert.That(replicas.TryGetId(first, out _), Is.False);
+            Assert.That(replicas.TryGetId(null, out _), Is.False);
+
+            replicas.Spawn(Data(3, Vector3.zero));
+            replicas.TryGet(3, out var reused);
+            Assert.That(reused, Is.SameAs(first));
+            Assert.That(replicas.TryGetId(first, out id), Is.True);
+            Assert.That(id, Is.EqualTo(3));
+        }
+
+        [Test]
         public void EnemyMove_WriteThenRead_KeepsValues_InDeclaredSize()
         {
             var writer = new NetworkWriter();

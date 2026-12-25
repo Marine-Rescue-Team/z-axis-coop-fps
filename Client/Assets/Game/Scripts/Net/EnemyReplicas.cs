@@ -32,9 +32,27 @@ namespace Game.Net
         /// <summary>적 번호로 이 PC의 오브젝트를 찾는다.</summary>
         public bool TryGet(uint id, out UnitLink link)
         {
-            var found = replicas.TryGetValue(id, out var replica);
-            link = found ? replica.Link : null;
-            return found;
+            link = replicas.TryGetValue(id, out var replica) ? replica.Link : null;
+            return link != null;
+        }
+
+        /// <summary>이 PC의 오브젝트가 지금 나타내는 적의 번호를 찾는다.</summary>
+        public bool TryGetId(UnitLink link, out uint id)
+        {
+            if (link != null)
+            {
+                foreach (var pair in replicas)
+                {
+                    if (ReferenceEquals(pair.Value.Link, link))
+                    {
+                        id = pair.Key;
+                        return true;
+                    }
+                }
+            }
+
+            id = 0;
+            return false;
         }
 
         /// <summary>적을 꺼낸다. 이미 있는 번호면 아무 일도 하지 않는다.</summary>

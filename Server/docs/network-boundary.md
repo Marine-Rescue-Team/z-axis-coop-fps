@@ -91,7 +91,7 @@ sequenceDiagram
     P->>P: Attack.TryFire (간격·탄·퍼짐 예측)
     P->>P: 퍼짐 적용 레이캐스트, ResolveZone(머리/몸)
     P->>P: 총구 화염·궤적 즉시 표시
-    P->>S: 명중 보고 (대상 netId, 부위, 거리, 레이 원점·방향)
+    P->>S: 명중 보고 (대상(적은 적 번호), 부위, 거리, 레이 원점·방향)
     S->>S: 서버 Attack.TryFire로 간격·탄 확인
     S->>S: 대상 생존, 사거리(서버 위치 기준) 확인
     S->>S: Attack.ApplyHit → 피해, 게이지 충전
@@ -108,7 +108,7 @@ sequenceDiagram
 
 - 서버에서만 도는 것: `WaveSpawner`, `WaveRunner`, `WaveEnemyInitializer`, `EnemyContext`, `EnemyNavigator`, `GateAttackerDriver`, `RangedHarasserDriver`, `BlockAvoidance`, `EnemyProjectile`의 폭발 판정(`AreaBlast.Apply`, 넉백)
 - 구현(#191): `Game.Net`의 `EnemySync`(`MatchSync` 프리팹에 함께 있음)가 모든 적을 보낸다. 적마다 네트워크 오브젝트(`NetworkIdentity`)를 두지 않는다. 동시에 최대 30마리라 한 묶음으로 충분하고, 적 프리팹을 혼자 하는 판과 그대로 함께 쓸 수 있기 때문이다.
-- 적은 서버가 나온 순서대로 붙인 번호로 가리킨다. 한 방에서 번호를 다시 쓰지 않아, 재시작하거나 풀에서 같은 오브젝트가 다시 나와도 늦게 온 정보가 새 적에 섞이지 않는다. 사격 보고(#193)도 맞은 적을 이 번호로 가리킨다.
+- 적은 서버가 나온 순서대로 붙인 번호로 가리킨다. 한 방에서 번호를 다시 쓰지 않아, 재시작하거나 풀에서 같은 오브젝트가 다시 나와도 늦게 온 정보가 새 적에 섞이지 않는다. 사격 보고(#193)도 맞은 적을 이 번호로 가리킨다. 번호와 적은 `EnemySync.TryGetId`와 `TryGetEnemy`로 서버와 클라 양쪽에서 서로 찾는다.
 - 나옴, 상태, 사라짐은 바뀔 때 빠짐없이 보낸다(Reliable). 위치와 방향은 초당 20회(임시 값) 한 묶음으로 보낸다(Unreliable).
 - 클라는 `EnemyReplicas`가 같은 `PoolService`에서 적을 꺼내 복제 유닛에 잇고, 받은 위치를 보간해 옮긴다. 두뇌는 초기화하지 않아 생기지 않고, 이동 계산(`UnitMotorDriver`)은 끈다. `WaveSpawner`는 클라에 판이 없어 돌지 않는다.
 - 쓰러진 적은 서버의 `WaveSpawner`가 남는 시간(#145의 약 5초) 뒤에 제거한다. 클라는 쓰러짐을 상태로 받고, 서버에서 제거되면 풀에 돌려놓는다.
