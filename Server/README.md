@@ -32,6 +32,7 @@ flowchart LR
 | └ 다시 빌드하고 실행 | `start-local.bat rebuild` | Client 코드를 바꿨을 때 |
 | └ 로비 서버만 | `start-local.bat lobby` | 방 서버 없이 API만 볼 때(방 만들기는 `no_game_server`) |
 | 방 서버만 | `start-room-server.bat [포트]` | 로비 없이 Mirror 방 서버만 연다(기본 UDP 7777). `Lobby.unity` 패널의 "방 서버 직접 접속"에 주소와 포트를 넣고 접속 |
+| 여러 명 접속 시험 | Unity 메뉴 `Game/Build/Room Test Client (Windows)` | `Lobby.unity`로 시작하는 개발용 클라를 `Client/Builds/RoomTestClient-Windows`에 만든다. `RoomTestClient.exe -connect 127.0.0.1:7777`로 켜면 바로 접속한다. 방에 들어간 뒤 방장은 F1로 시작, 누구나 F2로 나가기 |
 | 방 서버 빌드 | `build-room-server.bat` | Unity 배치 모드 빌드. 에디터가 열려 있으면 메뉴 **Game → Build → Room Server (Windows)**로 대신 빌드 |
 | 정리 | `stop-local.bat` | 남은 `RoomServer.exe`, `LobbyServer.exe`를 끝낸다(창을 X로 닫았을 때) |
 | 테스트 | `test.bat` | `dotnet test Server/LobbyServer.slnx` |
@@ -104,7 +105,7 @@ sequenceDiagram
     loop 상태·인원이 바뀔 때, 그리고 15초보다 짧은 간격
         G->>M: status {State, PlayerCount}
     end
-    G->>M: 판이 끝나면 status {State: Ended}
+    G->>M: 방이 끝나면 status {State: Ended}
     G->>G: 프로세스 종료 → 로비가 코드·포트 회수
 ```
 

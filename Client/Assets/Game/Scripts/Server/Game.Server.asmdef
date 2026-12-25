@@ -4,7 +4,10 @@
     "references": [
         "Game.Net",
         "Game.Shared",
-        "Mirror"
+        "Mirror",
+        "Game.Core",
+        "Game.Runtime",
+        "Game.MatchFlow"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

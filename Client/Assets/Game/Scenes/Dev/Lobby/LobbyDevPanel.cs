@@ -1,3 +1,4 @@
+using System;
 using Game.Lobby;
 using Game.Net;
 using Game.Shared.Rooms;
@@ -13,12 +14,18 @@ namespace Game.Dev.Lobby
     /// <item>방 서버 직접 접속: 로비 없이 주소와 포트를 입력해 접속한다(Server/scripts/start-room-server.bat).</item>
     /// </list>
     /// 방 서버로 실행된 프로세스에서는 그리지 않는다.
+    /// 실행 인자 <c>-connect 주소:포트</c>를 주면 켜자마자 한 번 직접 접속한다(여러 명 접속을 빌드로 확인할 때).
     /// </summary>
     [RequireComponent(typeof(RoomFinder))]
     public sealed class LobbyDevPanel : MonoBehaviour
     {
         private const string DefaultDirectHost = "127.0.0.1";
         private const string DefaultDirectPort = "7777";
+
+        private const string ConnectArg = "-connect";
+
+        // 방에서 나와 이 씬이 다시 열렸을 때 또 접속하지 않게 한다.
+        private static bool connectArgUsed;
 
         private RoomFinder lobby;
         private RoomNetworkManager network;
@@ -39,6 +46,30 @@ namespace Game.Dev.Lobby
         {
             // RoomFinder.Awake가 실행 인자(-lobbyUrl)까지 반영한 뒤의 주소로 채운다.
             lobbyUrlInput = lobby.ServerUrl;
+            ConnectFromArgs(Environment.GetCommandLineArgs());
+        }
+
+        private void ConnectFromArgs(string[] args)
+        {
+            var index = Array.IndexOf(args, ConnectArg);
+            if (connectArgUsed || index < 0 || index + 1 >= args.Length)
+            {
+                return;
+            }
+
+            connectArgUsed = true;
+            var address = args[index + 1];
+            var split = address.LastIndexOf(':');
+            directError = TryParseDirect(split < 0 ? address : address.Substring(0, split),
+                split < 0 ? DefaultDirectPort : address.Substring(split + 1), out var room);
+            if (directError == null)
+            {
+                network.ConnectTo(room);
+            }
+            else
+            {
+                Debug.LogError($"[Room] {ConnectArg} {address}: {directError}");
+            }
         }
 
 #if !UNITY_SERVER || UNITY_EDITOR
@@ -138,9 +169,14 @@ namespace Game.Dev.Lobby
         private void DrawConnection()
         {
             GUILayout.Label("방 서버 접속: " + DescribeConnection());
+            if (!NetworkClient.active && RoomNetworkManager.LastNotice != RoomNotice.None)
+            {
+                GUILayout.Label("이유: " + DescribeNotice(RoomNetworkManager.LastNotice));
+            }
+
             if (NetworkClient.active && GUILayout.Button("방에서 나가기"))
             {
-                network.StopClient();
+                network.Leave();
             }
         }
 #endif
@@ -183,6 +219,19 @@ namespace Game.Dev.Lobby
                     return $"실패: {lobby.ErrorText}\n({lobby.Error})";
                 default:
                     return "대기";
+            }
+        }
+
+        private static string DescribeNotice(RoomNotice notice)
+        {
+            switch (notice)
+            {
+                case RoomNotice.VersionMismatch: return "서버와 버전이 다르다.";
+                case RoomNotice.RoomFull: return "방이 가득 찼다.";
+                case RoomNotice.AlreadyStarted: return "판이 이미 시작했다.";
+                case RoomNotice.NotReady: return "방 서버가 아직 준비되지 않았다.";
+                case RoomNotice.HostLeft: return "방장이 나가 방이 끝났다.";
+                default: return "연결이 끊겼거나 접속하지 못했다.";
             }
         }
 

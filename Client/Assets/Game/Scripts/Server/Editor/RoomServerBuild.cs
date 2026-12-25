@@ -11,13 +11,23 @@ namespace Game.Server.Editor
     /// </summary>
     public static class RoomServerBuild
     {
-        /// <summary>방 서버가 여는 장면. 지금은 로비 서버 연동 확인용 장면이다. 본 게임 장면이 네트워크를 지원하면 바꾼다.</summary>
+        /// <summary>방 서버가 처음 여는 장면. 네트워크 연결을 맡는 오브젝트가 있다. 접속 화면(#201)이 생기면 그 씬으로 바꾼다.</summary>
         public const string ScenePath = "Assets/Game/Scenes/Dev/Lobby/Lobby.unity";
+
+        /// <summary>서버를 열면 이어서 여는 게임 씬(RoomNetworkManager의 onlineScene).</summary>
+        public const string MatchScenePath = "Assets/Game/Scenes/Match/Match.unity";
 
         [MenuItem("Game/Build/Room Server (Windows)")]
         public static void BuildWindows()
         {
             Build(BuildTarget.StandaloneWindows64, "RoomServer-Windows/RoomServer.exe");
+        }
+
+        /// <summary>개발용 접속 화면(Lobby.unity)으로 시작하는 클라. 접속 화면(#201)이 생기기 전까지 여러 명 접속을 빌드로 확인할 때 쓴다.</summary>
+        [MenuItem("Game/Build/Room Test Client (Windows)")]
+        public static void BuildTestClient()
+        {
+            Build(BuildTarget.StandaloneWindows64, "RoomTestClient-Windows/RoomTestClient.exe", StandaloneBuildSubtarget.Player);
         }
 
         [MenuItem("Game/Build/Room Server (Linux)")]
@@ -33,15 +43,16 @@ namespace Game.Server.Editor
             EditorApplication.Exit(report.summary.result == BuildResult.Succeeded ? 0 : 1);
         }
 
-        private static BuildReport Build(BuildTarget target, string relativePath)
+        private static BuildReport Build(BuildTarget target, string relativePath,
+            StandaloneBuildSubtarget subtarget = StandaloneBuildSubtarget.Server)
         {
             var location = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Builds", relativePath);
             var options = new BuildPlayerOptions
             {
-                scenes = new[] { ScenePath },
+                scenes = new[] { ScenePath, MatchScenePath },
                 locationPathName = location,
                 target = target,
-                subtarget = (int)StandaloneBuildSubtarget.Server,
+                subtarget = (int)subtarget,
                 options = BuildOptions.Development,
             };
 
