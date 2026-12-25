@@ -205,7 +205,18 @@ namespace Game.MatchFlow
         private void Update()
         {
             ApplySkillMultipliers();
+            BlockFireWhileCasting();
             TickWeapon(Time.deltaTime);
+        }
+
+        // 방울 호령을 시전하는 동안(누른 프레임부터 방울을 던질 때까지) 쏘지 못하게 한다(#321). 스킬 입력과 EmberKitDriver보다 늦고
+        // 무기보다 먼저 돈다. 매 프레임 지금 값으로 맞추므로 시전이 끊기거나(쓰러짐, 거절) 유닛이 바뀌어도 막힌 채로 남지 않는다.
+        private void BlockFireWhileCasting()
+        {
+            if (weapon != null)
+            {
+                weapon.FireBlocked = kitDriver.View != null && kitDriver.View.IsHornCallCasting;
+            }
         }
 
         /// <summary>

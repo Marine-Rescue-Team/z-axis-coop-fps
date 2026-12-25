@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Game.Core;
@@ -69,11 +70,48 @@ namespace Game.PlayMode.Tests
                 .GetComponent<EmberPlayer>();
             ember.name = "Client";
             ember.GetComponent<PlayerLocality>().IsLocalPlayer = true;
-            // 배치 실행에서는 커서가 잠기지 않을 수 있어, 커서와 상관없이 쓰게 한다.
-            Field(ember.GetComponent<PlayerWeapon>(), "look").SetValue(ember.GetComponent<PlayerWeapon>(), null);
-            Field(ember.GetComponent<PlayerSkillInput>(), "look").SetValue(ember.GetComponent<PlayerSkillInput>(), null);
+            IgnoreCursor(ember);
             clientKit = ember.GetComponent<EmberKitDriver>();
             return ember;
+        }
+
+        // 배치 실행에서는 커서가 잠기지 않을 수 있어, 커서와 상관없이 쓰게 한다.
+        private static void IgnoreCursor(EmberPlayer ember)
+        {
+            Field(ember.GetComponent<PlayerWeapon>(), "look").SetValue(ember.GetComponent<PlayerWeapon>(), null);
+            Field(ember.GetComponent<PlayerSkillInput>(), "look").SetValue(ember.GetComponent<PlayerSkillInput>(), null);
+        }
+
+        private static List<PlayerShot> RecordShots(EmberPlayer ember)
+        {
+            var shots = new List<PlayerShot>();
+            ember.GetComponent<PlayerWeapon>().Shot += (_, shot) => shots.Add(shot);
+            return shots;
+        }
+
+        private static void HoldFire()
+        {
+            InputSystem.QueueStateEvent(InputSystem.AddDevice<Mouse>(), new MouseState().WithButton(MouseButton.Left));
+        }
+
+        // E를 누른 바로 다음에 부른다. 그 프레임부터 시전이 끝날 때까지 한 발도 쏘지 않는지 본다. 끝나면 shots는 끝난 프레임부터 센 것이다.
+        private IEnumerator AssertNoShotsWhileCasting(EmberKitDriver kit, List<PlayerShot> shots)
+        {
+            shots.Clear();
+            yield return null;
+            Assert.That(kit.View.IsHornCallCasting, Is.True, "누른 프레임에 시전을 시작한다");
+            var frames = 0;
+            while (kit.View.IsHornCallCasting)
+            {
+                Assert.That(shots.Count, Is.Zero, "시전 " + frames + "번째 프레임");
+                Assert.That(++frames, Is.LessThan(FramesFor(2f)));
+                yield return null;
+            }
+
+            TestContext.WriteLine("blocked " + frames * Time.captureDeltaTime);
+            Assert.That(frames * Time.captureDeltaTime, Is.EqualTo(kit.Kit != null
+                ? kit.Kit.Definition.HornCallWindUp
+                : definition.HornCallWindUp).Within(0.04f));
         }
 
         private NetworkLoopback Disconnect(bool destroyClient = false)
@@ -275,6 +313,69 @@ namespace Game.PlayMode.Tests
             Assert.That(counts, Is.EqualTo(1));
             Assert.That(body.HornCallCount, Is.EqualTo(1));
             yield return AssertSettledTogether();
+        }
+
+        // 시전하는 동안(내 화면 기준) 쏘지 않고, 발사 버튼을 누른 채였으면 끝난 뒤 이어서 쏜다(#321).
+        [UnityTest]
+        public IEnumerator HornCall_BlocksFireWhileCasting_ThenKeepsFiring()
+        {
+            yield return Open();
+            var shots = RecordShots(client);
+            HoldFire();
+            yield return WaitSeconds(0.5f);
+            Assert.That(shots.Count, Is.GreaterThan(0));
+
+            HoldKeys(Key.E);
+            yield return AssertNoShotsWhileCasting(clientKit, shots);
+            yield return WaitSeconds(0.3f);
+            Assert.That(shots.Count, Is.GreaterThan(0), "다시 누르지 않아도 이어서 쏜다");
+            InputSystem.QueueStateEvent(Mouse.current, new MouseState());
+            yield return AssertSettledTogether();
+            Assert.That(client.GetComponent<PlayerWeapon>().Attack.Ammo, Is.EqualTo(server.Kit.Hero.Attack.Ammo));
+        }
+
+        // 서버가 거절하면(여기서는 내 PC가 아직 모르는 재사용 대기) 시전 시간이 남았어도 바로 다시 쏜다(#321).
+        [UnityTest]
+        public IEnumerator HornCall_Rejected_FiresAgainRightAway()
+        {
+            Delay = 0.1f;
+            Jitter = 0f;
+            yield return Open();
+            // 서버에서는 이미 쓰고 시전도 끝나 대기 중인데, 내 PC에는 그 값이 아직 오지 않았다.
+            Assert.That(server.Kit.Hero.Abilities.TryUse(AbilitySlot.Skill2), Is.True);
+            server.Kit.Tick(definition.HornCallWindUp);
+            Assert.That(server.Kit.IsHornCallCasting, Is.False);
+            var shots = RecordShots(client);
+            HoldFire();
+            HoldKeys(Key.E);
+            yield return null;
+            Assert.That(clientKit.View.IsHornCallCasting, Is.True);
+            Assert.That(shots.Count, Is.Zero);
+            var frames = 0;
+            while (shots.Count == 0 && frames < FramesFor(1.5f))
+            {
+                yield return null;
+                frames++;
+                Assert.That(shots.Count == 0 || !clientKit.View.IsHornCallCasting, Is.True);
+            }
+
+            TestContext.WriteLine("fired again after " + frames * Time.captureDeltaTime);
+            Assert.That(frames * Time.captureDeltaTime, Is.LessThan(MaxRoundTrip).And.LessThan(definition.HornCallWindUp));
+        }
+
+        // 시전하다 쓰러져도 막힌 채로 남지 않는다(#321).
+        [UnityTest]
+        public IEnumerator HornCall_DownedWhileCasting_DoesNotKeepFireBlocked()
+        {
+            yield return Open();
+            var weapon = client.GetComponent<PlayerWeapon>();
+            yield return Tap(Key.E);
+            Assert.That(weapon.FireBlocked, Is.True);
+            yield return WaitUntil(() => server.Kit.IsHornCallCasting, MaxRoundTrip, "서버도 시전한다");
+            server.PlayerUnit.TakeDamage(new DamageInfo(100000, DamageKind.NormalAttack));
+            yield return WaitUntil(() => client.PlayerUnit.State == UnitLifeState.Downed, MaxRoundTrip, "쓰러짐");
+            yield return null;
+            Assert.That(weapon.FireBlocked, Is.False);
         }
 
         [UnityTest]
@@ -670,6 +771,67 @@ namespace Game.PlayMode.Tests
         }
 
         // ---- 혼자 하는 판 ----
+
+        // 시전하는 동안만 막고 돌진과 폭주는 막지 않는다(#321).
+        [UnityTest]
+        public IEnumerator Alone_HornCall_BlocksFireWhileCasting_ThenKeepsFiring()
+        {
+            TestStage.Floor();
+            yield return SpawnEmber(Vector3.zero);
+            IgnoreCursor(Ember);
+            yield return null;
+            var kit = Ember.GetComponent<EmberKitDriver>();
+            var shots = RecordShots(Ember);
+            HoldFire();
+            yield return WaitSeconds(0.5f);
+            Assert.That(shots.Count, Is.GreaterThan(0));
+
+            HoldKeys(Key.E);
+            yield return AssertNoShotsWhileCasting(kit, shots);
+            yield return WaitSeconds(0.3f);
+            Assert.That(shots.Count, Is.GreaterThan(0), "다시 누르지 않아도 이어서 쏜다");
+            ReleaseAllKeys();
+
+            Ember.Kit.Hero.Gauge.Charge(new DamageInfo(100000, DamageKind.NormalAttack, Ember.PlayerUnit));
+            yield return Tap(Key.Q);
+            yield return Tap(Key.LeftShift);
+            Assert.That((kit.View.IsCharging, kit.View.IsFrenzyActive), Is.EqualTo((true, true)));
+            shots.Clear();
+            yield return WaitSeconds(0.2f);
+            Assert.That(Ember.Kit.IsCharging, Is.True);
+            Assert.That(shots.Count, Is.GreaterThan(0));
+        }
+
+        // 빈 탄창으로 누르고 있어도 시전하는 동안에는 자동 재장전을 시작하지 않는다. 손으로 하는 재장전은 된다(#321).
+        [UnityTest]
+        public IEnumerator Alone_HornCall_WithAnEmptyMagazine_ReloadsByHandOrAfterCasting([Values] bool byHand)
+        {
+            TestStage.Floor();
+            yield return SpawnEmber(Vector3.zero);
+            IgnoreCursor(Ember);
+            yield return null;
+            var attack = Ember.Kit.Hero.Attack;
+            while (attack.Ammo > 0)
+            {
+                attack.Tick(1f);
+                Assert.That(attack.TryFire(), Is.True);
+            }
+
+            HoldFire();
+            HoldKeys(Key.E);
+            yield return WaitFrames(5);
+            Assert.That(Ember.Kit.IsHornCallCasting, Is.True);
+            Assert.That(attack.IsReloading, Is.False, "자동 재장전도 시작하지 않는다");
+            if (byHand)
+            {
+                yield return Tap(Key.R);
+                Assert.That(Ember.Kit.IsHornCallCasting && attack.IsReloading, Is.True, "수동 재장전은 된다");
+                yield break;
+            }
+
+            yield return WaitUntil(() => !Ember.Kit.IsHornCallCasting, 1f, "시전이 끝난다");
+            Assert.That(attack.IsReloading, Is.True, "끝나면 자동 재장전을 시작한다");
+        }
 
         // 효과는 코어의 시간이 걸지만, 화면에서 팔이 내려오는 순간(1인칭 클립의 이벤트 시각)과 두 프레임 넘게 다르지 않다.
         [UnityTest]
