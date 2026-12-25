@@ -11,7 +11,7 @@ namespace Game.Net
     /// 클라: 내 캐릭터를 정하고(PlayerLocality), 판이 진행 중일 때만 이동·무기·스킬 입력을 켠다.
     /// 서버: 접속 중에는 위치를 그 PC가 정하고(MovedRemotely), 끊기면 서버가 움직인다.
     /// 플레이어 상태(체력, 쓰러짐, 게이지)는 서버가 보내고 클라의 EmberPlayer가 받아 복제 유닛을 만든다(#194). 이 유닛이 없으면 내 캐릭터도 움직이지 않는다.
-    /// 위치 전송은 #190, 사격·스킬 전송은 #193, #195에서 더한다.
+    /// 위치와 자세는 PlayerMoveSync(#190)가 맞춘다. 사격·스킬 전송은 #193, #195에서 더한다.
     /// </summary>
     [RequireComponent(typeof(EmberPlayer), typeof(PlayerLocality))]
     public sealed class RoomPlayer : NetworkBehaviour
