@@ -16,15 +16,7 @@ namespace Game.Net
 
             writer.WriteInt(value.GaugeCurrent);
             writer.WriteInt(value.GaugeMax);
-            var unit = value.Unit;
-            writer.WriteInt(unit.Health);
-            writer.WriteInt(unit.MaxHealth);
-            writer.WriteByte((byte)unit.State);
-            writer.WriteFloat(unit.InvincibleRemaining);
-            writer.WriteFloat(unit.DownedDirection.X);
-            writer.WriteFloat(unit.DownedDirection.Y);
-            writer.WriteFloat(unit.DownedDirection.Z);
-            writer.WriteBool(unit.Removed);
+            writer.WriteUnitSnapshot(value.Unit);
         }
 
         public static PlayerSnapshot ReadPlayerSnapshot(this NetworkReader reader)
@@ -37,14 +29,7 @@ namespace Game.Net
 
             var gaugeCurrent = reader.ReadInt();
             var gaugeMax = reader.ReadInt();
-            var health = reader.ReadInt();
-            var maxHealth = reader.ReadInt();
-            var state = (UnitLifeState)reader.ReadByte();
-            var invincible = reader.ReadFloat();
-            var direction = new System.Numerics.Vector3(reader.ReadFloat(), reader.ReadFloat(), reader.ReadFloat());
-            var removed = reader.ReadBool();
-            return new PlayerSnapshot(serial, new UnitSnapshot(health, maxHealth, state, invincible, direction, removed),
-                gaugeCurrent, gaugeMax);
+            return new PlayerSnapshot(serial, reader.ReadUnitSnapshot(), gaugeCurrent, gaugeMax);
         }
     }
 }
