@@ -46,6 +46,9 @@ namespace Game.Runtime
             public CharacterController Controller;
             public Vector3 Displacement;
 
+            // 옮기는 동안 엠버와의 충돌을 여기서 껐는지.
+            public bool IgnoresEmber;
+
             // 정한 자리의 앞 위치. 앞에 있는 적부터 옮긴다.
             public float Forward;
         }
@@ -60,8 +63,12 @@ namespace Game.Runtime
         /// 엠버를 다른 PC가 옮길 때(#195)만: 지난번에 끌고 가기를 했을 때의 엠버 자리. 엠버는 이미 받은 위치에 있으므로, 적은 그 자리에서
         /// 지금 자리까지 함께 간다. 받은 위치는 한 번에 여러 걸음을 건너뛰어 엠버가 적보다 앞에 가 있을 수 있어, 그동안 적이 엠버 몸에 막히지 않는다.
         /// </param>
+        /// <param name="passCrate">
+        /// 상자를 직접 부수지 않는 PC의 미리 보기(ChargeCarryPreview)만: 적이 상자에 막히면 부수는 대신 부른다. 지나갈 수 있게 해 둬야 한다.
+        /// </param>
         public void Step(EmberKit kit, CharacterController ember, float deltaTime,
-            Action<Unit, CharacterController, RaycastHit> wallHit = null, Vector3? movedFrom = null)
+            Action<Unit, CharacterController, RaycastHit> wallHit = null, Vector3? movedFrom = null,
+            Action<CharacterController, DestructibleLink> passCrate = null)
         {
             if (kit == null || ember == null || !ember.enabled || kit.Carried.Count == 0)
             {
@@ -99,10 +106,18 @@ namespace Game.Runtime
 
                 var blocked = Knockback.TryFindBlocker(move.Controller, move.Displacement, out var blocker, true);
                 var destructible = blocked ? blocker.collider.GetComponentInParent<DestructibleLink>() : null;
-                if (destructible != null && destructible.Destructible != null)
+                if (destructible != null && (passCrate != null || destructible.Destructible != null))
                 {
                     // 상자: 먼저 부수고 지나간다. 추가 피해로 쓰러졌으면 끌고 가는 목록에서 빠져 옮기지 않는다.
-                    kit.TryCarryBlocked(move.Unit, destructible.Destructible);
+                    if (passCrate != null)
+                    {
+                        passCrate(move.Controller, destructible);
+                    }
+                    else
+                    {
+                        kit.TryCarryBlocked(move.Unit, destructible.Destructible);
+                    }
+
                     if (Contains(kit.Carried, move.Unit))
                     {
                         move.Motor.MoveNow(move.Displacement);
@@ -132,14 +147,20 @@ namespace Game.Runtime
         }
 
         // CharacterController.detectCollisions는 같은 프레임의 이동에 바로 듣지 않아 쓰지 않는다.
+        // 바깥에서 이미 꺼 둔 충돌(ReplicaCharge)은 건드리지 않는다.
         private void IgnoreEmber(CharacterController ember, bool ignore)
         {
-            foreach (var move in moves)
+            for (var i = 0; i < moves.Count; i++)
             {
-                if (move.Controller != null)
+                var move = moves[i];
+                if (move.Controller == null || (ignore ? Physics.GetIgnoreCollision(ember, move.Controller) : !move.IgnoresEmber))
                 {
-                    Physics.IgnoreCollision(ember, move.Controller, ignore);
+                    continue;
                 }
+
+                Physics.IgnoreCollision(ember, move.Controller, ignore);
+                move.IgnoresEmber = ignore;
+                moves[i] = move;
             }
         }
 
@@ -183,6 +204,12 @@ namespace Game.Runtime
 
             var scale = body.transform.lossyScale;
             return (body.radius + body.skinWidth * 0.5f) * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z));
+        }
+
+        /// <summary>유닛에 이어진 오브젝트의 몸 반지름(Radius). 이어진 것이 없으면 0.</summary>
+        internal static float RadiusOf(Unit unit)
+        {
+            return UnitLink.TryFind(unit, out var link) ? Radius(link.GetComponent<CharacterController>()) : 0f;
         }
 
         // 끌고 가는 적마다 이번 프레임에 옮길 만큼을 정한다.

@@ -155,6 +155,12 @@ namespace Game.Runtime
             KnockedBack?.Invoke(displacement, duration);
         }
 
+        /// <summary>
+        /// true면 스스로 움직이지 않고 바깥이 Step을 부른다. 받은 위치로 움직이는 적을 내 화면에서 먼저 옮기는 동안(ChargeCarryPreview, #195)만 쓴다.
+        /// 그동안은 복제 유닛도 민다(Knockback). 기본 false.
+        /// </summary>
+        internal bool SteppedOutside { get; set; }
+
         /// <summary>상태 효과용 최고 속도 배율. 기본 1.</summary>
         public float SpeedMultiplier { get; set; } = 1f;
 
@@ -375,7 +381,10 @@ namespace Game.Runtime
 
         private void Update()
         {
-            Step(Time.deltaTime);
+            if (!SteppedOutside)
+            {
+                Step(Time.deltaTime);
+            }
         }
 
         private void OnDisable()

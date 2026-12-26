@@ -819,6 +819,12 @@ namespace Game.Core
                 target.TakeDamage(new DamageInfo(Definition.ChargeDamage, DamageKind.Skill, ember, ChargeDirection));
             }
 
+            // 복제 유닛은 피해가 걸리지 않는다. 이 피해로 쓰러질 대상이면 서버에서는 여기 쓰러져 남으므로 끌고 가지 않는다(#195).
+            if (target.IsReplica && target.CanBeDamaged && target.CurrentHealth <= Definition.ChargeDamage)
+            {
+                return true;
+            }
+
             // 밀리지 않는 대상(Definition.ImmuneToPush, 보스)은 피해만 받고 끌려가지 않는다. 끌고 가지 않으므로 끝에 밀리지도 않는다.
             if (IsCharging && target.State == UnitLifeState.Alive && !target.IsRemoved
                 && !target.Definition.ImmuneToPush)
@@ -845,6 +851,19 @@ namespace Game.Core
             carriedSides.RemoveAt(index);
             carriedSince.RemoveAt(index);
             carriedHolds.RemoveAt(index);
+        }
+
+        /// <summary>
+        /// 끌고 가던 적 하나를 밀지 않고 놓는다. 이번 돌진에는 다시 닿지 않는다. 서버가 끌지 않은 것을 안 PC의 미리 보기(#195)가 쓴다.
+        /// 끌고 가는 적이 아니면 아무 일도 하지 않는다.
+        /// </summary>
+        public void ReleaseCarried(Unit target)
+        {
+            var index = carried.IndexOf(target);
+            if (index >= 0)
+            {
+                carriedHolds[index].End();
+            }
         }
 
         // 끌고 가던 적을 모두 놓고, push면 살아 있는 적마다 ChargePushed를 올린다(놓은 뒤에 올린다).

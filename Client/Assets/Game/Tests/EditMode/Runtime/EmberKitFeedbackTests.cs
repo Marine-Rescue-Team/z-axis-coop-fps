@@ -371,6 +371,39 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void Frenzy_OtherPlayer_ShowsOnThirdPersonWeapon_AndMovesWhenItBecomesMine()
+        {
+            var handWeapon = new GameObject("Ember_Rifle").transform;
+            handWeapon.SetParent(driver.transform, false);
+            var locality = driver.gameObject.AddComponent<PlayerLocality>();
+            locality.IsLocalPlayer = false;
+
+            // PlayerLocality는 Initialize에서 찾으므로 그 뒤에 새로 붙인다.
+            Object.DestroyImmediate(feedback);
+            feedback = driver.gameObject.AddComponent<EmberKitFeedback>();
+            FeedbackTestObjects.Set(feedback, "weaponAnchor", weaponModel);
+            FeedbackTestObjects.Set(feedback, "thirdPersonWeaponAnchor", handWeapon);
+            FeedbackTestObjects.Set(feedback, "frenzyPrefab", objects.NewPrefab("Frenzy"));
+            feedback.Initialize();
+            var kit = BindNewKit();
+            FillGauge(kit);
+            Assert.That(kit.Hero.Abilities.TryUse(AbilitySlot.Ultimate), Is.True);
+
+            feedback.UpdatePersistent();
+            var onHand = feedback.FrenzyInstance;
+            Assert.That(onHand.transform.parent, Is.SameAs(handWeapon));
+
+            locality.IsLocalPlayer = true;
+            feedback.UpdatePersistent();
+            Assert.That(onHand == null, Is.True);
+            Assert.That(feedback.FrenzyInstance.transform.parent, Is.SameAs(weaponModel));
+
+            kit.Tick(10f);
+            feedback.UpdatePersistent();
+            Assert.That(feedback.InstanceCount, Is.Zero);
+        }
+
+        [Test]
         public void KitChanged_DestroysEverything_AndFollowsNewKit()
         {
             var screenPrefab = objects.NewPrefab("ChargeScreen");
