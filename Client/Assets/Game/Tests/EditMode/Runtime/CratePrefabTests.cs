@@ -5,14 +5,16 @@ using UnityEngine;
 
 namespace Game.Runtime.Tests
 {
-    /// <summary>두 종류의 상자 프리팹(#97). 체력이 다르고, 맞히고 부술 수 있게 짜여 있는지.</summary>
+    /// <summary>상자 프리팹(#97). 체력이 다르고, 맞히고 부술 수 있게 짜여 있는지.</summary>
     public class CratePrefabTests
     {
         private const string WoodenCratePath = "Assets/Game/Prefabs/Crates/WoodenCrate.prefab";
         private const string GiftCratePath = "Assets/Game/Prefabs/Crates/GiftCrate.prefab";
+        private const string GiftCrateLongPath = "Assets/Game/Prefabs/Crates/GiftCrateLong.prefab";
 
         [TestCase(WoodenCratePath, 100)]
         [TestCase(GiftCratePath, 50)]
+        [TestCase(GiftCrateLongPath, 50)]
         public void CratePrefab_IsDestructibleWithFeedback_AndKindHealth(string path, int expectedHealth)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);

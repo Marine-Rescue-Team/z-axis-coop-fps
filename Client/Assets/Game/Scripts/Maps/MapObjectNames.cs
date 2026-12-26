@@ -30,6 +30,7 @@ namespace Game.Maps
         public const string Ground = "1F Ground";
         public const string GateBase = "Base";
         public const string TreeTrunk = "Tree Trunk";
+        public const string TreeModel = "Tree Model";
         public const string WallWest = "Wall West";
         public const string WallNorth = "Wall North";
         public const string WallSouth = "Wall South";
@@ -39,13 +40,13 @@ namespace Game.Maps
         private static readonly string[] Fixed =
         {
             Rails, Floors, Stairs, Walls, Railings, Crates, GiftBoxes, IcePillars, Conveyors, Icicles, Tree, Gate,
-            Entrances, RevivePoint, Ground, GateBase, TreeTrunk, WallWest, WallNorth, WallSouth, WallEastEnd,
+            Entrances, RevivePoint, Ground, GateBase, TreeTrunk, TreeModel, WallWest, WallNorth, WallSouth, WallEastEnd,
             WallEastBack,
         };
 
-        // 번호가 붙는 이름(입구, 오른쪽 벽 조각, 갠트리 보, 고드름 표시, 트리 잎).
+        // 번호가 붙는 이름(입구, 오른쪽 벽 조각, 갠트리 보, 매단 발판, 고드름 표시).
         private static readonly Regex Numbered = new Regex(
-            @"^(Entrance \d+( Marker| Alcove Floor)?|Wall East \d+|Gantry Beam \d+|Icicle Mark \d+|Tree Foliage \d+)$");
+            @"^(Entrance \d+( Marker| Alcove Floor)?|Wall East \d+|Gantry Beam \d+|Crane Platform \d+|Icicle Mark \d+)$");
 
         public static string Entrance(int number) => $"Entrance {number}";
         public static string EntranceMarker(int number) => $"Entrance {number} Marker";
@@ -53,7 +54,7 @@ namespace Game.Maps
         public static string WallEast(int number) => $"Wall East {number}";
         public static string GantryBeam(int index) => $"Gantry Beam {index}";
         public static string IcicleMark(int number) => $"Icicle Mark {number}";
-        public static string TreeFoliage(int number) => $"Tree Foliage {number}";
+        public static string CranePlatform(int index) => $"Crane Platform {index}";
 
         // 계단마다 계단 이름 뒤에 붙는 이름.
         public static string RampSupport(string ramp) => $"{ramp} Support";
