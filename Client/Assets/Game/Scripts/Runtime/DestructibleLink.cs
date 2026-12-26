@@ -21,6 +21,11 @@ namespace Game.Runtime
     /// <para>
     /// 수치는 definition 에셋(Data/Crates/)에서 읽는다. 비어 있으면 인스펙터의 Max Health와 재생성 대기 DefaultRespawnDelay(5초)를 쓴다.
     /// </para>
+    /// <para>
+    /// 네트워크(#200, Mirror는 쓰지 않는다). 서버는 위의 규칙을 그대로 돌리고, 클라는 받은 값만 적용한다(BindReplica, ApplyHealth, ApplyBroken).
+    /// 클라의 Destructible은 받은 값을 되풀이하는 사본이라 표시와 콜라이더는 혼자 할 때와 같은 길로 바뀐다. 재생성은 세지 않는다.
+    /// 다시 나타날 때 내 화면에서 유닛이 겹쳐 있으면(서버가 보는 자리는 지연만큼 다르다) 비켜난 뒤에 콜라이더를 켠다.
+    /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class DestructibleLink : MonoBehaviour, IDamageableSource
@@ -40,6 +45,12 @@ namespace Game.Runtime
         private Renderer[] renderers;
         private bool respawnPending;
         private float respawnRemaining;
+        private bool collidersOff;
+
+        // 클라 쪽: 서버의 값을 받는 물체인지, 서버가 마지막으로 알린 체력, 콜라이더를 켜려고 자리가 비기를 기다리는 중인지.
+        private bool isReplica;
+        private int receivedHealth;
+        private bool collidersPending;
 
         /// <summary>연결된 물체. 연결 전·해제 후 null.</summary>
         public Destructible Destructible { get; private set; }
@@ -104,6 +115,56 @@ namespace Game.Runtime
             Unbound?.Invoke(this);
         }
 
+        // ---- 클라 쪽(#200) ----
+
+        /// <summary>서버의 물체가 새로 생겼거나(새 판, 재생성) 접속해서 처음 받았다. 이미 부서진 물체면 부서지는 표시 없이 꺼진 채로 둔다.</summary>
+        public void BindReplica(int serverMaxHealth, int health)
+        {
+            isReplica = true;
+            receivedHealth = health;
+            var copy = new Destructible(serverMaxHealth);
+            copy.TakeDamage(new DamageInfo(serverMaxHealth - health, DamageKind.NormalAttack));
+            Bind(copy);
+        }
+
+        /// <summary>서버의 물체가 피해를 받아 체력이 health가 됐다.</summary>
+        public void ApplyHealth(int health)
+        {
+            if (isReplica)
+            {
+                receivedHealth = health;
+                Destructible.TakeDamage(new DamageInfo(Destructible.CurrentHealth - health, DamageKind.NormalAttack));
+            }
+        }
+
+        /// <summary>서버의 물체가 부서졌다. 내 화면에서 이미 부서졌으면(PredictBreak, 피해) 표시를 다시 내지 않는다.</summary>
+        public void ApplyBroken()
+        {
+            if (isReplica)
+            {
+                receivedHealth = 0;
+                Destructible.Break();
+            }
+        }
+
+        /// <summary>내 돌진이 닿았다. 서버의 답을 기다리지 않고 내 화면에서 먼저 부순다. 서버의 물체면 아무 일도 하지 않는다.</summary>
+        public void PredictBreak()
+        {
+            if (isReplica)
+            {
+                Destructible.Break();
+            }
+        }
+
+        /// <summary>서버가 내 돌진의 보고를 처리했다. 받아들였으면 부서진 것을 이미 받았다. 아니면 내 화면에서 먼저 부순 것을 되돌린다.</summary>
+        public void SettlePrediction()
+        {
+            if (isReplica && Destructible.IsBroken && receivedHealth > 0)
+            {
+                BindReplica(Destructible.MaxHealth, receivedHealth);
+            }
+        }
+
         private void Update()
         {
             Tick(Time.deltaTime);
@@ -115,6 +176,12 @@ namespace Game.Runtime
         /// </summary>
         internal void Tick(float deltaTime)
         {
+            if (collidersPending && !IsOccupied())
+            {
+                collidersPending = false;
+                SetCollidersEnabled(true);
+            }
+
             if (!respawnPending)
             {
                 return;
@@ -126,12 +193,17 @@ namespace Game.Runtime
                 return;
             }
 
-            if (OccupancyOverride != null ? OccupancyOverride(this) : IsOccupiedByUnit())
+            if (IsOccupied())
             {
                 return;
             }
 
             ResetNew();
+        }
+
+        private bool IsOccupied()
+        {
+            return OccupancyOverride != null ? OccupancyOverride(this) : IsOccupiedByUnit();
         }
 
         /// <summary>
@@ -244,6 +316,11 @@ namespace Game.Runtime
         private void OnBroken(Destructible broken)
         {
             SetPartsEnabled(false);
+            if (isReplica)
+            {
+                return;
+            }
+
             respawnPending = true;
             respawnRemaining = CurrentDefinition().RespawnDelay;
         }
@@ -260,15 +337,21 @@ namespace Game.Runtime
         private void SetPartsEnabled(bool enabledNow)
         {
             CacheParts();
-            foreach (var part in colliders)
+            collidersPending = isReplica && enabledNow && collidersOff && IsOccupied();
+            SetCollidersEnabled(enabledNow && !collidersPending);
+            foreach (var part in renderers)
             {
                 if (part != null)
                 {
                     part.enabled = enabledNow;
                 }
             }
+        }
 
-            foreach (var part in renderers)
+        private void SetCollidersEnabled(bool enabledNow)
+        {
+            collidersOff = !enabledNow;
+            foreach (var part in colliders)
             {
                 if (part != null)
                 {

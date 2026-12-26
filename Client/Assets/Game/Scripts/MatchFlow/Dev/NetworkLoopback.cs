@@ -190,7 +190,15 @@ namespace Game.MatchFlow.Dev
         private void OnSkillReported(SkillReport report, Component target)
         {
             var serverTarget = target != null && ToServerTarget != null ? ToServerTarget(target) : target;
-            toServer.Send(ArrivalTime(), () => serverKit.ReceiveReport(report, serverTarget));
+            toServer.Send(ArrivalTime(), () =>
+            {
+                serverKit.ReceiveReport(report, serverTarget);
+                // 두 쪽이 상자 하나를 함께 쓰면 되돌릴 것이 없다.
+                if (target is DestructibleLink crate && !ReferenceEquals(crate, serverTarget))
+                {
+                    SendToClient(crate.SettlePrediction);
+                }
+            });
         }
 
         private void OnSkillHappened(SkillEvent skillEvent, Component target)

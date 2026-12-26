@@ -89,6 +89,12 @@ namespace Game.Net
         private void CmdReport(SkillReport report, NetTarget target)
         {
             kitDriver.ReceiveReport(report, target.Find());
+
+            // 부쉈으면 MapSync가 이미 알렸다. 그 뒤에 도착하므로, 아직 부서지지 않은 상자면 받아들이지 않은 것이다.
+            if (report.Action == SkillAction.ChargeHitCrate)
+            {
+                TargetCrateSettled(target);
+            }
         }
 
         private void OnHappened(SkillEvent skillEvent, Component target)
@@ -119,6 +125,15 @@ namespace Game.Net
         private void RpcHappened(SkillEvent skillEvent, NetTarget target)
         {
             kitDriver.ApplyEvent(skillEvent, target.Find());
+        }
+
+        [TargetRpc]
+        private void TargetCrateSettled(NetTarget target)
+        {
+            if (target.Find() is DestructibleLink crate)
+            {
+                crate.SettlePrediction();
+            }
         }
 
         [TargetRpc]
