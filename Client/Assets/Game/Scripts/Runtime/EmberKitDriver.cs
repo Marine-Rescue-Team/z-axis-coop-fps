@@ -458,7 +458,7 @@ namespace Game.Runtime
             motor.AddSelfPropelledDisplacement(replicaCharge.ChargeStep.ToUnity());
         }
 
-        // 돌진이 상자에 닿았다. 부수는 것은 서버이고, 여기서는 닿은 자리에서 잠깐 멈췄다가 지나간다.
+        // 돌진이 상자에 닿았다. 부수는 것은 서버이고, 여기서는 내 화면에서만 먼저 부수고(#200) 닿은 자리에서 잠깐 멈췄다가 지나간다.
         private bool HitCrate(DestructibleLink crate, float distance)
         {
             if (!replicaCharge.HitCrate(crate, distance, replica.Definition.ChargeCrateHitPause, controller))
@@ -466,6 +466,7 @@ namespace Game.Runtime
                 return false;
             }
 
+            crate.PredictBreak();
             Report(SkillAction.ChargeHitCrate, transform.position + replicaCharge.ChargeDirection.ToUnity() * distance, target: crate);
             return true;
         }

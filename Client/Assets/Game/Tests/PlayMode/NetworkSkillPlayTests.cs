@@ -22,8 +22,8 @@ namespace Game.PlayMode.Tests
     /// </summary>
     public partial class NetworkSkillPlayTests : PlayTestFixture
     {
-        private float Delay = 0.1f;
-        private float Jitter = 0.1f;
+        private float Delay;
+        private float Jitter;
         private float MaxRoundTrip => (Delay + Jitter) * 2f + 0.1f;
 
         private MatchRunner runner;
@@ -33,6 +33,14 @@ namespace Game.PlayMode.Tests
         private EmberPlayer watcher;
         private EmberKitDriver clientKit;
         private EmberKitDefinition definition;
+
+        // 테스트가 바꾼 지연이 다음 테스트에 남지 않게 한다.
+        public override void Setup()
+        {
+            base.Setup();
+            Delay = 0.1f;
+            Jitter = 0.1f;
+        }
 
         private static FieldInfo Field(object target, string name)
         {
@@ -524,6 +532,85 @@ namespace Game.PlayMode.Tests
             Assert.That(server.Kit.IsCharging, Is.False);
             // 위치가 몰려 온 만큼 서버의 돌진 시간은 조금 어긋날 수 있다.
             Assert.That(server.transform.position.z, Is.EqualTo(definition.ChargeSpeed * definition.Charge.Duration).Within(2f));
+        }
+
+        // 내 화면의 상자와 서버의 상자를 따로 두고 MapSync처럼 잇는다(#200). 서버의 것은 내 PC의 살핌과 충돌에 걸리지 않게 한다.
+        private (DestructibleLink Mine, DestructibleLink Real, List<string> Events) SplitCrate(float z)
+        {
+            var real = TestStage.Box("ServerCrate", new Vector3(0f, 1f, z), Vector3.one * 2f).AddComponent<DestructibleLink>();
+            real.gameObject.layer = LayerMask.NameToLayer("Ignore Raycast");
+            Physics.IgnoreCollision(client.GetComponent<CharacterController>(), real.GetComponent<Collider>());
+            real.ResetNew();
+            var mine = TestStage.Box("ClientCrate", new Vector3(0f, 1f, z), Vector3.one * 2f).AddComponent<DestructibleLink>();
+            mine.BindReplica(real.Destructible.MaxHealth, real.Destructible.CurrentHealth);
+            Physics.SyncTransforms();
+            var events = new List<string>();
+            mine.View.Broken += () => events.Add("Broken");
+            var link = (NetworkLoopback)Field(extras, "loopbackLink").GetValue(extras);
+            link.ToServerTarget = target => ReferenceEquals(target, mine) ? real : target;
+            real.Destructible.Damaged += (crate, _) =>
+            {
+                var health = crate.CurrentHealth;
+                link.SendToClient(() => mine.ApplyHealth(health));
+            };
+            real.Destructible.Broken += _ => link.SendToClient(mine.ApplyBroken);
+            return (mine, real, events);
+        }
+
+        // 내 화면에서는 닿자마자 부서지고, 서버도 부수면 표시는 한 번이다.
+        [UnityTest]
+        public IEnumerator Charge_BreaksMyCrateRightAway_AndOnlyOnce([Values(60f, 15f)] float frameRate)
+        {
+            Delay = 0.15f;
+            yield return Open();
+            SetFrameRate(frameRate);
+            var (mine, real, events) = SplitCrate(4f);
+            var start = client.transform.position;
+            yield return Tap(Key.LeftShift);
+            yield return WaitUntil(() => mine.Destructible.IsBroken, 0.5f, "내 화면에서 부서진다");
+            Assert.That(real.Destructible.IsBroken, Is.False, "서버는 아직 모른다");
+            Assert.That(client.transform.position.z, Is.LessThan(3f), "상자에 닿기 전이나 닿은 자리");
+            Assert.That(mine.GetComponent<Renderer>().enabled, Is.False);
+            yield return WaitSeconds(1.5f);
+
+            Assert.That(real.Destructible.IsBroken, Is.True);
+            Assert.That(mine.Destructible.IsBroken, Is.True);
+            Assert.That(events, Is.EqualTo(new[] { "Broken" }));
+            Assert.That(client.transform.position.z - start.z, Is.EqualTo(definition.ChargeSpeed
+                * (definition.Charge.Duration - definition.ChargeCrateHitPause)).Within(0.15f));
+        }
+
+        // 서버가 돌진을 거절하면 상자가 서버의 체력으로 돌아온다. 그 자리에 서 있으면 비켜난 뒤에 막는다.
+        [UnityTest]
+        public IEnumerator Charge_Rejected_MyCrateComesBack_AndDoesNotTrapMe()
+        {
+            Delay = 0.1f;
+            Jitter = 0f;
+            yield return Open();
+            var (mine, real, _) = SplitCrate(4f);
+            real.Destructible.TakeDamage(new DamageInfo(20, DamageKind.NormalAttack));
+            yield return WaitSeconds(MaxRoundTrip);
+            Assert.That(server.GetComponent<EmberKitDriver>().UseSkill1(Vector3.forward), Is.True);
+            server.Kit.EndRemoteCharge();
+            yield return Tap(Key.LeftShift);
+            yield return WaitUntil(() => mine.Destructible.IsBroken, 0.5f, "내 화면에서 부서진다");
+            yield return WaitUntil(() => !mine.Destructible.IsBroken, MaxRoundTrip, "돌아온다");
+            Assert.That(real.Destructible.IsBroken, Is.False);
+            Assert.That(mine.Destructible.CurrentHealth, Is.EqualTo(30));
+            Assert.That(mine.GetComponent<Renderer>().enabled, Is.True);
+
+            yield return WaitSeconds(0.3f);
+            var body = client.GetComponent<CharacterController>();
+            var crate = mine.GetComponent<Collider>();
+            TestContext.WriteLine("stopped z=" + client.transform.position.z.ToString("F2") + " collider=" + crate.enabled);
+            Assert.That(client.transform.position.z, Is.InRange(2.7f, 5.3f), "상자 안에서 멈춘 때를 본다");
+            Assert.That(crate.enabled, Is.False);
+            HoldKeys(Key.W);
+            yield return WaitUntil(() => crate.enabled, 2f, "걸어 나오면 다시 막는다");
+            ReleaseAllKeys();
+            Assert.That(client.transform.position.z, Is.GreaterThan(5.3f));
+            Assert.That(Physics.ComputePenetration(body, client.transform.position, Quaternion.identity, crate,
+                crate.transform.position, crate.transform.rotation, out _, out var depth) && depth > 0.1f, Is.False);
         }
 
         private static void AssertFinite(System.Numerics.Vector3 step)
