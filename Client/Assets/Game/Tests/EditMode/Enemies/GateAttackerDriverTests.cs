@@ -115,6 +115,30 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
+        public void Attack_IsReported_AtTheGate_EvenWhenAListenerFails()
+        {
+            var driver = CreateEnemy(Origin);
+            var feedback = driver.gameObject.AddComponent<EnemyAttackFeedback>();
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f));
+            Bind(driver);
+            var gatePoint = Origin + new Vector3(0f, 0f, 1f);
+            var reports = new List<EnemyAttackView>();
+            feedback.Reported += (_, attack) =>
+            {
+                reports.Add(attack);
+                throw new System.InvalidOperationException("표시 실패");
+            };
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("표시 실패"));
+
+            driver.Step(0.1f, gatePoint);
+
+            Assert.That(GateDamageTaken, Is.EqualTo(AxeDamage));
+            Assert.That(reports, Has.Count.EqualTo(1));
+            Assert.That(reports[0].Kind, Is.EqualTo(EnemyAttackKind.Melee));
+            Assert.That(reports[0].To.z, Is.EqualTo(gatePoint.z));
+        }
+
+        [Test]
         public void Attack_RaisesAttackedEvent()
         {
             var driver = CreateEnemy(Origin);

@@ -206,6 +206,7 @@ namespace Game.Net
         private void OnEnemySpawned(WaveSpawner source, UnitLink link, EnemyTypeAsset type)
         {
             tracked.Add(new Tracked { Id = ++lastId, Type = type.Id, Link = link, Unit = link.Unit });
+            watched.RemoveWhere(body => body == null);
             if (link.TryGetComponent<EnemyAttackFeedback>(out var feedback) && watched.Add(feedback))
             {
                 feedback.Reported += OnAttacked;
@@ -227,6 +228,12 @@ namespace Game.Net
                 }
                 else
                 {
+                    // 나온 프레임에 바로 공격해도 클라가 누구의 공격인지 알게 먼저 알린다.
+                    if (!enemy.Announced)
+                    {
+                        Announce(enemy, enemy.Unit.CaptureSnapshot());
+                    }
+
                     RpcAttack(enemy.Id, attack);
                 }
 
@@ -255,9 +262,7 @@ namespace Game.Net
                 var state = enemy.Unit.CaptureSnapshot();
                 if (!enemy.Announced)
                 {
-                    enemy.Announced = true;
-                    enemy.Sent = state;
-                    RpcSpawn(Describe(enemy));
+                    Announce(enemy, state);
                 }
                 else if (!state.EqualsExceptTime(enemy.Sent))
                 {
@@ -265,6 +270,13 @@ namespace Game.Net
                     RpcState(enemy.Id, state);
                 }
             }
+        }
+
+        private void Announce(Tracked enemy, UnitSnapshot state)
+        {
+            enemy.Announced = true;
+            enemy.Sent = state;
+            RpcSpawn(Describe(enemy));
         }
 
         // 쓰러지자마자 빠졌으면 쓰러진 것부터 보인다.

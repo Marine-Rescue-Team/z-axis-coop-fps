@@ -103,7 +103,17 @@ namespace Game.Enemies
             this.spawner = spawner ?? throw new ArgumentNullException(nameof(spawner));
             this.keepsFlying = keepsFlying ?? throw new ArgumentNullException(nameof(keepsFlying));
             visualRadius = blastRadius;
+            if (!IsFinite(from) || !IsFinite(to) || !keepsFlying())
+            {
+                ReturnToPool();
+                return;
+            }
+
             SetPath(from, to, flightTime);
+            if (!(flightTime > 0f))
+            {
+                FinishFlight();
+            }
         }
 
         public void OnSpawned()

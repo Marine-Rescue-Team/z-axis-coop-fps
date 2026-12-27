@@ -37,11 +37,18 @@ namespace Game.Enemies
         /// <summary>이 PC에서 공격이 일어났다. 서버가 클라에 보내는 데 쓴다. 받아서 보이는 것(Show)에는 오르지 않는다.</summary>
         public event Action<EnemyAttackFeedback, EnemyAttackView> Reported;
 
-        /// <summary>공격이 일어난 PC에서 부른다. 보이고 알린다.</summary>
+        /// <summary>공격이 일어난 PC에서 부른다. 보이고 알린다. 표시가 실패해도 공격은 이어져야 하므로 예외를 밖으로 내지 않는다.</summary>
         public void Report(EnemyAttackView attack)
         {
-            Show(attack);
-            Reported?.Invoke(this, attack);
+            try
+            {
+                Show(attack);
+                Reported?.Invoke(this, attack);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception, this);
+            }
         }
 
         /// <summary>공격을 보인다.</summary>
