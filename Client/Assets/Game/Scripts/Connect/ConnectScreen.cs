@@ -66,12 +66,25 @@ namespace Game.Connect
 
         private void Update()
         {
-            // EventSystem은 이보다 먼저 돌아, 떼는 순간의 처리는 이미 끝났다.
-            var pointer = Pointer.current;
-            if (shown && !raycaster.enabled && (pointer == null || !pointer.press.isPressed))
+            // 누르고 있던 버튼은 아무것도 맞히지 못한 채 눌린 것으로 처리됐으므로, 떼는 프레임에 켜도 클릭이 되지 않는다.
+            if (shown && !raycaster.enabled && !IsAnyPointerPressed())
             {
                 raycaster.enabled = true;
             }
+        }
+
+        // 마우스를 누른 채 펜이나 터치가 끼어들면 Pointer.current가 바뀌므로 모두 본다.
+        private static bool IsAnyPointerPressed()
+        {
+            foreach (var device in InputSystem.devices)
+            {
+                if (device is Pointer pointer && pointer.press.isPressed)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // 보이는 동안 커서를 쥔다. 대기하는 게임 씬에서 PlayerLook이 클릭으로 커서를 잠그지 않게 한다.

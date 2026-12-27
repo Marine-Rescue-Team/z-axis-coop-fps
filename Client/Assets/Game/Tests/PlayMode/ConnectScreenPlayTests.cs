@@ -28,14 +28,19 @@ namespace Game.PlayMode.Tests
         public IEnumerator ButtonHeldWhenTheScreenOpens_DoesNotConnect_NextClickDoes()
         {
             // 결과 화면의 [메인으로]를 누른 채 접속 화면이 떴고, 그 자리에 [접속]이 있다.
-            var session = Open();
+            Open();
             yield return null;
             var position = ButtonCenter();
             CloseScreen();
             yield return null;
             Queue(position, true);
             yield return null;
-            session = Open();
+            var session = Open();
+            yield return null;
+
+            // 누르고 있는 동안 다른 포인터가 움직여도 마찬가지다.
+            var pen = InputSystem.AddDevice<Pen>();
+            InputSystem.QueueStateEvent(pen, new PenState { position = position });
             yield return WaitFrames(10);
             Queue(position, false);
             yield return WaitFrames(5);
@@ -50,16 +55,19 @@ namespace Game.PlayMode.Tests
         {
             Open();
             yield return null;
-            Field("Host").text = "192.168.0.12";
-            Field("Port").text = "7801";
+            // 앞선 실행이 남긴 값과 섞이지 않게 매번 다른 값을 넣는다.
+            var host = "192.168.0." + UnityEngine.Random.Range(1, 255);
+            var port = UnityEngine.Random.Range(8000, 9000).ToString();
+            Field("Host").text = host;
+            Field("Port").text = port;
             yield return Click(ButtonCenter());
             CloseScreen();
             yield return null;
 
             Open();
             yield return null;
-            Assert.That(Field("Host").text, Is.EqualTo("192.168.0.12"));
-            Assert.That(Field("Port").text, Is.EqualTo("7801"));
+            Assert.That(Field("Host").text, Is.EqualTo(host));
+            Assert.That(Field("Port").text, Is.EqualTo(port));
         }
 
         private static FakeSession Open()
