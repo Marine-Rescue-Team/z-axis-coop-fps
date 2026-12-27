@@ -8,6 +8,8 @@
         "Game.MatchFlow",
         "Game.Hud",
         "Game.Net",
+        "Game.Connect",
+        "UnityEngine.UI",
         "Mirror",
         "Mirror.Transports",
         "Unity.InputSystem",
