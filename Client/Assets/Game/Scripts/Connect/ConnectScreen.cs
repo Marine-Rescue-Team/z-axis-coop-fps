@@ -3,6 +3,7 @@ using Game.Net;
 using Game.Runtime;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
@@ -14,6 +15,7 @@ namespace Game.Connect
     /// 이 화면은 RoomNetworkManager 오브젝트의 자식으로 두어 게임 씬 위에 남기고 판이 시작되면 숨긴다.
     /// <para>
     /// 글자를 입력받아야 해서 HUD(OnGUI)와 달리 uGUI를 쓴다. 새 Input System만 쓰는 이 프로젝트의 빌드에서 OnGUI는 입력을 받지 않는다.
+    /// 화면이 뜰 때 이미 누르고 있던 마우스(결과 화면의 [메인으로], 사격)는 뗄 때까지 받지 않는다. 받으면 같은 자리의 버튼이 눌린다(#331).
     /// 모양과 배치는 임시이고 1920×1080 기준이다. 화면 부품은 켜질 때 코드로 만들므로 씬에서 이을 참조가 없다.
     /// </para>
     /// </summary>
@@ -26,11 +28,17 @@ namespace Game.Connect
         private static readonly Color ButtonColor = new Color(0.25f, 0.4f, 0.6f);
         private static readonly Color FieldColor = new Color(0.18f, 0.2f, 0.26f);
 
+        // 마지막으로 접속한 주소와 포트. 나갔다 오면 씬과 함께 화면이 새로 만들어지므로 게임이 켜져 있는 동안 여기에 남긴다(#331).
+        private static string lastHost = ServerAddressInput.DefaultHost;
+        private static string lastPort = ServerAddressInput.DefaultPort;
+
         private readonly List<Text> seatTexts = new List<Text>();
 
         private IRoomSession session;
         private Font font;
         private GameObject root;
+        private GraphicRaycaster raycaster;
+        private bool shown;
         private RectTransform column;
         private RectTransform seatList;
         private GameObject form;
@@ -54,6 +62,29 @@ namespace Game.Connect
             Build();
             session.Changed += Refresh;
             Refresh();
+        }
+
+        private void Update()
+        {
+            // 누르고 있던 버튼은 아무것도 맞히지 못한 채 눌린 것으로 처리됐으므로, 떼는 프레임에 켜도 클릭이 되지 않는다.
+            if (shown && !raycaster.enabled && !IsAnyPointerPressed())
+            {
+                raycaster.enabled = true;
+            }
+        }
+
+        // 마우스를 누른 채 펜이나 터치가 끼어들면 Pointer.current가 바뀌므로 모두 본다.
+        private static bool IsAnyPointerPressed()
+        {
+            foreach (var device in InputSystem.devices)
+            {
+                if (device is Pointer pointer && pointer.press.isPressed)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // 보이는 동안 커서를 쥔다. 대기하는 게임 씬에서 PlayerLook이 클릭으로 커서를 잠그지 않게 한다.
@@ -96,6 +127,8 @@ namespace Game.Connect
                 return;
             }
 
+            lastHost = hostField.text;
+            lastPort = portField.text;
             session.Connect(host, port);
         }
 
@@ -129,6 +162,10 @@ namespace Game.Connect
             if (visible)
             {
                 CursorClaims.Acquire(this);
+                if (!shown)
+                {
+                    raycaster.enabled = false;
+                }
             }
             else if (root.activeSelf)
             {
@@ -138,6 +175,7 @@ namespace Game.Connect
                 Cursor.visible = false;
             }
 
+            shown = visible;
             root.SetActive(visible);
         }
 
@@ -149,6 +187,7 @@ namespace Game.Connect
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             root = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             root.transform.SetParent(transform, false);
+            raycaster = root.GetComponent<GraphicRaycaster>();
             root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler = root.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -171,8 +210,8 @@ namespace Game.Connect
 
             var formColumn = AddColumn(column, "Form", 16f);
             form = formColumn.gameObject;
-            hostField = AddField(formColumn, "Host", "서버 주소 (IP)", ServerAddressInput.DefaultHost, 64);
-            portField = AddField(formColumn, "Port", "포트", ServerAddressInput.DefaultPort, 16);
+            hostField = AddField(formColumn, "Host", "서버 주소 (IP)", lastHost, 64);
+            portField = AddField(formColumn, "Port", "포트", lastPort, 16);
             portField.contentType = InputField.ContentType.IntegerNumber;
             AddButton(formColumn, "ConnectButton", "접속", Connect, out _);
 
