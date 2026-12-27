@@ -63,6 +63,33 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
+        public void LaunchVisual_FliesTheSameArc_ShowsTheBlast_AndHurtsNoOne()
+        {
+            var player = CreateTarget(Team.Player, Impact);
+            Physics.SyncTransforms();
+            var real = Launch(FlightTime);
+            real.Step(0.4f);
+            var middle = real.transform.position;
+            pool.Despawn(real.gameObject);
+
+            var visual = SpawnProjectile(Origin);
+            var blast = CreateObject("Visual Blast", Vector3.zero);
+            typeof(EnemyProjectile).GetField("blastPrefab", BindingFlags.NonPublic | BindingFlags.Instance)
+                .SetValue(visual, blast);
+            visual.LaunchVisual(Origin, Impact, FlightTime, 2f, pool, () => true);
+            visual.Step(0.4f);
+            Assert.That(visual.transform.position, Is.EqualTo(middle));
+
+            visual.Step(0.4f);
+            Assert.That(visual.gameObject.activeInHierarchy, Is.False);
+            Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth));
+            var shown = GameObject.Find("Visual Blast(Clone)");
+            Assert.That(shown, Is.Not.Null);
+            created.Add(shown);
+            Assert.That(shown.transform.position, Is.EqualTo(Impact));
+        }
+
+        [Test]
         public void Step_ArcsThenDamagesPlayerAndGateOnce_ReturnsProjectileToPool()
         {
             var player = CreateTarget(Team.Player, Impact);

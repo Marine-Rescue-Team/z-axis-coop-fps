@@ -32,6 +32,7 @@ namespace Game.Enemies
         private UnitMotorDriver motor;
         private EnemyNavigator navigator;
         private BlockAvoidance avoidance;
+        private EnemyAttackFeedback feedback;
         private bool listening;
         private bool approaching;
         private bool waitingForBind;
@@ -288,6 +289,7 @@ namespace Game.Enemies
             motor = GetComponent<UnitMotorDriver>();
             navigator = GetComponent<EnemyNavigator>();
             avoidance = GetComponent<BlockAvoidance>();
+            feedback = GetComponent<EnemyAttackFeedback>();
             if (link != null)
             {
                 link.Bound += OnBound;
@@ -423,6 +425,8 @@ namespace Game.Enemies
 
             if (instance.TryGetComponent<EnemyProjectile>(out var projectile))
             {
+                // 비행 시간이 0이면 Launch 안에서 바로 터지므로 먼저 알린다.
+                Report(EnemyAttackKind.Throw, origin, to.ToUnity(), flightTime);
                 projectile.Launch(attack, origin, to.ToUnity(), flightTime, projectileSettings, projectileSpawner, enemyContext);
             }
             else
@@ -449,7 +453,10 @@ namespace Game.Enemies
                 return;
             }
 
-            var hit = FirstShotHit(attack.Owner.Team, target);
+            var hit = FirstShotHit(attack.Owner.Team, target, out var end);
+            var muzzle = TryGetComponent<CharacterController>(out var body)
+                ? Vector3.MoveTowards(throwSightOrigin, end, body.radius) : throwSightOrigin;
+            Report(EnemyAttackKind.Shot, muzzle, end, 0f);
             if (hit == null)
             {
                 return;
@@ -462,11 +469,20 @@ namespace Game.Enemies
             attack.ApplyHit(hit, (float)Math.Sqrt(x * x + z * z), shotDirection.ToNumerics());
         }
 
-        /// <summary>즉시 명중 한 발이 맞히는 것. 벽에 막히면 null, 길 위에 맞힐 것이 없으면 target.</summary>
-        private IDamageable FirstShotHit(Team ownerTeam, Unit target)
+        private void Report(EnemyAttackKind kind, Vector3 from, Vector3 to, float flightTime)
+        {
+            if (feedback != null)
+            {
+                feedback.Report(new EnemyAttackView { Kind = kind, From = from, To = to, FlightTime = flightTime });
+            }
+        }
+
+        /// <summary>즉시 명중 한 발이 맞히는 것. 벽에 막히면 null, 길 위에 맞힐 것이 없으면 target. end는 총알이 멈춘 자리.</summary>
+        private IDamageable FirstShotHit(Team ownerTeam, Unit target, out Vector3 end)
         {
             var origin = throwSightOrigin;
-            var offset = LineOfSight.BodyCenter(target) - origin;
+            end = LineOfSight.BodyCenter(target);
+            var offset = end - origin;
             var distance = offset.magnitude;
             if (!(distance > 0f) || float.IsInfinity(distance))
             {
@@ -489,12 +505,14 @@ namespace Game.Enemies
                 var collider = shotHits[i].collider;
                 if (LineOfSight.IsWall(collider))
                 {
+                    end = shotHits[i].point;
                     result = null;
                     break;
                 }
 
                 if (UnitLink.TryGetDamageable(collider, out var damageable) && SingleHitRule.Stops(ownerTeam, damageable))
                 {
+                    end = shotHits[i].point;
                     result = damageable;
                     break;
                 }

@@ -9,7 +9,8 @@
         "Game.MatchFlow",
         "Game.Data",
         "Game.Pooling",
-        "Game.Waves"
+        "Game.Waves",
+        "Game.Enemies"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

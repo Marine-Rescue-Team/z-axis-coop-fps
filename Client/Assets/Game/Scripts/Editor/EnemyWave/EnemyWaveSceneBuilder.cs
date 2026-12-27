@@ -286,6 +286,7 @@ namespace Game.EnemyWave.Editor
                 head.AddComponent<HeadHitbox>().Radius = headRadius;
 
                 addVisual(root);
+                AddAttackFeedback(root);
 
                 return SavePrefab(root, path);
             }
@@ -293,6 +294,25 @@ namespace Game.EnemyWave.Editor
             {
                 Object.DestroyImmediate(root);
             }
+        }
+
+        /// <summary>적의 공격 표시(#199). 보이는 몸(Visual)을 붙인 뒤에 부른다. 보스 빌더도 쓴다.</summary>
+        internal static void AddAttackFeedback(GameObject root)
+        {
+            var feedback = new SerializedObject(root.AddComponent<EnemyAttackFeedback>());
+            feedback.FindProperty("visual").objectReferenceValue = root.transform.Find("Visual");
+            feedback.FindProperty("hitPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Impact");
+            feedback.FindProperty("muzzleFlashPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_MuzzleFlash");
+            feedback.FindProperty("tracerPrefab").objectReferenceValue = LoadFeedbackPrefab("FB_Tracer");
+            feedback.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>투척물이 떨어진 자리에 띄울 표시를 넣는다(#199).</summary>
+        internal static void SetBlastPrefab(EnemyProjectile projectile, string feedbackName)
+        {
+            var data = new SerializedObject(projectile);
+            data.FindProperty("blastPrefab").objectReferenceValue = LoadFeedbackPrefab(feedbackName);
+            data.ApplyModifiedPropertiesWithoutUndo();
         }
 
         /// <summary>모델이 없는 적의 임시 겉모습. 기본 캡슐(반지름 0.5, 높이 2)을 CharacterController와 같은 치수로 늘린다.</summary>
@@ -351,7 +371,7 @@ namespace Game.EnemyWave.Editor
             try
             {
                 Object.DestroyImmediate(root.GetComponent<Collider>());
-                root.AddComponent<EnemyProjectile>();
+                SetBlastPrefab(root.AddComponent<EnemyProjectile>(), "FB_Enemy_Blast");
                 return SavePrefab(root, LankyProjectilePath);
             }
             finally

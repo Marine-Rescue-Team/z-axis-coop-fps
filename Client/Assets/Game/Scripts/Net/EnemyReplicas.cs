@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Game.Core;
 using Game.Data;
+using Game.Enemies;
 using Game.Pooling;
 using Game.Runtime;
 using Mirror;
@@ -94,6 +95,45 @@ namespace Game.Net
             if (replicas.TryGetValue(id, out var replica) && replica.Link != null)
             {
                 replica.Link.ApplySnapshot(state);
+            }
+        }
+
+        /// <summary>적의 근접 타격이나 사격을 보인다(#199).</summary>
+        public void ShowAttack(uint id, EnemyAttackView attack)
+        {
+            if (replicas.TryGetValue(id, out var replica) && replica.Link != null
+                && replica.Link.TryGetComponent<EnemyAttackFeedback>(out var feedback))
+            {
+                feedback.Show(attack);
+            }
+        }
+
+        /// <summary>
+        /// 투척물을 날린다(#199). 피해는 서버가 따로 보낸다. 던진 적이 이미 사라졌어도 보이게 적 번호가 아니라 종류로 찾는다.
+        /// keepsFlying이 false를 돌려주면(판이 끝남) 터지지 않고 사라진다.
+        /// </summary>
+        public void Throw(string typeId, EnemyAttackView attack, Func<bool> keepsFlying)
+        {
+            var type = findType(typeId);
+            if (type == null || type.ProjectilePrefab == null)
+            {
+                return;
+            }
+
+            var instance = spawner.Spawn(type.ProjectilePrefab, attack.From, Quaternion.identity);
+            if (instance == null)
+            {
+                return;
+            }
+
+            if (instance.TryGetComponent<EnemyProjectile>(out var projectile))
+            {
+                projectile.LaunchVisual(attack.From, attack.To, attack.FlightTime,
+                    type.ToRangedHarasserSettings().BlastRadius, spawner, keepsFlying);
+            }
+            else
+            {
+                spawner.Despawn(instance);
             }
         }
 
