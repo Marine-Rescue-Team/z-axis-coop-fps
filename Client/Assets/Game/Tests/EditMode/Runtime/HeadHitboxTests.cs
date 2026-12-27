@@ -298,9 +298,9 @@ namespace Game.Runtime.Tests
 
             var visual = root.Find("Visual");
             Assert.That(visual, Is.Not.Null);
-            if (path.EndsWith("/Lanky.prefab"))
+            if (path.EndsWith("/Lanky.prefab") || path.EndsWith("/ToySoldier.prefab"))
             {
-                // 키다리(#272)는 늘린 캡슐이 아니라 모델이다. 보이는 머리와의 관계는 LankyPrefabTests가 본다.
+                // 키다리(#272)와 장난감 병정(#313)은 늘린 캡슐이 아니라 모델이다. 보이는 머리와의 관계는 LankyPrefabTests와 ToySoldierPrefabTests가 본다.
                 return;
             }
 

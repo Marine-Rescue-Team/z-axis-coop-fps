@@ -14,7 +14,7 @@ namespace Game.EnemyWave.Editor
     /// 임시 보스 셋(장난감 병정, 트리 맨, 가짜 산타, #198)의 유닛·공격·적 종류 에셋과 프리팹을 만들거나 덮어쓴다.
     /// 여러 번 돌려도 같은 결과를 내고, 기존 에셋을 가리키는 참조(판 계획 등)는 유지한다.
     /// 체력, 이동, 일반 공격만 있다. 수치는 기획서 "보스 수치 (초안)"의 3명 기준이다(인원 보정은 #197).
-    /// 스킬과 궁극기는 아직 없다. 모양은 일반 적과 같은 임시 캡슐이고 큰 몸집과 색으로 구분한다.
+    /// 스킬과 궁극기는 아직 없다. 장난감 병정은 모델(#313)이고, 나머지 둘은 임시 캡슐이라 큰 몸집과 색으로 구분한다.
     /// </summary>
     public static class BossAssetBuilder
     {
@@ -23,6 +23,9 @@ namespace Game.EnemyWave.Editor
         private const string EnemyPrefabFolder = GameFolder + "/Prefabs/Enemies";
         private const string EnemyMaterialPath = GameFolder + "/Prefabs/Materials/Enemy.mat";
         private const string BossMaterialPath = GameFolder + "/Prefabs/Materials/Boss.mat";
+        // 장난감 병정 모델(#313). 임포트 설정에서 키를 ToySoldierHeight로 맞춰 두었다.
+        private const string ToySoldierModelPath = GameFolder + "/Art/Characters/ToySoldier/Model/ToySoldier.fbx";
+        private const string ToySoldierMaterialPath = GameFolder + "/Art/Characters/ToySoldier/Materials/ToySoldier_Body.mat";
         private const string FeedbackPrefabFolder = GameFolder + "/Prefabs/Feedback";
 
         internal const string ToySoldierTypePath = EnemyDataFolder + "/ToySoldierType.asset";
@@ -47,7 +50,7 @@ namespace Game.EnemyWave.Editor
         public static void Build()
         {
             var material = BuildMaterial();
-            BuildToySoldier(material);
+            BuildToySoldier();
             BuildTreeMan(material);
             BuildFakeSanta(material);
             AssetDatabase.SaveAssets();
@@ -57,7 +60,7 @@ namespace Game.EnemyWave.Editor
         /// 장난감 병정: 플레이어에게 다가와 6m에서 멈추고 나팔 모양 샷건을 쏜다(즉시 명중).
         /// 피해는 5m 안 45, 15m에서 15까지 곧게 줄고(배율 1/3), 15m 밖은 사거리 밖이라 없다. 1.2초 간격, 6발 / 2.5초.
         /// </summary>
-        private static void BuildToySoldier(Material material)
+        private static void BuildToySoldier()
         {
             var unit = WriteUnit("ToySoldierUnit", 6000, 3.5f);
             var attack = WriteAsset<AttackDefinitionAsset>(EnemyDataFolder + "/ToySoldierAttack.asset", data =>
@@ -69,7 +72,8 @@ namespace Game.EnemyWave.Editor
                 // 15m에서 15 = 45 × 1/3. 공격은 배율을 소수 넷째 자리로 반올림하므로 45 × 0.3333 = 14.9985 → 15.
                 data.FindProperty("falloffMinMultiplier").floatValue = 15f / 45f;
             });
-            var prefab = BuildPrefab(EnemyPrefabFolder + "/ToySoldier.prefab", unit, material, ToySoldierHeight);
+            var prefab = BuildPrefab(EnemyPrefabFolder + "/ToySoldier.prefab", unit, ToySoldierHeight,
+                AddToySoldierVisual);
             WriteType(ToySoldierTypePath, "toy-soldier", "장난감 병정", unit, prefab, attack, 6f, true, null);
         }
 
@@ -82,7 +86,8 @@ namespace Game.EnemyWave.Editor
             var unit = WriteUnit("TreeManUnit", 7000, 3f);
             var attack = WriteAsset<AttackDefinitionAsset>(EnemyDataFolder + "/TreeManAttack.asset",
                 data => SetAttack(data, 30, 1.5f, 25f, 0, 0f));
-            var prefab = BuildPrefab(EnemyPrefabFolder + "/TreeMan.prefab", unit, material, TreeManHeight);
+            var prefab = BuildPrefab(EnemyPrefabFolder + "/TreeMan.prefab", unit, TreeManHeight,
+                root => AddCapsuleVisual(root, material, TreeManHeight));
             var bulb = BuildBulbPrefab(material);
             WriteType(TreeManTypePath, "tree-man", "트리 맨", unit, prefab, attack, 14f, false, bulb);
         }
@@ -96,7 +101,8 @@ namespace Game.EnemyWave.Editor
             var unit = WriteUnit("FakeSantaUnit", 12000, 2f);
             var attack = WriteAsset<AttackDefinitionAsset>(EnemyDataFolder + "/FakeSantaAttack.asset",
                 data => SetAttack(data, 10, 0.2f, 40f, 25, 3f));
-            var prefab = BuildPrefab(EnemyPrefabFolder + "/FakeSanta.prefab", unit, material, FakeSantaHeight);
+            var prefab = BuildPrefab(EnemyPrefabFolder + "/FakeSanta.prefab", unit, FakeSantaHeight,
+                root => AddCapsuleVisual(root, material, FakeSantaHeight));
             WriteType(FakeSantaTypePath, "fake-santa", "가짜 산타", unit, prefab, attack, 18f, true, null,
                 winsMatchOnDefeat: true);
         }
@@ -180,7 +186,9 @@ namespace Game.EnemyWave.Editor
         }
 
         // 일반 적 프리팹(EnemyWaveSceneBuilder)과 같은 구성에 원거리 연결부를 붙인다. 머리 판정 치수도 같은 규칙(HeadSphere)이다.
-        private static GameObject BuildPrefab(string path, UnitDefinitionAsset unit, Material material, float height)
+        // addVisual은 보이는 몸(Visual)을 붙인다. 판정에는 영향을 주지 않는다.
+        private static GameObject BuildPrefab(string path, UnitDefinitionAsset unit, float height,
+            Action<GameObject> addVisual)
         {
             var root = new GameObject(Path.GetFileNameWithoutExtension(path));
             try
@@ -206,15 +214,36 @@ namespace Game.EnemyWave.Editor
                 head.transform.localPosition = new Vector3(0f, headHeight, 0f);
                 head.AddComponent<HeadHitbox>().Radius = headRadius;
 
-                var visual = PlacePrimitive(PrimitiveType.Capsule, "Visual", bodyCenter,
-                    new Vector3(BossRadius * 2f, height * 0.5f, BossRadius * 2f), material);
-                visual.transform.SetParent(root.transform, false);
+                addVisual(root);
                 return SavePrefab(root, path);
             }
             finally
             {
                 Object.DestroyImmediate(root);
             }
+        }
+
+        private static void AddCapsuleVisual(GameObject root, Material material, float height)
+        {
+            var visual = PlacePrimitive(PrimitiveType.Capsule, "Visual", new Vector3(0f, height * 0.5f, 0f),
+                new Vector3(BossRadius * 2f, height * 0.5f, BossRadius * 2f), material);
+            visual.transform.SetParent(root.transform, false);
+        }
+
+        // 모델은 발이 원점이고 앞(+Z)을 본다. 애니메이션은 아직 없어 T자 자세다.
+        private static void AddToySoldierVisual(GameObject root)
+        {
+            var visual = (GameObject)PrefabUtility.InstantiatePrefab(LoadRequired<GameObject>(ToySoldierModelPath));
+            visual.name = "Visual";
+            visual.transform.SetParent(root.transform, false);
+            visual.GetComponentInChildren<SkinnedMeshRenderer>().sharedMaterial =
+                LoadRequired<Material>(ToySoldierMaterialPath);
+        }
+
+        private static T LoadRequired<T>(string path) where T : Object
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<T>(path);
+            return asset != null ? asset : throw new InvalidOperationException($"필요한 에셋을 찾지 못했다. {path}");
         }
 
         private static void AddFeedback(GameObject root, float bodyHeight)
