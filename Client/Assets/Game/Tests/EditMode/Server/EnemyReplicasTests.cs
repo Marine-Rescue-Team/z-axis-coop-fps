@@ -1,5 +1,6 @@
 using Game.Core;
 using Game.Data;
+using Game.Enemies;
 using Game.Net;
 using Game.Pooling;
 using Game.Runtime;
@@ -146,6 +147,34 @@ namespace Game.Server.Tests
             Assert.That(reused, Is.SameAs(first));
             Assert.That(replicas.TryGetId(first, out id), Is.True);
             Assert.That(id, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void Throw_FliesTheSameProjectile_AndDisappearsWhenTheMatchEnds()
+        {
+            var playing = true;
+            var attack = new EnemyAttackView
+            {
+                Kind = EnemyAttackKind.Throw, From = Vector3.up, To = Vector3.forward * 8f, FlightTime = 0.8f,
+            };
+            replicas.Throw("lanky", attack, () => playing);
+
+            var projectile = Object.FindAnyObjectByType<EnemyProjectile>();
+            Assert.That(projectile, Is.Not.Null);
+            Assert.That(projectile.transform.position, Is.EqualTo(Vector3.up));
+
+            playing = false;
+            projectile.Step(0.1f);
+            Assert.That(projectile.gameObject.activeInHierarchy, Is.False);
+        }
+
+        [Test]
+        public void AttacksOfUnknownEnemies_AreIgnored()
+        {
+            replicas.ShowAttack(9, new EnemyAttackView { Kind = EnemyAttackKind.Melee });
+            replicas.Throw(Type, new EnemyAttackView { Kind = EnemyAttackKind.Throw }, () => true);
+
+            Assert.That(Object.FindAnyObjectByType<EnemyProjectile>(), Is.Null);
         }
 
         [Test]

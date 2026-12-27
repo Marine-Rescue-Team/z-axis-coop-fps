@@ -27,6 +27,7 @@ namespace Game.Enemies.Tests
             context.SetRegistry(registry);
             var boss = CreateObject("Toy Soldier");
             boss.transform.position = Origin;
+            boss.AddComponent<EnemyAttackFeedback>();
             driver = boss.AddComponent<RangedHarasserDriver>();
             var attack = new AttackDefinition(45, 1.2f, 15f, 6, 2.5f, falloff: new DamageFalloff(5f, 15f, 15f / 45f));
             driver.Initialize(context, attack,
@@ -72,6 +73,20 @@ namespace Game.Enemies.Tests
             Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
             Assert.That(Vector3.Angle(driver.transform.forward, Vector3.right), Is.LessThan(1f));
             Assert.That(player.MaxHealth - player.CurrentHealth, Is.EqualTo(45));
+        }
+
+        [Test]
+        public void Shot_IsReported_FromTheBossToWhereItStops()
+        {
+            var reports = new List<EnemyAttackView>();
+            driver.GetComponent<EnemyAttackFeedback>().Reported += (_, attack) => reports.Add(attack);
+            var player = Player(Vector3.right * 5f);
+
+            driver.Step(0.1f);
+
+            Assert.That(reports, Has.Count.EqualTo(1));
+            Assert.That(reports[0].Kind, Is.EqualTo(EnemyAttackKind.Shot));
+            Assert.That(Vector3.Distance(reports[0].To, LineOfSight.BodyCenter(player)), Is.LessThan(0.01f));
         }
 
         [Test]

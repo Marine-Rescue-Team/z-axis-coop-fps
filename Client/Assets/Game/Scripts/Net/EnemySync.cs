@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Game.Core;
 using Game.Data;
+using Game.Enemies;
 using Game.MatchFlow;
 using Game.Pooling;
 using Game.Runtime;
@@ -18,7 +19,10 @@ namespace Game.Net
     /// 위치는 모든 적을 한 묶음으로 일정한 간격마다 보낸다(Unreliable). 적은 서버가 붙인 번호로 가리킨다.
     /// </para>
     /// 재시작하면 이전 판의 적이 서버에서 모두 빠지므로 클라에서도 사라진다. 번호를 다시 쓰지 않아 늦게 온 위치가 새 적에 섞이지 않는다.
-    /// 적의 공격과 투척물 표시는 #199에서 더한다.
+    /// <para>
+    /// 근접 타격, 사격, 투척은 일어난 순간 보낸다(#199). 클라는 받자마자 보이므로 투척물이 떨어지는 때가 서버의 피해가 도착하는 때와 같다.
+    /// 적의 모습은 부드럽게 잇느라 조금 늦게 보이지만, 피하는 데 중요한 것은 떨어지는 때라 그쪽에 맞춘다. 플레이어 넉백은 PlayerSkillSync가 보낸다.
+    /// </para>
     /// </summary>
     public sealed class EnemySync : NetworkBehaviour
     {
@@ -30,12 +34,16 @@ namespace Game.Net
 
         // 서버: 지금 있는 적.
         private readonly List<Tracked> tracked = new List<Tracked>();
+
+        // 서버: 공격을 듣고 있는 오브젝트. 풀에서 다시 나와도 한 번만 듣는다.
+        private readonly HashSet<EnemyAttackFeedback> watched = new HashSet<EnemyAttackFeedback>();
         private WaveSpawner waves;
         private uint lastId;
         private double nextSendAt;
 
         // 클라: 이 PC에 보이는 적.
         private EnemyReplicas replicas;
+        private MatchSync match;
 
         /// <summary>클라: 이 PC에 보이는 적들. 아직 하나도 받지 않았으면 null.</summary>
         public EnemyReplicas Replicas => replicas;
@@ -90,6 +98,11 @@ namespace Game.Net
             return false;
         }
 
+        private void Awake()
+        {
+            match = GetComponent<MatchSync>();
+        }
+
         public override void OnStartServer()
         {
             waves = FindAnyObjectByType<WaveSpawner>();
@@ -109,6 +122,12 @@ namespace Game.Net
                 waves.EnemySpawned -= OnEnemySpawned;
             }
 
+            foreach (var feedback in watched)
+            {
+                feedback.Reported -= OnAttacked;
+            }
+
+            watched.Clear();
             tracked.Clear();
         }
 
@@ -187,6 +206,32 @@ namespace Game.Net
         private void OnEnemySpawned(WaveSpawner source, UnitLink link, EnemyTypeAsset type)
         {
             tracked.Add(new Tracked { Id = ++lastId, Type = type.Id, Link = link, Unit = link.Unit });
+            if (link.TryGetComponent<EnemyAttackFeedback>(out var feedback) && watched.Add(feedback))
+            {
+                feedback.Reported += OnAttacked;
+            }
+        }
+
+        private void OnAttacked(EnemyAttackFeedback feedback, EnemyAttackView attack)
+        {
+            foreach (var enemy in tracked)
+            {
+                if (!enemy.IsPresent || enemy.Link.gameObject != feedback.gameObject)
+                {
+                    continue;
+                }
+
+                if (attack.Kind == EnemyAttackKind.Throw)
+                {
+                    RpcThrow(enemy.Type, attack);
+                }
+                else
+                {
+                    RpcAttack(enemy.Id, attack);
+                }
+
+                return;
+            }
         }
 
         // 사라진 적을 먼저 보내, 재시작처럼 한 프레임에 바뀌어도 클라의 풀이 이전 적의 오브젝트를 다시 쓰게 한다.
@@ -284,6 +329,19 @@ namespace Game.Net
         private void RpcRemove(uint id)
         {
             replicas?.Remove(id);
+        }
+
+        [ClientRpc]
+        private void RpcAttack(uint id, EnemyAttackView attack)
+        {
+            replicas?.ShowAttack(id, attack);
+        }
+
+        [ClientRpc]
+        private void RpcThrow(string type, EnemyAttackView attack)
+        {
+            // 서버의 투척물은 판이 끝나면 터지지 않고 사라진다.
+            replicas?.Throw(type, attack, () => match != null && match.State == MatchState.InProgress);
         }
 
         [ClientRpc(channel = Channels.Unreliable)]

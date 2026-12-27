@@ -30,7 +30,11 @@ namespace Game.Enemies
         private UnitMotorDriver motor;
         private EnemyNavigator navigator;
         private BlockAvoidance avoidance;
+        private EnemyAttackFeedback feedback;
         private bool listening;
+
+        // 이번 스텝에 잰 거점 표면의 점. 타격 표시에 쓴다.
+        private Vector3 lastGatePoint;
 
         private EnemyContext context;
         private AttackDefinition attackDefinition;
@@ -150,6 +154,7 @@ namespace Game.Enemies
             }
 
             var position = transform.position;
+            lastGatePoint = gatePoint;
             var toGate = gatePoint - position;
             toGate.y = 0f;
 
@@ -198,6 +203,7 @@ namespace Game.Enemies
             motor = GetComponent<UnitMotorDriver>();
             navigator = GetComponent<EnemyNavigator>();
             avoidance = GetComponent<BlockAvoidance>();
+            feedback = GetComponent<EnemyAttackFeedback>();
             if (link != null)
             {
                 link.Bound += OnBound;
@@ -280,6 +286,18 @@ namespace Game.Enemies
 
         private void OnBrainAttacked(GateAttackerBrain brain, IDamageable target, AttackHitResult result)
         {
+            if (feedback != null)
+            {
+                // 발이 아니라 몸 높이에서 때린 것으로 보인다.
+                var height = Vector3.up * (TryGetComponent<CharacterController>(out var body) ? body.height * 0.6f : 1f);
+                feedback.Report(new EnemyAttackView
+                {
+                    Kind = EnemyAttackKind.Melee,
+                    From = transform.position + height,
+                    To = new Vector3(lastGatePoint.x, transform.position.y, lastGatePoint.z) + height,
+                });
+            }
+
             Attacked?.Invoke(this);
         }
     }

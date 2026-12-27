@@ -215,6 +215,7 @@ namespace Game.EnemyWave.Editor
                 head.AddComponent<HeadHitbox>().Radius = headRadius;
 
                 addVisual(root);
+                EnemyWaveSceneBuilder.AddAttackFeedback(root);
                 return SavePrefab(root, path);
             }
             finally
@@ -273,7 +274,8 @@ namespace Game.EnemyWave.Editor
                 Vector3.one * TreeManBulbDiameter, material);
             try
             {
-                root.AddComponent<EnemyProjectile>();
+                // 전구는 하나만 맞히므로 폭발 범위 대신 맞은 자국만 보인다.
+                EnemyWaveSceneBuilder.SetBlastPrefab(root.AddComponent<EnemyProjectile>(), "FB_Impact");
                 return SavePrefab(root, path);
             }
             finally

@@ -11,7 +11,8 @@
         "Mirror",
         "Game.Runtime",
         "Game.Data",
-        "Game.Pooling"
+        "Game.Pooling",
+        "Game.Enemies"
     ],
     "includePlatforms": [
         "Editor"
