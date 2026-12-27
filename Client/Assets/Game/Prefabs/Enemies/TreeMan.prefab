@@ -18,6 +18,7 @@ GameObject:
   - component: {fileID: 2641009073785615899}
   - component: {fileID: 3783984624868801077}
   - component: {fileID: 6454173128642790020}
+  - component: {fileID: 3840682373932469986}
   m_Layer: 0
   m_Name: TreeMan
   m_TagString: Untagged
@@ -194,6 +195,24 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Game.Enemies::Game.Enemies.RangedHarasserDriver
   turnSpeed: 540
+--- !u!114 &3840682373932469986
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2642615385153635637}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 801bfa41b7180254f820d89364ab2878, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Enemies::Game.Enemies.EnemyAttackFeedback
+  visual: {fileID: 5730266185684980706}
+  lungeDistance: 0.4
+  lungeTime: 0.25
+  hitPrefab: {fileID: 6504984957724042728, guid: f93f9ebad3114e24eb1a27b6ccec013f, type: 3}
+  muzzleFlashPrefab: {fileID: 7315339815147681159, guid: 54799808ecc458a428eb0159dfc66f0a, type: 3}
+  tracerPrefab: {fileID: 1710638397161781461, guid: b6ab9f8a5a32d5545a7b5a53bd86cbd8, type: 3}
 --- !u!1 &7224625747405799929
 GameObject:
   m_ObjectHideFlags: 0

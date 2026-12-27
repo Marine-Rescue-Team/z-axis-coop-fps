@@ -104,3 +104,4 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Game.Enemies::Game.Enemies.EnemyProjectile
   arcHeightPerMeter: 0.2
+  blastPrefab: {fileID: 5237502147579672236, guid: 1cde07d45949cb24d8512f8d349c7010, type: 3}
