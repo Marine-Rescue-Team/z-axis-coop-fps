@@ -809,12 +809,13 @@ namespace Game.Runtime.Tests
             AssertSlippery(Vector3.zero, true);
             AssertSlippery(new Vector3(1f, 0f, 1f), false);
             AssertSlippery(new Vector3(0.5f, -3f, 0f), true); // 주저앉는 속도는 세지 않는다.
+            AssertSlippery(new Vector3(1f, -3f, 1f), true); // 떨어지는 몸은 미끄러져 가는 것이 아니다.
         }
 
         [Test]
-        public void BentOverWithTheHipHigh_IsPropped()
+        public void BentOverWithTheHipHigh_IsProppedOnlyWhenComingToRest()
         {
-            // 허리를 접어 머리는 낮고 엉덩이만 높이 든 자세로 굳지 않게 한다(#336).
+            // 허리를 접어 머리는 낮고 엉덩이만 높이 든 자세로 굳지 않게 한다. 떨어지거나 구르는 몸은 밀지 않는다(#336).
             Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
             var ragdoll = NewEmber(Vector3.zero);
             Down(Bind(ragdoll));
@@ -824,9 +825,33 @@ namespace Game.Runtime.Tests
                 body.position = hip + Quaternion.Euler(110f, 0f, 0f) * (body.position - hip);
             }
 
+            void MoveAll(Vector3 velocity)
+            {
+                foreach (var body in ragdoll.Bodies.Concat(ragdoll.HeldItems))
+                {
+                    body.linearVelocity = velocity;
+                    body.angularVelocity = Vector3.zero;
+                }
+            }
+
+            void AssertPropped(bool propped, string when)
+            {
+                ragdoll.Collapse(0.02f);
+                Assert.That(ragdoll.IsPropped, Is.EqualTo(propped), when);
+            }
+
+            MoveAll(Vector3.down * 3f);
             ragdoll.Settle(0.7f);
-            ragdoll.Collapse(0.02f);
-            Assert.That(ragdoll.IsPropped, Is.True);
+            AssertPropped(false, "떨어지는 중");
+            MoveAll(Vector3.zero);
+            AssertPropped(false, "잠깐 느려진 순간");
+            ragdoll.Settle(0.1f);
+            AssertPropped(true, "멈춰 가는 중");
+            MoveAll(Vector3.right * 0.5f);
+            ragdoll.Settle(0.1f);
+            AssertPropped(true, "밀려 움직이기 시작함");
+            MoveAll(new Vector3(1f, -1f, 0f));
+            AssertPropped(false, "구르는 중");
         }
 
         [Test]

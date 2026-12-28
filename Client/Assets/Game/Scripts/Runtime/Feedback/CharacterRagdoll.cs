@@ -68,6 +68,7 @@ namespace Game.Runtime.Feedback
         private const float PropGraceTime = 0.6f;
 
         // 버티는 몸의 골반이 수평으로 이보다(m/s) 빠르면 이미 미끄러져 가는 것으로 보고 마찰을 되돌린다.
+        // 허리가 접힌 몸은 골반이 (수직 포함) 이보다 빠르면 버티는 것으로 보지 않는다.
         private const float MaxSlideSpeed = 1f;
 
         [Tooltip("몸 모델의 애니메이터. 무너져 있는 동안 끈다.")]
@@ -106,7 +107,7 @@ namespace Game.Runtime.Feedback
         [Tooltip("초. 쓰러진 뒤 이만큼 지나면 아직 움직여도 굳힌다.")]
         [SerializeField, Min(0f)] private float maxFallTime = 5f;
 
-        [Tooltip("골반이 발밑 지형에서 서 있을 때 높이의 이 비율보다 높으면 아직 무너지지 않은 것으로 본다(벽·상자에 막혀 선 채로 버팀). 몸통이 서 있으면 쓰러진 자리의 발 높이에서도 잰다(상자에 걸터앉음).")]
+        [Tooltip("골반이 발밑 지형에서 서 있을 때 높이의 이 비율보다 높으면 아직 무너지지 않은 것으로 본다(벽·상자에 막혀 선 채로 버팀). 몸통이 서 있으면 쓰러진 자리의 발 높이에서도 재고(상자에 걸터앉음), 허리가 접혔으면 멈춰 갈 때만 본다.")]
         [SerializeField, Range(0f, 1f)] private float uprightHipRatio = 0.7f;
 
         [Tooltip("m/s². 아직 무너지지 않았으면 윗몸을 가장 트인 쪽으로, 골반을 아래로 이 가속도로 민다.")]
@@ -282,10 +283,11 @@ namespace Game.Runtime.Feedback
 
         /// <summary>
         /// 무너지는 중에 몸이 아직 버티는지 본다. 쓰러지고 PropGraceTime이 지난 뒤, 골반이 바로 아래 지형에서 서 있을 때 높이의
-        /// uprightHipRatio보다 높으면 버팀이다(허리를 접고 엉덩이만 든 자세도 든다). 몸통이 45° 넘게 서 있으면 쓰러진 자리의 발 높이에서
-        /// 재어 높아도 버팀이다(상자에 걸터앉음). 벽이나 상자에 막혀 이어받은 속도·뒤로 넘어뜨리는 속도가 사라지고, 곧게 편 다리가
+        /// uprightHipRatio보다 높으면 버팀이다. 몸통이 45° 넘게 서 있으면 쓰러진 자리의 발 높이에서 재어 높아도 버팀이다(상자에 걸터앉음).
+        /// 허리를 접고 엉덩이만 든 자세는 멈춰 가기 시작해야(calmTime) 버팀이고, 골반이 MaxSlideSpeed보다 빨라지면 아니다
+        /// (떨어지거나 구르는 몸을 밀지 않는다). 벽이나 상자에 막혀 이어받은 속도·뒤로 넘어뜨리는 속도가 사라지고, 곧게 편 다리가
         /// 발의 마찰로 버티면 그렇게 된다.
-        /// 버티는 동안은 몸을 마찰 없게 하고(골반이 수평으로 MaxSlideSpeed보다 느릴 때만), 윗몸을 가장 트인 쪽(0.5초마다 8방향 중 가장 멀리 트인 쪽, 뒤를 조금 선호, 사방이 막혔으면 밀지 않음)으로,
+        /// 버티는 동안은 몸을 마찰 없게 하고(골반이 수평으로 MaxSlideSpeed보다 빨리 미끄러져 가면 되돌린다), 윗몸을 가장 트인 쪽(0.5초마다 8방향 중 가장 멀리 트인 쪽, 뒤를 조금 선호, 사방이 막혔으면 밀지 않음)으로,
         /// 무릎을 앞으로, 골반을 아래로 collapsePush로 민다. 그동안은 굳히지 않는다(maxStuckTime까지).
         /// FixedUpdate가 부르고, 테스트는 직접 부른다.
         /// </summary>
@@ -299,13 +301,25 @@ namespace Game.Runtime.Feedback
                 var hipHeight = bodies[0].position.y;
                 var uprightHip = uprightHipRatio * standingHip;
                 var torsoUpright = bodies[topIndex].position.y - hipHeight >= 0.7f * standingTorso;
-                propped = hipHeight - ground >= uprightHip || (torsoUpright && hipHeight - transform.position.y >= uprightHip);
+                // 허리가 접힌 몸은 멈춰 굳으려 할 때만 버팀이다. 떨어지거나 구르는 몸도 골반이 높은데, 그때 밀면 멀리 날아가거나 더 굴러 내려간다.
+                propped = torsoUpright
+                    ? hipHeight - Mathf.Min(ground, transform.position.y) >= uprightHip
+                    : hipHeight - ground >= uprightHip && (calmTime > 0f || IsPropped) && bodies[0].linearVelocity.magnitude < MaxSlideSpeed;
             }
 
             IsPropped = propped;
             // 버티는 동안은 몸을 미끄럽게 한다. 곧게 선 다리는 발의 마찰로 버티므로, 미끄러지면 발이 빠지며 주저앉는다.
             // 이미 미끄러져 가는 몸은 마찰을 되돌린다. 계속 미끄러우면 미는 힘에 끝없이 빨라져 몇 미터씩 간다.
-            SetSlippery(propped && new Vector2(bodies[0].linearVelocity.x, bodies[0].linearVelocity.z).magnitude < MaxSlideSpeed);
+            // 떨어지는 몸(수직 속도가 수평의 절반을 넘음)은 그대로 둔다. 되돌리면 내려앉으며 발이 걸려 앞으로 더 굴러간다.
+            var slippery = propped;
+            if (propped)
+            {
+                var velocity = bodies[0].linearVelocity;
+                var slide = new Vector2(velocity.x, velocity.z).magnitude;
+                slippery = slide < MaxSlideSpeed || Mathf.Abs(velocity.y) > 0.5f * slide;
+            }
+
+            SetSlippery(slippery);
             if (!propped)
             {
                 return;
