@@ -171,6 +171,44 @@ namespace Game.Runtime.Tests
             Assert.That(charge.WallStops, Is.Zero);
         }
 
+        // #216: 바닥부터 쌓은 계단은 칸의 앞면 아래쪽이 앞 칸에 가려 있다. 한 번에 몇 칸 앞까지 살피면 캡슐이 그 가려진 부분에 닿는데,
+        // 그 점에서는 윗면이 stepOffset보다 높아 턱으로 보지 못하고 벽으로 봤다. 가려진 면은 앞 칸 윗면부터 드러나므로 거기서 턱인지 본다.
+        [Test]
+        public void StackedStairs_FaceHiddenBehindPreviousStep_IsNotWall()
+        {
+            var controller = CreateController();
+            CreateBox("Floor", new Vector3(0f, -0.49f, 0f), new Vector3(10f, 1f, 10f));
+            CreateStackedStairs(7);
+            Physics.SyncTransforms();
+
+            // 여섯째 칸(앞면 z=2.35, 윗면 1.2)의 앞면까지 닿는다. 캡슐은 그 앞면 중 다섯째 칸(윗면 1.0)에 가려진 부분(약 y=0.76)에 닿아,
+            // 닿은 점에서 보면 윗면이 stepOffset(0.3)보다 높다.
+            var charge = new TestCharge { ChargeStep = new System.Numerics.Vector3(0f, 0f, 2.0f) };
+
+            new ChargeSweep().BeforeMove(charge, controller);
+
+            Assert.That(charge.WallStops, Is.Zero);
+            Assert.That(charge.IsCharging, Is.True);
+        }
+
+        // 가려진 면이어도 드러난 부분이 높은 벽이면 벽이다: 쌓은 계단 다섯째 칸(윗면 1.0) 바로 뒤의 2m 벽.
+        // 캡슐은 벽 앞면 중 다섯째 칸에 가려진 부분(약 y=0.76)에 닿는다.
+        [Test]
+        public void TallWallRightBehindStackedStairs_EndsCharge()
+        {
+            var controller = CreateController();
+            CreateBox("Floor", new Vector3(0f, -0.49f, 0f), new Vector3(10f, 1f, 10f));
+            CreateStackedStairs(5);
+            CreateBox("Wall", new Vector3(0f, 1f, 2.85f), new Vector3(4f, 2f, 1f));
+            Physics.SyncTransforms();
+            var charge = new TestCharge { ChargeStep = new System.Numerics.Vector3(0f, 0f, 2.0f) };
+
+            new ChargeSweep().BeforeMove(charge, controller);
+
+            Assert.That(charge.WallStops, Is.EqualTo(1));
+            Assert.That(charge.IsCharging, Is.False);
+        }
+
         [Test]
         public void CrateBehindHeadOnWall_IsNotBroken()
         {
@@ -291,6 +329,17 @@ namespace Game.Runtime.Tests
             box.transform.position = position;
             box.transform.localScale = size;
             return box;
+        }
+
+        // +Z로 올라가는 계단. 칸마다 바닥(y=0)부터 쌓은 상자이고 한 칸은 높이 0.2·깊이 0.35m, 첫 칸 앞면 z=0.6.
+        private void CreateStackedStairs(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var height = (i + 1) * 0.2f;
+                CreateBox("Stair" + (i + 1), new Vector3(0f, height * 0.5f, 0.6f + (i + 0.5f) * 0.35f),
+                    new Vector3(4f, height, 0.35f));
+            }
         }
 
         private CharacterController CreateController()

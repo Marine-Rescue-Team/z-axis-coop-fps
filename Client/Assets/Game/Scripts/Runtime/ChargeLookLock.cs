@@ -4,7 +4,7 @@ namespace Game.Runtime
 {
     /// <summary>
     /// 뿔 들이받기로 돌진하는 동안 시점을 돌진 방향에 고정한다(#157). 시점 입력은 돌진이 끝날 때까지 먹지 않는다.
-    /// 잠그고 푸는 이벤트를 쓰지 않는다. 매 프레임 kit.IsCharging을 읽어 참이면 PlayerLook.HoldLook을 부르고, 아니면 아무것도 하지
+    /// 잠그고 푸는 이벤트를 쓰지 않는다. 매 프레임 스킬 상태(EmberKitDriver.View)의 IsCharging을 읽어 참이면 PlayerLook.HoldLook을 부르고, 아니면 아무것도 하지
     /// 않는다. 그래서 돌진이 어떻게 끝나든(끝까지 감, 벽, 쓰러짐·제거, 새 판, 이 컴포넌트나 오브젝트가 꺼짐) 다음 프레임에 풀린다.
     /// EmberKitDriver가 꺼져 있으면(판이 끝나 스킬 시간이 멈춤) 돌진 상태가 남아 있어도 고정하지 않는다.
     /// 보기(PlayerLook, -20)보다 먼저 돌아 이번 프레임의 시점에 반영된다. 돌진은 스킬 입력(-15)에서 시작하므로 고정은 그 다음 프레임부터다.
@@ -48,13 +48,13 @@ namespace Game.Runtime
                 return;
             }
 
-            var kit = driver.Kit;
+            var kit = driver.View;
             if (kit == null || !kit.IsCharging)
             {
                 return;
             }
 
-            look.HoldLook(kit.ChargeDirection.ToUnity(), turnTime, levelPitch);
+            look.HoldLook(kit.ChargeDirection, turnTime, levelPitch);
         }
     }
 }

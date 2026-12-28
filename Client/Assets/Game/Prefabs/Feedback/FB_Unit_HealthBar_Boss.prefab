@@ -94,7 +94,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8486020752903943842, guid: 421406fcff5d545408a4a13ab02a8cfc, type: 3}
       propertyPath: healthPerTick
-      value: 100
+      value: 1000
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

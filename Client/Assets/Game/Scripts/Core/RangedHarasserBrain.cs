@@ -10,6 +10,9 @@ namespace Game.Core
         Approach,
         Retreat,
         Strafe,
+
+        /// <summary>좌우로 움직이지 않는 설정(RangedHarasserSettings.Strafes가 false, 보스)에서 유지 거리 안이라 그 자리에 선다.</summary>
+        Hold,
     }
 
     /// <summary>키다리의 이동 방향과 던질 때를 정한다. 실제 이동과 명중 판정은 바깥에서 한다.</summary>
@@ -127,6 +130,12 @@ namespace Game.Core
             {
                 state = RangedHarasserState.Approach;
             }
+            else if (!settings.Strafes)
+            {
+                // 좌우로 움직이지 않는 설정(보스): 유지 거리 안이면 물러나지도 않고 그 자리에 선다.
+                state = RangedHarasserState.Hold;
+                direction = Vector3.Zero;
+            }
             else if (chasing)
             {
                 // 가려져 다가가다 막 보였다. 유지 거리 안쪽이어도 유예 동안은 물러나지 않고 좌우로 움직인다.
@@ -156,6 +165,17 @@ namespace Game.Core
                 if (fired)
                 {
                     Thrown?.Invoke(origin, target, settings.ProjectileFlightTime);
+                    // 이 발로 탄창이 비었으면 바로 재장전을 시작한다(빈 탄창으로 다시 쏘려 할 때까지 기다리지 않는다).
+                    // 그래서 마지막 발 뒤 다음 발까지가 재장전 시간이고, 쏜 뒤 대상이 가려져도 재장전은 흐른다.
+                    // 탄창 없는 공격(키다리, 트리 맨)은 StartReload가 아무 일도 하지 않는다.
+                    if (attack.Ammo == 0)
+                    {
+                        attack.StartReload();
+                        if (!IsOwnerAlive)
+                        {
+                            return (Vector3.Zero, RangedHarasserState.Idle);
+                        }
+                    }
                 }
             }
 

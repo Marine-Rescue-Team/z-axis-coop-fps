@@ -8,7 +8,7 @@ namespace Game.Runtime.Tests
     /// <summary>
     /// 돌진이 땅을 따라 내려가기(#109). 돌진(스스로 하는 바깥 이동)은 계단과 걸을 수 있는 경사를 따라 땅에 붙어 내려가고,
     /// stepOffset(0.3m)보다 큰 낙차에서는 붙지 않고 그대로 나가 떨어진다. 밀려나는 이동(#24)은 바뀌지 않는다.
-    /// 실제 PhysX로 CharacterController를 움직인다. 컨트롤러 수치는 엠버 프리팹과 같다(반지름 0.4, 높이 1.8, stepOffset 0.3, skinWidth 0.08).
+    /// 실제 PhysX로 CharacterController를 움직인다. 컨트롤러 수치는 엠버 프리팹과 같다(반지름 0.35, 높이 1.8, stepOffset 0.3, skinWidth 0.08).
     /// 돌진은 실제 엠버 수치(20m/s, 0.4초, 8m)다.
     /// </summary>
     public class ChargeFollowGroundTests
@@ -20,10 +20,12 @@ namespace Game.Runtime.Tests
         // 내리막(계단, 턱)이 시작하는 자리. 유닛은 z=0에서 출발한다.
         private const float EdgeZ = 1f;
 
-        // 땅 위에 서 있을 때 발(캡슐 바닥)이 땅보다 높은 만큼. 컨트롤러가 접촉 여유(skinWidth)만큼 떠 있다.
+        // 땅 위에 서 있을 때 캡슐 바닥이 땅보다 높은 만큼. 컨트롤러가 접촉 여유(skinWidth)만큼 떠 있다.
+        // 드라이버가 캡슐을 이만큼 올려 두므로 원점(발)은 땅에 선다(#224).
         private const float Skin = 0.08f;
 
-        private const float Radius = 0.4f;
+        // 엠버 캡슐 반지름(기획서 지름 70cm, #235).
+        private const float Radius = 0.35f;
 
         private FeedbackTestObjects objects;
         private UnitRegistry registry;
@@ -230,7 +232,7 @@ namespace Game.Runtime.Tests
                 if (position.z > EdgeZ + Radius)
                 {
                     // 턱 모서리를 벗어나면 이미 아래 바닥에 서 있다.
-                    Assert.That(position.y, Is.EqualTo(Skin).Within(0.02f), "frame " + i + " " + position);
+                    Assert.That(position.y, Is.EqualTo(0f).Within(0.02f), "frame " + i + " " + position);
                 }
             }
 
@@ -299,7 +301,7 @@ namespace Game.Runtime.Tests
 
             // 밀려서 턱을 넘으면 땅에 붙지 않고 공중으로 나간다(밀려나는 동안 한 번은 공중). 거리는 그대로다.
             Assert.That(airborne, Is.GreaterThan(0), info);
-            Assert.That(firstAirborneY, Is.GreaterThan(drop + Skin - 0.15f), info);
+            Assert.That(firstAirborneY, Is.GreaterThan(drop - 0.15f), info);
             Assert.That(moved.z, Is.EqualTo(2f).Within(0.01f), info);
         }
 
@@ -353,7 +355,7 @@ namespace Game.Runtime.Tests
             TestContext.WriteLine(info);
 
             // 모서리를 벗어난 첫 프레임에 아직 위쪽 높이 근처에 있다(아래 바닥으로 끌려 내려가지 않는다).
-            Assert.That(yWhenCleared, Is.GreaterThan(drop + Skin - 0.15f), info);
+            Assert.That(yWhenCleared, Is.GreaterThan(drop - 0.15f), info);
 
             // 땅을 떠나 공중으로 나가고, 수평으로는 계속 간다.
             Assert.That(airborne, Is.GreaterThan(0), info);
@@ -440,7 +442,8 @@ namespace Game.Runtime.Tests
 
         private static void ConfigureUnit(GameObject gameObject, float groundY)
         {
-            gameObject.transform.position = new Vector3(0f, groundY + 0.05f, 0f);
+            // 캡슐 바닥이 땅보다 조금 위(0.05)에 오게 둔다. 원점은 캡슐 바닥보다 접촉 여유만큼 아래다.
+            gameObject.transform.position = new Vector3(0f, groundY + 0.05f - Skin, 0f);
             var controller = gameObject.AddComponent<CharacterController>();
             controller.radius = Radius;
             controller.height = 1.8f;
@@ -514,13 +517,13 @@ namespace Game.Runtime.Tests
                 MinAbove = Mathf.Min(MinAbove, above);
             }
 
-            // 발(캡슐 바닥)이 발밑(캡슐 중심 아래) 계단 윗면보다 높은 만큼에서 접촉 여유를 뺀 값.
+            // 발(원점. 캡슐 바닥보다 접촉 여유만큼 아래)이 발밑(캡슐 중심 아래) 계단 윗면보다 높은 만큼.
             public float HeightAboveStair(Vector3 position)
             {
                 var ground = position.z < EdgeZ
                     ? top
                     : Mathf.Max(0f, top - (Mathf.FloorToInt((position.z - EdgeZ) / run) + 1) * Rise);
-                return position.y - Skin - ground;
+                return position.y - ground;
             }
 
             public string Summary()

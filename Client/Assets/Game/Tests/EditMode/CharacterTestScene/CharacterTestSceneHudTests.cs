@@ -41,19 +41,18 @@ namespace Game.CharacterTestScene.Tests
             }
         }
 
-        // HUD는 그릴 때마다 MatchRunner의 지금 값을 읽으므로 이어져 있으면 Enter로 재시작한 판의 값도 따라간다.
+        // HUD는 그릴 때마다 MatchViews(MatchRunner가 새 판마다 채운다)의 지금 값을 읽으므로 Enter로 재시작한 판의 값도 따라간다(#192).
         [Test]
-        public void Hud_IsPrefabInstanceWiredToRunner()
+        public void Hud_IsPrefabInstance()
         {
             var hud = Single<MatchHud>();
 
             Assert.That(hud.isActiveAndEnabled, Is.True);
             Assert.That(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(hud.gameObject), Is.EqualTo(HudPrefabPath));
-            Assert.That(new SerializedObject(hud).FindProperty("matchRunner").objectReferenceValue,
-                Is.SameAs(Single<MatchRunner>()));
+            Assert.That(Single<MatchRunner>(), Is.Not.Null);
         }
 
-        // 이 씬에는 웨이브가 없다. HUD는 읽을 WaveSpawner가 없으면 웨이브 칸을 그리지 않는다(Game.Hud.Tests).
+        // 이 씬에는 웨이브가 없다. 웨이브 진행을 MatchViews에 넣는 WaveSpawner가 없으면 HUD는 웨이브 칸을 그리지 않는다(Game.Hud.Tests).
         [Test]
         public void Hud_HasNoWaveSpawner_BecauseSceneHasNoWaves()
         {
@@ -61,12 +60,11 @@ namespace Game.CharacterTestScene.Tests
                 .SelectMany(root => root.GetComponentsInChildren<WaveSpawner>(true)).ToArray();
 
             Assert.That(spawners, Is.Empty);
-            Assert.That(new SerializedObject(Single<MatchHud>()).FindProperty("waveSpawner").objectReferenceValue, Is.Null);
         }
 
-        // HUD의 모양과 배치는 프리팹(클라 2)의 것을 그대로 쓴다. 씬에서 덮어쓰는 것은 참조 하나뿐이다.
+        // HUD의 모양과 배치는 프리팹(클라 2)의 것을 그대로 쓴다. 이을 참조도 없어 씬에서 덮어쓰는 값이 없다.
         [Test]
-        public void Hud_OverridesOnlyRunnerReference()
+        public void Hud_OverridesNothing()
         {
             var hud = Single<MatchHud>();
             var overridden = PrefabUtility.GetPropertyModifications(hud.gameObject)
@@ -74,7 +72,7 @@ namespace Game.CharacterTestScene.Tests
                 .Select(modification => modification.propertyPath)
                 .ToArray();
 
-            Assert.That(overridden, Is.EquivalentTo(new[] { "matchRunner" }));
+            Assert.That(overridden, Is.Empty);
         }
 
         // 시험용 표시는 HUD의 거점 막대 줄(위)과 내 체력 막대 줄(아래) 사이에만 그린다.

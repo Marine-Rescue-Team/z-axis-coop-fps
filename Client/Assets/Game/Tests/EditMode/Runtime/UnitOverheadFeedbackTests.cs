@@ -188,7 +188,7 @@ namespace Game.Runtime.Tests
             var prefab = HealthBarPrefab(out var fill, out var lag, out _);
             var bar = prefab.GetComponent<UnitHealthBar>();
             var unit = CreateUnit();
-            bar.SetUnit(unit);
+            bar.SetUnit(new CoreUnitView(unit));
             Assert.That(fill.localScale.x, Is.EqualTo(1f));
 
             unit.TakeDamage(new DamageInfo(30, DamageKind.NormalAttack));
@@ -206,14 +206,14 @@ namespace Game.Runtime.Tests
             var prefab = HealthBarPrefab(out _, out _, out var tickTemplate);
             var bar = prefab.GetComponent<UnitHealthBar>();
 
-            bar.SetUnit(CreateUnit(100));
+            bar.SetUnit(new CoreUnitView(CreateUnit(100)));
             Assert.That(bar.TickCount, Is.EqualTo(3), "25, 50, 75. 끝(100)에는 놓지 않는다");
             Assert.That(tickTemplate.gameObject.activeSelf, Is.False);
             var parent = tickTemplate.parent;
             Assert.That(parent.GetChild(parent.childCount - 1).localPosition.x, Is.EqualTo(0.75f).Within(1e-5f));
 
             var small = HealthBarPrefab(out _, out _, out _).GetComponent<UnitHealthBar>();
-            small.SetUnit(CreateUnit(60));
+            small.SetUnit(new CoreUnitView(CreateUnit(60)));
             Assert.That(small.TickCount, Is.EqualTo(2), "25, 50");
         }
 
@@ -224,7 +224,7 @@ namespace Game.Runtime.Tests
             var bar = prefab.GetComponent<UnitHealthBar>();
             var visual = prefab.transform.GetChild(0).gameObject;
             var unit = CreateUnit();
-            bar.SetUnit(unit);
+            bar.SetUnit(new CoreUnitView(unit));
             Assert.That(visual.activeSelf, Is.True, "기본은 가득 차 있어도 보인다");
 
             UnitHealthBar.HideAll = true;
@@ -270,7 +270,8 @@ namespace Game.Runtime.Tests
 
         [TestCase("Assets/Game/Prefabs/Enemies/Potbelly.prefab", "FB_Unit_HealthBar_Enemy", false)]
         [TestCase("Assets/Game/Prefabs/Enemies/Lanky.prefab", "FB_Unit_HealthBar_Enemy", false)]
-        [TestCase("Assets/Game/Prefabs/EmberPlayer.prefab", "FB_Unit_HealthBar_Ally", true)]
+        // 플레이어 프리팹은 누구의 것도 아니다. 내 캐릭터인지는 실행 중에 PlayerLocality가 정해 IsLocalPlayer를 바꾼다.
+        [TestCase("Assets/Game/Prefabs/EmberPlayer.prefab", "FB_Unit_HealthBar_Ally", false)]
         public void UnitPrefab_HasOverheadFeedback_WithTeamBar(string path, string barName, bool localPlayer)
         {
             var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -282,7 +283,7 @@ namespace Game.Runtime.Tests
             Assert.That(serialized.FindProperty("stunnedPrefab").objectReferenceValue, Is.Not.Null);
             Assert.That(serialized.FindProperty("heldPrefab").objectReferenceValue, Is.Not.Null);
             Assert.That(serialized.FindProperty("offset").vector3Value.y, Is.GreaterThan(1.5f), "머리 위");
-            Assert.That(feedback.IsLocalPlayer, Is.EqualTo(localPlayer), "내 캐릭터 프리팹만 켜 둔다");
+            Assert.That(feedback.IsLocalPlayer, Is.EqualTo(localPlayer), "프리팹에서는 꺼 둔다(내 캐릭터인지는 실행 중에 정한다)");
         }
 
         [TestCase("FB_Unit_HealthBar_Enemy")]

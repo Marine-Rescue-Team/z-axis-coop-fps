@@ -4,6 +4,7 @@ using Game.Enemies;
 using Game.Hud;
 using Game.Maps.Editor;
 using Game.MatchFlow;
+using Game.MatchFlow.Dev;
 using Game.Pooling;
 using Game.Waves;
 using NUnit.Framework;
@@ -23,6 +24,7 @@ namespace Game.MatchScene.Tests
     {
         private const string MatchScenePath = "Assets/Game/Scenes/Match/Match.unity";
         private const string MatchRoundPath = "Assets/Game/Data/Waves/MatchRound1.asset";
+        private const string MatchPlanPath = "Assets/Game/Data/Waves/MatchPlanPlaceholder.asset";
         private const string HudPrefabPath = "Assets/Game/Prefabs/UI/MatchHud.prefab";
         private const float PositionTolerance = 1e-3f;
 
@@ -60,16 +62,77 @@ namespace Game.MatchScene.Tests
             }
         }
 
+        // 한 판 전체의 흐름(#196): MatchRunner의 판 계획이 라운드를 정하고, 스포너의 단일 웨이브 구성과 반복(#129)은 쓰지 않는다.
+        // 어느 계획을 쓰는지는 기획자가 웨이브 툴(#203)로 바꾸므로 경로는 보지 않고, 지정돼 있고 게임이 읽을 수 있는지만 본다.
         [Test]
-        public void WaveSpawner_UsesMatchRoundAsset_NotDevSceneAsset()
+        public void MatchRunner_UsesReadablePlan_AndSpawnerDoesNotRepeatOneRound()
         {
-            var round = (RoundWavesAsset)new SerializedObject(Single<WaveSpawner>()).FindProperty("round").objectReferenceValue;
+            var plan = Single<MatchRunner>().Plan;
+            var spawnerData = new SerializedObject(Single<WaveSpawner>());
 
-            Assert.That(round, Is.Not.Null);
-            var path = AssetDatabase.GetAssetPath(round);
-            Assert.That(path, Is.EqualTo(MatchRoundPath));
-            Assert.That(path, Does.Not.StartWith("Assets/Game/Scenes/Dev/"));
-            Assert.That(round.EntranceCount, Is.EqualTo(3));
+            Assert.That(plan, Is.Not.Null);
+            Assert.That(plan.ToRounds(), Is.Not.Empty);
+            Assert.That(spawnerData.FindProperty("repeatRound").boolValue, Is.False);
+            Assert.That(spawnerData.FindProperty("round").objectReferenceValue, Is.Null);
+        }
+
+        // 임시 계획: 세 라운드 모두 MatchRound1 웨이브 구성(#206에서 바꾼다). 보스는 임시 보스(#198):
+        // 1라운드 장난감 병정, 2라운드 트리 맨, 최종전 가짜 산타 + 장난감 병정 + 트리 맨(기획서: 보스 3 + 보스 1, 2 재소환).
+        [Test]
+        public void PlaceholderPlan_HasThreeRoundsOfMatchRound1WithTemporaryBosses()
+        {
+            var plan = AssetDatabase.LoadAssetAtPath<MatchPlanAsset>(MatchPlanPath);
+
+            Assert.That(plan, Is.Not.Null);
+            Assert.That(plan.RoundCount, Is.EqualTo(3));
+            var rounds = plan.ToRounds();
+            for (var index = 0; index < plan.RoundCount; index++)
+            {
+                var waves = plan.GetWaves(index);
+                Assert.That(AssetDatabase.GetAssetPath(waves), Is.EqualTo(MatchRoundPath), $"{index + 1}라운드");
+                Assert.That(AssetDatabase.GetAssetPath(waves), Does.Not.StartWith("Assets/Game/Scenes/Dev/"));
+                Assert.That(waves.EntranceCount, Is.EqualTo(3));
+            }
+
+            Assert.That(rounds.Select(round => round.Bosses.Select(boss => boss.EnemyId).ToArray()), Is.EqualTo(new[]
+            {
+                new[] { "toy-soldier" },
+                new[] { "tree-man" },
+                new[] { "fake-santa", "toy-soldier", "tree-man" },
+            }));
+
+            // 최종전의 셋은 서로 다른 입구에서 나온다.
+            Assert.That(rounds[2].Bosses.Select(boss => boss.Entrance), Is.EquivalentTo(new[] { 0, 1, 2 }));
+            foreach (var boss in rounds.SelectMany(round => round.Bosses))
+            {
+                Assert.That(plan.TryFindEnemy(boss.EnemyId, out var enemy), Is.True, boss.EnemyId);
+                Assert.That(AssetDatabase.GetAssetPath(enemy), Does.StartWith("Assets/Game/Data/Enemies/"));
+                Assert.That(boss.Entrance, Is.InRange(0, 2));
+            }
+        }
+
+        // 개발용 건너뛰기 키(#196)는 MatchRunner와 같은 오브젝트에 있고 그 MatchRunner를 가리킨다.
+        [Test]
+        public void RoundSkipInput_IsOnRunner()
+        {
+            var runner = Single<MatchRunner>();
+            var input = Single<RoundSkipInput>();
+
+            Assert.That(input.gameObject, Is.SameAs(runner.gameObject));
+            Assert.That(new SerializedObject(input).FindProperty("runner").objectReferenceValue, Is.SameAs(runner));
+        }
+
+        // 개발용 키(#258): 씬에 저장된 건너뛰기 입력에서도 F9(건너뛰기)와 F10(플레이어 쓰러뜨리기)이 잡혀 있다.
+        // F10 칸은 씬 파일에 없어도 필드 초기값으로 채워진다. 이 어셈블리는 입력 시스템을 참조하지 않아 직렬화된 값으로 본다.
+        [TestCase("skipAction", "<Keyboard>/f9")]
+        [TestCase("downPlayerAction", "<Keyboard>/f10")]
+        public void RoundSkipInput_ActionIsBoundInScene(string action, string path)
+        {
+            var bindings = new SerializedObject(Single<RoundSkipInput>()).FindProperty(action + ".m_SingletonActionBindings");
+
+            Assert.That(bindings, Is.Not.Null);
+            Assert.That(bindings.arraySize, Is.EqualTo(1));
+            Assert.That(bindings.GetArrayElementAtIndex(0).FindPropertyRelative("m_Path").stringValue, Is.EqualTo(path));
         }
 
         [Test]
@@ -110,23 +173,22 @@ namespace Game.MatchScene.Tests
             Assert.That(new SerializedObject(input).FindProperty("runner").objectReferenceValue, Is.SameAs(runner));
         }
 
-        // 최소 HUD(#36)를 붙인다(#166). HUD는 그릴 때마다 MatchRunner와 WaveSpawner의 지금 값을 읽으므로
-        // 이 둘에 이어져 있으면 재시작한 판의 값도 따라간다(Game.Hud.Tests의 Read_AfterRestart_*).
+        // 최소 HUD(#36)를 붙인다(#166). HUD는 그릴 때마다 MatchViews(MatchRunner와 WaveSpawner가 채운다)의 지금 값을 읽으므로
+        // 재시작한 판의 값도 따라간다(#192, Game.Hud.Tests의 Read_AfterRestart_*).
         [Test]
-        public void Hud_IsPrefabInstanceWiredToRunnerAndSpawner()
+        public void Hud_IsPrefabInstance()
         {
             var hud = Single<MatchHud>();
-            var data = new SerializedObject(hud);
 
             Assert.That(hud.isActiveAndEnabled, Is.True);
             Assert.That(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(hud.gameObject), Is.EqualTo(HudPrefabPath));
-            Assert.That(data.FindProperty("matchRunner").objectReferenceValue, Is.SameAs(Single<MatchRunner>()));
-            Assert.That(data.FindProperty("waveSpawner").objectReferenceValue, Is.SameAs(Single<WaveSpawner>()));
+            Assert.That(Single<MatchRunner>(), Is.Not.Null);
+            Assert.That(Single<WaveSpawner>(), Is.Not.Null);
         }
 
-        // HUD의 모양과 배치는 프리팹(클라 2)의 것을 그대로 쓴다. 씬에서 덮어쓰는 것은 두 참조뿐이다.
+        // HUD의 모양과 배치는 프리팹(클라 2)의 것을 그대로 쓴다. 이을 참조도 없어 씬에서 덮어쓰는 값이 없다.
         [Test]
-        public void Hud_OverridesOnlyReferences()
+        public void Hud_OverridesNothing()
         {
             var hud = Single<MatchHud>();
             var overridden = PrefabUtility.GetPropertyModifications(hud.gameObject)
@@ -134,7 +196,7 @@ namespace Game.MatchScene.Tests
                 .Select(modification => modification.propertyPath)
                 .ToArray();
 
-            Assert.That(overridden, Is.EquivalentTo(new[] { "matchRunner", "waveSpawner" }));
+            Assert.That(overridden, Is.Empty);
         }
 
         // 임시 평지 경기장의 z축 배치 검사를 하역장 맵의 x축 배치로 바꿨다(#84): 거점(서쪽) - 시작 자리 - 입구(동쪽 벽).
@@ -200,12 +262,13 @@ namespace Game.MatchScene.Tests
             var map = Map().transform;
             var data = new SerializedObject(Single<WaveSpawner>());
             var entrances = data.FindProperty("entrances");
+            var layout = LoadingDockLayoutFile.Load();
 
-            Assert.That(data.FindProperty("spawnSpread").floatValue, Is.EqualTo(LoadingDockLayout.EntranceSpawnSpread));
-            Assert.That(entrances.arraySize, Is.EqualTo(LoadingDockLayout.Entrances.Length));
+            Assert.That(data.FindProperty("spawnSpread").floatValue, Is.EqualTo(layout.EntranceSpawnSpread));
+            Assert.That(entrances.arraySize, Is.EqualTo(layout.Entrances.Count));
             for (var i = 0; i < entrances.arraySize; i++)
             {
-                var number = LoadingDockLayout.Entrances[i].Number;
+                var number = layout.Entrances[i].Number;
                 Assert.That(entrances.GetArrayElementAtIndex(i).objectReferenceValue,
                     Is.SameAs(map.Find($"Entrances/Entrance {number}")), $"입구 {number}");
             }

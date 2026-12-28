@@ -1,5 +1,3 @@
-using Game.Core;
-
 namespace Game.Runtime.Feedback
 {
     /// <summary>
@@ -8,6 +6,6 @@ namespace Game.Runtime.Feedback
     /// </summary>
     public interface IFeedbackUnit
     {
-        void SetUnit(Unit unit);
+        void SetUnit(IUnitView unit);
     }
 }

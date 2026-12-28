@@ -1,3 +1,4 @@
+using System;
 using Game.Core;
 using UnityEngine;
 
@@ -15,9 +16,9 @@ namespace Game.Runtime
     /// 바닥·걸어 오를 수 있는 경사(법선이 위를 향함), 처음부터 겹쳐 있던 콜라이더(밟고 선 바닥 등), 올라설 수 있는 턱은 벽으로 보지 않는다.
     /// 턱인지는 엠버가 선 높이가 아니라 닿은 자리에서 정한다(IsClimbableStep): 닿은 면 바로 안쪽의 윗면이 걸을 수 있는 면이고,
     /// 그 면 바로 앞(엠버 쪽)의 바닥보다 stepOffset 이하로 높으면 턱이다. 그래서 몇 칸 앞의 계단도 턱으로 보고,
-    /// 올라설 수 없는 가파른 경사(윗면이 걸을 수 없는 면)는 벽으로 본다.
+    /// 올라설 수 없는 가파른 경사(윗면이 걸을 수 없는 면)는 벽으로 본다. 닿은 점이 앞 칸에 가려진 자리면(바닥부터 쌓은 계단) 앞 칸 윗면 높이에서 본다(#216).
     /// 비스듬히 스치는 벽은 ICharge 쪽 규칙(ChargeWallRule)이 뺀다.</item>
-    /// <item>유닛(UnitLink): 살아 있는 적·아군·보스는 돌진을 멈추지 않으므로 건너뛴다. 쓰러진 적의 몸은 UnitLink(DownedBodyColliders)가
+    /// <item>유닛(UnitLink): 살아 있는 적·아군·보스는 돌진을 멈추지 않으므로 건너뛴다. 쓰러진 적·플레이어의 몸은 UnitLink(DownedBodyColliders)가
     /// 늘 판정에서 빼 두므로 여기 걸리지 않는다.</item>
     /// </list>
     /// 돌진이 멈출 자리(가장 가까운 부순 물체나 정면 벽)가 정해지면, 그 자리에서 접촉 여유 안에 있는 물체까지만 부수고 그 뒤는 보지 않는다.
@@ -54,7 +55,12 @@ namespace Game.Runtime
         /// BeforeMove와 같고, 이번 살핌에서 정면 벽에 막혀 돌진이 끝났으면(ICharge.TryStopAtWall이 true) 그 벽에 닿은 캐스트의 hit을
         /// wallStop에 준다(point·normal이 닿은 지점과 면 법선, #170: 벽에 부딪힌 자리 표시). 아니면 null.
         /// </summary>
-        public int BeforeMove(ICharge charge, CharacterController controller, out RaycastHit? wallStop)
+        /// <param name="hitCrate">
+        /// 상자를 직접 부수지 않는 PC(#195)가 넘긴다. (상자, 이번 프레임에 닿기까지의 거리)로 부르고, 새로 닿은 상자로 처리했으면 true를 돌려준다.
+        /// null이면 ICharge.Breaker로 부순다.
+        /// </param>
+        public int BeforeMove(ICharge charge, CharacterController controller, out RaycastHit? wallStop,
+            Func<DestructibleLink, float, bool> hitCrate = null)
         {
             wallStop = null;
             if (charge == null || controller == null || !controller.enabled)
@@ -64,11 +70,11 @@ namespace Game.Runtime
 
             var step = charge.ChargeStep.ToUnity();
             var length = step.magnitude;
-            return length > 1e-6f ? SweepAhead(charge, controller, step, length, ref wallStop) : 0;
+            return length > 1e-6f ? SweepAhead(charge, controller, step, length, hitCrate, ref wallStop) : 0;
         }
 
         private static int SweepAhead(ICharge charge, CharacterController controller, Vector3 step, float length,
-            ref RaycastHit? wallStop)
+            Func<DestructibleLink, float, bool> hitCrate, ref RaycastHit? wallStop)
         {
             GetCapsule(controller, out var top, out var bottom, out var radius);
             var contact = controller.skinWidth + ExtraDistance;
@@ -95,7 +101,9 @@ namespace Game.Runtime
                 var destructible = hitCollider.GetComponentInParent<DestructibleLink>();
                 if (destructible != null)
                 {
-                    if (destructible.Destructible != null && charge.Breaker.TryBreak(destructible.Destructible, hit.distance))
+                    if (hitCrate != null
+                            ? hitCrate(destructible, hit.distance)
+                            : destructible.Destructible != null && charge.Breaker.TryBreak(destructible.Destructible, hit.distance))
                     {
                         broken++;
 
@@ -132,6 +140,8 @@ namespace Game.Runtime
         // 면 바로 바깥쪽(엠버 쪽)을 내려다봐 그 앞 바닥을 찾아, 높이 차가 stepOffset 이하면 턱이다.
         // 윗면이 닿은 점에서 stepOffset 위까지 없거나(높은 벽: 시작점이 벽 안이라 맞지 않는다) 걸을 수 없는 면(가파른 경사)이면,
         // 또는 앞 바닥이 윗면보다 stepOffset 넘게 낮으면 턱이 아니다.
+        // 닿은 점 바로 앞(엠버 쪽)이 다른 콜라이더에 덮여 있으면(바닥부터 쌓은 계단에서 앞 칸에 가려진 뒤 칸 앞면, #216)
+        // 그 면은 앞 콜라이더의 윗면부터 드러나므로, 닿은 점 대신 그 높이에서 같은 검사를 한다. 드러난 부분이 높은 벽이면 여전히 벽이다.
         // 끌고 가는 적의 막힘 판정(Knockback.TryFindBlocker, stepAtContact)도 같은 기준으로 쓴다.
         internal static bool IsClimbableStep(RaycastHit hit, CharacterController controller, float stepOffset)
         {
@@ -142,15 +152,22 @@ namespace Game.Runtime
             }
 
             flat.Normalize();
+            var outside = hit.point + flat * StepProbe;
+            var faceY = hit.point.y;
+            if (CastDown(new Vector3(outside.x, faceY + stepOffset + StepProbe, outside.z), stepOffset + StepProbe,
+                    controller, out var cover) && cover.point.y > faceY)
+            {
+                faceY = cover.point.y;
+            }
+
             var inside = hit.point - flat * StepProbeInside;
-            if (!CastDown(new Vector3(inside.x, hit.point.y + stepOffset + StepProbe, inside.z),
+            if (!CastDown(new Vector3(inside.x, faceY + stepOffset + StepProbe, inside.z),
                     stepOffset + StepProbe * 2f, controller, out var top)
                 || top.normal.y < ChargeWallRule.WallNormalMaxY)
             {
                 return false;
             }
 
-            var outside = hit.point + flat * StepProbe;
             return CastDown(new Vector3(outside.x, top.point.y + StepProbe, outside.z), stepOffset + StepProbe,
                        controller, out var ground)
                    && ground.normal.y >= ChargeWallRule.WallNormalMaxY

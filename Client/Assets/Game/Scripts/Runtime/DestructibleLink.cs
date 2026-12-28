@@ -14,12 +14,17 @@ namespace Game.Runtime
     /// 재생성(#97): 연결된 물체가 부서지면 재생성 대기(초)를 센다. 다 세면 같은 자리에 체력이 가득 찬 새 Destructible을 Bind한다
     /// (코어 Destructible은 한 번 부서지면 끝인 물체이고, 다시 생기는 것은 새 물체다. 그래서 표시와 돌진은 Bound와 Destructible로 그대로 따라간다).
     /// 그때 이 물체의 콜라이더 자리에 유닛(연결된 UnitLink 아래의 켜진 콜라이더, 트리거 제외)이 겹쳐 있으면 비켜날 때까지 기다린다.
-    /// 쓰러진 적은 몸 콜라이더가 꺼져 있어(DownedBodyColliders) 막지 않고, 쓰러진 플레이어는 몸이 그대로라 막는다.
+    /// 쓰러진 적·플레이어는 몸 콜라이더가 꺼져 있어(DownedBodyColliders) 막지 않는다.
     /// 시간은 Update(Time.deltaTime)로 흐른다. 판이 끝나도 멈추지 않는다. 다른 Bind(ResetNew 포함)나 Unbind는 기다리던 재생성을 취소한다.
     /// 이미 부서진 물체를 Bind하면 재생성을 세지 않는다(재생성은 연결된 동안 부서졌을 때만).
     /// </para>
     /// <para>
     /// 수치는 definition 에셋(Data/Crates/)에서 읽는다. 비어 있으면 인스펙터의 Max Health와 재생성 대기 DefaultRespawnDelay(5초)를 쓴다.
+    /// </para>
+    /// <para>
+    /// 네트워크(#200, Mirror는 쓰지 않는다). 서버는 위의 규칙을 그대로 돌리고, 클라는 받은 값만 적용한다(BindReplica, ApplyHealth, ApplyBroken).
+    /// 클라의 Destructible은 받은 값을 되풀이하는 사본이라 표시와 콜라이더는 혼자 할 때와 같은 길로 바뀐다. 재생성은 세지 않는다.
+    /// 다시 나타날 때 내 화면에서 유닛이 겹쳐 있으면(서버가 보는 자리는 지연만큼 다르다) 비켜난 뒤에 콜라이더를 켠다.
     /// </para>
     /// </summary>
     [DisallowMultipleComponent]
@@ -40,9 +45,18 @@ namespace Game.Runtime
         private Renderer[] renderers;
         private bool respawnPending;
         private float respawnRemaining;
+        private bool collidersOff;
+
+        // 클라 쪽: 서버의 값을 받는 물체인지, 서버가 마지막으로 알린 체력, 콜라이더를 켜려고 자리가 비기를 기다리는 중인지.
+        private bool isReplica;
+        private int receivedHealth;
+        private bool collidersPending;
 
         /// <summary>연결된 물체. 연결 전·해제 후 null.</summary>
         public Destructible Destructible { get; private set; }
+
+        /// <summary>표시 코드(피드백)가 보는 연결된 물체의 사건. 연결 전·해제 후 null. Bind마다 새로 만들어진다(Bound 전에).</summary>
+        public IDestructibleView View { get; private set; }
 
         /// <summary>피해 대상. 연결된 물체와 같다.</summary>
         public IDamageable Damageable => Destructible;
@@ -77,6 +91,7 @@ namespace Game.Runtime
 
             Release();
             Destructible = destructible;
+            View = new CoreDestructibleView(destructible);
             destructible.Broken += OnBroken;
             SetPartsEnabled(!destructible.IsBroken);
             Bound?.Invoke(this);
@@ -100,6 +115,56 @@ namespace Game.Runtime
             Unbound?.Invoke(this);
         }
 
+        // ---- 클라 쪽(#200) ----
+
+        /// <summary>서버의 물체가 새로 생겼거나(새 판, 재생성) 접속해서 처음 받았다. 이미 부서진 물체면 부서지는 표시 없이 꺼진 채로 둔다.</summary>
+        public void BindReplica(int serverMaxHealth, int health)
+        {
+            isReplica = true;
+            receivedHealth = health;
+            var copy = new Destructible(serverMaxHealth);
+            copy.TakeDamage(new DamageInfo(serverMaxHealth - health, DamageKind.NormalAttack));
+            Bind(copy);
+        }
+
+        /// <summary>서버의 물체가 피해를 받아 체력이 health가 됐다.</summary>
+        public void ApplyHealth(int health)
+        {
+            if (isReplica)
+            {
+                receivedHealth = health;
+                Destructible.TakeDamage(new DamageInfo(Destructible.CurrentHealth - health, DamageKind.NormalAttack));
+            }
+        }
+
+        /// <summary>서버의 물체가 부서졌다. 내 화면에서 이미 부서졌으면(PredictBreak, 피해) 표시를 다시 내지 않는다.</summary>
+        public void ApplyBroken()
+        {
+            if (isReplica)
+            {
+                receivedHealth = 0;
+                Destructible.Break();
+            }
+        }
+
+        /// <summary>내 돌진이 닿았다. 서버의 답을 기다리지 않고 내 화면에서 먼저 부순다. 서버의 물체면 아무 일도 하지 않는다.</summary>
+        public void PredictBreak()
+        {
+            if (isReplica)
+            {
+                Destructible.Break();
+            }
+        }
+
+        /// <summary>서버가 내 돌진의 보고를 처리했다. 받아들였으면 부서진 것을 이미 받았다. 아니면 내 화면에서 먼저 부순 것을 되돌린다.</summary>
+        public void SettlePrediction()
+        {
+            if (isReplica && Destructible.IsBroken && receivedHealth > 0)
+            {
+                BindReplica(Destructible.MaxHealth, receivedHealth);
+            }
+        }
+
         private void Update()
         {
             Tick(Time.deltaTime);
@@ -111,6 +176,12 @@ namespace Game.Runtime
         /// </summary>
         internal void Tick(float deltaTime)
         {
+            if (collidersPending && !IsOccupied())
+            {
+                collidersPending = false;
+                SetCollidersEnabled(true);
+            }
+
             if (!respawnPending)
             {
                 return;
@@ -122,12 +193,17 @@ namespace Game.Runtime
                 return;
             }
 
-            if (OccupancyOverride != null ? OccupancyOverride(this) : IsOccupiedByUnit())
+            if (IsOccupied())
             {
                 return;
             }
 
             ResetNew();
+        }
+
+        private bool IsOccupied()
+        {
+            return OccupancyOverride != null ? OccupancyOverride(this) : IsOccupiedByUnit();
         }
 
         /// <summary>
@@ -233,12 +309,18 @@ namespace Game.Runtime
 
             Destructible.Broken -= OnBroken;
             Destructible = null;
+            View = null;
             return true;
         }
 
         private void OnBroken(Destructible broken)
         {
             SetPartsEnabled(false);
+            if (isReplica)
+            {
+                return;
+            }
+
             respawnPending = true;
             respawnRemaining = CurrentDefinition().RespawnDelay;
         }
@@ -255,15 +337,21 @@ namespace Game.Runtime
         private void SetPartsEnabled(bool enabledNow)
         {
             CacheParts();
-            foreach (var part in colliders)
+            collidersPending = isReplica && enabledNow && collidersOff && IsOccupied();
+            SetCollidersEnabled(enabledNow && !collidersPending);
+            foreach (var part in renderers)
             {
                 if (part != null)
                 {
                     part.enabled = enabledNow;
                 }
             }
+        }
 
-            foreach (var part in renderers)
+        private void SetCollidersEnabled(bool enabledNow)
+        {
+            collidersOff = !enabledNow;
+            foreach (var part in colliders)
             {
                 if (part != null)
                 {

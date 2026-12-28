@@ -157,6 +157,29 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void PendingShot_ShowsMuzzleNow_AndImpactOnlyWhenResolved()
+        {
+            var flashPrefab = objects.NewPrefab("Flash");
+            var damagePrefab = objects.NewPrefab("ImpactDamage");
+            var markerPrefab = objects.NewPrefab("HitMarker");
+            FeedbackTestObjects.Set(feedback, "muzzleFlashPrefab", flashPrefab);
+            SetImpactSlots(null, damagePrefab, null, markerPrefab);
+            var pending = new PlayerShot(screen.position, Vector3.forward, new Vector3(0f, 1.6f, 5f), null, 5f, null,
+                isPending: true);
+
+            feedback.OnShot(weapon, pending);
+            Assert.That(FeedbackTestObjects.InstancesOf(flashPrefab), Has.Count.EqualTo(1));
+            Assert.That(feedback.InstanceCount, Is.EqualTo(1));
+
+            feedback.OnShotResolved(weapon, pending.Resolved(null), default);
+            Assert.That(feedback.InstanceCount, Is.EqualTo(1), "거절된 발은 맞은 표시가 없다");
+            feedback.OnShotResolved(weapon, pending.Resolved(AttackHitResult.Applied), default);
+            Assert.That(FeedbackTestObjects.InstancesOf(damagePrefab), Has.Count.EqualTo(1));
+            Assert.That(FeedbackTestObjects.InstancesOf(markerPrefab), Has.Count.EqualTo(1));
+            Assert.That(FeedbackTestObjects.InstancesOf(flashPrefab), Has.Count.EqualTo(1));
+        }
+
+        [Test]
         public void Reloading_ShowsOnWeaponWhileReloading_AndClearsWhenDone()
         {
             var prefab = objects.NewPrefab("Reloading");

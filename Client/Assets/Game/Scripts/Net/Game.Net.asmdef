@@ -1,0 +1,24 @@
+{
+    "name": "Game.Net",
+    "rootNamespace": "Game.Net",
+    "references": [
+        "Mirror",
+        "Game.Shared",
+        "Game.Core",
+        "Game.Runtime",
+        "Game.MatchFlow",
+        "Game.Data",
+        "Game.Pooling",
+        "Game.Waves",
+        "Game.Enemies"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

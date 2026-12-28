@@ -12,6 +12,9 @@ namespace Game.Data
     [CreateAssetMenu(fileName = "EmberKit", menuName = "Game/Ember Kit")]
     public class EmberKitAsset : ScriptableObject
     {
+        [Tooltip("HUD에 보일 스킬 1, 스킬 2, 궁극기의 이름. 기획서의 엠버 스킬 이름.")]
+        [SerializeField] private AbilitySlotNames names = new AbilitySlotNames("뿔 들이받기", "방울 호령", "붉은 코 폭주");
+
         [Tooltip("궁극기 게이지 최대치. 매초 5씩 저절로 차고, 일반 공격으로 입힌 피해 1당 1씩 더 찬다.")]
         [SerializeField, Min(1)] private int ultimateMax = 4300;
 
@@ -109,6 +112,14 @@ namespace Game.Data
         [Tooltip("반경, m. 쓰는 순간 엠버에서 이 거리 안의 아군(엠버 포함)이 대상이다.")]
         [SerializeField, Min(0f)] private float hornCallRadius = 10f;
 
+        [Tooltip("시전 시간, 초. 누르면 호령 동작이 바로 시작되고, 이 시간 뒤에 효과가 걸린다. 동작에서 팔이 내려오는 순간(Ember_HornCall과 " +
+            "Ember_FirstPerson_HornCall 클립의 이벤트 HornCallRelease)과 같은 값으로 둔다. 클립 이벤트를 옮기면 함께 고친다. " +
+            "0이면 누르는 순간 건다. 임시 값.")]
+        [SerializeField, Min(0f)] private float hornCallWindUp = 0.7666667f;
+
+        /// <summary>HUD에 보일 스킬 이름(#212). 규칙에는 쓰지 않는다.</summary>
+        public AbilitySlotNames Names => names;
+
         /// <summary>지금 값으로 EmberKitDefinition을 새로 만든다. 값이 범위를 벗어나 있으면 예외가 난다.</summary>
         public EmberKitDefinition ToDefinition()
         {
@@ -120,7 +131,7 @@ namespace Game.Data
                 new AbilityDefinition(hornCallCooldown, hornCallDuration), hornCallMoveSpeedMultiplier,
                 hornCallReloadSpeedMultiplier, hornCallRadius, chargeWallStopAngle, pushMaxAngle, pushBlockedDamage,
                 pushBlockedStunDuration, carrySideFactor, carrySmoothTime, chargeCrateHitPause, pushHeight,
-                pushMinScale);
+                pushMinScale, hornCallWindUp);
         }
 
 #if UNITY_EDITOR

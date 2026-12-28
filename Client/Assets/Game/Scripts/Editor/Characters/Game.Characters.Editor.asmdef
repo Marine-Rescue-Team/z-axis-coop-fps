@@ -1,0 +1,18 @@
+{
+    "name": "Game.Characters.Editor",
+    "rootNamespace": "Game.Characters.Editor",
+    "references": [
+        "Game.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

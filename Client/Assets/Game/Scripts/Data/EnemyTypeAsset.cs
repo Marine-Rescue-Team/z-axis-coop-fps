@@ -26,6 +26,10 @@ namespace Game.Data
         [Tooltip("이 적의 기본 공격 수치(피해, 간격, 사거리). 근접 공격이면 탄창 0.")]
         [SerializeField] private AttackDefinitionAsset attack;
 
+        [Tooltip("켜면(가짜 산타) 최종전에서 이 보스를 처치하는 순간 승리한다. 다른 보스와 일반 적이 남아 있어도 된다. " +
+            "최종전의 보스 목록에 있을 때만 쓴다. 최종전에 켜진 보스가 없으면 보스를 모두 처치해야 승리한다.")]
+        [SerializeField] private bool winsMatchOnDefeat;
+
         [Header("거점 공격형")]
         [Tooltip("거점이 공격 사거리 안에 들어온 뒤 첫 공격까지 기다리는 시간, 초.")]
         [SerializeField, Min(0f)] private float gateArrivalDelay = 1.5f;
@@ -37,6 +41,10 @@ namespace Game.Data
         [Tooltip("선호 거리 앞뒤로 좌우 이동을 하는 폭, m.")]
         [SerializeField, Min(0f)] private float distanceTolerance = 1.5f;
 
+        [Tooltip("켜면(키다리) 선호 거리 범위 안에서 좌우로 움직이고 너무 가까우면 물러난다. " +
+            "끄면(보스) 선호 거리 + 범위보다 멀 때만 다가가고 그 안에서는 그 자리에 선다(멈추는 거리).")]
+        [SerializeField] private bool strafe = true;
+
         [Tooltip("좌우 이동 방향을 바꾸는 간격, 초.")]
         [SerializeField, Min(0.01f)] private float strafeSwitchInterval = 2f;
 
@@ -46,14 +54,22 @@ namespace Game.Data
         [Tooltip("폭발 피해를 판정할 반경, m.")]
         [SerializeField, Min(0.01f)] private float blastRadius = 2f;
 
+        [Tooltip("켜면(트리 맨의 전구) 범위 피해 없이 하나만 맞힌다. 떨어진 곳에서 폭발 반경(맞는 판정 여유) 안의 " +
+            "플레이어나 상자 가운데 가장 가까운 하나이고, 거점과 다른 적은 맞히지 않는다. 끄면(키다리) 반경 안 모두에게 폭발 피해.")]
+        [SerializeField] private bool singleTarget;
+
         [Tooltip("폭발에 맞은 유닛을 밀어내는 거리, m.")]
         [SerializeField, Min(0f)] private float knockbackDistance = 1.5f;
 
         [Tooltip("밀어내는 시간, 초. 0이면 한 번에 민다.")]
         [SerializeField, Min(0f)] private float knockbackDuration = 0.2f;
 
-        [Tooltip("풀에서 꺼낼 투척물 프리팹. 루트에 EnemyProjectile이 있어야 한다.")]
+        [Tooltip("풀에서 꺼낼 투척물 프리팹. 루트에 EnemyProjectile이 있어야 한다. 즉시 명중(hitscan)이면 쓰지 않는다.")]
         [SerializeField] private GameObject projectilePrefab;
+
+        [Tooltip("켜면 투척물 없이 쏘는 순간 대상에게 바로 맞는다(총. 보스의 샷건과 돌격 소총). " +
+            "쏠지는 투척과 같이 던지는 손 높이에서 대상이 보일 때만 정한다. 투척물·폭발·넉백 수치는 쓰지 않는다.")]
+        [SerializeField] private bool hitscan;
 
         public string Id => id;
         public string DisplayName => displayName;
@@ -67,14 +83,21 @@ namespace Game.Data
 
         public GameObject Prefab => prefab;
         public AttackDefinitionAsset Attack => attack;
+
+        /// <summary>최종전에서 이 보스를 처치하면 다른 보스가 남아 있어도 승리한다(BossSpawn.WinsMatchOnDefeat로 넘어간다).</summary>
+        public bool WinsMatchOnDefeat => winsMatchOnDefeat;
+
         public float GateArrivalDelay => gateArrivalDelay;
         public GameObject ProjectilePrefab => projectilePrefab;
+
+        /// <summary>true이면 원거리 공격이 투척물 없이 쏘는 순간 대상에게 맞는다(RangedHarasserDriver의 즉시 명중).</summary>
+        public bool Hitscan => hitscan;
 
         /// <summary>직렬화 값으로 원거리 견제형의 이동, 투척, 넉백 수치를 만든다.</summary>
         public RangedHarasserSettings ToRangedHarasserSettings()
         {
             return new RangedHarasserSettings(preferredDistance, distanceTolerance, strafeSwitchInterval,
-                projectileFlightTime, blastRadius, knockbackDistance, knockbackDuration);
+                projectileFlightTime, blastRadius, knockbackDistance, knockbackDuration, strafe, singleTarget);
         }
     }
 }

@@ -6,6 +6,7 @@
         "Game.Data",
         "Game.Runtime",
         "Game.EnemyWave.Editor",
+        "Game.Characters.Editor",
         "Unity.RenderPipelines.Universal.Runtime",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

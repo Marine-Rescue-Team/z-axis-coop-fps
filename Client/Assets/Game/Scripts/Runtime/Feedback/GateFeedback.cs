@@ -1,10 +1,9 @@
-using Game.Core;
 using UnityEngine;
 
 namespace Game.Runtime.Feedback
 {
     /// <summary>
-    /// 거점(Gate) 사건을 임시 표시 프리팹으로 보인다(같은 오브젝트의 GateLink에 연결된 Gate). 규칙은 바꾸지 않는다.
+    /// 거점 사건을 임시 표시 프리팹으로 보인다(같은 오브젝트의 GateLink에 연결된 거점의 읽기 전용 상태, GateLink.View). 규칙은 바꾸지 않는다.
     /// <para>
     /// 모든 슬롯 공통: 띄우는 자리 = anchor 위치 + anchor 회전 × offset(월드 m), 회전 = anchor 회전.
     /// anchor의 자식으로 붙인다(월드 크기를 지키므로 늘어난 스케일의 부모에서도 모양이 그대로다). 슬롯이 비어 있으면 띄우지 않는다.
@@ -24,16 +23,16 @@ namespace Game.Runtime.Feedback
         [Tooltip("anchor에서 띄울 자리까지, m. anchor의 회전을 따른다(스케일은 따르지 않는다).")]
         [SerializeField] private Vector3 offset;
 
-        [Tooltip("1회. Gate.Damaged마다(파괴시킨 피해 포함) anchor에 붙여 띄운다. 수명은 프리팹의 FeedbackLifetime.")]
+        [Tooltip("1회. Damaged마다(파괴시킨 피해 포함) anchor에 붙여 띄운다. 수명은 프리팹의 FeedbackLifetime.")]
         [SerializeField] private GameObject damagedPrefab;
 
-        [Tooltip("지속(FeedbackLifetime 0). Gate.Destroyed부터 다시 연결(새 판)·연결 해제까지 anchor에 붙어 있다.")]
+        [Tooltip("지속(FeedbackLifetime 0). Destroyed부터 다시 연결(새 판)·연결 해제까지 anchor에 붙어 있다.")]
         [SerializeField] private GameObject destroyedPrefab;
 
         private readonly FeedbackInstances instances = new FeedbackInstances();
 
         private GateLink link;
-        private Gate gate;
+        private IGateView gate;
         private FeedbackSlot destroyed;
 
         /// <summary>남은 표시 인스턴스 수. 테스트용.</summary>
@@ -63,7 +62,7 @@ namespace Game.Runtime.Feedback
             link = GetComponent<GateLink>();
             link.Bound += OnLinkBound;
             link.Unbound += OnLinkUnbound;
-            if (link.Gate != null)
+            if (link.View != null)
             {
                 OnLinkBound(link);
             }
@@ -94,7 +93,7 @@ namespace Game.Runtime.Feedback
         private void OnLinkBound(GateLink boundLink)
         {
             Detach();
-            gate = boundLink.Gate;
+            gate = boundLink.View;
             gate.Damaged += OnDamaged;
             gate.Destroyed += OnDestroyed;
             UpdateDestroyed();
@@ -131,12 +130,12 @@ namespace Game.Runtime.Feedback
             }
         }
 
-        private void OnDamaged(Gate damaged, DamageInfo damage)
+        private void OnDamaged()
         {
             SpawnAtAnchor(damagedPrefab);
         }
 
-        private void OnDestroyed(Gate destroyedGate)
+        private void OnDestroyed()
         {
             UpdateDestroyed();
         }

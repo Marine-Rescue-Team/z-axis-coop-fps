@@ -1,4 +1,3 @@
-using Game.Core;
 using UnityEngine;
 
 namespace Game.Runtime.Feedback
@@ -14,13 +13,13 @@ namespace Game.Runtime.Feedback
         [Tooltip("남은 시간 막대. 왼쪽 끝에 둔 빈 오브젝트의 localScale.x를 남은 비율(0~1)로 맞춘다.")]
         [SerializeField] private Transform fill;
 
-        private Unit unit;
+        private IUnitView unit;
         private float longest;
 
         /// <summary>남은 비율. 테스트용.</summary>
         internal float Ratio { get; private set; }
 
-        public void SetUnit(Unit unit)
+        public void SetUnit(IUnitView unit)
         {
             this.unit = unit;
             longest = 0f;

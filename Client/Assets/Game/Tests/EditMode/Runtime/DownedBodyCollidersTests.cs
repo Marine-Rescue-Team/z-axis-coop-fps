@@ -5,7 +5,7 @@ using UnityEngine.TestTools;
 
 namespace Game.Runtime.Tests
 {
-    /// <summary>쓰러지거나 제거된 적의 몸을 판정에서 빼는 규칙(UnitLink + DownedBodyColliders)과 꺼진 컨트롤러에서의 UnitMotorDriver.</summary>
+    /// <summary>쓰러진 적·플레이어와 제거된 적의 몸을 판정에서 빼는 규칙(UnitLink + DownedBodyColliders)과 꺼진 컨트롤러에서의 UnitMotorDriver.</summary>
     public class DownedBodyCollidersTests
     {
         private FeedbackTestObjects objects;
@@ -320,17 +320,196 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
-        public void DownedPlayer_KeepsColliders()
+        public void DownedPlayer_BodyAndChildCollidersOff_RevivedRestores()
         {
             var link = CreateBody("Player", out var controller);
             var childCollider = AddChild(link, "Arm").AddComponent<BoxCollider>();
+            var trigger = AddChild(link, "Sense").AddComponent<SphereCollider>();
+            trigger.isTrigger = true;
             var unit = CreateUnit(Team.Player);
             link.Bind(unit);
 
             Down(unit);
 
+            Assert.That(controller.enabled, Is.False);
+            Assert.That(childCollider.enabled, Is.False);
+            Assert.That(trigger.enabled, Is.True);
+
+            Assert.That(unit.Revive(new System.Numerics.Vector3(2f, 0f, 3f), unit.MaxHealth), Is.True);
+
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(2f, 0f, 3f)));
             Assert.That(controller.enabled, Is.True);
             Assert.That(childCollider.enabled, Is.True);
+        }
+
+        [Test]
+        public void DownedPlayerInAir_SettlesOnFloor_UnitPositionFollows_ReviveUnchanged()
+        {
+            Floor();
+            var link = CreateBody("Player", out var controller);
+            link.transform.position = new Vector3(1f, 3f, 2f);
+            var unit = CreateUnit(Team.Player);
+            link.Bind(unit);
+            Physics.SyncTransforms();
+
+            Down(unit);
+
+            // 서 있는 높이: 캡슐 바닥(원점)이 바닥 + skinWidth.
+            Assert.That(link.transform.position.x, Is.EqualTo(1f));
+            Assert.That(link.transform.position.z, Is.EqualTo(2f));
+            Assert.That(link.transform.position.y, Is.EqualTo(controller.skinWidth).Within(1e-3f));
+            Assert.That(unit.Position.Y, Is.EqualTo(link.transform.position.y));
+            Assert.That(controller.enabled, Is.False);
+
+            Assert.That(unit.Revive(new System.Numerics.Vector3(-4f, 2f, 0f), unit.MaxHealth), Is.True);
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(-4f, 2f, 0f)));
+            Assert.That(controller.enabled, Is.True);
+        }
+
+        [Test]
+        public void DownedPlayerStanding_DoesNotMove()
+        {
+            Floor();
+            var link = CreateBody("Player", out var controller);
+            var standing = new Vector3(0f, controller.skinWidth, 0f);
+            link.transform.position = standing;
+            var unit = CreateUnit(Team.Player);
+            link.Bind(unit);
+            Physics.SyncTransforms();
+
+            Down(unit);
+
+            Assert.That(link.transform.position, Is.EqualTo(standing));
+        }
+
+        [Test]
+        public void DownedPlayerInAir_PassesThroughCharacterBelow_NoFloor_StaysInPlace()
+        {
+            Floor();
+            var below = CreateBody("Below", out _);
+            below.Bind(CreateUnit(Team.Player));
+            var link = CreateBody("Player", out var controller);
+            link.transform.position = new Vector3(0f, 3f, 0f);
+            var unit = CreateUnit(Team.Player);
+            link.Bind(unit);
+            Physics.SyncTransforms();
+
+            Down(unit);
+
+            // 밑의 캐릭터 머리 위가 아니라 바닥에 놓인다.
+            Assert.That(link.transform.position.y, Is.EqualTo(controller.skinWidth).Within(1e-3f));
+
+            // 바닥이 없는 곳(맵 밖)에서는 제자리에 둔다.
+            var away = CreateBody("Away", out _);
+            away.transform.position = new Vector3(500f, 3f, 0f);
+            var awayUnit = CreateUnit(Team.Player);
+            away.Bind(awayUnit);
+            Physics.SyncTransforms();
+            Down(awayUnit);
+            Assert.That(away.transform.position, Is.EqualTo(new Vector3(500f, 3f, 0f)));
+        }
+
+        [Test]
+        public void DownedEnemyInAir_StaysInPlace()
+        {
+            Floor();
+            var link = CreateBody("Enemy", out _);
+            link.transform.position = new Vector3(0f, 3f, 0f);
+            var unit = CreateUnit(Team.Enemy);
+            link.Bind(unit);
+            Physics.SyncTransforms();
+
+            Down(unit);
+
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(0f, 3f, 0f)));
+        }
+
+        [Test]
+        public void AlreadyDownedPlayer_Bind_TurnsOff_UnbindRestores()
+        {
+            var link = CreateBody("Player", out var controller);
+            var unit = CreateUnit(Team.Player);
+            Down(unit);
+
+            link.Bind(unit);
+            Assert.That(controller.enabled, Is.False);
+
+            link.Unbind();
+            Assert.That(controller.enabled, Is.True);
+        }
+
+        [Test]
+        public void ShouldExclude_ByTeamAndState()
+        {
+            var alivePlayer = CreateUnit(Team.Player);
+            var downedPlayer = CreateUnit(Team.Player);
+            Down(downedPlayer);
+            var removedAlivePlayer = CreateUnit(Team.Player);
+            removedAlivePlayer.Remove();
+            var aliveEnemy = CreateUnit(Team.Enemy);
+            var removedAliveEnemy = CreateUnit(Team.Enemy);
+            removedAliveEnemy.Remove();
+
+            Assert.That(DownedBodyColliders.ShouldExclude(null), Is.False);
+            Assert.That(DownedBodyColliders.ShouldExclude(alivePlayer), Is.False);
+            Assert.That(DownedBodyColliders.ShouldExclude(downedPlayer), Is.True);
+            Assert.That(DownedBodyColliders.ShouldExclude(removedAlivePlayer), Is.False);
+            Assert.That(DownedBodyColliders.ShouldExclude(aliveEnemy), Is.False);
+            Assert.That(DownedBodyColliders.ShouldExclude(removedAliveEnemy), Is.True);
+
+            // 쓰러진 채 제거된 플레이어(판에서 빠짐)는 되돌린다.
+            downedPlayer.Remove();
+            Assert.That(DownedBodyColliders.ShouldExclude(downedPlayer), Is.False);
+        }
+
+        [Test]
+        public void Raycast_PassesThroughDownedPlayer_HitsTargetBehind_UntilRevived()
+        {
+            var link = CreateBody("Player", out var controller);
+            link.transform.position = new Vector3(0f, 0f, 3f);
+            var behind = objects.NewGameObject("Behind");
+            var behindCollider = behind.AddComponent<BoxCollider>();
+            behind.transform.position = new Vector3(0f, 1f, 6f);
+            var unit = CreateUnit(Team.Player);
+            link.Bind(unit);
+            Physics.SyncTransforms();
+            var ray = new Ray(new Vector3(0f, 1f, 0f), Vector3.forward);
+
+            Down(unit);
+            Assert.That(Physics.Raycast(ray, out var hit, 20f, Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore), Is.True);
+            Assert.That(hit.collider, Is.SameAs(behindCollider));
+            Assert.That(Physics.CheckCapsule(new Vector3(0f, 0.5f, 3f), new Vector3(0f, 1.5f, 3f), 0.3f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore), Is.False);
+
+            unit.Revive(new System.Numerics.Vector3(0f, 0f, 3f), unit.MaxHealth);
+            Physics.SyncTransforms();
+            Assert.That(Physics.Raycast(ray, out hit, 20f, Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore), Is.True);
+            Assert.That(hit.collider, Is.SameAs(controller));
+        }
+
+        [Test]
+        public void DownedPlayer_MotorStep_StaysInPlace_DoesNotFall()
+        {
+            var link = CreateBody("Player", out _);
+            link.transform.position = new Vector3(1f, 4f, 1f);
+            var motor = link.gameObject.AddComponent<UnitMotorDriver>();
+            motor.Initialize(MotorSettings.Default);
+            var unit = CreateUnit(Team.Player);
+            link.Bind(unit);
+            motor.SetIntent(new MoveIntent(new System.Numerics.Vector3(0f, 0f, 1f), false));
+
+            Down(unit);
+            for (var i = 0; i < 50; i++)
+            {
+                motor.AddDisplacement(new Vector3(0.1f, 0f, 0f));
+                motor.Step(0.02f);
+            }
+
+            // 밑에 바닥이 없어도 중력으로 내려가지 않고, 이동·밀어내기도 듣지 않는다.
+            Assert.That(link.transform.position, Is.EqualTo(new Vector3(1f, 4f, 1f)));
+            LogAssert.NoUnexpectedReceived();
         }
 
         [Test]
@@ -485,6 +664,15 @@ namespace Game.Runtime.Tests
             controller.height = 2f;
             controller.center = new Vector3(0f, 1f, 0f);
             return gameObject.AddComponent<UnitLink>();
+        }
+
+        // 윗면이 y=0인 바닥(40 × 40 m).
+        private void Floor()
+        {
+            var floor = objects.NewGameObject("Floor");
+            floor.AddComponent<BoxCollider>();
+            floor.transform.position = new Vector3(0f, -0.5f, 0f);
+            floor.transform.localScale = new Vector3(40f, 1f, 40f);
         }
 
         private static GameObject AddChild(UnitLink link, string name)

@@ -1,5 +1,6 @@
-using Game.MatchFlow;
-using Game.Waves;
+using System;
+using System.Collections.Generic;
+using Game.Runtime;
 using UnityEngine;
 
 namespace Game.Hud
@@ -8,19 +9,19 @@ namespace Game.Hud
     /// 최소 HUD(#36). 내 체력(왼쪽 아래), 거점 체력(위 가운데), 현재 웨이브(오른쪽 위)를 OnGUI로 그린다. 규칙은 바꾸지 않는다.
     /// 모양과 배치는 임시다. 정식 화면 배치는 기획에서 아직 정하지 않았다(기획서 02-game-design.md 244줄).
     /// Match 씬에 붙이는 일은 #84에서 한다.
-    /// 이벤트를 구독하지 않고 그릴 때마다 MatchRunner와 WaveSpawner의 지금 값을 읽는다.
+    /// 이벤트를 구독하지 않고 그릴 때마다 MatchViews(내 플레이어, 거점, 웨이브 진행의 읽기 전용 뷰)의 지금 값을 읽는다(#192).
+    /// 특정 MatchRunner나 WaveSpawner를 보지 않으므로 어느 씬에 놓아도 참조를 이을 필요가 없다(#169).
     /// 재시작으로 판과 웨이브 진행이 바뀌어도 따로 다시 붙을 필요가 없고, 구독을 끊지 못해 남는 일도 없다.
     /// 크기는 1920×1080 화면 기준 픽셀 값이고, 폭과 높이 중 좁은 쪽 비율에 맞춰 함께 늘리고 줄인다.
+    /// 라운드 진행이 있으면(#211) 현재 라운드(왼쪽 위)와 라운드 시작·종료 연출(화면 위쪽 가운데)도 그린다.
+    /// 이 배치도 임시다. 기획서는 "현재 라운드와 시작·종료 연출"을 필요한 표시 항목으로만 적고 화면 배치는 정하지 않았다.
+    /// 팀원(#202): MatchViews.Teammates의 팀원마다 이름과 체력(쓰러졌으면 "쓰러짐")을 내 체력 막대 위에 한 줄씩 쌓는다.
+    /// 목록은 그릴 때마다 읽는다(접속이 끊기면 바뀐다). 팀원이 없으면(혼자 하는 판) 아무것도 그리지 않는다. 배치는 임시다.
+    /// 판이 끝나면(MatchViews.Match) 라운드 시작·종료 연출을 그리지 않는다. 결과는 MatchResultScreen이 보인다.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class MatchHud : MonoBehaviour
     {
-        [Tooltip("판과 내 플레이어를 읽을 MatchRunner. 비어 있거나 파괴되면 씬에서 찾는다. 없으면 내 체력과 거점을 그리지 않는다.")]
-        [SerializeField] private MatchRunner matchRunner;
-
-        [Tooltip("웨이브 진행을 읽을 WaveSpawner. 비어 있거나 파괴되면 씬에서 찾는다. 없으면 웨이브를 그리지 않는다.")]
-        [SerializeField] private WaveSpawner waveSpawner;
-
         [Header("배치 (1920×1080 기준 픽셀, 임시 값)")]
         [Tooltip("글자 크기.")]
         [SerializeField, Min(1)] private int fontSize = 26;
@@ -37,18 +38,33 @@ namespace Game.Hud
         [Tooltip("웨이브 표시 칸의 크기. 글자가 더 길면 글자에 맞춰 넓힌다.")]
         [SerializeField] private Vector2 waveBoxSize = new Vector2(280f, 48f);
 
+        [Tooltip("현재 라운드 표시 칸의 크기.")]
+        [SerializeField] private Vector2 roundBoxSize = new Vector2(280f, 48f);
+
+        [Tooltip("라운드 시작·종료 연출의 글자 크기.")]
+        [SerializeField, Min(1)] private int announcementFontSize = 44;
+
+        [Tooltip("라운드 시작·종료 연출 칸의 크기. 종료 연출은 두 줄이다.")]
+        [SerializeField] private Vector2 announcementSize = new Vector2(720f, 150f);
+
         [Tooltip("내 체력 막대 색. 임시 값.")]
         [SerializeField] private Color playerColor = new Color(0.3f, 0.75f, 0.35f);
 
         [Tooltip("거점 체력 막대 색. 임시 값.")]
         [SerializeField] private Color baseColor = new Color(0.85f, 0.6f, 0.2f);
 
+        [Tooltip("팀원 한 줄(이름과 체력)의 크기. 내 체력 막대 위에 쌓는다.")]
+        [SerializeField] private Vector2 teammateRowSize = new Vector2(380f, 36f);
+
+        [Tooltip("팀원 줄의 글자 크기.")]
+        [SerializeField, Min(1)] private int teammateFontSize = 22;
+
+        [Tooltip("팀원 체력 막대 색. 임시 값.")]
+        [SerializeField] private Color teammateColor = new Color(0.3f, 0.6f, 0.85f);
+
         /// <summary>크기 값의 기준 화면, 픽셀.</summary>
         internal const float ReferenceWidth = 1920f;
         internal const float ReferenceHeight = 1080f;
-
-        /// <summary>참조가 비어 있을 때 씬에서 다시 찾는 간격, 초. 매 프레임 찾지 않게 한다.</summary>
-        internal const float FindInterval = 0.5f;
 
         // 웨이브 칸에서 글자 양옆에 두는 여백, 그리고 웨이브 칸을 아랫줄로 내릴 때 위 칸과의 간격. 기준 픽셀.
         internal const float WaveTextPadding = 16f;
@@ -57,19 +73,23 @@ namespace Game.Hud
         internal const string DownedText = "쓰러짐";
         internal const string WaveReadyText = "웨이브 준비";
 
+        // 연출 칸의 세로 가운데를 화면 높이의 이 비율에 둔다(위쪽 가운데). 임시 값.
+        internal const float AnnouncementCenterY = 0.3f;
+
         // 막대와 글자 뒤의 바탕. 밝은 배경 위에서도 글자가 읽히게 어둡고 반투명하게 깐다.
         private static readonly Color BackgroundColor = new Color(0f, 0f, 0f, 0.55f);
         private static readonly Color ShadowColor = new Color(0f, 0f, 0f, 0.9f);
 
         private GUIStyle textStyle;
         private GUIStyle shadowStyle;
-        private float nextFindTime = float.NegativeInfinity;
 
         // 문자열은 값이 바뀔 때만 다시 만든다. GUI.Label에 문자열을 넘기면 호출마다 임시 문자열이 생기므로
         // 항목마다 GUIContent를 갖고 있다가 문자열이 바뀔 때만 text를 바꾼다.
         private readonly GUIContent playerContent = new GUIContent();
         private readonly GUIContent baseContent = new GUIContent();
         private readonly GUIContent waveContent = new GUIContent();
+        private readonly GUIContent roundContent = new GUIContent();
+        private readonly GUIContent announcementContent = new GUIContent();
         private string playerText;
         private int playerTextCurrent;
         private int playerTextMax;
@@ -81,13 +101,20 @@ namespace Game.Hud
         private int waveTextNumber;
         private int waveTextCount;
         private int waveTextCycle;
+        private string roundText;
+        private int roundTextNumber;
+        private int roundTextCount;
+        private string announcementText;
+        private int announcementTextNumber;
+        private HudRoundAnnouncement announcementTextKind;
 
         // 웨이브 글자의 폭(기준 픽셀). 글자가 바뀔 때만 다시 잰다.
         private string measuredWaveText;
         private float measuredWaveWidth;
 
-        internal MatchRunner MatchRunner => matchRunner;
-        internal WaveSpawner WaveSpawner => waveSpawner;
+        // 이번에 그릴 팀원과 줄마다의 글자 캐시. 팀원이 늘 때만 커진다.
+        private readonly List<HudTeammate> teammates = new List<HudTeammate>();
+        private readonly List<TeammateLabel> teammateTexts = new List<TeammateLabel>();
 
         private void Awake()
         {
@@ -95,50 +122,29 @@ namespace Game.Hud
             useGUILayout = false;
         }
 
-        private void OnEnable()
-        {
-            nextFindTime = float.NegativeInfinity;
-            FindMissingReferences(Time.unscaledTime);
-        }
-
-        private void Update()
-        {
-            FindMissingReferences(Time.unscaledTime);
-        }
-
-        /// <summary>
-        /// 비어 있거나 파괴된 참조를 씬에서 찾는다. 지정돼 있는 참조는 그대로 둔다.
-        /// 지난번 찾은 뒤 FindInterval이 지나지 않았으면 찾지 않는다. 찾았으면 true.
-        /// HUD가 켜진 뒤에 MatchRunner나 WaveSpawner가 생겨도(다시 켜짐, 씬 추가) 따라가게 한다.
-        /// </summary>
-        internal bool FindMissingReferences(float now)
-        {
-            if ((matchRunner != null && waveSpawner != null) || now < nextFindTime)
-            {
-                return false;
-            }
-
-            nextFindTime = now + FindInterval;
-            if (matchRunner == null)
-            {
-                matchRunner = FindFirstObjectByType<MatchRunner>();
-            }
-
-            if (waveSpawner == null)
-            {
-                waveSpawner = FindFirstObjectByType<WaveSpawner>();
-            }
-
-            return true;
-        }
-
-        /// <summary>지금 그릴 값. 참조가 비었거나 파괴됐으면 그 항목은 보이지 않는다.</summary>
+        /// <summary>지금 그릴 값. MatchViews에서 비어 있는 항목은 보이지 않는다.</summary>
         internal HudReadout Read()
         {
-            // Unity의 == null은 파괴된 오브젝트도 걸러 낸다.
-            var runner = matchRunner != null ? matchRunner : null;
-            var spawner = waveSpawner != null ? waveSpawner : null;
-            return HudReadout.From(runner?.Current, runner?.Player, spawner?.Runner);
+            return HudReadout.From(MatchViews.Base, MatchViews.LocalPlayer, MatchViews.Waves, MatchViews.Rounds,
+                MatchViews.Match);
+        }
+
+        /// <summary>지금 그릴 팀원(MatchViews.Teammates에서 보일 팀원만). 돌려주는 목록은 다음 호출에서 다시 쓴다.</summary>
+        internal List<HudTeammate> ReadTeammates()
+        {
+            HudReadout.ReadTeammates(MatchViews.Teammates, teammates);
+            return teammates;
+        }
+
+        /// <summary>row번째 팀원 줄의 글자. 이름과 체력, 쓰러졌으면 이름과 "쓰러짐".</summary>
+        internal string TeammateText(int row, HudTeammate teammate)
+        {
+            while (teammateTexts.Count <= row)
+            {
+                teammateTexts.Add(new TeammateLabel());
+            }
+
+            return teammateTexts[row].Get(teammate);
         }
 
         internal string PlayerText(HudBar bar, bool downed)
@@ -185,6 +191,41 @@ namespace Game.Hud
             }
 
             return waveText;
+        }
+
+        internal string RoundText(HudRound round)
+        {
+            if (roundText == null || round.Number != roundTextNumber || round.Count != roundTextCount)
+            {
+                roundTextNumber = round.Number;
+                roundTextCount = round.Count;
+                roundText = $"라운드 {round.Number} / {round.Count}";
+                roundContent.text = roundText;
+            }
+
+            return roundText;
+        }
+
+        /// <summary>지금 보일 연출의 글자. 연출이 없으면 null.</summary>
+        internal string AnnouncementText(HudRound round)
+        {
+            if (round.Announcement == HudRoundAnnouncement.None)
+            {
+                return null;
+            }
+
+            if (announcementText == null || round.Number != announcementTextNumber
+                || round.Announcement != announcementTextKind)
+            {
+                announcementTextNumber = round.Number;
+                announcementTextKind = round.Announcement;
+                announcementText = round.Announcement == HudRoundAnnouncement.Start
+                    ? $"{round.Number}라운드 시작"
+                    : $"{round.Number}라운드 종료\n곧 {round.Number + 1}라운드 시작";
+                announcementContent.text = announcementText;
+            }
+
+            return announcementText;
         }
 
         /// <summary>세 항목의 화면 사각형. GUI 좌표(y가 아래로 커진다).</summary>
@@ -249,6 +290,60 @@ namespace Game.Hud
             return new Layout(player, baseBar, wave);
         }
 
+        /// <summary>라운드 표시와 연출 칸의 화면 사각형. GUI 좌표.</summary>
+        internal readonly struct RoundLayout
+        {
+            public readonly Rect Round;
+            public readonly Rect Announcement;
+
+            public RoundLayout(Rect round, Rect announcement)
+            {
+                Round = round;
+                Announcement = announcement;
+            }
+        }
+
+        /// <summary>
+        /// 라운드 표시는 왼쪽 위, 연출 칸은 가운데에서 세로 가운데가 화면 높이의 AnnouncementCenterY인 곳에 놓는다.
+        /// 라운드 칸이 거점 막대와 겹치면 거점 막대 아랫줄로 내린다. 크기와 여백은 Arrange와 같이 기준 픽셀이고 화면 안으로 민다.
+        /// </summary>
+        internal static RoundLayout ArrangeRound(float screenWidth, float screenHeight, Vector2 margin, Layout layout,
+            Vector2 roundSize, Vector2 announcementSize)
+        {
+            var scale = Scale(screenWidth, screenHeight);
+            var screenW = Mathf.Max(0f, screenWidth);
+            var screenH = Mathf.Max(0f, screenHeight);
+            var marginX = Mathf.Max(0f, margin.x * scale);
+            var marginY = Mathf.Max(0f, margin.y * scale);
+
+            var round = Fit(marginX, marginY, roundSize * scale, screenW, screenH);
+            if (round.Overlaps(layout.Base))
+            {
+                round = Fit(round.x, layout.Base.yMax + RowGap * scale, round.size, screenW, screenH);
+            }
+
+            var announcementScaled = announcementSize * scale;
+            var announcement = Fit((screenW - announcementScaled.x) * 0.5f,
+                screenH * AnnouncementCenterY - announcementScaled.y * 0.5f, announcementScaled, screenW, screenH);
+            return new RoundLayout(round, announcement);
+        }
+
+        /// <summary>
+        /// row번째(0부터) 팀원 줄의 화면 사각형. 내 체력 막대 바로 위부터 RowGap을 두고 위로 쌓는다. 왼쪽은 내 체력 막대와 맞춘다.
+        /// 크기는 기준 픽셀이고 Scale만큼 늘리고 줄이며 화면 안으로 민다. GUI 좌표.
+        /// </summary>
+        internal static Rect ArrangeTeammate(float screenWidth, float screenHeight, Layout layout, Vector2 rowSize,
+            int row)
+        {
+            var scale = Scale(screenWidth, screenHeight);
+            var screenW = Mathf.Max(0f, screenWidth);
+            var screenH = Mathf.Max(0f, screenHeight);
+            var size = rowSize * scale;
+            var gap = RowGap * scale;
+            var y = layout.Player.yMin - (size.y + gap) * (Mathf.Max(0, row) + 1);
+            return Fit(layout.Player.xMin, y, size, screenW, screenH);
+        }
+
         /// <summary>웨이브 칸의 폭(기준 픽셀). 글자 폭에 양옆 여백을 더한 값이 기본 폭보다 크면 그 값.</summary>
         internal static float WaveBoxWidth(float baseWidth, float textWidth)
         {
@@ -273,7 +368,9 @@ namespace Game.Hud
             }
 
             var readout = Read();
-            if (!readout.Player.Visible && !readout.Base.Visible && !readout.Wave.Visible)
+            var visibleTeammates = ReadTeammates();
+            if (!readout.Player.Visible && !readout.Base.Visible && !readout.Wave.Visible && !readout.Round.Visible
+                && visibleTeammates.Count == 0)
             {
                 return;
             }
@@ -303,6 +400,25 @@ namespace Game.Hud
                 DrawPanel(layout.Player, ratio, playerColor, playerContent, scale);
             }
 
+            if (visibleTeammates.Count > 0)
+            {
+                // 팀원 줄은 작은 글자로 그리고, 뒤에 그리는 항목을 위해 글자 크기를 되돌린다. 쓰러졌으면 막대를 비운다.
+                var teammateScaledSize = ScaledFontSize(teammateFontSize, screenWidth, screenHeight);
+                textStyle.fontSize = teammateScaledSize;
+                shadowStyle.fontSize = teammateScaledSize;
+                for (var row = 0; row < visibleTeammates.Count; row++)
+                {
+                    var teammate = visibleTeammates[row];
+                    TeammateText(row, teammate);
+                    var rect = ArrangeTeammate(screenWidth, screenHeight, layout, teammateRowSize, row);
+                    DrawPanel(rect, teammate.Downed ? 0f : teammate.Health.Ratio, teammateColor,
+                        teammateTexts[row].Content, scale);
+                }
+
+                textStyle.fontSize = scaledFontSize;
+                shadowStyle.fontSize = scaledFontSize;
+            }
+
             if (readout.Base.Visible)
             {
                 BaseText(readout.Base);
@@ -312,6 +428,23 @@ namespace Game.Hud
             if (readout.Wave.Visible)
             {
                 DrawPanel(layout.Wave, 0f, Color.clear, waveContent, scale);
+            }
+
+            if (readout.Round.Visible)
+            {
+                var roundLayout = ArrangeRound(screenWidth, screenHeight, margin, layout, roundBoxSize, announcementSize);
+                RoundText(readout.Round);
+                DrawPanel(roundLayout.Round, 0f, Color.clear, roundContent, scale);
+                if (AnnouncementText(readout.Round) != null)
+                {
+                    // 연출은 큰 글자로 그리고, 뒤에 그리는 항목을 위해 글자 크기를 되돌린다.
+                    var announcementScaledSize = ScaledFontSize(announcementFontSize, screenWidth, screenHeight);
+                    textStyle.fontSize = announcementScaledSize;
+                    shadowStyle.fontSize = announcementScaledSize;
+                    DrawPanel(roundLayout.Announcement, 0f, Color.clear, announcementContent, scale);
+                    textStyle.fontSize = scaledFontSize;
+                    shadowStyle.fontSize = scaledFontSize;
+                }
             }
 
             GUI.color = previousColor;
@@ -369,6 +502,34 @@ namespace Game.Hud
             };
             style.normal.textColor = color;
             return style;
+        }
+
+        // 팀원 줄 하나의 글자 캐시. 이름, 체력, 쓰러짐이 바뀔 때만 다시 만든다(다른 항목과 같은 이유).
+        // 이름은 내용으로 비교한다. 네트워크 뷰가 같은 이름을 매번 새 문자열로 줘도 다시 만들지 않는다.
+        private sealed class TeammateLabel
+        {
+            public readonly GUIContent Content = new GUIContent();
+            private string text;
+            private string name;
+            private int current;
+            private int max;
+            private bool downed;
+
+            public string Get(HudTeammate teammate)
+            {
+                if (text == null || !string.Equals(teammate.Name, name, StringComparison.Ordinal)
+                    || teammate.Health.Current != current || teammate.Health.Max != max || teammate.Downed != downed)
+                {
+                    name = teammate.Name;
+                    current = teammate.Health.Current;
+                    max = teammate.Health.Max;
+                    downed = teammate.Downed;
+                    text = downed ? $"{name}  {DownedText}" : $"{name}  {current} / {max}";
+                    Content.text = text;
+                }
+
+                return text;
+            }
         }
     }
 }

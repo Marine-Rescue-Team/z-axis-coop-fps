@@ -1,0 +1,23 @@
+{
+    "name": "Game.Server",
+    "rootNamespace": "Game.Server",
+    "references": [
+        "Game.Net",
+        "Game.Shared",
+        "Mirror",
+        "Game.Core",
+        "Game.Runtime",
+        "Game.MatchFlow"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "UNITY_SERVER || UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

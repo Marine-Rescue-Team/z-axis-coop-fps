@@ -30,6 +30,13 @@ namespace Game.Data
         [Tooltip("부활 직후 피해를 받지 않는 초. 0이면 부활 즉시 피해를 받는다.")]
         [SerializeField, Min(0f)] private float reviveInvincibleDuration;
 
+        [Header("면역")]
+        [Tooltip("켜면 기절하지 않는다. 기획서: 보스는 기절에 면역.")]
+        [SerializeField] private bool immuneToStun;
+
+        [Tooltip("켜면 밀리지 않는다(엠버의 돌진에 끌려가거나 날아가지 않고 피해만 받는다). 기획서: 보스는 밀리지 않음.")]
+        [SerializeField] private bool immuneToPush;
+
         [Header("이동")]
         [Tooltip("지면 최고 수평 속도(m/s).")]
         [SerializeField, Min(0f)] private float maxSpeed = 5.5f;
@@ -62,7 +69,7 @@ namespace Game.Data
             var movement = new MotorSettings(maxSpeed, acceleration, friction, airControl, gravity, jumpSpeed,
                 maxFallSpeed, crouchSpeedMultiplier);
             return new UnitDefinition(maxHealth, removeOnDowned, autoRevive, autoReviveDelay, revivePoint,
-                reviveHealthRatio, movement, reviveInvincibleDuration);
+                reviveHealthRatio, movement, reviveInvincibleDuration, immuneToStun, immuneToPush);
         }
     }
 }

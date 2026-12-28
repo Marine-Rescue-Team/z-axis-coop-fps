@@ -56,19 +56,24 @@ flowchart LR
   1. 서버가 방을 열면 `Match`를 `Waiting`으로 만든다.
   2. 접속한 플레이어마다 `Match.AddPlayer`. 코어가 이미 `Waiting`에서만 추가를 허용하므로 **판이 시작된 뒤 들어오는 입장은 막힌다.**
   3. 방장이 시작하면 `Match.Start`.
-  4. 접속이 끊기면 `Match.RemovePlayer`. 코어가 남은 인원으로 패배를 다시 판정한다.
-- 재시작(`MatchRestartInput`)은 서버에 요청하고 서버가 새 `Match`를 만든다. 3인 플레이에서 누가 재시작할 수 있는지는 기획서에서 아직 정하지 않았다(8절).
+  4. 시작 전에 나가면 `RemovePlayer`. **시작한 뒤에 끊기면 판에서 빼지 않는다.** 캐릭터는 아무 키도 누르지 않는 플레이어처럼 남는다(#297).
+- 방장은 먼저 들어온 사람이다. 시작 전에 방장이 나가거나 끊기면 방이 바로 끝난다. 시작한 뒤에는 스스로 나가면 바로, 끊기면 60초 뒤에 끝난다(`RoomRoster`. 60초는 임시 값). 게임 창을 닫은 것은 끊긴 것으로 본다. 판이 이기거나 져도 방장이 남아 있으면 방은 끝나지 않는다.
+- 구현(#189): 서버의 판 흐름은 `Game.Server`의 `RoomMatchServer`, 클라에 보내는 판 상태는 `Game.Net`의 `MatchSync`, 접속한 캐릭터는 `Prefabs/Net/NetEmberPlayer`(엠버 프리팹의 변형)의 `RoomPlayer`.
+- 재시작(`MatchRestartInput`)은 서버에 요청하고 서버가 새 `Match`를 만든다. 3인 플레이에서 재시작은 방장만, 패배한 판에서만 할 수 있다(#207).
 
 ### 3.2 내 캐릭터의 이동: 내 PC가 확정하고 서버는 확인만
 
-- 입력 → `UnitMotor` → `CharacterController`는 지금처럼 내 PC에서 돈다. 위치와 바라보는 방향은 `NetworkTransform`(ClientToServer)으로 보낸다.
+- 입력 → `UnitMotor` → `CharacterController`는 지금처럼 내 PC에서 돈다. 위치, 방향, 시선 각도, 앉기, 접지를 한 묶음으로 초당 30회(임시 값) 서버에 보낸다. 서버는 확인한 값을 같은 묶음으로 다른 PC에 보내고, 다른 PC는 보간해 그린다.
+- 구현(#190): `Game.Net`의 `PlayerMoveSync`. Mirror의 `NetworkTransform`은 쓰지 않는다. 서버가 자리를 옮기기 전에 떠난 위치가 늦게 도착하면 캐릭터를 되돌리는데, 이것을 가려낼 번호가 없기 때문이다.
 - 서버는 받은 위치로 그 플레이어 오브젝트를 옮기고, `UnitLink`가 지금처럼 오브젝트 위치를 `Unit.Position`에 쓴다. 서버의 판정(돌진 밀어내기, 거리, 폭발 범위)은 이 위치로 한다.
 - 서버는 최고 속도만 확인한다. 이동 계산을 서버에서 다시 돌리지 않는다. 최고 속도는 고정값이 아니라 그때의 상태로 정한다.
   - 기본 이동 속도 × `Hero.MoveSpeedMultiplier`(방울 호령)
   - 돌진 중이면 돌진 속도
   - 넉백을 받는 중이면 그 변위
   - 넘으면 서버가 마지막으로 받아들인 위치로 되돌리라고 그 클라에 보낸다.
-- **서버가 위치를 정하는 순간**에는 서버가 내 PC에 순간이동을 보낸다. 내 PC가 위치를 확정하므로, 이 경우가 아니면 서버의 위치가 다음 전송에 덮어써진다.
+  - 순간 속도가 아니라 시간이 흐른 만큼 쌓이는 거리로 본다(`MoveBudget`, 최대 1초). 과속으로 되돌린 뒤에는 이 거리를 다시 채우지 않는다. 위치가 몰려 도착하거나 몇 개 빠져도 정상 이동은 걸리지 않는다. 떨어지는 속도는 보지 않는다.
+  - 돌진을 서버에 알리는 #195 전까지는 서버가 돌진 중인지 몰라 늘 돌진 속도까지 받아들인다.
+- **서버가 위치를 정하는 순간**에는 서버가 내 PC에 순간이동을 보낸다. 내 PC가 위치를 확정하므로, 이 경우가 아니면 서버의 위치가 다음 전송에 덮어써진다. 순간이동마다 자리 번호를 올리고, 옛 번호로 온 위치는 버린다.
   - 부활(`Unit.Revived`, 거점 앞 부활 지점)
   - 새 판 시작 위치
   - 속도 초과 보정
@@ -86,7 +91,7 @@ sequenceDiagram
     P->>P: Attack.TryFire (간격·탄·퍼짐 예측)
     P->>P: 퍼짐 적용 레이캐스트, ResolveZone(머리/몸)
     P->>P: 총구 화염·궤적 즉시 표시
-    P->>S: 명중 보고 (대상 netId, 부위, 거리, 레이 원점·방향)
+    P->>S: 명중 보고 (대상(적은 적 번호), 부위, 거리, 레이 원점·방향)
     S->>S: 서버 Attack.TryFire로 간격·탄 확인
     S->>S: 대상 생존, 사거리(서버 위치 기준) 확인
     S->>S: Attack.ApplyHit → 피해, 게이지 충전
@@ -102,9 +107,11 @@ sequenceDiagram
 ### 3.4 적의 길찾기와 이동: 서버에서만
 
 - 서버에서만 도는 것: `WaveSpawner`, `WaveRunner`, `WaveEnemyInitializer`, `EnemyContext`, `EnemyNavigator`, `GateAttackerDriver`, `RangedHarasserDriver`, `BlockAvoidance`, `EnemyProjectile`의 폭발 판정(`AreaBlast.Apply`, 넉백)
-- 클라는 적의 위치·방향을 `NetworkTransform`(ServerToClient)으로 받아 보간해 그린다. 두뇌와 길찾기 컴포넌트는 클라에서 끈다.
-- 적 생성과 반환: 서버가 `NetworkServer.Spawn`/`Unspawn`한다. 지금의 `PoolService`는 Mirror의 생성·반환 처리기(`NetworkClient.RegisterPrefab`의 spawn/unspawn 핸들러)에 연결해 클라에서도 풀을 쓴다.
-- 쓰러진 적은 `removeOnDowned`로 바로 제거된다. 서버가 쓰러짐 이벤트를 보낸 뒤 연출 시간이 지나면 반환한다(#145의 약 5초).
+- 구현(#191): `Game.Net`의 `EnemySync`(`MatchSync` 프리팹에 함께 있음)가 모든 적을 보낸다. 적마다 네트워크 오브젝트(`NetworkIdentity`)를 두지 않는다. 동시에 최대 30마리라 한 묶음으로 충분하고, 적 프리팹을 혼자 하는 판과 그대로 함께 쓸 수 있기 때문이다.
+- 적은 서버가 나온 순서대로 붙인 번호로 가리킨다. 한 방에서 번호를 다시 쓰지 않아, 재시작하거나 풀에서 같은 오브젝트가 다시 나와도 늦게 온 정보가 새 적에 섞이지 않는다. 사격 보고(#193)도 맞은 적을 이 번호로 가리킨다. 번호와 적은 `EnemySync.TryGetId`와 `TryGetEnemy`로 서버와 클라 양쪽에서 서로 찾는다.
+- 나옴, 상태, 사라짐은 바뀔 때 빠짐없이 보낸다(Reliable). 위치와 방향은 초당 20회(임시 값) 한 묶음으로 보낸다(Unreliable).
+- 클라는 `EnemyReplicas`가 같은 `PoolService`에서 적을 꺼내 복제 유닛에 잇고, 받은 위치를 보간해 옮긴다. 두뇌는 초기화하지 않아 생기지 않고, 이동 계산(`UnitMotorDriver`)은 끈다. `WaveSpawner`는 클라에 판이 없어 돌지 않는다.
+- 쓰러진 적은 서버의 `WaveSpawner`가 남는 시간(#145의 약 5초) 뒤에 제거한다. 클라는 쓰러짐을 상태로 받고, 서버에서 제거되면 풀에 돌려놓는다.
 - 키다리의 투척물은 서버가 던지고 폭발을 판정한다. 클라에는 "던짐(출발점, 목표, 비행 시간)"과 "폭발(지점)" 이벤트만 보내고, 날아가는 모습은 클라가 그 값으로 그린다.
 - 플레이어에게 걸리는 넉백(폭발, 돌진에 밀림 등)은 서버가 정하고 그 플레이어의 PC에 보낸다. 플레이어 위치는 내 PC가 확정하므로, 실제로 미는 것은 내 PC의 `Knockback`이다.
 - 서버의 `BlockAvoidance`가 플레이어를 피하려면 서버에도 플레이어의 몸 콜라이더가 있어야 한다. 서버의 플레이어 오브젝트는 받은 위치로 옮겨지므로 그대로 쓸 수 있다.
@@ -117,9 +124,9 @@ sequenceDiagram
 | 판 | `MatchState`, `MatchEndReason`, 방장, 인원 | 서버 | 판 오브젝트의 SyncVar |
 | 거점 | `CurrentDurability`, 파괴 | 서버 | SyncVar, 피격 이벤트는 ClientRpc |
 | 웨이브 | 현재 웨이브, 생성 수·전체 수 | 서버 | SyncVar (HUD 웨이브 표시) |
-| 플레이어 위치 | 위치, 몸 방향, 시선 상하 각도, 앉기 | 내 PC | NetworkTransform (ClientToServer), 앉기는 Command → SyncVar |
+| 플레이어 위치 | 위치, 몸 방향, 시선 상하 각도, 앉기, 접지 | 내 PC | `PlayerMoveSync`: Command → ClientRpc (Unreliable, 한 묶음) |
 | 플레이어 상태 | `CurrentHealth`, `UnitLifeState`, `InvincibleRemaining`, 이름 | 서버 | SyncVar |
-| 플레이어 부활 | 부활 위치 | 서버 | TargetRpc 순간이동 |
+| 플레이어 부활·재시작 | 자리와 자리 번호 | 서버 | TargetRpc 순간이동 |
 | 무기 | 남은 탄, 재장전 중 | 내 PC 예측, 서버 정본 | 내 PC가 먼저 세고, 서버 값이 다르면 TargetRpc로 맞춤 |
 | 사격 표시 | 원점, 방향, 맞은 지점, 부위 | 쏜 PC | Command → ClientRpc (쏜 사람 제외) |
 | 사격 결과 | 피해량, 머리, 처치 | 서버 | TargetRpc (쏜 사람에게, 조준점 표시용) |
@@ -127,20 +134,20 @@ sequenceDiagram
 | 스킬 | 슬롯별 재사용 대기 남은 시간, 켜짐 여부 | 서버 | SyncVar (주인 전용) |
 | 스킬 효과 | 이동 속도 배율, 재장전·연사 배율, 탄 소모 없음, 점프 막힘, 돌진 중·방향 | 서버 | SyncVar. 내 PC가 이 값을 `UnitMotorDriver`와 자기 `Attack`에 반영 |
 | 스킬 표시 | 돌진 시작·끝, 호령 범위, 폭주 시작·끝 | 서버 | ClientRpc |
-| 적 위치 | 위치, 방향 | 서버 | NetworkTransform (ServerToClient), 보간 |
-| 적 상태 | 종류, 체력, 쓰러짐 | 서버 | 생성 데이터 + SyncVar |
+| 적 위치 | 위치, 방향 | 서버 | `EnemySync`: ClientRpc (Unreliable, 모든 적 한 묶음), 보간 |
+| 적 상태 | 번호, 종류, 체력, 쓰러짐, 제거 | 서버 | `EnemySync`: ClientRpc (Reliable), 접속할 때 있던 적은 생성 데이터 |
 | 적 공격 | 근접 타격, 투척(출발·목표·시간), 폭발 | 서버 | ClientRpc |
 | 넉백 | 변위, 지속 시간 | 서버 | TargetRpc (밀리는 플레이어에게) |
 | 파괴 가능한 물체 | 체력, 부서짐, 재생성 | 서버 | 씬 오브젝트(sceneId)의 SyncVar |
 
 - 위치는 Unreliable 채널, 상태와 이벤트는 Reliable 채널을 쓴다.
-- 이벤트성 표시(사격 궤적, 폭발, 피격 효과)는 늦게 들어온 사람에게 다시 보낼 필요가 없으므로 ClientRpc로 보낸다. 상태(체력, 부서짐)는 SyncVar로 보내 접속 시점과 상관없이 맞춘다.
+- 이벤트성 표시(사격 궤적, 폭발, 피격 효과)는 늦게 들어온 사람에게 다시 보낼 필요가 없으므로 ClientRpc로 보낸다. 상태(체력, 부서짐)는 SyncVar나, 접속할 때의 값을 함께 보내는 방식(적: `EnemySync`)으로 보내 접속 시점과 상관없이 맞춘다.
 
 ### 3.6 클라 코드에서 바꿀 곳
 
 | 파일 | 지금 | 바꿀 것 |
 |---|---|---|
-| `MatchFlow/MatchRunner.cs` | 씬 `Start`에서 판 생성·시작, `LateUpdate`에서 `Tick` | 서버에서만 실행. `Waiting`으로 만들고 접속마다 `AddPlayer`, 방장 시작에 `Start`, 끊김에 `RemovePlayer`. 클라에는 판 상태만 보냄 |
+| `MatchFlow/MatchRunner.cs` | 씬 `Start`에서 판 생성·시작, `LateUpdate`에서 `Tick` | 서버에서만 실행. `Waiting`으로 만들고 접속마다 `AddPlayer`, 방장 시작에 `Start`, 시작 전 나감에 `RemovePlayer`. 클라에는 판 상태만 보냄 |
 | `MatchFlow/EmberPlayer.cs` | `MatchCreated`마다 Unit에 잇고 `EmberKit`을 만들어 무기·스킬에 넘김 | 서버: 지금과 같음(플레이어 오브젝트마다). 내 PC: `EmberKit`을 만들지 않고, 서버가 보낸 배율·상태를 무기와 이동에 반영. 다른 PC: 표시만 |
 | `MatchFlow/MatchRestartInput.cs` | `MatchRunner.Restart` 직접 호출 | 서버에 재시작 요청(Command) |
 | `Runtime/PlayerWeapon.cs` | `TryFire` 후 레이캐스트, `ApplyHit` 직접 호출 | 내 PC: `TryFire`·레이캐스트·`ResolveZone`까지 하고 `ApplyHit` 대신 명중 보고. 서버: 보고를 받아 `TryFire`·`ApplyHit`. `Shot` 이벤트는 표시용으로 유지 |
@@ -151,7 +158,7 @@ sequenceDiagram
 | `Runtime/DestructibleLink.cs` | `ResetNew`, 재생성 대기 직접 셈 | 서버에서만 체력·재생성을 셈. 클라는 부서짐 SyncVar로 콜라이더·렌더러를 켜고 끔 |
 | `Runtime/GateLink.cs` | 새 판마다 `Bind(match.Base)` | 서버에서만 Bind. 클라는 체력 SyncVar로 표시 |
 | `Runtime/Feedback/*` | 코어 이벤트(`Damaged`, `Downed` 등)를 직접 들음 | 서버가 보낸 SyncVar 훅과 ClientRpc를 듣게 바꿈. 클라에는 코어 객체가 없음 |
-| `Enemies/*`, `Waves/*` | 씬에서 바로 동작 | 서버에서만 켬. 적 프리팹에 NetworkIdentity·NetworkTransform 추가, 풀을 Mirror 생성 처리기에 연결 |
+| `Enemies/*`, `Waves/*` | 씬에서 바로 동작 | 서버에서만 돎. 적 프리팹은 그대로 두고 `EnemySync`가 보냄. 클라는 같은 풀에서 꺼냄 |
 | `MatchScene/LevelNavMeshBaker.cs` | 씬 시작(`Awake`) 때 NavMesh 굽기 | 서버 빌드에서도 맵 메시를 모아 구워지는지 확인. 클라에서는 적 길찾기를 하지 않으므로 굽지 않아도 됨 |
 
 **피드백 코드의 영향이 가장 크다.** 지금 `UnitFeedback`, `GateFeedback`, `DestructibleFeedback`, `EmberKitFeedback`, `PlayerWeaponFeedback`과 HUD(#36)는 코어 객체의 이벤트를 직접 듣는다. 클라에는 코어 객체가 없어지므로 이 코드들이 볼 자리를 새로 정해야 한다. 아래 둘 중에서 고른다.
@@ -178,7 +185,9 @@ flowchart BT
 
 - `Game.Core`는 바꾸지 않는다. 이미 엔진 없이 돌고 `Tick(dt)`로만 시간이 흐르므로 서버에서 그대로 쓴다.
 - Mirror를 참조하는 코드는 새 어셈블리(`Game.Net`, `Game.Server`)에만 둔다. 지금 어셈블리에는 Mirror 참조를 넣지 않는다. 그래야 네트워크 없는 시험 씬(`Scenes/Dev/*`)과 EditMode 테스트가 그대로 돈다.
-- 서버 전용 코드는 `UNITY_SERVER`일 때만 컴파일되게 할 수 있다. 다만 에디터에서 서버를 띄워 시험하려면 에디터에서도 컴파일돼야 하므로, 처음에는 조건 없이 두고 실행 시 `NetworkServer.active`로 나눈다.
+- 클라 전용 로비 요청 코드(`Game.Lobby`: `LobbyClient`, `RoomFinder`)는 `Game.Net`과 `Game.Server`가 참조하지 않는다. 둘이 함께 쓰는 형식(방 정보, API 경로, 로비 주소 형식)은 `Shared/`의 `Game.Shared`에 둔다. 로비에서 받은 방에 접속하는 연결(`RoomJoiner`)은 클라 화면 쪽에 둔다.
+- `Game.Server`는 에디터와 서버 빌드에서만 컴파일한다(`defineConstraints: UNITY_SERVER || UNITY_EDITOR`). 일반 클라 빌드에는 들어가지 않으므로 클라 실행 파일이 방 서버로 동작하지 않는다. 에디터에서는 컴파일되므로 에디터에서 서버를 띄워 시험할 수 있다.
+- 그래서 장면에 `Game.Server` 컴포넌트를 붙이면 클라 빌드에서 빠진 스크립트가 된다. 지금은 개발용 `Scenes/Dev/Lobby`에만 붙어 있다. 게임 장면에 서버를 붙일 때(7절 2번)는 장면에 두지 않고 `Game.Server`가 실행 시 스스로 만든다.
 
 ## 5. 시간과 실행 순서
 
@@ -216,8 +225,8 @@ flowchart BT
 | # | 작업 | 폴더 | 의존 |
 |---|---|---|---|
 | 1 | Mirror를 게임 프로젝트에 추가, `Game.Net`·`Game.Server` 어셈블리 생성, 서버 빌드 메뉴와 실행 인자(포트) | `Client/` | 없음 |
-| 2 | 접속과 판 흐름: `Waiting` 판, 접속마다 `AddPlayer`, 방장 시작, 끊김 `RemovePlayer`, 판 상태 동기화 | `Client/` 서버 코드 | 1 |
-| 3 | 플레이어 이동 동기화: NetworkTransform, 서버 속도 확인, 부활·시작 위치 순간이동 | `Client/` | 2 |
+| 2 | 접속과 판 흐름: `Waiting` 판, 접속마다 `AddPlayer`, 방장 시작, 시작 전 나감 `RemovePlayer`, 판 상태 동기화 | `Client/` 서버 코드 | 1 |
+| 3 | 플레이어 이동 동기화: 위치 전송, 서버 속도 확인, 부활·시작 위치 순간이동 | `Client/` | 2 |
 | 4 | 표시 코드의 상태 인터페이스(3.6의 A안): `Feedback/*`와 HUD가 코어 객체 대신 인터페이스를 보게 | `Client/` (클라 담당) | 없음 (1과 병행) |
 | 5 | 사격: 명중 보고, 서버 `Attack` 확인과 피해, 사격 표시·결과 전달, 탄 보정 | `Client/` | 3, 4 |
 | 6 | 플레이어 상태 동기화: 체력, 쓰러짐, 무적, 게이지 | `Client/` | 4 |
@@ -227,14 +236,12 @@ flowchart BT
 | 10 | 3명 통합 확인: 한 판 끝까지, 끊김, 재시작 | 전체 | 전부 |
 
 - 4번은 네트워크와 무관하게 먼저 할 수 있고, 클라 담당 작업과 가장 많이 겹친다. 클라 담당과 먼저 맞춘다.
-- 매치 서버(방 코드)는 이 문서의 범위 밖이다. 2번의 방 서버는 실행 인자로 포트를 받고, IP 직접 입력으로 접속해 시험한다.
+- 로비 서버(방 코드)는 이 문서의 범위 밖이다. 2번의 방 서버는 실행 인자로 포트를 받고, IP 직접 입력으로 접속해 시험한다.
 
 ## 8. 아직 정하지 않은 것
 
 | 항목 | 누가 | 영향 |
 |---|---|---|
-| 3인 플레이의 재시작 권한(방장만 / 누구나 / 투표) | 기획 | 2번 판 흐름 |
-| 판이 시작된 뒤 입장 허용 여부. 지금 코어는 막는다 | 기획 | 2번 판 흐름, 매치 서버 |
-| 끊긴 플레이어의 재접속 허용 여부 | 기획 | 2번 판 흐름 |
+| 끊긴 방장을 기다리는 시간(지금 60초), 재접속할 때 같은 사람인지 알아보는 방법. 재접속 자체는 허용으로 정해짐(#207) | 기획·서버 | 재접속 작업 |
 | 표시 코드 인터페이스 방식(3.6의 A안 / B안) | 클라·서버 | 4번 |
 | 서버 틱과 전송 주기(위치 전송 Hz) | 서버 | 3, 8번. 적 수가 정해지면 측정해 정함 |

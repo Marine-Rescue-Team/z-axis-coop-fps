@@ -61,6 +61,109 @@ namespace Game.Runtime.Tests
             Assert.That(collider.enabled, Is.False);
         }
 
+        // ---- 클라 쪽(#200) ----
+
+        private DestructibleLink CreateReplica(int max, int health, out BoxCollider collider, out List<string> events)
+        {
+            var link = CreateCrate(out collider, out _, out _);
+            var log = new List<string>();
+            events = log;
+            link.Bound += bound =>
+            {
+                log.Add("Bound");
+                bound.View.Damaged += () => log.Add("Damaged");
+                bound.View.Broken += () => log.Add("Broken");
+            };
+            link.BindReplica(max, health);
+            return link;
+        }
+
+        [Test]
+        public void Replica_BindsAlreadyDamagedOrBroken_WithoutEvents()
+        {
+            var damaged = CreateReplica(50, 30, out var damagedCollider, out var damagedEvents);
+            Assert.That(damaged.Destructible.CurrentHealth, Is.EqualTo(30));
+            Assert.That(damagedCollider.enabled, Is.True);
+            Assert.That(damagedEvents, Is.EqualTo(new[] { "Bound" }));
+
+            var broken = CreateReplica(50, 0, out var brokenCollider, out var brokenEvents);
+            Assert.That(broken.Destructible.IsBroken, Is.True);
+            Assert.That(brokenCollider.enabled, Is.False);
+            Assert.That(brokenEvents, Is.EqualTo(new[] { "Bound" }));
+        }
+
+        [Test]
+        public void Replica_DamagedThenBroken_RaisesEachOnce_AndNeverRespawnsByItself()
+        {
+            var link = CreateReplica(50, 50, out var collider, out var events);
+            link.ApplyHealth(20);
+            link.ApplyHealth(0);
+            link.ApplyBroken();
+            Assert.That(events, Is.EqualTo(new[] { "Bound", "Damaged", "Damaged", "Broken" }));
+
+            link.Tick(100f);
+            Assert.That(link.IsRespawnPending, Is.False);
+            Assert.That(collider.enabled, Is.False);
+
+            link.BindReplica(50, 50);
+            Assert.That(collider.enabled, Is.True);
+        }
+
+        [Test]
+        public void Replica_PredictedBreak_IsShownOnce_WhenTheServerAgrees()
+        {
+            var link = CreateReplica(50, 50, out var collider, out var events);
+            link.PredictBreak();
+            Assert.That(collider.enabled, Is.False);
+
+            link.ApplyBroken();
+            link.SettlePrediction();
+            Assert.That(collider.enabled, Is.False);
+            Assert.That(events, Is.EqualTo(new[] { "Bound", "Broken" }));
+        }
+
+        [Test]
+        public void Replica_PredictedBreak_ComesBackWithTheServersHealth_WhenRefused()
+        {
+            var link = CreateReplica(50, 50, out var collider, out _);
+            link.PredictBreak();
+            link.ApplyHealth(20);
+            link.SettlePrediction();
+            Assert.That(link.Destructible.CurrentHealth, Is.EqualTo(20));
+            Assert.That(collider.enabled, Is.True);
+
+            // 앞서 부수지 않았으면 아무 일도 하지 않는다.
+            var same = link.Destructible;
+            link.SettlePrediction();
+            Assert.That(link.Destructible, Is.SameAs(same));
+        }
+
+        [Test]
+        public void Replica_ReappearsAroundAUnit_TurnsCollidersOnAfterItLeaves()
+        {
+            var link = CreateReplica(50, 0, out var collider, out _);
+            var occupied = true;
+            link.OccupancyOverride = _ => occupied;
+            link.BindReplica(50, 50);
+            link.Tick(0.1f);
+            Assert.That(collider.enabled, Is.False);
+
+            occupied = false;
+            link.Tick(0.1f);
+            Assert.That(collider.enabled, Is.True);
+        }
+
+        [Test]
+        public void Server_PredictAndSettle_DoNothing()
+        {
+            var link = CreateCrate(out var collider, out _, out _);
+            link.ResetNew();
+            link.PredictBreak();
+            link.SettlePrediction();
+            Assert.That(link.Destructible.IsBroken, Is.False);
+            Assert.That(collider.enabled, Is.True);
+        }
+
         [Test]
         public void OldDestructibleBrokenAfterRebind_DoesNothing()
         {

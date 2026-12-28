@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Runtime.ExceptionServices;
 
 namespace Game.Core
@@ -26,6 +27,23 @@ namespace Game.Core
         /// </summary>
         public static int Apply(Attack attack, float ownerToBlastDistance, IReadOnlyList<IDamageable> targets,
             List<Unit> hitUnits, List<IDamageable> snapshot)
+        {
+            return Apply(attack, ownerToBlastDistance, targets, hitUnits, snapshot, false, Vector3.Zero, Vector3.Zero);
+        }
+
+        /// <summary>
+        /// 피해에 방향(DamageInfo.Direction, #267)을 넣는다. 유닛은 폭발 지점(blastPoint)에서 그 유닛 위치로 가는 수평 방향,
+        /// 그 방향이 0이거나(바로 위에서 터짐) 유닛이 아닌 대상(거점, 상자)은 fallbackDirection(던진 방향 등, 0이면 방향 없음)이다.
+        /// 방향은 표시에만 쓰이고 피해량·판정은 방향 없는 Apply와 같다.
+        /// </summary>
+        public static int Apply(Attack attack, float ownerToBlastDistance, IReadOnlyList<IDamageable> targets,
+            List<Unit> hitUnits, List<IDamageable> snapshot, Vector3 blastPoint, Vector3 fallbackDirection)
+        {
+            return Apply(attack, ownerToBlastDistance, targets, hitUnits, snapshot, true, blastPoint, fallbackDirection);
+        }
+
+        private static int Apply(Attack attack, float ownerToBlastDistance, IReadOnlyList<IDamageable> targets,
+            List<Unit> hitUnits, List<IDamageable> snapshot, bool directed, Vector3 blastPoint, Vector3 fallbackDirection)
         {
             if (attack == null)
             {
@@ -73,7 +91,9 @@ namespace Game.Core
                     AttackHitResult result;
                     try
                     {
-                        result = attack.ApplyHit(target, ownerToBlastDistance);
+                        result = directed
+                            ? attack.ApplyHit(target, ownerToBlastDistance, OutwardDirection(target, blastPoint, fallbackDirection))
+                            : attack.ApplyHit(target, ownerToBlastDistance);
                     }
                     catch (Exception exception)
                     {
@@ -105,6 +125,22 @@ namespace Game.Core
             {
                 snapshot.Clear();
             }
+        }
+
+        // 폭발 지점에서 유닛으로 가는 수평 방향. 0이거나 유닛이 아니면 fallback.
+        private static Vector3 OutwardDirection(IDamageable target, Vector3 blastPoint, Vector3 fallback)
+        {
+            if (target is Unit unit)
+            {
+                var outward = unit.Position - blastPoint;
+                outward.Y = 0f;
+                if (outward.LengthSquared() > 1e-8f)
+                {
+                    return outward;
+                }
+            }
+
+            return fallback;
         }
 
         private static bool ContainsTarget(List<IDamageable> targets, IDamageable target)

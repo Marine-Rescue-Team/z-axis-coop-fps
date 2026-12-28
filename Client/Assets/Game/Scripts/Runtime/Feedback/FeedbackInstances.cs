@@ -138,8 +138,8 @@ namespace Game.Runtime.Feedback
             }
         }
 
-        /// <summary>인스턴스(자식 포함, 꺼진 것 포함)의 모든 IFeedbackUnit에 유닛을 넘긴다.</summary>
-        public static void SetUnit(GameObject instance, Game.Core.Unit unit)
+        /// <summary>인스턴스(자식 포함, 꺼진 것 포함)의 모든 IFeedbackUnit에 유닛의 상태를 넘긴다.</summary>
+        public static void SetUnit(GameObject instance, IUnitView unit)
         {
             if (instance == null)
             {

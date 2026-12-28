@@ -98,6 +98,21 @@ namespace Game.Core
             }
         }
 
+        /// <summary>켜져 있으면 남은 지속 시간을 바꾼다. 0 이하면 바로 끝낸다. 꺼져 있으면 아무 일도 하지 않는다.</summary>
+        internal void SetActiveRemaining(float remaining)
+        {
+            if (!IsActive)
+            {
+                return;
+            }
+
+            ActiveRemaining = Math.Max(0f, remaining);
+            if (ActiveRemaining <= 0f)
+            {
+                End();
+            }
+        }
+
         /// <summary>
         /// 켜져 있는 효과를 지속 시간 전에 끈다(Ended를 올린다). 켜져 있지 않으면 아무 일도 하지 않는다.
         /// 재사용 대기는 이 순간부터 전체를 센다. 주인이 쓰러지거나 막혀서 바로 끝나야 하는 효과(돌진, 폭주 등)가 쓴다.

@@ -13,3 +13,25 @@
 *.wav binary
 *.mp3 binary
 *.ogg binary
+
+# Client/ 아래의 큰 바이너리 에셋은 Git LFS로 관리한다 (#221).
+# 대소문자 확장자를 모두 잡는다. Planning/과 Rnd/에 이미 올라간 파일은 대상이 아니다.
+Client/**/*.[fF][bB][xX] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[oO][bB][jJ] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[gG][lL][bB] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[bB][lL][eE][nN][dD] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[pP][nN][gG] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[jJ][pP][gG] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[jJ][pP][eE][gG] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[tT][gG][aA] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[pP][sS][dD] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[tT][iI][fF] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[tT][iI][fF][fF] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[eE][xX][rR] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[hH][dD][rR] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[wW][aA][vV] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[mM][pP]3 filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[oO][gG][gG] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[mM][pP]4 filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[tT][tT][fF] filter=lfs diff=lfs merge=lfs -text
+Client/**/*.[oO][tT][fF] filter=lfs diff=lfs merge=lfs -text

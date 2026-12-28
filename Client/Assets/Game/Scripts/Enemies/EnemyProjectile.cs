@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Game.Core;
 using Game.Pooling;
 using Game.Runtime;
+using Game.Runtime.Feedback;
 using UnityEngine;
 
 namespace Game.Enemies
@@ -10,12 +11,29 @@ namespace Game.Enemies
     /// <summary>
     /// 던진 지점에서 정해 둔 목표까지 날아가 한 번 폭발한다. 판이 바뀌거나 끝나면 폭발 없이 반환된다.
     /// 폭발은 벽에 막힌다. 폭발 반경 안이어도 폭발 지점에서 벽(LineOfSight) 너머에 있는 대상은 피해와 넉백을 받지 않는다.
+    /// 하나만 맞히는 설정(RangedHarasserSettings.SingleTarget, 트리 맨의 전구)이면 폭발 반경을 맞는 판정의 여유로만 쓴다.
+    /// 반경 안에서 벽에 가리지 않고 SingleHitRule이 멈추는 것(플레이어, 상자) 가운데 떨어진 곳에 가장 가까운 하나만 맞힌다.
+    /// 날아가는 길에 부서지지 않은 상자(Destructible)가 있으면 닿은 자리에서 멈춰 터진다(#335). 하나만 맞히는 설정이면 그 상자만 맞는다.
+    /// 상자는 폭발을 막지 않는다. 멈춘 자리에서 반경 안이고 벽에 가리지 않으면 상자 뒤의 대상도 맞는다.
+    /// 클라에서는 LaunchVisual로 같은 길을 날기만 한다. 피해와 넉백은 서버의 투척물만 주고(#199),
+    /// 멈추는 자리도 서버가 정해 알린다(LandVisual). 투척물이 부순 상자가 클라에서 먼저 사라져도 터지는 자리가 어긋나지 않는다.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class EnemyProjectile : MonoBehaviour, IPoolable
     {
+        // 길을 짧은 직선으로 나눠 상자를 찾는 간격, 초. 프레임이 끊겨도 포물선을 가로질러 엉뚱한 상자에 닿지 않게 한다.
+        private const float SweepInterval = 0.02f;
+
+        // 클라: 다 날아간 뒤 서버의 알림을 기다리는 시간, 초. 지나면 폭발 없이 사라진다.
+        internal const float LandingWait = 1f;
+
+        private static RaycastHit[] sweepHits = new RaycastHit[16];
+
         [Tooltip("비행 거리 1m당 포물선의 꼭대기에 더할 높이(m).")]
         [SerializeField, Min(0f)] private float arcHeightPerMeter = 0.2f;
+
+        [Tooltip("1회. 떨어진 자리에 띄우는 폭발 표시. 폭발 반경을 IFeedbackRadius로 넘긴다.")]
+        [SerializeField] private GameObject blastPrefab;
 
         private Collider[] overlaps = new Collider[16];
         private readonly List<IDamageable> targets = new List<IDamageable>(8);
@@ -34,13 +52,22 @@ namespace Game.Enemies
         private float elapsed;
         private float arcHeight;
         private uint flightVersion;
+        private Action<Vector3> landed;
+
+        // 보이기만 하는 비행. 계속 날아도 되는지 묻는 함수가 있으면 보이기만 하는 것이다.
+        private Func<bool> keepsFlying;
+        private float visualRadius;
+
+        /// <summary>보이기만 하는 비행의 번호(EnemyAttackView.ThrowId). 그런 비행이 아니면 0.</summary>
+        public uint VisualThrowId { get; private set; }
 
         /// <summary>
         /// 풀에서 꺼낸 뒤 부른다. 유한한 좌표만 받으며, 비행 시간이 0이면 즉시 명중을 판정한다.
         /// 판 정보(context)가 주어지면 던진 판이 진행 중일 때만 폭발한다.
+        /// landed는 터지는 순간, 피해를 주기 전에 터진 자리로 한 번 부른다. 폭발 없이 반환되면 부르지 않는다.
         /// </summary>
         public void Launch(Attack attack, Vector3 from, Vector3 to, float flightTime, RangedHarasserSettings settings,
-            IObjectSpawner spawner, EnemyContext context = null)
+            IObjectSpawner spawner, EnemyContext context = null, Action<Vector3> landed = null)
         {
             if (!(flightTime >= 0f) || float.IsInfinity(flightTime))
             {
@@ -73,18 +100,52 @@ namespace Game.Enemies
             this.attack = attack;
             this.settings = settings;
             this.context = context;
+            this.landed = landed;
             matchGeneration = context != null ? context.MatchGeneration : 0;
-            origin = from;
-            destination = to;
-            this.flightTime = flightTime;
-            elapsed = 0f;
-            arcHeight = Vector3.Distance(from, to) * arcHeightPerMeter;
-            transform.position = from;
+            SetPath(from, to, flightTime);
 
             if (flightTime == 0f)
             {
                 FinishFlight();
             }
+        }
+
+        /// <summary>
+        /// 피해 없이 보이기만 한다. 서버가 보낸 값으로 클라에서 부른다. 터지는 것은 서버가 알린 때(LandVisual)다. 그 전에 다 날아가면
+        /// 목표에서 LandingWait초까지 기다린다. keepsFlying이 false를 돌려주면(판이 끝남) 폭발 없이 돌아간다.
+        /// </summary>
+        public void LaunchVisual(uint throwId, Vector3 from, Vector3 to, float flightTime, float blastRadius, IObjectSpawner spawner,
+            Func<bool> keepsFlying)
+        {
+            flightVersion++;
+            this.spawner = spawner ?? throw new ArgumentNullException(nameof(spawner));
+            this.keepsFlying = keepsFlying ?? throw new ArgumentNullException(nameof(keepsFlying));
+            visualRadius = blastRadius;
+            if (!IsFinite(from) || !IsFinite(to) || !keepsFlying())
+            {
+                ReturnToPool();
+                return;
+            }
+
+            VisualThrowId = throwId;
+            SetPath(from, to, flightTime);
+        }
+
+        /// <summary>클라: 서버의 투척물이 point에서 터졌다. 보이기만 하는 비행을 그 자리에서 끝낸다. 판이 끝났으면 폭발은 보이지 않는다.</summary>
+        public void LandVisual(Vector3 point)
+        {
+            if (keepsFlying == null)
+            {
+                return;
+            }
+
+            if (keepsFlying() && IsFinite(point))
+            {
+                destination = point;
+                ShowBlast(visualRadius);
+            }
+
+            ReturnToPool();
         }
 
         public void OnSpawned()
@@ -104,12 +165,12 @@ namespace Game.Enemies
 
         internal void Step(float deltaTime)
         {
-            if (attack == null)
+            if (attack == null && keepsFlying == null)
             {
                 return;
             }
 
-            if (!IsCurrentMatch)
+            if (keepsFlying != null ? !keepsFlying() : !IsCurrentMatch)
             {
                 ReturnToPool();
                 return;
@@ -120,17 +181,106 @@ namespace Game.Enemies
                 return;
             }
 
+            var previous = elapsed;
             elapsed += deltaTime;
+            if (keepsFlying != null)
+            {
+                transform.position = PositionAt(elapsed);
+                if (elapsed >= flightTime + LandingWait)
+                {
+                    ReturnToPool();
+                }
+
+                return;
+            }
+
+            if (TryHitCrate(previous, Mathf.Min(elapsed, flightTime), out var crate, out var contact))
+            {
+                destination = contact;
+                FinishFlight(crate);
+                return;
+            }
+
             if (elapsed >= flightTime)
             {
                 FinishFlight();
                 return;
             }
 
-            var progress = elapsed / flightTime;
+            transform.position = PositionAt(elapsed);
+        }
+
+        private Vector3 PositionAt(float time)
+        {
+            if (time >= flightTime)
+            {
+                return destination;
+            }
+
+            var progress = time / flightTime;
             var position = Vector3.Lerp(origin, destination, progress);
             position.y += 4f * arcHeight * progress * (1f - progress);
-            transform.position = position;
+            return position;
+        }
+
+        /// <summary>
+        /// 두 시각 사이의 길에서 처음 닿는 부서지지 않은 상자. 투척물의 가운데가 지나는 선으로 본다.
+        /// 유닛, 거점, 벽은 지나간다(지금까지와 같다. 벽은 던지기 전 시야 검사와 폭발이 막는다).
+        /// </summary>
+        private bool TryHitCrate(float fromTime, float toTime, out Destructible crate, out Vector3 contact)
+        {
+            crate = null;
+            contact = default;
+            var pieces = Mathf.Clamp(Mathf.CeilToInt((toTime - fromTime) / SweepInterval), 1, 128);
+            var start = PositionAt(fromTime);
+            for (var piece = 1; piece <= pieces; piece++)
+            {
+                var end = PositionAt(piece == pieces ? toTime : Mathf.Lerp(fromTime, toTime, (float)piece / pieces));
+                if (TryHitCrate(start, end, out crate, out contact))
+                {
+                    return true;
+                }
+
+                start = end;
+            }
+
+            return false;
+        }
+
+        private static bool TryHitCrate(Vector3 start, Vector3 end, out Destructible crate, out Vector3 contact)
+        {
+            crate = null;
+            contact = default;
+            var offset = end - start;
+            var distance = offset.magnitude;
+            if (!(distance > 0f) || float.IsInfinity(distance))
+            {
+                return false;
+            }
+
+            int count;
+            // 버퍼가 꽉 차면 빠진 콜라이더(가장 가까운 상자 포함)가 있을 수 있어 넓혀 다시 본다.
+            while ((count = Physics.RaycastNonAlloc(start, offset / distance, sweepHits, distance, LineOfSight.Layers,
+                       QueryTriggerInteraction.Ignore)) == sweepHits.Length)
+            {
+                Array.Resize(ref sweepHits, sweepHits.Length * 2);
+            }
+
+            var nearest = float.PositiveInfinity;
+            for (var i = 0; i < count; i++)
+            {
+                var hit = sweepHits[i];
+                if (hit.distance < nearest && UnitLink.TryGetDamageable(hit.collider, out var target)
+                    && target is Destructible { IsBroken: false } found)
+                {
+                    nearest = hit.distance;
+                    crate = found;
+                    contact = hit.point;
+                }
+            }
+
+            Array.Clear(sweepHits, 0, count);
+            return crate != null;
         }
 
         /// <summary>모아 둔 대상에 폭발을 적용하고 투척물을 반환한다.</summary>
@@ -169,7 +319,9 @@ namespace Game.Enemies
             {
                 try
                 {
-                    AreaBlast.Apply(thrownAttack, distance, targets, blastHits, blastSnapshot);
+                    // 쓰러지는 방향 표시(#267)용 피해 방향은 넉백과 같다: 폭발 지점에서 바깥쪽, 바로 위에서 터졌으면 던진 방향.
+                    AreaBlast.Apply(thrownAttack, distance, targets, blastHits, blastSnapshot, blastPoint.ToNumerics(),
+                        throwOffset.ToNumerics());
                 }
                 finally
                 {
@@ -205,8 +357,47 @@ namespace Game.Enemies
         private bool IsCurrentMatch => ReferenceEquals(context, null)
             || (context != null && context.MatchGeneration == matchGeneration && context.IsMatchInProgress);
 
-        private void FinishFlight()
+        private void SetPath(Vector3 from, Vector3 to, float duration)
         {
+            origin = from;
+            destination = to;
+            flightTime = duration;
+            elapsed = 0f;
+            arcHeight = Vector3.Distance(from, to) * arcHeightPerMeter;
+            transform.position = from;
+        }
+
+        private void ShowBlast(float radius)
+        {
+            if (blastPrefab == null)
+            {
+                return;
+            }
+
+            foreach (var target in Instantiate(blastPrefab, destination, Quaternion.identity)
+                         .GetComponentsInChildren<IFeedbackRadius>(true))
+            {
+                target.SetRadius(radius);
+            }
+        }
+
+        /// <summary>destination에서 터진다. struck은 날아가다 부딪힌 상자(없으면 null)로, 반드시 맞는다.</summary>
+        private void FinishFlight(Destructible struck = null)
+        {
+            if (IsCurrentMatch)
+            {
+                ShowBlast(settings.BlastRadius);
+                landed?.Invoke(destination);
+            }
+
+            if (struck != null && settings.SingleTarget)
+            {
+                targets.Clear();
+                targets.Add(struck);
+                Explode(targets);
+                return;
+            }
+
             var count = Physics.OverlapSphereNonAlloc(destination, settings.BlastRadius, overlaps,
                 Physics.AllLayers, QueryTriggerInteraction.Ignore);
             // 버퍼가 꽉 차면 빠진 콜라이더가 있을 수 있어 넓힌 뒤 다시 모은다.
@@ -222,6 +413,23 @@ namespace Game.Enemies
             var sightOrigin = LineOfSight.ClearPointToward(destination, destination + Vector3.up * LineOfSight.GroundLift,
                 LineOfSight.Layers);
             targets.Clear();
+            if (struck != null)
+            {
+                targets.Add(struck);
+            }
+
+            if (settings.SingleTarget)
+            {
+                var single = NearestSingleTarget(count, sightOrigin);
+                if (single != null)
+                {
+                    targets.Add(single);
+                }
+
+                Explode(targets);
+                return;
+            }
+
             for (var i = 0; i < count; i++)
             {
                 var collider = overlaps[i];
@@ -235,6 +443,44 @@ namespace Game.Enemies
             }
 
             Explode(targets);
+        }
+
+        /// <summary>
+        /// 하나만 맞히는 설정의 대상. 모아 둔 콜라이더 가운데 SingleHitRule이 멈추고 벽에 가리지 않는 것에서,
+        /// 콜라이더가 떨어진 곳에 가장 가까운 하나의 피해 대상이다. 없으면 null. 모아 둔 콜라이더 버퍼는 비운다.
+        /// </summary>
+        private IDamageable NearestSingleTarget(int count, Vector3 sightOrigin)
+        {
+            IDamageable nearest = null;
+            var nearestDistance = float.PositiveInfinity;
+            var ownerTeam = attack.Owner.Team;
+            for (var i = 0; i < count; i++)
+            {
+                var collider = overlaps[i];
+                overlaps[i] = null;
+                if (!UnitLink.TryGetDamageable(collider, out var target) || !SingleHitRule.Stops(ownerTeam, target))
+                {
+                    continue;
+                }
+
+                var distance = (ClosestPointOn(collider, destination) - destination).sqrMagnitude;
+                if (distance < nearestDistance
+                    && IsInSight(sightOrigin, target, collider, destination, settings.BlastRadius))
+                {
+                    nearest = target;
+                    nearestDistance = distance;
+                }
+            }
+
+            return nearest;
+        }
+
+        // ClosestPoint를 받지 않는 콜라이더(CharacterController, 비볼록 Mesh 등)는 경계 상자에서 가장 가까운 점을 쓴다.
+        private static Vector3 ClosestPointOn(Collider collider, Vector3 point)
+        {
+            var exact = collider is BoxCollider || collider is SphereCollider || collider is CapsuleCollider
+                        || (collider is MeshCollider mesh && mesh.convex);
+            return exact ? collider.ClosestPoint(point) : collider.bounds.ClosestPoint(point);
         }
 
         /// <summary>
@@ -309,6 +555,10 @@ namespace Game.Enemies
             settings = null;
             spawner = null;
             context = null;
+            landed = null;
+            keepsFlying = null;
+            VisualThrowId = 0;
+            visualRadius = 0f;
             matchGeneration = 0;
             origin = default;
             destination = default;

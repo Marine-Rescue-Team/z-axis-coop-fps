@@ -14,6 +14,7 @@ namespace Game.Core.Tests
             try
             {
                 Assert.That(asset.Attack, Is.Null);
+                Assert.That(asset.WinsMatchOnDefeat, Is.False);
                 Assert.That(asset.GateArrivalDelay, Is.EqualTo(GateAttackerSettings.DefaultArrivalDelay));
             }
             finally

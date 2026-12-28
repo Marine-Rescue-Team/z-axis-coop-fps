@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using Game.Core;
 using UnityEngine;
 
 namespace Game.Runtime.Feedback
@@ -49,7 +48,7 @@ namespace Game.Runtime.Feedback
 
         private readonly List<Transform> ticks = new List<Transform>();
 
-        private Unit unit;
+        private IUnitView unit;
         private DamageTrail trail;
 
         /// <summary>체력 막대의 비율. 테스트용.</summary>
@@ -61,7 +60,7 @@ namespace Game.Runtime.Feedback
         /// <summary>놓인 눈금 수. 테스트용.</summary>
         internal int TickCount => ticks.Count;
 
-        public void SetUnit(Unit unit)
+        public void SetUnit(IUnitView unit)
         {
             this.unit = unit;
             FillRatio = Ratio();

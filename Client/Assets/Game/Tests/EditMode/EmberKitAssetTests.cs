@@ -44,6 +44,7 @@ namespace Game.Core.Tests
                 serialized.FindProperty("hornCallMoveSpeedMultiplier").floatValue = 1.4f;
                 serialized.FindProperty("hornCallReloadSpeedMultiplier").floatValue = 1.6f;
                 serialized.FindProperty("hornCallRadius").floatValue = 9f;
+                serialized.FindProperty("hornCallWindUp").floatValue = 0.5f;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
 
                 var definition = asset.ToDefinition();
@@ -76,6 +77,7 @@ namespace Game.Core.Tests
                 Assert.AreEqual(1.4f, definition.HornCallMoveSpeedMultiplier);
                 Assert.AreEqual(1.6f, definition.HornCallReloadSpeedMultiplier);
                 Assert.AreEqual(9f, definition.HornCallRadius);
+                Assert.AreEqual(0.5f, definition.HornCallWindUp);
             }
             finally
             {
@@ -133,6 +135,7 @@ namespace Game.Core.Tests
             Assert.AreEqual(TestDefinitions.HornCallMoveSpeedMultiplier, definition.HornCallMoveSpeedMultiplier);
             Assert.AreEqual(TestDefinitions.HornCallReloadSpeedMultiplier, definition.HornCallReloadSpeedMultiplier);
             Assert.AreEqual(TestDefinitions.HornCallRadius, definition.HornCallRadius);
+            Assert.AreEqual(TestDefinitions.HornCallWindUp, definition.HornCallWindUp, "임시 값(#219)");
             Assert.AreEqual(TestDefinitions.ChargeWallStopAngle, definition.ChargeWallStopAngle);
         }
     }

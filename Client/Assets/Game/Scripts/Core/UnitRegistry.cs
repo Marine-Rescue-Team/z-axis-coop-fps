@@ -29,6 +29,9 @@ namespace Game.Core
         public event Action<Unit> UnitRevived;
         public event Action<Unit> UnitRemoved;
 
+        /// <summary>Tick마다 흐른 시간을 알린다. 스스로 시간을 흘릴 수 없게 된 효과(EmberKit.HandOverHornCall)가 듣는다.</summary>
+        internal event Action<float> Ticked;
+
         public Unit Create(UnitDefinition definition, Team team, Vector3 position)
         {
             if (definition == null)
@@ -50,6 +53,19 @@ namespace Game.Core
             unit.Revived += OnUnitRevived;
             unit.Removed += OnUnitRemoved;
             return unit;
+        }
+
+        /// <summary>
+        /// 복제 유닛을 GetUnits에 나오게 한다. 판이 없는 PC가 대상을 고르는 데만 쓴다(#195). 번호가 없어 TryGet으로는 찾지 못하고, 이벤트와 시간은 다루지 않는다.
+        /// </summary>
+        public void AddReplica(Unit unit)
+        {
+            if (unit == null || !unit.IsReplica)
+            {
+                throw new ArgumentException("복제 유닛만 넣을 수 있다.", nameof(unit));
+            }
+
+            units.Add(unit);
         }
 
         public bool TryGet(int id, out Unit unit)
@@ -143,6 +159,7 @@ namespace Game.Core
             }
 
             dueForRevive.Clear();
+            Ticked?.Invoke(deltaTime);
         }
 
         private int Count(Team team, UnitLifeState state)

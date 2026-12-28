@@ -1,4 +1,4 @@
-using Game.Core;
+using Game.Runtime;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -8,6 +8,8 @@ namespace Game.MatchFlow
     /// 패배한 판을 키 하나로 다시 시작하는 임시 입력. 기획서의 패배 화면 "재시작 버튼"이 들어오기 전까지 그 자리를 대신한다.
     /// 판이 패배(Lost)로 끝났을 때만 MatchRunner.Restart를 부른다. 진행 중에는 눌러도 아무 일도 없다.
     /// 승리 화면에는 재시작 버튼이 없으므로(기획서) 승리로 끝난 판에서도 다시 시작하지 않는다.
+    /// 결과 화면의 재시작 버튼과 같은 경로를 탄다(#202): MatchViews.Requests가 있으면 그 CanRestart/RequestRestart로,
+    /// 없으면 runner로 요청한다. 멀티플레이에서 네트워크 쪽이 Requests를 바꿔 넣으면 이 키도 서버에 요청하게 된다.
     /// 키는 인스펙터의 restartAction에서 바꾼다(기본 Enter, 숫자 패드 Enter).
     /// </summary>
     [DisallowMultipleComponent]
@@ -53,16 +55,16 @@ namespace Game.MatchFlow
             }
         }
 
-        /// <summary>지금 판이 패배로 끝났으면 새 판을 시작하고 true. 그 밖에는 아무 일도 하지 않고 false.</summary>
+        /// <summary>지금 재시작을 요청할 수 있으면(패배로 끝난 판) 요청하고 true. 그 밖에는 아무 일도 하지 않고 false.</summary>
         internal bool TryRestart()
         {
-            var target = runner != null ? runner : GetComponent<MatchRunner>();
-            if (target == null || target.Current == null || target.Current.State != MatchState.Lost)
+            var requests = MatchViews.Requests ?? (runner != null ? runner : GetComponent<MatchRunner>());
+            if (requests == null || !requests.CanRestart)
             {
                 return false;
             }
 
-            target.Restart();
+            requests.RequestRestart();
             return true;
         }
 

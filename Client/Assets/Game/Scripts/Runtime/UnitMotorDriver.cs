@@ -11,7 +11,8 @@ namespace Game.Runtime
     /// CharacterController가 꺼져 있는 동안(쓰러진 적의 몸을 판정에서 뺄 때 등)은 움직이지 않고, 그동안 들어온 바깥 이동은 버린다.
     /// 앉기: 앉을지는 UnitMotor가 정하고, 여기서는 머리 위가 막혔는지 살펴 넘기고 결과에 맞춰 컨트롤러 높이를 바꾼다.
     /// 높이는 발 위치(캡슐 바닥)를 그대로 두고 바꾼다. 그래서 앉고 설 때 땅에서 뜨거나 바닥에 묻히지 않는다(공중에서도 같다).
-    /// 서 있는 높이와 중심은 처음 스텝 때의 컨트롤러 값이다.
+    /// 서 있는 높이와 중심은 처음 스텝 때(Awake가 돌면 그때)의 컨트롤러 값이다. 그때 캡슐 바닥을 접촉 여유(skinWidth)만큼 올려 원점이 바닥에 오게 하고(#224),
+    /// 꼭대기는 원점에서 프리팹 높이(앉으면 crouchHeight)에 두어 몸 판정이 프리팹 높이를 넘지 않게 한다(#233).
     /// 머리보다 위에서 닿은 면은 벽으로 보지 않는다(IsAboveHead). 앉아서 낮은 통로에 들어갈 때 입구에서 속도를 잃지 않게 한다.
     /// 나눠 옮기기(#104): 한 스텝의 이동(자기 속도 × dt + 바깥 이동)이 수평으로 maxSubstepDistance보다 길면 같은 크기로 나눠 Move를 여러 번 부른다.
     /// CharacterController는 Move 한 번에 stepOffset까지만 올라서므로, 빠른 이동(돌진)이 낮은 프레임에서 턱 여러 개를 한 번에 넘다 막히지 않게 한다.
@@ -33,8 +34,8 @@ namespace Game.Runtime
         [Tooltip("땅에 있을 때 매 스텝 아래로 붙이는 최소 거리(m). 경사·계단에서 접지가 끊기지 않게 한다.")]
         [SerializeField, Min(0f)] private float groundSnapDistance = 0.1f;
 
-        [Tooltip("앉았을 때 몸 판정(CharacterController) 높이(m). 임시 값(#98): 서 있는 1.8에서 눈높이가 낮아지는 만큼(0.6) 뺀 값. " +
-            "반지름의 두 배보다 낮거나 서 있는 높이보다 높으면 그 범위로 자른다.")]
+        [Tooltip("앉았을 때 몸 판정(CharacterController) 꼭대기의 원점 기준 높이(m). 엠버 프리팹은 기획서 캐릭터 크기 표의 웅크림 높이 1.3이다(#235). " +
+            "캡슐이 반지름의 두 배보다 낮아지거나 서 있을 때보다 높아지면 그 범위로 자른다.")]
         [SerializeField, Min(0f)] private float crouchHeight = 1.2f;
 
         [Tooltip("한 번의 Move로 옮기는 최대 수평 거리(m). 이보다 긴 스텝 이동은 나눠 옮긴다(#104). 임시 값: 컨트롤러가 Move 한 번에 " +
@@ -120,6 +121,45 @@ namespace Game.Runtime
         private float standingHeight;
         private Vector3 standingCenter;
         private bool controllerCrouched;
+        private bool movedRemotely;
+
+        /// <summary>
+        /// 서버에서 다른 PC가 옮기는 플레이어인지(#195). true면 이 컴포넌트를 끄고, 위치는 바깥(위치 동기화)이 받은 값으로 옮긴다.
+        /// 돌진은 그 PC의 보고로 진행하고(EmberKitDriver.ReceiveReport), 넉백은 KnockedBack으로 그 PC에 넘긴다.
+        /// 접속이 끊기면 false로 바꾼다. 그때부터 여기서 중력, 넉백, 남은 돌진으로 움직인다. 기본 false.
+        /// </summary>
+        public bool MovedRemotely
+        {
+            get => movedRemotely;
+            set
+            {
+                if (value == movedRemotely)
+                {
+                    return;
+                }
+
+                movedRemotely = value;
+                enabled = !value;
+                ResetMotion();
+                // 받은 위치로 직접 옮긴 자리에서 이어 움직이게 한다(CharacterController는 옛 자리를 기억할 수 있다).
+                Physics.SyncTransforms();
+            }
+        }
+
+        /// <summary>다른 PC가 옮기는 유닛이 밀렸다. (수평 변위 m, 시간 초). 네트워크가 그 PC에 보내고, 받은 PC는 Knockback.ApplyReceived를 부른다.</summary>
+        public event System.Action<Vector3, float> KnockedBack;
+
+        /// <summary>KnockedBack을 올린다. Knockback이 부른다.</summary>
+        internal void RaiseKnockedBack(Vector3 displacement, float duration)
+        {
+            KnockedBack?.Invoke(displacement, duration);
+        }
+
+        /// <summary>
+        /// true면 스스로 움직이지 않고 바깥이 Step을 부른다. 받은 위치로 움직이는 적을 내 화면에서 먼저 옮기는 동안(ChargeCarryPreview, #195)만 쓴다.
+        /// 그동안은 복제 유닛도 민다(Knockback). 기본 false.
+        /// </summary>
+        internal bool SteppedOutside { get; set; }
 
         /// <summary>상태 효과용 최고 속도 배율. 기본 1.</summary>
         public float SpeedMultiplier { get; set; } = 1f;
@@ -139,6 +179,22 @@ namespace Game.Runtime
 
         /// <summary>앉아 있는지. 몸 판정은 이미 낮아져 있다. 눈높이(PlayerLook)가 이걸 본다.</summary>
         public bool IsCrouched => state.IsCrouched;
+
+        /// <summary>
+        /// 다른 PC가 옮기는 유닛의 앉음을 받은 값으로 맞춘다(#190). 이 컴포넌트가 꺼져 있어도 몸 판정 높이와 IsCrouched가 바뀐다.
+        /// 스스로 움직이는 유닛에는 부르지 않는다(앉기는 이동 의도로 정한다).
+        /// </summary>
+        public void SetRemoteCrouch(bool crouched)
+        {
+            if (controller == null)
+            {
+                controller = GetComponent<CharacterController>();
+            }
+
+            CaptureStandingShape();
+            state = new MotorState(state.Velocity, state.IsGrounded, crouched);
+            ApplyCrouchShape(crouched);
+        }
 
         /// <summary>지금 자리에서 서 있을 수 있는지(#98). 서 있으면 true, 앉아 있으면 머리 위에 일어설 공간이 있을 때만 true.</summary>
         public bool CanStand
@@ -325,7 +381,10 @@ namespace Game.Runtime
 
         private void Update()
         {
-            Step(Time.deltaTime);
+            if (!SteppedOutside)
+            {
+                Step(Time.deltaTime);
+            }
         }
 
         private void OnDisable()
@@ -673,14 +732,24 @@ namespace Game.Runtime
             }
 
             standingShapeCaptured = true;
+
+            // 컨트롤러는 바닥에서 접촉 여유(skinWidth)만큼 떠서 멈춘다(#224). 캡슐 바닥을 그만큼 올려 두면
+            // 오브젝트 원점이 실제 바닥에 온다. 그래서 원점 기준인 보이는 몸, 머리 판정, 눈높이, 머리 위 표시가 프리팹 값대로 바닥에 선다.
+            // 꼭대기는 프리팹에 적힌 높이 그대로 두고(#233) 높이를 접촉 여유만큼 줄인다. 그래야 몸 판정이 머리 위 빈 곳까지 늘지 않는다.
+            // 프리팹에는 캡슐 바닥을 원점(center.y = height / 2)에 두고 만든다. 한 번만 바꾼다(풀에서 다시 꺼내도 그대로).
+            var skin = controller.skinWidth;
+            controller.height -= skin;
+            controller.center += Vector3.up * (skin * 0.5f);
             standingHeight = controller.height;
             standingCenter = controller.center;
         }
 
+        // 앉은 캡슐의 꼭대기가 원점에서 crouchHeight에 오는 높이(서 있을 때와 같이 캡슐 바닥은 원점에서 접촉 여유 위다, #233).
         private float CrouchedHeight()
         {
+            var bottom = standingCenter.y - standingHeight * 0.5f;
             var min = Mathf.Min(controller.radius * 2f, standingHeight);
-            return Mathf.Clamp(crouchHeight, min, standingHeight);
+            return Mathf.Clamp(crouchHeight - bottom, min, standingHeight);
         }
 
         // 발 위치(캡슐 바닥)를 그대로 두고 높이만 바꾼다. 바뀔 때만 건드린다.

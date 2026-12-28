@@ -1,0 +1,16 @@
+{
+    "name": "Game.Dev.Connect",
+    "rootNamespace": "Game.Dev.Connect",
+    "references": [
+        "Game.Net"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

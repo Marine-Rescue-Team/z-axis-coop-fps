@@ -1,10 +1,9 @@
-using Game.Core;
 using UnityEngine;
 
 namespace Game.Runtime.Feedback
 {
     /// <summary>
-    /// 파괴 가능한 물체(Destructible) 사건을 임시 표시 프리팹으로 보인다(같은 오브젝트의 DestructibleLink에 연결된 물체). 규칙은 바꾸지 않는다.
+    /// 파괴 가능한 물체 사건을 임시 표시 프리팹으로 보인다(같은 오브젝트의 DestructibleLink에 연결된 물체의 사건, DestructibleLink.View). 규칙은 바꾸지 않는다.
     /// <para>
     /// 띄우는 자리 = anchor 위치 + anchor 회전 × offset(월드 m), 회전 = anchor 회전. 슬롯이 비어 있으면 띄우지 않는다.
     /// 피해 표시는 anchor의 자식으로 붙인다. 부서짐 표시는 물체가 꺼지므로 자식으로 붙이지 않고 그 자리에 둔다.
@@ -23,16 +22,16 @@ namespace Game.Runtime.Feedback
         [Tooltip("anchor에서 띄울 자리까지, m. anchor의 회전을 따른다(스케일은 따르지 않는다).")]
         [SerializeField] private Vector3 offset;
 
-        [Tooltip("1회. Destructible.Damaged마다(부순 피해 포함) anchor에 붙여 띄운다. 수명은 프리팹의 FeedbackLifetime.")]
+        [Tooltip("1회. Damaged마다(부순 피해 포함) anchor에 붙여 띄운다. 수명은 프리팹의 FeedbackLifetime.")]
         [SerializeField] private GameObject damagedPrefab;
 
-        [Tooltip("1회. Destructible.Broken(사격이든 돌진이든)에 그 자리에 띄운다(자식으로 붙이지 않는다). 수명은 프리팹의 FeedbackLifetime.")]
+        [Tooltip("1회. Broken(사격이든 돌진이든)에 그 자리에 띄운다(자식으로 붙이지 않는다). 수명은 프리팹의 FeedbackLifetime.")]
         [SerializeField] private GameObject brokenPrefab;
 
         private readonly FeedbackInstances instances = new FeedbackInstances();
 
         private DestructibleLink link;
-        private Destructible destructible;
+        private IDestructibleView destructible;
 
         /// <summary>남은 표시 인스턴스 수. 테스트용.</summary>
         internal int InstanceCount => instances.Count;
@@ -60,7 +59,7 @@ namespace Game.Runtime.Feedback
             link = GetComponent<DestructibleLink>();
             link.Bound += OnLinkBound;
             link.Unbound += OnLinkUnbound;
-            if (link.Destructible != null)
+            if (link.View != null)
             {
                 OnLinkBound(link);
             }
@@ -85,7 +84,7 @@ namespace Game.Runtime.Feedback
         private void OnLinkBound(DestructibleLink boundLink)
         {
             Detach();
-            destructible = boundLink.Destructible;
+            destructible = boundLink.View;
             destructible.Damaged += OnDamaged;
             destructible.Broken += OnBroken;
         }
@@ -107,12 +106,12 @@ namespace Game.Runtime.Feedback
             instances.Clear();
         }
 
-        private void OnDamaged(Destructible damaged, DamageInfo damage)
+        private void OnDamaged()
         {
             Spawn(damagedPrefab, true);
         }
 
-        private void OnBroken(Destructible broken)
+        private void OnBroken()
         {
             Spawn(brokenPrefab, false);
         }

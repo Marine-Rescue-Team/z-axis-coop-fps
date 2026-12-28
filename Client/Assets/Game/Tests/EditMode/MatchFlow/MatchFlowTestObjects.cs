@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Game.Runtime;
 using UnityEditor;
 using UnityEngine;
 
@@ -38,6 +39,9 @@ namespace Game.MatchFlow.Tests
             }
 
             created.Clear();
+
+            // EditMode에서는 OnDestroy가 불리지 않아 MatchRunner가 MatchViews에 넣은 뷰(파괴된 러너 포함)가 남는다. 다음 테스트로 새지 않게 비운다.
+            MatchViews.Clear();
         }
     }
 }
