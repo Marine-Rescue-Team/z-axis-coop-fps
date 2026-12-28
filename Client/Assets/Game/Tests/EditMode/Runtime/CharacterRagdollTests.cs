@@ -789,6 +789,47 @@ namespace Game.Runtime.Tests
         }
 
         [Test]
+        public void Propped_WhileSliding_GetsItsFrictionBack_UntilItSlowsDown()
+        {
+            // 버티는 몸을 미는 동안 계속 미끄러우면 몇 미터씩 미끄러져 간다(#336).
+            Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            var ragdoll = NewEmber(Vector3.zero);
+            Down(Bind(ragdoll));
+            ragdoll.Settle(0.7f);
+
+            void AssertSlippery(Vector3 hipVelocity, bool slippery)
+            {
+                ragdoll.Bodies[0].linearVelocity = hipVelocity;
+                ragdoll.Collapse(0.02f);
+                Assert.That(ragdoll.IsPropped, Is.True);
+                Assert.That(ragdoll.Colliders.All(c => c.sharedMaterial != null), Is.EqualTo(slippery), hipVelocity.ToString());
+                Assert.That(ragdoll.Colliders.All(c => c.sharedMaterial == null), Is.EqualTo(!slippery), hipVelocity.ToString());
+            }
+
+            AssertSlippery(Vector3.zero, true);
+            AssertSlippery(new Vector3(1f, 0f, 1f), false);
+            AssertSlippery(new Vector3(0.5f, -3f, 0f), true); // 주저앉는 속도는 세지 않는다.
+        }
+
+        [Test]
+        public void BentOverWithTheHipHigh_IsPropped()
+        {
+            // 허리를 접어 머리는 낮고 엉덩이만 높이 든 자세로 굳지 않게 한다(#336).
+            Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            var ragdoll = NewEmber(Vector3.zero);
+            Down(Bind(ragdoll));
+            var hip = ragdoll.Bodies[0].position;
+            foreach (var body in ragdoll.Bodies.Where(b => b.position.y > hip.y))
+            {
+                body.position = hip + Quaternion.Euler(110f, 0f, 0f) * (body.position - hip);
+            }
+
+            ragdoll.Settle(0.7f);
+            ragdoll.Collapse(0.02f);
+            Assert.That(ragdoll.IsPropped, Is.True);
+        }
+
+        [Test]
         public void LyingLow_IsNotPropped()
         {
             Block(new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
