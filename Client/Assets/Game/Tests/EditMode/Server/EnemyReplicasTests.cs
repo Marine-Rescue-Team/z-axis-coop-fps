@@ -169,6 +169,34 @@ namespace Game.Server.Tests
         }
 
         [Test]
+        public void LandThrow_EndsOnlyThatThrow_AndIgnoresUnknownOnes()
+        {
+            var attack = new EnemyAttackView
+            {
+                Kind = EnemyAttackKind.Throw, From = Vector3.up, To = Vector3.forward * 8f, FlightTime = 0.8f, ThrowId = 1,
+            };
+            replicas.Throw("lanky", attack, () => true);
+            var first = Object.FindAnyObjectByType<EnemyProjectile>();
+            attack.ThrowId = 2;
+            replicas.Throw("lanky", attack, () => true);
+
+            replicas.LandThrow(3, Vector3.zero);
+            Assert.That(first.VisualThrowId, Is.EqualTo(1));
+
+            replicas.LandThrow(1, Vector3.forward);
+            Assert.That(first.gameObject.activeInHierarchy, Is.False);
+            var second = Object.FindAnyObjectByType<EnemyProjectile>();
+            Assert.That(second.VisualThrowId, Is.EqualTo(2));
+
+            // 같은 오브젝트가 다른 투척으로 다시 나와도 끝난 투척의 알림이 건드리지 않는다.
+            attack.ThrowId = 4;
+            replicas.Throw("lanky", attack, () => true);
+            Assert.That(first.VisualThrowId, Is.EqualTo(4));
+            replicas.LandThrow(1, Vector3.zero);
+            Assert.That(first.gameObject.activeInHierarchy, Is.True);
+        }
+
+        [Test]
         public void AttacksOfUnknownEnemies_AreIgnored()
         {
             replicas.ShowAttack(9, new EnemyAttackView { Kind = EnemyAttackKind.Melee });

@@ -24,5 +24,8 @@ namespace Game.Enemies
 
         /// <summary>날아가는 시간, 초. Throw에서만 쓴다.</summary>
         public float FlightTime;
+
+        /// <summary>투척의 번호. 터진 자리를 나중에 알릴 때(EnemyAttackFeedback.ThrowLanded) 어느 투척인지 가리킨다. Throw에서만 쓴다.</summary>
+        public uint ThrowId;
     }
 }

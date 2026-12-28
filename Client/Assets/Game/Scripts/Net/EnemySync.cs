@@ -20,7 +20,8 @@ namespace Game.Net
     /// </para>
     /// 재시작하면 이전 판의 적이 서버에서 모두 빠지므로 클라에서도 사라진다. 번호를 다시 쓰지 않아 늦게 온 위치가 새 적에 섞이지 않는다.
     /// <para>
-    /// 근접 타격, 사격, 투척은 일어난 순간 보낸다(#199). 클라는 받자마자 보이므로 투척물이 떨어지는 때가 서버의 피해가 도착하는 때와 같다.
+    /// 근접 타격, 사격, 투척은 일어난 순간 보낸다(#199). 투척물이 터진 자리도 터진 순간 따로 보낸다(#335). 날아가다 상자에 부딪힐 수 있고,
+    /// 클라가 따로 정하면 같은 순간 부서진 상자 때문에 자리가 어긋날 수 있기 때문이다. 그래서 폭발이 보이는 때도 피해가 도착하는 때와 같다.
     /// 적의 모습은 부드럽게 잇느라 조금 늦게 보이지만, 피하는 데 중요한 것은 떨어지는 때라 그쪽에 맞춘다. 플레이어 넉백은 PlayerSkillSync가 보낸다.
     /// </para>
     /// </summary>
@@ -125,6 +126,7 @@ namespace Game.Net
             foreach (var feedback in watched)
             {
                 feedback.Reported -= OnAttacked;
+                feedback.ThrowLanded -= OnThrowLanded;
             }
 
             watched.Clear();
@@ -210,7 +212,14 @@ namespace Game.Net
             if (link.TryGetComponent<EnemyAttackFeedback>(out var feedback) && watched.Add(feedback))
             {
                 feedback.Reported += OnAttacked;
+                feedback.ThrowLanded += OnThrowLanded;
             }
+        }
+
+        // 던진 적이 이미 사라졌어도 보낸다.
+        private void OnThrowLanded(uint throwId, Vector3 point)
+        {
+            RpcThrowLanded(throwId, point);
         }
 
         private void OnAttacked(EnemyAttackFeedback feedback, EnemyAttackView attack)
@@ -354,6 +363,12 @@ namespace Game.Net
         {
             // 서버의 투척물은 판이 끝나면 터지지 않고 사라진다.
             replicas?.Throw(type, attack, () => match != null && match.State == MatchState.InProgress);
+        }
+
+        [ClientRpc]
+        private void RpcThrowLanded(uint throwId, Vector3 point)
+        {
+            replicas?.LandThrow(throwId, point);
         }
 
         [ClientRpc(channel = Channels.Unreliable)]

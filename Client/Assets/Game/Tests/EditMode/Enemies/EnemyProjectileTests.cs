@@ -63,7 +63,7 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
-        public void LaunchVisual_FliesTheSameArc_ShowsTheBlast_AndHurtsNoOne()
+        public void LaunchVisual_FliesTheSameArc_BlastsWhereToldTo_AndHurtsNoOne()
         {
             var player = CreateTarget(Team.Player, Impact);
             Physics.SyncTransforms();
@@ -76,17 +76,124 @@ namespace Game.Enemies.Tests
             var blast = CreateObject("Visual Blast", Vector3.zero);
             typeof(EnemyProjectile).GetField("blastPrefab", BindingFlags.NonPublic | BindingFlags.Instance)
                 .SetValue(visual, blast);
-            visual.LaunchVisual(Origin, Impact, FlightTime, 2f, pool, () => true);
+            visual.LaunchVisual(7, Origin, Impact, FlightTime, 2f, pool, () => true);
             visual.Step(0.4f);
             Assert.That(visual.transform.position, Is.EqualTo(middle));
 
+            // 다 날아가도 서버가 알릴 때까지 기다린다.
             visual.Step(0.4f);
+            Assert.That(visual.transform.position, Is.EqualTo(Impact));
+            Assert.That(visual.VisualThrowId, Is.EqualTo(7));
+            Assert.That(GameObject.Find("Visual Blast(Clone)"), Is.Null);
+
+            var landing = Impact + Vector3.back * 3f;
+            visual.LandVisual(landing);
             Assert.That(visual.gameObject.activeInHierarchy, Is.False);
+            Assert.That(visual.VisualThrowId, Is.Zero);
             Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth));
             var shown = GameObject.Find("Visual Blast(Clone)");
             Assert.That(shown, Is.Not.Null);
             created.Add(shown);
-            Assert.That(shown.transform.position, Is.EqualTo(Impact));
+            Assert.That(shown.transform.position, Is.EqualTo(landing));
+        }
+
+        [Test]
+        public void LaunchVisual_WhenNeverTold_DisappearsAfterWaiting()
+        {
+            var visual = SpawnProjectile(Origin);
+            visual.LaunchVisual(7, Origin, Impact, FlightTime, 2f, pool, () => true);
+
+            visual.Step(FlightTime + EnemyProjectile.LandingWait - 0.1f);
+            Assert.That(visual.gameObject.activeInHierarchy, Is.True);
+            visual.Step(0.2f);
+            Assert.That(visual.gameObject.activeInHierarchy, Is.False);
+        }
+
+        [Test]
+        public void LandVisual_AfterTheMatchEnds_ShowsNoBlast()
+        {
+            var playing = true;
+            var visual = SpawnProjectile(Origin);
+            var blast = CreateObject("Late Blast", Vector3.zero);
+            typeof(EnemyProjectile).GetField("blastPrefab", BindingFlags.NonPublic | BindingFlags.Instance)
+                .SetValue(visual, blast);
+            visual.LaunchVisual(7, Origin, Impact, FlightTime, 2f, pool, () => playing);
+
+            playing = false;
+            visual.LandVisual(Impact);
+
+            Assert.That(visual.gameObject.activeInHierarchy, Is.False);
+            Assert.That(GameObject.Find("Late Blast(Clone)"), Is.Null);
+        }
+
+        // ---- 날아가는 길의 상자(#335). 길은 z로 12m, 꼭대기는 가운데(z 6m)에서 2.4m다. ----
+
+        [TestCase(0.02f)]
+        [TestCase(FlightTime)]
+        public void Step_CrateOnThePath_BlastsAtItsFace_AndSparesPlayerBehind(float frame)
+        {
+            var player = CreateTarget(Team.Player, Impact);
+            var crate = CreateCrate(Origin + Vector3.forward * 8f);
+            crate.transform.localScale = new Vector3(2f, 6f, 2f);
+            Physics.SyncTransforms();
+            var landings = new List<Vector3>();
+
+            var projectile = SpawnProjectile(Origin);
+            Assert.That(attack.TryFire(), Is.True);
+            projectile.Launch(attack, Origin, Impact, FlightTime, settings, pool, null, landings.Add);
+            FlyToEnd(projectile, frame);
+
+            Assert.That(crate.Destructible.CurrentHealth, Is.EqualTo(crate.Destructible.MaxHealth - Damage));
+            Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth));
+            Assert.That(landings, Has.Count.EqualTo(1));
+            Assert.That(landings[0].z, Is.EqualTo(Origin.z + 7f).Within(0.02f));
+            Assert.That(landings[0].y, Is.EqualTo(2.33f).Within(0.03f));
+        }
+
+        [TestCase(0.02f)]
+        [TestCase(FlightTime)]
+        public void Step_ArcClearsTheCrate_LandsAtTheTarget(float frame)
+        {
+            var player = CreateTarget(Team.Player, Impact);
+            var crate = CreateCrate(Origin + new Vector3(0f, 1f, 6f));
+            crate.transform.localScale = new Vector3(2f, 2f, 2f);
+            Physics.SyncTransforms();
+
+            FlyToEnd(Launch(FlightTime), frame);
+
+            Assert.That(crate.Destructible.CurrentHealth, Is.EqualTo(crate.Destructible.MaxHealth));
+            Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth - Damage));
+        }
+
+        [Test]
+        public void Step_BrokenCrateUnitGateAndWallOnThePath_AreFlownThrough()
+        {
+            var player = CreateTarget(Team.Player, Impact);
+            var crate = CreateCrate(Origin + new Vector3(0f, 2f, 8f));
+            crate.Destructible.Break();
+            CreateTarget(Team.Player, Origin + new Vector3(0f, 2.4f, 6f));
+            CreateGate(Origin + new Vector3(0f, 2f, 4f));
+            CreateWall(Origin + new Vector3(0f, 1.3f, 2f), Vector3.one);
+            Physics.SyncTransforms();
+
+            FlyToEnd(Launch(FlightTime), 0.02f);
+
+            Assert.That(player.CurrentHealth, Is.EqualTo(player.MaxHealth - Damage));
+        }
+
+        [Test]
+        public void SingleTarget_CrateOnThePath_OnlyTheCrateIsHit()
+        {
+            UseSingleTarget();
+            var crate = CreateCrate(Origin + new Vector3(0f, 2f, 8f));
+            // 닿은 자리(상자 앞면)의 반경 안에 있는 플레이어도 맞지 않는다.
+            var beside = CreateTarget(Team.Player, Origin + new Vector3(0.9f, 2.2f, 7f));
+            Physics.SyncTransforms();
+
+            FlyToEnd(Launch(FlightTime), 0.02f);
+
+            Assert.That(crate.Destructible.CurrentHealth, Is.EqualTo(crate.Destructible.MaxHealth - Damage));
+            Assert.That(beside.CurrentHealth, Is.EqualTo(beside.MaxHealth));
         }
 
         [Test]
@@ -791,6 +898,16 @@ namespace Game.Enemies.Tests
             Assert.That(onTop.State, Is.EqualTo(UnitLifeState.Downed));
             Assert.That(Vector3.Distance(side.DownedDirection.ToUnity(), Vector3.right), Is.LessThan(1e-4f));
             Assert.That(Vector3.Distance(onTop.DownedDirection.ToUnity(), Vector3.forward), Is.LessThan(1e-4f));
+            Assert.That(projectile.gameObject.activeSelf, Is.False);
+        }
+
+        private static void FlyToEnd(EnemyProjectile projectile, float frame)
+        {
+            for (var time = 0f; time < FlightTime + 0.1f; time += frame)
+            {
+                projectile.Step(frame);
+            }
+
             Assert.That(projectile.gameObject.activeSelf, Is.False);
         }
 
