@@ -37,6 +37,25 @@ namespace Game.Enemies
         /// <summary>이 PC에서 공격이 일어났다. 서버가 클라에 보내는 데 쓴다. 받아서 보이는 것(Show)에는 오르지 않는다.</summary>
         public event Action<EnemyAttackFeedback, EnemyAttackView> Reported;
 
+        /// <summary>
+        /// 이 적이 던진 투척물이 터졌다(투척 번호, 터진 자리). 상자에 부딪히면 던질 때 알린 목표보다 앞이다(#335).
+        /// 날아가는 동안 던진 적이 쓰러지거나 풀에 돌아갔어도 온다.
+        /// </summary>
+        public event Action<uint, Vector3> ThrowLanded;
+
+        /// <summary>투척물이 터진 PC에서 부른다. 알림이 실패해도 폭발은 이어져야 하므로 예외를 밖으로 내지 않는다.</summary>
+        public void ReportLanded(uint throwId, Vector3 point)
+        {
+            try
+            {
+                ThrowLanded?.Invoke(throwId, point);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+            }
+        }
+
         /// <summary>공격이 일어난 PC에서 부른다. 보이고 알린다. 표시가 실패해도 공격은 이어져야 하므로 예외를 밖으로 내지 않는다.</summary>
         public void Report(EnemyAttackView attack)
         {

@@ -22,6 +22,10 @@ namespace Game.Net
         private readonly Func<string, EnemyTypeAsset> findType;
         private readonly Dictionary<uint, Replica> replicas = new Dictionary<uint, Replica>();
 
+        // 날아가는 투척물. 풀에서 다시 쓰일 수 있어 VisualThrowId로 아직 그 투척인지 본다.
+        private readonly Dictionary<uint, EnemyProjectile> thrown = new Dictionary<uint, EnemyProjectile>();
+        private readonly List<uint> finished = new List<uint>();
+
         public EnemyReplicas(IObjectSpawner spawner, Func<string, EnemyTypeAsset> findType)
         {
             this.spawner = spawner ?? throw new ArgumentNullException(nameof(spawner));
@@ -110,7 +114,7 @@ namespace Game.Net
 
         /// <summary>
         /// 투척물을 날린다(#199). 피해는 서버가 따로 보낸다. 던진 적이 이미 사라졌어도 보이게 적 번호가 아니라 종류로 찾는다.
-        /// keepsFlying이 false를 돌려주면(판이 끝남) 터지지 않고 사라진다.
+        /// 터지는 자리와 때는 LandThrow로 온다(#335). keepsFlying이 false를 돌려주면(판이 끝남) 터지지 않고 사라진다.
         /// </summary>
         public void Throw(string typeId, EnemyAttackView attack, Func<bool> keepsFlying)
         {
@@ -128,13 +132,47 @@ namespace Game.Net
 
             if (instance.TryGetComponent<EnemyProjectile>(out var projectile))
             {
-                projectile.LaunchVisual(attack.From, attack.To, attack.FlightTime,
+                ForgetFinishedThrows();
+                projectile.LaunchVisual(attack.ThrowId, attack.From, attack.To, attack.FlightTime,
                     type.ToRangedHarasserSettings().BlastRadius, spawner, keepsFlying);
+                thrown[attack.ThrowId] = projectile;
             }
             else
             {
                 spawner.Despawn(instance);
             }
+        }
+
+        /// <summary>투척물이 서버에서 point에 터졌다(#335). 모르는 투척이거나 이미 사라졌으면 아무 일도 하지 않는다.</summary>
+        public void LandThrow(uint throwId, Vector3 point)
+        {
+            if (thrown.Remove(throwId, out var projectile) && IsFlying(throwId, projectile))
+            {
+                projectile.LandVisual(point);
+            }
+        }
+
+        // 판이 끝나 알림 없이 사라진 투척물이 쌓이지 않게 한다.
+        private void ForgetFinishedThrows()
+        {
+            finished.Clear();
+            foreach (var pair in thrown)
+            {
+                if (!IsFlying(pair.Key, pair.Value))
+                {
+                    finished.Add(pair.Key);
+                }
+            }
+
+            foreach (var id in finished)
+            {
+                thrown.Remove(id);
+            }
+        }
+
+        private static bool IsFlying(uint throwId, EnemyProjectile projectile)
+        {
+            return projectile != null && projectile.VisualThrowId == throwId;
         }
 
         /// <summary>받은 위치를 쌓아 둔다. 옮기는 것은 Follow가 한다.</summary>

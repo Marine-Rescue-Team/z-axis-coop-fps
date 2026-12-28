@@ -27,6 +27,9 @@ namespace Game.Enemies
         [Tooltip("플레이어 쪽으로 몸을 돌리는 속도, 도/초.")]
         [SerializeField, Min(0f)] private float turnSpeed = 540f;
 
+        // 투척 번호. 서버의 모든 적이 함께 세어 겹치지 않는다. 0은 쓰지 않는다.
+        private static uint lastThrowId;
+
         private readonly List<Unit> players = new List<Unit>(4);
         private UnitLink link;
         private UnitMotorDriver motor;
@@ -426,8 +429,11 @@ namespace Game.Enemies
             if (instance.TryGetComponent<EnemyProjectile>(out var projectile))
             {
                 // 비행 시간이 0이면 Launch 안에서 바로 터지므로 먼저 알린다.
-                Report(EnemyAttackKind.Throw, origin, to.ToUnity(), flightTime);
-                projectile.Launch(attack, origin, to.ToUnity(), flightTime, projectileSettings, projectileSpawner, enemyContext);
+                var throwId = ++lastThrowId;
+                var thrower = feedback;
+                Report(EnemyAttackKind.Throw, origin, to.ToUnity(), flightTime, throwId);
+                projectile.Launch(attack, origin, to.ToUnity(), flightTime, projectileSettings, projectileSpawner, enemyContext,
+                    point => thrower?.ReportLanded(throwId, point));
             }
             else
             {
@@ -469,11 +475,14 @@ namespace Game.Enemies
             attack.ApplyHit(hit, (float)Math.Sqrt(x * x + z * z), shotDirection.ToNumerics());
         }
 
-        private void Report(EnemyAttackKind kind, Vector3 from, Vector3 to, float flightTime)
+        private void Report(EnemyAttackKind kind, Vector3 from, Vector3 to, float flightTime, uint throwId = 0)
         {
             if (feedback != null)
             {
-                feedback.Report(new EnemyAttackView { Kind = kind, From = from, To = to, FlightTime = flightTime });
+                feedback.Report(new EnemyAttackView
+                {
+                    Kind = kind, From = from, To = to, FlightTime = flightTime, ThrowId = throwId,
+                });
             }
         }
 
