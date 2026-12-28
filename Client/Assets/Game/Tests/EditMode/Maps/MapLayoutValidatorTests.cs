@@ -180,7 +180,7 @@ namespace Game.Maps.Tests
                          MapObjectNames.Ground, MapObjectNames.GateBase, MapObjectNames.Crates, MapObjectNames.TreeTrunk,
                          MapObjectNames.Entrance(1), MapObjectNames.EntranceMarker(2), MapObjectNames.EntranceAlcoveFloor(1),
                          MapObjectNames.WallEast(3), MapObjectNames.GantryBeam(0), MapObjectNames.IcicleMark(4),
-                         MapObjectNames.TreeFoliage(1), MapObjectNames.RampSupport("A"), MapObjectNames.RampStep("A", 12),
+                         MapObjectNames.TreeModel, MapObjectNames.CranePlatform(0), MapObjectNames.RampSupport("A"), MapObjectNames.RampStep("A", 12),
                          MapObjectNames.RampCollider("A"),
                      })
             {

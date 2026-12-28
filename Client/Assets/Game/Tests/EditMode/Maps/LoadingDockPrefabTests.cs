@@ -49,6 +49,7 @@ namespace Game.Maps.Tests
         private const float SampleRadius = 1.5f;
         private const float PositionTolerance = 1e-3f;
         private const float HeightTolerance = 0.01f;
+        private const float ModelTolerance = 0.03f;
 
         /// <summary>
         /// 기획서 표의 입구별 거점까지 경로 길이(m, 프로토타입에서 잰 임시 값). 순서는 배치 파일의 입구와 같다.
@@ -173,7 +174,7 @@ namespace Game.Maps.Tests
         }
 
         [Test]
-        public void IcicleMarksAndTreeFoliage_HaveNoColliders()
+        public void IcicleMarksAndTreeModel_HaveNoColliders()
         {
             var icicles = prefab.transform.Find("Icicles");
             Assert.That(icicles.childCount, Is.EqualTo(layout.IcicleMarks.Count));
@@ -183,6 +184,61 @@ namespace Game.Maps.Tests
             var colliders = tree.GetComponentsInChildren<Collider>(true);
             Assert.That(colliders, Has.Length.EqualTo(1));
             Assert.That(colliders[0].name, Is.EqualTo("Tree Trunk"));
+        }
+
+        /// <summary>
+        /// 모델(#314)이 콜라이더와 같은 자리를 채운다. 선물 상자의 리본, 보에 달린 갈고리처럼 위아래로 나온 것은 빼고
+        /// 가로세로와, 상자류는 바닥을 본다.
+        /// </summary>
+        [TestCase("Crates")]
+        [TestCase("GiftBoxes")]
+        [TestCase("IcePillars")]
+        [TestCase("Rails")]
+        public void PropModels_FillTheirColliders(string group)
+        {
+            Physics.SyncTransforms();
+            var checkedCount = 0;
+            foreach (var collider in instance.transform.Find(group).GetComponentsInChildren<Collider>(true))
+            {
+                // 임시 모양이 모델과 함께 남아 있지 않게 하나뿐인지도 본다.
+                var renderer = collider.GetComponentsInChildren<Renderer>(true).Single();
+                Assert.That(renderer.GetComponent<MeshFilter>().sharedMesh.name, Is.Not.EqualTo("Cube").And.Not.EqualTo("Cylinder"),
+                    collider.name);
+                Assert.That(renderer.sharedMaterial.GetTexture("_BaseMap"), Is.Not.Null, collider.name);
+                var model = renderer.bounds;
+                var body = collider.bounds;
+                Assert.That(model.min.x, Is.EqualTo(body.min.x).Within(ModelTolerance), collider.name);
+                Assert.That(model.max.x, Is.EqualTo(body.max.x).Within(ModelTolerance), collider.name);
+                Assert.That(model.min.z, Is.EqualTo(body.min.z).Within(ModelTolerance), collider.name);
+                Assert.That(model.max.z, Is.EqualTo(body.max.z).Within(ModelTolerance), collider.name);
+                Assert.That(model.max.y, Is.GreaterThan(body.max.y - ModelTolerance), collider.name);
+                if (group != "Rails")
+                {
+                    Assert.That(model.min.y, Is.EqualTo(body.min.y).Within(ModelTolerance), collider.name);
+                }
+
+                checkedCount++;
+            }
+
+            Assert.That(checkedCount, Is.GreaterThan(0));
+        }
+
+        [Test]
+        public void TreeAndCranePlatforms_AreModelsAtTheChosenSize()
+        {
+            var tree = instance.transform.Find("Tree/Tree Model").GetComponent<Renderer>().bounds;
+            Assert.That(tree.size.x, Is.EqualTo(3.8f).Within(0.05f));
+            Assert.That(tree.size.y, Is.EqualTo(5.7f).Within(0.05f));
+            Assert.That(tree.min.y, Is.EqualTo(layout.Floor2).Within(ModelTolerance));
+
+            for (var i = 0; i < layout.GantryBeams.Count; i++)
+            {
+                var platform = instance.transform.Find($"Rails/Crane Platform {i}");
+                Assert.That(platform.GetComponentsInChildren<Collider>(true), Is.Empty);
+                var bounds = platform.GetComponent<Renderer>().bounds;
+                Assert.That(bounds.size.x, Is.EqualTo(4f).Within(0.05f));
+                Assert.That(bounds.max.y, Is.EqualTo(layout.GantryTop - layout.GantryBeamThickness).Within(ModelTolerance));
+            }
         }
 
         [Test]
