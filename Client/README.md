@@ -41,7 +41,7 @@ Unity CLI를 쓴다면 `unity install 6000.3.29f1` 뒤에 이 폴더에서 `unit
 
 - `Game/`: 우리가 만든 것은 모두 여기에 둡니다.
 - `Settings/`: URP 설정 에셋 (템플릿이 만든 자리 그대로).
-- 외부 패키지가 스스로 만드는 폴더 (예: `Mirror/`).
+- 외부 패키지가 스스로 만드는 폴더 (예: `Mirror/`, Mirror가 넣는 `ScriptTemplates/`).
 - 그 밖의 것은 두지 않습니다.
 
 ### `Assets/Game/` 아래
@@ -51,9 +51,9 @@ Unity CLI를 쓴다면 `unity install 6000.3.29f1` 뒤에 이 폴더에서 `unit
 | `Scripts/` | 코드 전부. 다른 폴더에는 코드를 두지 않습니다 |
 | `Tests/` | 테스트 전부 (`EditMode/`, `PlayMode/`) |
 | `Scenes/` | 씬과, 그 씬에서만 쓰는 에셋 |
-| `Prefabs/` | 게임에 들어가는 프리팹. 종류별 폴더 (`Heroes`, `Enemies`, `Weapons`, `Crates`, `Maps`, `Feedback`, `UI`) |
+| `Prefabs/` | 게임에 들어가는 프리팹. 종류별 폴더 (`Heroes`, `Enemies`, `Weapons`, `Crates`, `Maps`, `Feedback`, `UI`, `Net`) |
 | `Data/` | 게임에 들어가는 데이터 에셋. 종류별 폴더 (`Heroes`, `Enemies`, `Attacks`, `Waves`, `Crates`, `Maps`) |
-| `Art/` | 밖에서 가져온 원본: 모델, 텍스처, 애니메이션, 셰이더. 대상별 폴더 (`Characters/<이름>`, `Weapons/<이름>`, `Shaders`) |
+| `Art/` | 밖에서 가져온 원본: 모델, 텍스처, 애니메이션, 셰이더. 대상별 폴더 (`Characters/<이름>`, `Weapons/<이름>`, `Props/<맵 이름>`, `Shaders`) |
 | `Input/` | 입력 액션 에셋 |
 
 - 플레이어 캐릭터의 프리팹과 데이터 폴더 이름은 `Heroes`입니다. `Art/Characters`는 플레이어와 적을 가리지 않고 캐릭터 모델을 두는 자리입니다.
@@ -66,7 +66,7 @@ Unity CLI를 쓴다면 `unity install 6000.3.29f1` 뒤에 이 폴더에서 `unit
   `Core`(Unity 엔진을 쓰지 않음) ← `Data` ← `Runtime` ← 기능 어셈블리(`Enemies`, `Hud`, `MatchFlow`, `Waves`, `MatchScene` 등) ← `Dev` ← `Editor`
 
 - 어셈블리 안에서는 역할별 하위 폴더를 둘 수 있습니다. 예: `Runtime/Views/`, `Runtime/Feedback/`.
-- 에디터 도구는 `Scripts/Editor/<도구>/`에 도구마다 어셈블리 하나로 둡니다.
+- 에디터 도구는 `Scripts/Editor/<도구>/`에 도구마다 어셈블리 하나로 둡니다. 예외로 서버 빌드 도구는 서버 코드와 함께 `Scripts/Server/Editor/`에 둡니다.
 - 개발 씬 전용 코드는 `Scripts/Dev/<씬 이름>/`에 씬마다 어셈블리 하나(`Game.Dev.<씬 이름>`)로 둡니다. 씬 폴더에는 코드를 두지 않습니다.
 
 ### 테스트 (`Tests/`)
