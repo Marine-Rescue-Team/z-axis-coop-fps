@@ -182,6 +182,31 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
+        public void Landed_IsToldBeforeTheDamage_AndNotWhenTheMatchEndsFirst()
+        {
+            var context = CreateObject("Enemy Context", Vector3.zero).AddComponent<EnemyContext>();
+            var match = StartMatch(context);
+            var crate = CreateCrate(Origin + new Vector3(0f, 2f, 8f));
+            Physics.SyncTransforms();
+            var healthWhenTold = new List<int>();
+
+            var projectile = SpawnProjectile(Origin);
+            Assert.That(attack.TryFire(), Is.True);
+            projectile.Launch(attack, Origin, Impact, FlightTime, settings, pool, context,
+                _ => healthWhenTold.Add(crate.Destructible.CurrentHealth));
+            FlyToEnd(projectile, 0.02f);
+            Assert.That(healthWhenTold, Is.EqualTo(new[] { crate.Destructible.MaxHealth }));
+            Assert.That(crate.Destructible.CurrentHealth, Is.EqualTo(crate.Destructible.MaxHealth - Damage));
+
+            projectile = SpawnProjectile(Origin);
+            projectile.Launch(attack, Origin, Impact, FlightTime, settings, pool, context, _ => healthWhenTold.Add(-1));
+            projectile.Step(0.1f);
+            match.Base.TakeDamage(new DamageInfo(match.Base.MaxDurability, DamageKind.NormalAttack));
+            FlyToEnd(projectile, 0.02f);
+            Assert.That(healthWhenTold, Has.Count.EqualTo(1));
+        }
+
+        [Test]
         public void SingleTarget_CrateOnThePath_OnlyTheCrateIsHit()
         {
             UseSingleTarget();
