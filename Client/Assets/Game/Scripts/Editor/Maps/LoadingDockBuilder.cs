@@ -726,7 +726,7 @@ namespace Game.Maps.Editor
             feedback.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        /// <summary>입구마다 스폰 자리 Transform(적이 맵 안쪽 -X를 보고 나온다)과 콜라이더 없는 분홍 표시.</summary>
+        /// <summary>입구마다 스폰 자리 Transform(적이 맵 안쪽 -X를 보고 나온다)과 진입 경로(#362), 콜라이더 없는 분홍 표시.</summary>
         private static void BuildEntrances(MapLayout layout, Transform parent, MapMaterials materials)
         {
             foreach (var entrance in layout.Entrances)
@@ -736,6 +736,8 @@ namespace Game.Maps.Editor
                 point.localPosition = layout.ToUnity(layout.EntranceSpawnX, entrance.CenterY,
                     entrance.Floor);
                 point.localRotation = Quaternion.Euler(0f, -90f, 0f);
+                point.gameObject.AddComponent<EntranceRoute>().SetWorldPoints(entrance.Path
+                    .Select(at => parent.TransformPoint(layout.ToUnity(at.x, at.y, layout.FloorAt(at.x, at.y)))).ToArray());
 
                 var markArea = new MapRect(entrance.Area.MinX, entrance.MinY,
                     layout.Width + layout.EntranceAlcoveDepth, entrance.MaxY);

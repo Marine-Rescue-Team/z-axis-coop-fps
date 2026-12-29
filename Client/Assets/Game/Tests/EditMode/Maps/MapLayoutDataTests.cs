@@ -15,8 +15,8 @@ namespace Game.Maps.Tests
     /// </summary>
     public class MapLayoutDataTests
     {
-        // 지금 파일(버전 2)의 version 줄.
-        private const string VersionLine = "\"version\": 2,";
+        // 지금 파일(버전 3)의 version 줄.
+        private const string VersionLine = "\"version\": 3,";
 
         [Test]
         public void File_IsWrittenInTheSameFormItIsSavedIn()
@@ -55,10 +55,10 @@ namespace Game.Maps.Tests
         [Test]
         public void Parse_RejectsOtherVersion()
         {
-            var text = Versioned("\"version\": 3,");
+            var text = Versioned("\"version\": 4,");
 
             var error = Assert.Throws<FormatException>(() => MapLayoutJson.Parse(text));
-            Assert.That(error.Message, Does.Contain("버전 3"));
+            Assert.That(error.Message, Does.Contain("버전 4"));
         }
 
         [Test]

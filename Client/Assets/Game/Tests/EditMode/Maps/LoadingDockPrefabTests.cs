@@ -361,6 +361,70 @@ namespace Game.Maps.Tests
         }
 
         /// <summary>
+        /// 편집 창과 검사기가 배치 데이터로 어림한 길(#362, MapWalkGrid)이 구운 NavMesh의 길과 같다: 입구마다 구간의 끝에서 끝까지
+        /// 이어지고 길이가 비슷하다. 경로 점은 NavMesh 위에 있어 적이 닿을 수 있다.
+        /// </summary>
+        [Test]
+        public void PlannedRoutes_MatchTheNavMesh([Values(0, 1, 2)] int index)
+        {
+            var route = layout.Routes[index];
+            Assert.That(route.IsComplete, Is.True);
+            foreach (var leg in route.Legs)
+            {
+                var from = leg[0];
+                var to = leg[leg.Count - 1];
+                var planned = 0f;
+                for (var i = 1; i < leg.Count; i++)
+                {
+                    planned += Vector2.Distance(leg[i - 1], leg[i]);
+                }
+
+                var length = PathLength(OnNavMesh(from), OnNavMesh(to), horizontal: true);
+                Debug.Log($"입구 {route.Entrance.Number} {from} → {to}: 편집 창 {planned:0.0}m, NavMesh {length:0.0}m");
+                Assert.That(planned, Is.EqualTo(length).Within(length * 0.06f + 0.5f), $"{from} → {to}");
+            }
+
+            Vector3 OnNavMesh(Vector2 plan)
+            {
+                var at = MapPoint(plan.x, plan.y);
+                Assert.That(NavMesh.SamplePosition(at, out var hit, 0.4f, NavMesh.AllAreas), Is.True, $"{plan} 근처에 NavMesh가 없다.");
+                return hit.position;
+            }
+        }
+
+        /// <summary>어림한 "설 수 있는 자리"와 NavMesh가 맵 전체에서 거의 같다(가장자리 한 칸 차이만 봐준다).</summary>
+        [Test]
+        public void WalkGrid_AgreesWithTheNavMeshAlmostEverywhere()
+        {
+            var grid = new MapWalkGrid(layout);
+            var total = 0;
+            var different = new List<string>();
+            for (var x = 0.6f; x < layout.Width - 0.6f; x += 0.5f)
+            {
+                for (var y = 0.6f; y < layout.Depth - 0.6f; y += 0.5f)
+                {
+                    total++;
+                    var near = NavMesh.SamplePosition(MapPoint(x, y), out var hit, 0.35f, NavMesh.AllAreas);
+                    var around = new[] { Vector2.zero, Vector2.up, Vector2.down, Vector2.left, Vector2.right }
+                        .Select(step => grid.IsWalkable(new Vector2(x, y) + step * 0.3f)).ToArray();
+                    // 어림이 둘레까지 확실히 설 수 있다거나 없다고 하는 자리만 견준다.
+                    if ((around.All(walkable => walkable) && !near) || (!around.Any(walkable => walkable) && near && Horizontal(hit.position, x, y) < 0.05f))
+                    {
+                        different.Add($"({x:0.0}, {y:0.0}) NavMesh {near}");
+                    }
+                }
+            }
+
+            Assert.That(different.Count, Is.LessThan(total * 0.005f), string.Join("\n", different));
+
+            float Horizontal(Vector3 at, float x, float y)
+            {
+                var plan = layout.ToPlan(at - TestOffset);
+                return Vector2.Distance(plan, new Vector2(x, y));
+            }
+        }
+
+        /// <summary>
         /// 적(GateAttackerDriver)의 목적지는 거점 콜라이더에서 자기 위치에 가장 가까운 점이다. 거점 양 끝과 가운데 앞에서 구한
         /// 그 점까지 각 입구에서 끝까지 가는 길이 있다.
         /// </summary>
@@ -528,7 +592,7 @@ namespace Game.Maps.Tests
             return hit.position;
         }
 
-        private static float PathLength(Vector3 start, Vector3 goal)
+        private static float PathLength(Vector3 start, Vector3 goal, bool horizontal = false)
         {
             var path = new NavMeshPath();
             Assert.That(NavMesh.CalculatePath(start, goal, NavMesh.AllAreas, path), Is.True, $"{start} → {goal}");
@@ -538,7 +602,9 @@ namespace Game.Maps.Tests
             var length = 0f;
             for (var i = 1; i < corners.Count; i++)
             {
-                length += Vector3.Distance(corners[i - 1], corners[i]);
+                var step = corners[i] - corners[i - 1];
+                step.y = horizontal ? 0f : step.y;
+                length += step.magnitude;
             }
 
             return length;

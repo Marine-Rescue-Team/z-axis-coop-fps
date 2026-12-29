@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Game.Maps
@@ -97,9 +98,27 @@ namespace Game.Maps
             {
                 var center = (entrance.minY + entrance.maxY) * 0.5f;
                 return new Entrance(entrance.number, entrance.minY, entrance.maxY,
-                    new MapRect(EntranceMarkMinX, entrance.minY, Width, entrance.maxY), FloorAt(Width - 0.5f, center));
+                    new MapRect(EntranceMarkMinX, entrance.minY, Width, entrance.maxY), FloorAt(Width - 0.5f, center),
+                    ReadOnly(entrance.path, point => new Vector2(point.x, point.y)));
             });
         }
+
+        /// <summary>입구마다 적이 거점까지 가는 길(Entrances와 같은 차례). 처음 물을 때 한 번 구한다.</summary>
+        public IReadOnlyList<MapEntranceRoute> Routes
+        {
+            get
+            {
+                if (routes == null)
+                {
+                    var grid = new MapWalkGrid(this);
+                    routes = Entrances.Select(entrance => new MapEntranceRoute(this, grid, entrance)).ToList();
+                }
+
+                return routes;
+            }
+        }
+
+        private IReadOnlyList<MapEntranceRoute> routes;
 
         /// <summary>트리 줄기(콜라이더가 있는 원기둥)의 바닥을 감싸는 정사각형. 잎 가운데에 선다.</summary>
         public MapRect TreeTrunk => MapRect.Around(TreeFoliage.CenterX, TreeFoliage.CenterY, TreeTrunkDiameter);

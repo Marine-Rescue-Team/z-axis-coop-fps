@@ -11,14 +11,22 @@ namespace Game.Maps
     /// </summary>
     public sealed class MapLayoutIssue
     {
-        public MapLayoutIssue(string message, IReadOnlyList<string> objectNames)
+        public MapLayoutIssue(string message, IReadOnlyList<string> objectNames, int entrance = 0, int pathPoint = -1)
         {
             Message = message;
             ObjectNames = objectNames;
+            Entrance = entrance;
+            PathPoint = pathPoint;
         }
 
         public string Message { get; }
         public IReadOnlyList<string> ObjectNames { get; }
+
+        /// <summary>진입 경로의 문제면 그 입구 번호(1부터). 아니면 0.</summary>
+        public int Entrance { get; }
+
+        /// <summary>문제가 된 경로 점(Entrance.Path의 번호). 경로 전체의 문제거나 경로 문제가 아니면 -1.</summary>
+        public int PathPoint { get; }
 
         public override string ToString() => Message;
     }
@@ -113,6 +121,7 @@ namespace Game.Maps
             CollectIcePillarsAreRound(layout, problems);
             CollectPropRotations(layout, problems);
             CollectRamps(layout, problems);
+            CollectEntranceRoutes(layout, problems);
             return problems.List;
         }
 
@@ -245,6 +254,16 @@ namespace Game.Maps
                     {
                         problems.Add($"{label}(입구 {entrance.number})의 maxY({entrance.maxY})가 minY({entrance.minY})보다 커야 한다.");
                     }
+
+                    ForEach(problems, entrance.path, $"{label}.path", (point, pointLabel) =>
+                    {
+                        if (!Finite(point.x) || !Finite(point.y) || Mathf.Abs(point.x) > MaxCoordinate
+                            || Mathf.Abs(point.y) > MaxCoordinate)
+                        {
+                            problems.Add($"{pointLabel}(입구 {entrance.number}의 경로 점)의 자리가 ({point.x}, {point.y})이다. "
+                                + $"좌표의 절댓값이 {MaxCoordinate}m 이하여야 한다.");
+                        }
+                    });
                 });
             }
 
@@ -618,6 +637,37 @@ namespace Game.Maps
             }
         }
 
+        /// <summary>입구마다 적이 경로 점들을 차례로 지나 거점까지 갈 수 있다(#362). 배치 데이터로 어림한 길로 본다(MapWalkGrid).</summary>
+        public static List<string> CheckEntranceRoutes(MapLayout layout) => Run(layout, CollectEntranceRoutes);
+
+        private static void CollectEntranceRoutes(MapLayout layout, Issues problems)
+        {
+            foreach (var route in layout.Routes)
+            {
+                var number = route.Entrance.Number;
+                var path = route.Entrance.Path;
+                foreach (var point in route.BlockedPoints)
+                {
+                    problems.AddRoute($"입구 {number}의 경로 점 {point + 1}({path[point].x:0.##}, {path[point].y:0.##})에 적이 설 수 없다. "
+                        + "벽·물체·낭떠러지에서 떨어진 바닥으로 옮긴다.", number, point);
+                }
+
+                for (var leg = 0; leg < route.Legs.Count; leg++)
+                {
+                    // 설 수 없는 점에 닿은 구간은 위에서 이미 알렸다.
+                    if (!route.IsBroken(leg) || route.BlockedPoints.Contains(leg - 1) || route.BlockedPoints.Contains(leg))
+                    {
+                        continue;
+                    }
+
+                    var from = leg == 0 ? "나오는 자리" : $"경로 점 {leg}";
+                    var to = leg == path.Count ? "거점" : $"경로 점 {leg + 1}";
+                    problems.AddRoute($"입구 {number}의 적이 {from}에서 {to}까지 걸어갈 길이 없다.", number,
+                        leg < path.Count ? leg : path.Count - 1);
+                }
+            }
+        }
+
         private static void CollectIcicleMarks(MapLayout layout, Issues problems)
         {
             for (var i = 0; i < layout.IcicleMarks.Count; i++)
@@ -979,6 +1029,12 @@ namespace Game.Maps
                 var related = (names ?? Array.Empty<string>()).Where(name => name != null && known.Contains(name)).Distinct()
                     .ToArray();
                 List.Add(new MapLayoutIssue(message, related));
+            }
+
+            /// <summary>진입 경로의 문제. 편집 창이 그 입구와 점을 고를 수 있게 번호를 함께 준다.</summary>
+            public void AddRoute(string message, int entrance, int pathPoint)
+            {
+                List.Add(new MapLayoutIssue(message, Array.Empty<string>(), entrance, pathPoint));
             }
         }
 

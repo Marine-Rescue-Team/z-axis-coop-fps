@@ -1,5 +1,5 @@
 {
-    "version": 2,
+    "version": 3,
     "width": 60,
     "depth": 35,
     "floor1": 0,
@@ -134,17 +134,25 @@
         {
             "number": 1,
             "minY": 1.6,
-            "maxY": 7.2
+            "maxY": 7.2,
+            "path": []
         },
         {
             "number": 2,
             "minY": 14.7,
-            "maxY": 20.3
+            "maxY": 20.3,
+            "path": []
         },
         {
             "number": 3,
             "minY": 27.3,
-            "maxY": 32.9
+            "maxY": 32.9,
+            "path": [
+                {
+                    "x": 2.7,
+                    "y": 30
+                }
+            ]
         }
     ],
     "gantryBeams": [

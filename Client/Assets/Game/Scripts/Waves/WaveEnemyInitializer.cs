@@ -150,7 +150,9 @@ namespace Game.Waves
 
             if (gateAttacker != null && TryGetGateAttacker(enemy, out var gateConfig))
             {
-                gateAttacker.Initialize(context, gateConfig.Attack, gateConfig.Settings);
+                var route = attachedSpawner != null ? attachedSpawner.RouteOf(unit) : null;
+                gateAttacker.Initialize(context, gateConfig.Attack, gateConfig.Settings,
+                    route != null ? route.WorldPoints() : null);
             }
 
             if (rangedHarasser != null)

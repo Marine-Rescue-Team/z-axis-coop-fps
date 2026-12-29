@@ -63,6 +63,15 @@ namespace Game.Maps.Editor
         private static readonly Color RespawnColor = new Color(0.45f, 0.9f, 0.5f);
         private static readonly Color TreeColor = new Color(0.19f, 0.5f, 0.3f);
         private static readonly Color BeamColor = new Color(0.75f, 0.47f, 0.23f, 0.35f);
+        // 입구 번호 차례(1, 2, 3).
+        private static readonly Color[] RouteColors =
+        {
+            new Color(1f, 0.6f, 0.75f), new Color(1f, 0.8f, 0.3f), new Color(0.45f, 0.85f, 1f),
+        };
+
+        // 경로 점 동그라미의 반지름(화면 px).
+        private const float PathPointPixels = 8f;
+
         private static readonly Color ProblemColor = new Color(1f, 0.2f, 0.2f);
         private static readonly Color SelectedColor = Color.white;
 
@@ -74,6 +83,11 @@ namespace Game.Maps.Editor
         [SerializeField] private MapFloorLevels visible = MapFloorLevels.All;
         [SerializeField] private string selected;
         [SerializeField] private int addKindChoice;
+
+        // 진입 경로(#362): 고칠 입구 번호(0이면 고르지 않음)와 고른 경로 점(-1이면 없음). 물체와 경로 점은 함께 고르지 않는다.
+        [SerializeField] private bool showRoutes = true;
+        [SerializeField] private int routeEntrance;
+        [SerializeField] private int selectedPoint = -1;
         [SerializeField] private Vector2 sideScroll;
         [SerializeField] private bool showBuildProblems = true;
 
@@ -125,6 +139,7 @@ namespace Game.Maps.Editor
             Move,
             Resize,
             Rotate,
+            PathPoint,
             Pan,
         }
 
@@ -143,6 +158,7 @@ namespace Game.Maps.Editor
 
         [NonSerialized] private GUIStyle labelStyle;
         [NonSerialized] private GUIStyle smallLabelStyle;
+        [NonSerialized] private GUIStyle pathPointStyle;
 
         [MenuItem("Game/Tools/맵 편집")]
         private static void Open()
@@ -155,6 +171,9 @@ namespace Game.Maps.Editor
 
         /// <summary>고른 물체 이름(없으면 null).</summary>
         internal string Selected => selected;
+
+        /// <summary>고른 입구 번호(없으면 0)와 경로 점(없으면 -1).</summary>
+        internal (int Entrance, int Point) SelectedPoint => (routeEntrance, selectedPoint);
 
         internal IReadOnlyList<MapLayoutIssue> ShownProblems => problems;
 
@@ -276,8 +295,27 @@ namespace Game.Maps.Editor
             }
 
             selected = name;
+            if (name != null)
+            {
+                selectedPoint = -1;
+            }
+
             renameError = null;
             ReleaseFocus();
+            Repaint();
+        }
+
+        /// <summary>진입 경로를 고칠 입구와 그 경로 점을 고른다(point가 -1이면 입구만). 없는 입구면 고르지 않은 상태.</summary>
+        internal void SelectRoute(int entrance, int point = -1)
+        {
+            var route = FindRoute(entrance);
+            routeEntrance = route != null ? entrance : 0;
+            selectedPoint = route != null && point >= 0 && point < route.Entrance.Path.Count ? point : -1;
+            if (selectedPoint >= 0)
+            {
+                Select(null);
+            }
+
             Repaint();
         }
 
@@ -551,6 +589,14 @@ namespace Game.Maps.Editor
                 }
 
                 GUILayout.Space(8f);
+                var routes = GUILayout.Toggle(showRoutes, new GUIContent("적 경로", "입구마다 적이 거점까지 가는 길을 보입니다."),
+                    EditorStyles.toolbarButton, GUILayout.Width(50f));
+                if (routes != showRoutes)
+                {
+                    Later(() => SetShowRoutes(routes));
+                }
+
+                GUILayout.Space(8f);
                 if (GUILayout.Button("전체 보기", EditorStyles.toolbarButton, GUILayout.Width(60f)))
                 {
                     Later(FrameAll);
@@ -662,6 +708,8 @@ namespace Game.Maps.Editor
                 DrawSelection();
                 EditorGUILayout.Space(6f);
                 DrawAdd();
+                EditorGUILayout.Space(6f);
+                DrawRoutePanel();
                 EditorGUILayout.Space(6f);
                 DrawProblemList();
             }
@@ -822,6 +870,74 @@ namespace Game.Maps.Editor
                 "보 아래 자리에는 직접 옮겨 놓아야 합니다(어긋나면 문제 목록에 나옵니다).", EditorStyles.wordWrappedMiniLabel);
         }
 
+        private void DrawRoutePanel()
+        {
+            EditorGUILayout.LabelField("적 진입 경로", EditorStyles.boldLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                foreach (var item in session.Layout.Entrances)
+                {
+                    var number = item.Number;
+                    if (GUILayout.Toggle(routeEntrance == number, $"입구 {number}", EditorStyles.miniButton) != (routeEntrance == number))
+                    {
+                        Later(() => SelectRoute(routeEntrance == number ? 0 : number));
+                    }
+                }
+            }
+
+            var route = FindRoute(routeEntrance);
+            if (route == null)
+            {
+                EditorGUILayout.LabelField("입구를 고르면 그 입구에서 나온 배불뚝이가 거점까지 가는 길을 고칠 수 있습니다.",
+                    EditorStyles.wordWrappedMiniLabel);
+                return;
+            }
+
+            var entrance = route.Entrance.Number;
+            var path = route.Entrance.Path;
+            EditorGUILayout.LabelField(!route.IsComplete ? "거점까지 갈 수 없습니다(문제 목록을 보세요)."
+                : path.Count == 0 ? $"경로 점 없음 · 가장 짧은 길 · 약 {route.Length:0}m" : $"경로 점 {path.Count}개 · 약 {route.Length:0}m",
+                EditorStyles.wordWrappedLabel);
+            for (var i = 0; i < path.Count; i++)
+            {
+                var index = i;
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    var level = LevelLabel(session.LevelAt(path[i].x, path[i].y));
+                    if (GUILayout.Toggle(selectedPoint == i, $"{i + 1}.  x {path[i].x:0.##}, y {path[i].y:0.##} ({level})",
+                            EditorStyles.miniButtonLeft) != (selectedPoint == i))
+                    {
+                        Later(() => SelectRoute(entrance, index));
+                    }
+
+                    if (GUILayout.Button("지우기", EditorStyles.miniButtonRight, GUILayout.Width(50f)))
+                    {
+                        RunAfterCommit(() => RemovePathPoint(entrance, index));
+                    }
+                }
+            }
+
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("경로 점 더하기"))
+                {
+                    RunAfterCommit(() => AddPathPointInTheMiddle(entrance));
+                }
+
+                using (new EditorGUI.DisabledScope(path.Count == 0))
+                {
+                    if (GUILayout.Button("모두 지우기"))
+                    {
+                        RunAfterCommit(() => ClearPath(entrance));
+                    }
+                }
+            }
+
+            EditorGUILayout.LabelField("Shift+누르기: 그 자리에 경로 점 더하기 · 번호 동그라미 끌기: 옮기기 · Delete: 지우기. " +
+                "적은 번호 차례로 지나고, 점 사이는 가장 짧은 길로 갑니다. 저장하고 맵을 다시 만들면 게임에 반영됩니다.",
+                EditorStyles.wordWrappedMiniLabel);
+        }
+
         private void DrawProblemList()
         {
             var stale = problemsRevision != session.Revision;
@@ -913,6 +1029,7 @@ namespace Game.Maps.Editor
 
                 Outline(Corners(ground), new Color(0.05f, 0.05f, 0.05f), 3f);
                 DrawProps(layout);
+                DrawRoutes(layout);
                 DrawSelectionHandles();
             }
             finally
@@ -1019,6 +1136,48 @@ namespace Game.Maps.Editor
                 if (shown && view.Zoom >= 9f)
                 {
                     Label(footprint.Bounds, problem ? "! " + prop.Name : prop.Name, Color.white, small: true, top: false);
+                }
+            }
+        }
+
+        // 고른 입구의 경로를 맨 위에 진하게, 나머지는 옅게 그린다.
+        private void DrawRoutes(MapLayout layout)
+        {
+            if (!showRoutes)
+            {
+                return;
+            }
+
+            foreach (var route in layout.Routes.OrderBy(route => route.Entrance.Number == routeEntrance))
+            {
+                var chosen = route.Entrance.Number == routeEntrance;
+                var color = RouteColors[(route.Entrance.Number - 1) % RouteColors.Length];
+                color.a = chosen || routeEntrance == 0 ? 1f : 0.3f;
+                for (var leg = 0; leg < route.Legs.Count; leg++)
+                {
+                    var line = route.IsBroken(leg) ? new Color(ProblemColor.r, ProblemColor.g, ProblemColor.b, color.a) : color;
+                    var points = route.Legs[leg];
+                    for (var i = 1; i < points.Count; i++)
+                    {
+                        Line(points[i - 1], points[i], new Color(0f, 0f, 0f, color.a * 0.6f), chosen ? 6f : 4f);
+                        Line(points[i - 1], points[i], line, chosen ? 3f : 2f);
+                    }
+                }
+
+                for (var i = 0; i < route.Entrance.Path.Count; i++)
+                {
+                    var at = view.ToCanvas(route.Entrance.Path[i]);
+                    var fill = route.BlockedPoints.Contains(i) ? new Color(ProblemColor.r, ProblemColor.g, ProblemColor.b, color.a) : color;
+                    Handles.color = chosen && i == selectedPoint ? SelectedColor : new Color(0f, 0f, 0f, color.a);
+                    Handles.DrawSolidDisc(at, Vector3.forward, PathPointPixels + 2f);
+                    Handles.color = fill;
+                    Handles.DrawSolidDisc(at, Vector3.forward, PathPointPixels);
+                    Handles.color = Color.white;
+                    pathPointStyle ??= new GUIStyle(EditorStyles.miniBoldLabel)
+                    {
+                        alignment = TextAnchor.MiddleCenter, normal = { textColor = Color.black },
+                    };
+                    GUI.Label(new Rect(at.x - 10f, at.y - 8f, 20f, 16f), $"{i + 1}", pathPointStyle);
                 }
             }
         }
@@ -1160,7 +1319,7 @@ namespace Game.Maps.Editor
                     }
                     else if (e.button == 0)
                     {
-                        BeginPointer(view.ToPlan(local), e.mousePosition);
+                        BeginPointer(view.ToPlan(local), e.mousePosition, e.shift);
                     }
 
                     e.Use();
@@ -1186,7 +1345,7 @@ namespace Game.Maps.Editor
             }
         }
 
-        private void BeginPointer(Vector2 plan, Vector2 mouse)
+        internal void BeginPointer(Vector2 plan, Vector2 mouse, bool addPathPoint)
         {
             // 열린 묶음이 남아 있으면 먼저 닫는다(묶음이 열린 채 새 끌기가 BeginGroup을 부르면 예외다).
             if (session.IsGroupOpen)
@@ -1196,6 +1355,13 @@ namespace Game.Maps.Editor
 
             dragGroupOpen = false;
             dragStartMouse = mouse;
+            if (addPathPoint)
+            {
+                // 더한 점을 누른 채로 바로 끌 수 있다.
+                drag = AddPathPoint(plan) ? DragMode.PathPoint : DragMode.None;
+                return;
+            }
+
             if (selected != null && session.TryGetProp(selected, out var prop) && IsShown(prop))
             {
                 var grip = MapCanvasMath.HitGrip(prop.Footprint, plan, view.Zoom, MapLayoutValidator.CanRotate(prop.Kind));
@@ -1207,10 +1373,19 @@ namespace Game.Maps.Editor
                 }
             }
 
+            var (hitEntrance, hitPoint) = PathPointAt(plan);
+            if (hitPoint >= 0)
+            {
+                SelectRoute(hitEntrance, hitPoint);
+                drag = DragMode.PathPoint;
+                return;
+            }
+
             var candidates = session.PropsAt(plan.x, plan.y, visible);
             if (candidates.Count == 0)
             {
                 Select(null);
+                selectedPoint = -1;
                 drag = DragMode.None;
                 return;
             }
@@ -1227,8 +1402,14 @@ namespace Game.Maps.Editor
             drag = DragMode.Pending;
         }
 
-        private void ContinuePointer(Vector2 plan, Vector2 mouse)
+        internal void ContinuePointer(Vector2 plan, Vector2 mouse)
         {
+            if (drag == DragMode.PathPoint)
+            {
+                DragPathPoint(plan, mouse);
+                return;
+            }
+
             if (drag == DragMode.None || selected == null || !session.TryGetProp(selected, out var prop))
             {
                 return;
@@ -1283,7 +1464,29 @@ namespace Game.Maps.Editor
             lastChangeTime = EditorApplication.timeSinceStartup;
         }
 
-        private void FinishPointer(Vector2 plan, Vector2 mouse)
+        private void DragPathPoint(Vector2 plan, Vector2 mouse)
+        {
+            if (!dragGroupOpen)
+            {
+                if (selectedPoint < 0 || Vector2.Distance(mouse, dragStartMouse) < DragStartPixels)
+                {
+                    return;
+                }
+
+                if (session.IsGroupOpen)
+                {
+                    session.EndGroup();
+                }
+
+                session.BeginGroup($"입구 {routeEntrance} 경로 점 {selectedPoint + 1} 옮기기");
+                dragGroupOpen = true;
+            }
+
+            session.MovePathPoint(routeEntrance, selectedPoint, plan.x, plan.y, Snap);
+            lastChangeTime = EditorApplication.timeSinceStartup;
+        }
+
+        internal void FinishPointer(Vector2 plan, Vector2 mouse)
         {
             var wasClick = !dragGroupOpen && drag == DragMode.Pending;
             EndDrag(cancel: false);
@@ -1347,7 +1550,7 @@ namespace Game.Maps.Editor
             var typing = EditorGUIUtility.editingTextField;
             if ((e.type == EventType.ValidateCommand || e.type == EventType.ExecuteCommand)
                 && (e.commandName == "SoftDelete" || e.commandName == "Delete" || e.commandName == "Duplicate")
-                && !typing && drag == DragMode.None && selected != null)
+                && !typing && drag == DragMode.None && (selected != null || (selectedPoint >= 0 && e.commandName != "Duplicate")))
             {
                 if (e.type == EventType.ExecuteCommand)
                 {
@@ -1376,7 +1579,13 @@ namespace Game.Maps.Editor
 
             switch (e.keyCode)
             {
-                case KeyCode.Escape when selected != null:
+                case KeyCode.Escape when selected != null || selectedPoint >= 0 || routeEntrance != 0:
+                    // 물체나 점을 고른 상태면 그것부터, 없으면 입구를 푼다.
+                    if (selected == null)
+                    {
+                        SelectRoute(selectedPoint >= 0 ? routeEntrance : 0);
+                    }
+
                     Select(null);
                     e.Use();
                     break;
@@ -1465,8 +1674,14 @@ namespace Game.Maps.Editor
             session.RotateProp(selected, prop.Rotation + degrees, RotateSnap);
         }
 
-        private void DeleteSelected()
+        internal void DeleteSelected()
         {
+            if (selectedPoint >= 0)
+            {
+                RemovePathPoint(routeEntrance, selectedPoint);
+                return;
+            }
+
             if (selected != null && session.RemoveProp(selected))
             {
                 Select(null);
@@ -1489,6 +1704,96 @@ namespace Game.Maps.Editor
             }
         }
 
+        // ---- 진입 경로 ----
+
+        private MapEntranceRoute FindRoute(int entrance)
+        {
+            return entrance == 0 || session == null
+                ? null
+                : session.Layout.Routes.FirstOrDefault(route => route.Entrance.Number == entrance);
+        }
+
+        /// <summary>그 자리에 그려진 경로 점(고른 입구 먼저). 없으면 Point가 -1.</summary>
+        private (int Entrance, int Point) PathPointAt(Vector2 plan)
+        {
+            if (showRoutes)
+            {
+                foreach (var entrance in session.Layout.Entrances.OrderByDescending(item => item.Number == routeEntrance))
+                {
+                    for (var i = entrance.Path.Count - 1; i >= 0; i--)
+                    {
+                        if (Vector2.Distance(entrance.Path[i], plan) * view.Zoom <= PathPointPixels + 2f)
+                        {
+                            return (entrance.Number, i);
+                        }
+                    }
+                }
+            }
+
+            return (0, -1);
+        }
+
+        /// <summary>고른 입구의 경로에 점을 끼워 넣고 고른다. 차례는 가장 가까운 구간에 맞춘다.</summary>
+        private bool AddPathPoint(Vector2 plan)
+        {
+            var route = FindRoute(routeEntrance);
+            if (route == null)
+            {
+                Notify("먼저 옆 칸의 '적 진입 경로'에서 입구를 고르세요.");
+                return false;
+            }
+
+            return InsertPathPoint(routeEntrance, route.InsertIndexAt(plan), plan);
+        }
+
+        private void AddPathPointInTheMiddle(int entrance)
+        {
+            var route = FindRoute(entrance);
+            if (route != null)
+            {
+                var (index, plan) = route.MiddleOfLongestLeg();
+                InsertPathPoint(entrance, index, plan);
+            }
+        }
+
+        private bool InsertPathPoint(int entrance, int index, Vector2 plan)
+        {
+            if (!session.InsertPathPoint(entrance, index, plan.x, plan.y, Snap))
+            {
+                return false;
+            }
+
+            showRoutes = true;
+            SelectRoute(entrance, index);
+            return true;
+        }
+
+        private void RemovePathPoint(int entrance, int index)
+        {
+            if (session.RemovePathPoint(entrance, index))
+            {
+                SelectRoute(entrance);
+            }
+        }
+
+        private void ClearPath(int entrance)
+        {
+            if (session.ClearPath(entrance))
+            {
+                SelectRoute(entrance);
+            }
+        }
+
+        private void SetShowRoutes(bool show)
+        {
+            showRoutes = show;
+            if (!show)
+            {
+                // 보이지 않는 점을 Delete로 지우는 일이 없게 한다.
+                selectedPoint = -1;
+            }
+        }
+
         private void AddAtViewCenter(PropKind kind)
         {
             var center = view.ToPlan(CanvasSize() * 0.5f);
@@ -1505,9 +1810,20 @@ namespace Game.Maps.Editor
             }
         }
 
-        private void FocusIssue(MapLayoutIssue issue)
+        internal void FocusIssue(MapLayoutIssue issue)
         {
             var layout = session.Layout;
+            var route = FindRoute(issue.Entrance);
+            if (route != null)
+            {
+                showRoutes = true;
+                SelectRoute(issue.Entrance, issue.PathPoint);
+                CenterOn(selectedPoint >= 0
+                    ? route.Entrance.Path[selectedPoint]
+                    : new Vector2(layout.EntranceSpawnX, route.Entrance.CenterY));
+                return;
+            }
+
             foreach (var name in issue.ObjectNames)
             {
                 if (session.TryGetProp(name, out var prop))
@@ -1540,6 +1856,10 @@ namespace Game.Maps.Editor
             if (selected != null && session.TryGetProp(selected, out var prop))
             {
                 CenterOn(new Vector2(prop.Area.CenterX, prop.Area.CenterY));
+            }
+            else if (selectedPoint >= 0 && FindRoute(routeEntrance) is { } route)
+            {
+                CenterOn(route.Entrance.Path[selectedPoint]);
             }
             else
             {
@@ -1751,6 +2071,11 @@ namespace Game.Maps.Editor
             {
                 selected = null;
             }
+
+            // 되돌리기로 점이 없어졌을 수 있다.
+            var route = FindRoute(routeEntrance);
+            routeEntrance = route != null ? routeEntrance : 0;
+            selectedPoint = route != null && selectedPoint < route.Entrance.Path.Count ? selectedPoint : -1;
         }
 
         private bool IsShown(Prop prop)

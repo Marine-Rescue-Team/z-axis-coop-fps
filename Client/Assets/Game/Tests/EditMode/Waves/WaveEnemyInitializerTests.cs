@@ -24,6 +24,7 @@ namespace Game.Waves.Tests
 
         private readonly List<Object> objects = new List<Object>();
         private readonly List<UnitLink> spawned = new List<UnitLink>();
+        private Transform[] entrances;
         private MatchRunner matchRunner;
         private PoolService pool;
         private WaveSpawner spawner;
@@ -43,7 +44,7 @@ namespace Game.Waves.Tests
             context = NewObject("EnemyContext").AddComponent<EnemyContext>();
             initializer = NewObject("WaveEnemyInitializer").AddComponent<WaveEnemyInitializer>();
 
-            var entrances = new Transform[3];
+            entrances = new Transform[3];
             for (var index = 0; index < entrances.Length; index++)
             {
                 entrances[index] = NewObject($"Entrance {index}").transform;
@@ -110,6 +111,40 @@ namespace Game.Waves.Tests
 
             // EditMode에서는 OnDestroy가 불리지 않아 MatchRunner가 MatchViews에 넣은 뷰가 남는다. 다음 테스트로 새지 않게 비운다.
             MatchViews.Clear();
+        }
+
+        // ---- 진입 경로(#362) ----
+
+        [Test]
+        public void SpawnedGateAttacker_FollowsTheRouteOfItsEntrance_AndSummonedOnesDoNot()
+        {
+            SetWave(1);
+            foreach (var entrance in entrances)
+            {
+                // 거점과 반대쪽으로 돌아가는 경로. 거점으로 곧장 가는 적과 방향이 갈린다.
+                entrance.gameObject.AddComponent<EntranceRoute>()
+                    .SetWorldPoints(new[] { entrance.position + new Vector3(0f, 0f, -50f) });
+            }
+
+            var gate = NewObject("Gate").AddComponent<GateLink>();
+            gate.Bind(new Gate(Team.Player, 1000));
+            context.SetGate(gate, gate.gameObject.AddComponent<BoxCollider>());
+            initializer.Attach(spawner, matchRunner, context);
+            StartMatch();
+            spawner.Tick(0.1f);
+
+            var unitFromEntrance = spawned[0].Unit;
+            Assert.That(spawner.RouteOf(unitFromEntrance), Is.Not.Null);
+            var driver = spawned[0].GetComponent<GateAttackerDriver>();
+            driver.Step(0.1f, driver.transform.position + new Vector3(0f, 0f, 50f));
+            Assert.That(driver.LastIntent.Direction.Z, Is.EqualTo(-1f).Within(1e-4f));
+
+            var summoned = spawner.Summon(enemy, new Vector3(500f, 0f, 500f), Quaternion.identity);
+            Assert.That(summoned, Is.Not.Null);
+            Assert.That(spawner.RouteOf(summoned), Is.Null);
+
+            unitFromEntrance.Remove();
+            Assert.That(spawner.RouteOf(unitFromEntrance), Is.Null, "사라진 적의 경로를 붙들고 있지 않는다");
         }
 
         // ---- 적 초기화 ----

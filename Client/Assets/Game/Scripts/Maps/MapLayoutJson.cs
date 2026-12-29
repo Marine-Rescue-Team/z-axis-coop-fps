@@ -12,9 +12,10 @@ namespace Game.Maps
     public static class MapLayoutJson
     {
         /// <summary>
-        /// 이 코드가 쓰는 파일 형식 버전. 버전 2에서 물체 회전(MapPropData.rotation)이 생겼다.
+        /// 이 코드가 쓰는 파일 형식 버전. 버전 2에서 물체 회전(MapPropData.rotation),
+        /// 버전 3에서 입구의 진입 경로(MapEntranceData.path)가 생겼다.
         /// </summary>
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
 
         /// <summary>읽을 수 있는 가장 오래된 버전. 그 사이 버전은 읽을 때 CurrentVersion으로 올린다.</summary>
         public const int OldestReadableVersion = 1;
@@ -27,7 +28,7 @@ namespace Game.Maps
         /// JSON을 읽는다. 다음이면 FormatException을 던지고 메시지에 무엇이 틀렸는지 적는다:
         /// JSON 문법이 틀림, version이 없거나 정수가 아니거나 OldestReadableVersion~CurrentVersion이 아님,
         /// 그 버전에 있어야 하는 필드의 키가 빠짐(모든 필드가 필수다), 값의 형이 틀림(예: 수 자리에 문자열).
-        /// 옛 버전 파일은 지금 버전으로 올려 돌려준다(version 1: 물체 rotation이 모두 0). 돌려받은 version은 항상 CurrentVersion이다.
+        /// 옛 버전 파일은 지금 버전으로 올려 돌려준다(version 1: 물체 rotation이 모두 0, version 2까지: 진입 경로가 빔). 돌려받은 version은 항상 CurrentVersion이다.
         /// 값이 맞는지(빈 영역, 겹침 등)는 MapLayoutValidator가 본다.
         /// </summary>
         public static MapLayoutData Parse(string json)
@@ -69,11 +70,19 @@ namespace Game.Maps
 
         /// <summary>
         /// 읽은 데이터를 지금 버전으로 올린다(Parse와 편집 세션이 같은 규칙을 쓴다). 버전 1에는 회전이 없었으므로
-        /// 키가 잘못 들어 있어도 쓰지 않고 0으로 둔다. 회전은 0 이상 360 미만으로 접는다(구조 검사의 범위를 넘는 값은 그대로 두어
+        /// 키가 잘못 들어 있어도 쓰지 않고 0으로 둔다(버전 2까지의 진입 경로도 같은 뜻으로 비운다). 회전은 0 이상 360 미만으로 접는다(구조 검사의 범위를 넘는 값은 그대로 두어
         /// MapLayoutValidator.CheckStructure가 알린다).
         /// </summary>
         internal static void Upgrade(MapLayoutData data, int version)
         {
+            foreach (var entrance in data.entrances ?? Array.Empty<MapEntranceData>())
+            {
+                if (entrance != null && version < 3)
+                {
+                    entrance.path = Array.Empty<MapPointData>();
+                }
+            }
+
             foreach (var prop in data.props ?? Array.Empty<MapPropData>())
             {
                 if (prop == null)
