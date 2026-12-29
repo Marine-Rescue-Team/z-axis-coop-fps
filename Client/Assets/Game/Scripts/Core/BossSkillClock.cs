@@ -70,6 +70,19 @@ namespace Game.Core
             }
         }
 
+        /// <summary>기술을 쓰려 했지만 못 썼다(내려놓을 자리가 없는 등). delay초 뒤에 다시 준비된다.</summary>
+        public void Postpone(BossSkillKind kind, float delay)
+        {
+            if (kind == BossSkillKind.Skill)
+            {
+                SkillRemaining = delay;
+            }
+            else if (kind == BossSkillKind.Ultimate)
+            {
+                UltimateRemaining = delay;
+            }
+        }
+
         private static float Check(float value, bool allowZero, string name)
         {
             if (!(value > 0f || (allowZero && value == 0f)) || float.IsInfinity(value))

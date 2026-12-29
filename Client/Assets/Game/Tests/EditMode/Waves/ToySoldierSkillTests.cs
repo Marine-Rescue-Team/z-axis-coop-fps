@@ -9,6 +9,7 @@ using Game.Runtime;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.AI;
 using Object = UnityEngine.Object;
 
 namespace Game.Waves.Tests
@@ -28,6 +29,10 @@ namespace Game.Waves.Tests
         [SetUp]
         public void SetUp()
         {
+            var floor = NewObject("Floor");
+            floor.AddComponent<BoxCollider>().size = new Vector3(400f, 1f, 400f);
+            floor.transform.position = Vector3.down * 0.5f;
+            Physics.SyncTransforms();
             matchRunner = NewObject("MatchRunner").AddComponent<MatchRunner>();
             var pool = NewObject("Pool").AddComponent<PoolService>();
             spawner = NewObject("WaveSpawner").AddComponent<WaveSpawner>();
@@ -218,13 +223,133 @@ namespace Game.Waves.Tests
         }
 
         [Test]
-        public void Boss_DownedOrMatchOver_UsesNoSkill()
+        public void Boss_Downed_UsesNoSkill()
         {
             var boss = SummonBoss();
             Kill(boss.Unit);
             Step(boss, 60f);
 
             Assert.That(spawned, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void MatchOver_UsesNoSkill()
+        {
+            var boss = SummonBoss();
+            var match = matchRunner.Current;
+            match.Base.TakeDamage(new DamageInfo(match.Base.MaxDurability, DamageKind.NormalAttack));
+            match.Tick(0.1f);
+            Assert.That(match.State, Is.EqualTo(MatchState.Lost));
+            Step(boss, 60f);
+
+            Assert.That(spawned, Has.Count.EqualTo(1));
+        }
+
+        // 앞 라운드의 병정이 놓은 북이 남아 있으면 다음 병정도 새로 놓지 않는다.
+        [Test]
+        public void Drum_LeftByAnotherBoss_BlocksNewOne()
+        {
+            var first = SummonBoss();
+            var drum = PlaceDrum(first);
+            Kill(first.Unit);
+            var second = Summon("ToySoldierType", 60f);
+            Step(second, 20f);
+            Assert.That(Alive("boost-drum"), Has.Count.EqualTo(1));
+
+            Kill(drum.GetComponent<UnitLink>().Unit);
+            Step(second, 0.1f);
+            Assert.That(Alive("boost-drum"), Has.Count.EqualTo(1));
+        }
+
+        // 싱글은 체력이 절반이다. 보정은 보스와 같은 길을 쓴다.
+        [Test]
+        public void Drum_SoloHealthIsHalf()
+        {
+            var unit = spawner.Summon(Load("BoostDrumType"), Vector3.zero, Quaternion.identity, 0.5f);
+
+            Assert.That(unit.MaxHealth, Is.EqualTo(300));
+        }
+
+        [Test]
+        public void Drum_FrontBlocked_GoesBesideTheWall()
+        {
+            var boss = SummonBoss();
+            Wall(new Vector3(0f, 1f, 3f), new Vector3(3f, 2f, 2f));
+            Step(boss, 5.1f);
+
+            var drum = Alive("boost-drum").Single();
+            Assert.That(Physics.OverlapSphere(drum.transform.position + Vector3.up, 0.6f)
+                .Any(other => other.name == "Wall"), Is.False);
+        }
+
+        [Test]
+        public void NoRoomOrNoFloor_WaitsAndTriesAgain()
+        {
+            var boss = SummonBoss();
+            var block = Wall(Vector3.up, new Vector3(40f, 2f, 40f));
+            Step(boss, 5.1f);
+            Assert.That(Alive("boost-drum"), Is.Empty);
+
+            Object.DestroyImmediate(block);
+            var floor = GameObject.Find("Floor");
+            floor.SetActive(false);
+            Step(boss, 0.6f);
+            Assert.That(Alive("boost-drum"), Is.Empty);
+
+            floor.SetActive(true);
+            Physics.SyncTransforms();
+            Step(boss, 0.6f);
+            Assert.That(Alive("boost-drum"), Has.Count.EqualTo(1));
+        }
+
+        // NavMesh가 있는 맵: 얇은 난간 너머와 이어지지 않은 위층에는 내려놓지 않는다.
+        [Test]
+        public void GroundSpots_StayOnConnectedFloor()
+        {
+            var sources = new List<NavMeshBuildSource>();
+            void Box(Vector3 center, Vector3 size)
+            {
+                Wall(center, size);
+                sources.Add(new NavMeshBuildSource
+                {
+                    shape = NavMeshBuildSourceShape.Box, size = size,
+                    transform = Matrix4x4.TRS(center, Quaternion.identity, Vector3.one),
+                });
+            }
+
+            Box(new Vector3(500f, -0.5f, 0f), new Vector3(30f, 1f, 30f));
+            Box(new Vector3(500f, 1f, 2f), new Vector3(30f, 2f, 0.1f));
+            // 왼쪽 위에 낮은 다른 층.
+            Box(new Vector3(490f, 2.6f, -5f), new Vector3(14f, 0.2f, 8f));
+            var data = NavMeshBuilder.BuildNavMeshData(NavMesh.GetSettingsByID(0), sources,
+                new Bounds(new Vector3(500f, 0f, 0f), new Vector3(60f, 20f, 60f)), Vector3.zero, Quaternion.identity);
+            var instance = NavMesh.AddNavMeshData(data);
+            try
+            {
+                var spots = new List<Vector3>();
+                GroundSpots.Find(new Vector3(500f, 0f, 0f), Vector3.forward, 2.8f, 0.5f, 1.6f, 10, spots);
+
+                Assert.That(spots, Has.Count.EqualTo(10));
+                foreach (var spot in spots)
+                {
+                    Assert.That(spot.z, Is.LessThan(1.9f));
+                    Assert.That(spot.y, Is.LessThan(0.5f));
+                }
+            }
+            finally
+            {
+                instance.Remove();
+                Object.DestroyImmediate(data);
+            }
+        }
+
+        private GameObject Wall(Vector3 center, Vector3 size)
+        {
+            var wall = NewObject("Wall");
+            wall.AddComponent<BoxCollider>().size = size;
+            wall.transform.position = center;
+            Physics.SyncTransforms();
+            return wall;
         }
 
         // 클라는 받은 적 종류를 판 계획에서 찾는다. 보스가 부르는 적도 찾아야 화면에 나온다.

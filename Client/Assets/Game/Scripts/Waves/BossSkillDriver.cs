@@ -15,6 +15,9 @@ namespace Game.Waves
     [RequireComponent(typeof(UnitLink))]
     public abstract class BossSkillDriver : MonoBehaviour, IPoolable
     {
+        // 쓰지 못한 기술을 다시 해 볼 때까지의 시간, 초.
+        private const float RetryDelay = 0.5f;
+
         protected EnemyContext Context { get; private set; }
 
         protected WaveSpawner Spawner { get; private set; }
@@ -57,9 +60,11 @@ namespace Game.Waves
 
         protected abstract bool CanUseUltimate { get; }
 
-        protected abstract void UseSkill();
+        /// <summary>스킬을 쓴다. 자리가 없는 등 쓰지 못했으면 false이고, 조금 뒤에 다시 부른다.</summary>
+        protected abstract bool UseSkill();
 
-        protected abstract void UseUltimate();
+        /// <summary>궁극기를 쓴다. 돌려주는 값은 UseSkill과 같다.</summary>
+        protected abstract bool UseUltimate();
 
         private void Update()
         {
@@ -82,14 +87,11 @@ namespace Game.Waves
             }
 
             // 쓰는 동안 판이 끝나거나 이 보스가 사라질 수 있으므로 대기시간을 먼저 시작한다.
-            Clock.Use(kind);
-            if (kind == BossSkillKind.Ultimate)
+            var clock = Clock;
+            clock.Use(kind);
+            if (!(kind == BossSkillKind.Ultimate ? UseUltimate() : UseSkill()))
             {
-                UseUltimate();
-            }
-            else
-            {
-                UseSkill();
+                clock.Postpone(kind, RetryDelay);
             }
         }
 
