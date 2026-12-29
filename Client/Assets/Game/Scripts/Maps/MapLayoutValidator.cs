@@ -842,13 +842,15 @@ namespace Game.Maps
             yield return ("Tree", new MapFootprint(layout.TreeFoliage, 0f));
         }
 
-        /// <summary>바닥에 서서 길을 막는 물체: 상자, 얼음 기둥, 갠트리 기둥, 트리 줄기(컨베이어 판은 올라설 수 있어 뺀다).</summary>
+        /// <summary>바닥에 서서 길을 막는 물체: 상자, 얼음 기둥, 갠트리 기둥, 트리 줄기, 컨베이어 패널(벨트는 올라설 수 있어 뺀다).</summary>
         private static IEnumerable<(string Name, float Floor, Shape Shape)> Blockers(MapLayout layout)
         {
             foreach (var prop in layout.Props)
             {
                 if (prop.Kind == PropKind.Conveyor)
                 {
+                    var panel = layout.ConveyorPanel(prop);
+                    yield return (MapObjectNames.ConveyorPanel(prop.Name), layout.FloorAt(panel.CenterX, panel.CenterY), Shape.Of(panel));
                     continue;
                 }
 

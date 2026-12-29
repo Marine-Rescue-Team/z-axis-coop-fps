@@ -65,6 +65,11 @@ namespace Game.Maps
                 {
                     Block(prop.Footprint, prop.Kind == PropKind.IcePillar);
                 }
+
+                if (prop.Kind == PropKind.Conveyor)
+                {
+                    Block(layout.ConveyorPanel(prop), false);
+                }
             }
         }
 

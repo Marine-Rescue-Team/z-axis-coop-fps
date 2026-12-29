@@ -71,7 +71,7 @@ namespace Game.PlayMode.Tests
         /// 스스로 움직이지 않는다(두뇌 없음). 이동은 UnitMotorDriver.SetIntent로 직접 넣는다.
         /// position은 발 위치(바닥 높이)이고 DropHeight 위에서 떨어뜨린다. 땅에 서기까지는 PlayTestFixture.Settle로 기다린다.
         /// </summary>
-        public static UnitLink Enemy(MatchRunner runner, Vector3 position, int maxHealth = 1000)
+        public static UnitLink Enemy(MatchRunner runner, Vector3 position, int maxHealth = 1000, bool immuneToPush = false)
         {
             position += Vector3.up * DropHeight;
             var enemy = new GameObject("Enemy");
@@ -94,7 +94,7 @@ namespace Game.PlayMode.Tests
             body.transform.localScale = new Vector3(0.8f, 0.9f, 0.8f);
 
             var definition = new UnitDefinition(maxHealth, removeOnDowned: false, autoRevive: false,
-                autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f);
+                autoReviveDelay: 0f, revivePoint: RevivePointRule.DownedPosition, reviveHealthRatio: 1f, immuneToPush: immuneToPush);
             var unit = runner.Current.Registry.Create(definition, Team.Enemy,
                 new System.Numerics.Vector3(position.x, position.y, position.z));
             link.Bind(unit);

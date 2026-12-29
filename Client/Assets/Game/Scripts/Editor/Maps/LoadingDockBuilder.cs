@@ -73,6 +73,7 @@ namespace Game.Maps.Editor
         private const string EmberUnitPath = GameFolder + "/Data/Heroes/Ember.asset";
         private const string PotbellyTypePath = GameFolder + "/Data/Enemies/PotbellyType.asset";
         private const string LankyTypePath = GameFolder + "/Data/Enemies/LankyType.asset";
+        private const string ConveyorSettingsPath = GameFolder + "/Data/Devices/Conveyor.asset";
         private const string IcicleSettingsPath = GameFolder + "/Data/Devices/Icicle.asset";
         private const string GateDamagedPath = PrefabFolder + "/Feedback/FB_Gate_Damaged.prefab";
         private const string GateDestroyedPath = PrefabFolder + "/Feedback/FB_Gate_Destroyed.prefab";
@@ -349,6 +350,7 @@ namespace Game.Maps.Editor
             public MapModel CranePlatform { get; private set; }
             public MapModel Tree { get; private set; }
             public IcicleSettingsAsset Icicle { get; private set; }
+            public ConveyorSettingsAsset Conveyor { get; private set; }
 
             public static MapModels Load() => new MapModels
             {
@@ -361,6 +363,7 @@ namespace Game.Maps.Editor
                 CranePlatform = new MapModel("CranePlatform", "CranePlatform"),
                 Tree = new MapModel("ChristmasTree", "ChristmasTree"),
                 Icicle = LoadRequired<IcicleSettingsAsset>(IcicleSettingsPath),
+                Conveyor = LoadRequired<ConveyorSettingsAsset>(ConveyorSettingsPath),
             };
         }
 
@@ -579,6 +582,7 @@ namespace Game.Maps.Editor
         private static void BuildProps(MapLayout layout, MapMaterials materials, MapModels models,
             Transform crates, Transform giftBoxes, Transform icePillars, Transform conveyors, Transform rails)
         {
+            conveyors.gameObject.AddComponent<ConveyorField>();
             foreach (var prop in layout.Props)
             {
                 var floor = layout.FloorAt(prop.Area.CenterX, prop.Area.CenterY);
@@ -610,13 +614,65 @@ namespace Game.Maps.Editor
                         Rotate(pillar.transform, prop);
                         break;
                     case PropKind.Conveyor:
-                        Rotate(PlaceBox(layout, conveyors, prop.Name, prop.Area, floor, floor + prop.Height,
-                            materials.Conveyor).transform, prop);
+                        var belt = PlaceBox(layout, conveyors, prop.Name, prop.Area, floor, floor + prop.Height,
+                            materials.Conveyor).transform;
+                        Rotate(belt, prop);
+                        BuildConveyorPanel(layout, conveyors, belt, prop, materials, models.Conveyor);
                         break;
                     default:
                         throw new ArgumentOutOfRangeException(nameof(prop), prop.Kind, prop.Name);
                 }
             }
+        }
+
+        /// <summary>
+        /// 컨베이어 패널(#360). 벨트의 긴 변 가운데에서 맵 안쪽으로 조금 떨어져 서고, 앞(+Z)이 벨트가 미는 방향(적 입구가 있는 +X 쪽)이다.
+        /// </summary>
+        private static void BuildConveyorPanel(MapLayout layout, Transform parent, Transform belt, Prop prop,
+            MapMaterials materials, ConveyorSettingsAsset settings)
+        {
+            var longX = prop.Area.SizeX >= prop.Area.SizeY;
+            var along = belt.localRotation * (longX ? Vector3.right : Vector3.forward);
+            along = along.x < 0f ? -along : along;
+            var at = layout.ConveyorPanel(prop);
+            var size = new Vector3(MapLayout.ConveyorPanelWidth, MapLayout.ConveyorPanelHeight, MapLayout.ConveyorPanelThickness);
+
+            var panel = new GameObject(MapObjectNames.ConveyorPanel(prop.Name)).transform;
+            panel.SetParent(parent, false);
+            panel.localPosition = layout.ToUnity(at.CenterX, at.CenterY, layout.FloorAt(at.CenterX, at.CenterY));
+            panel.localRotation = Quaternion.LookRotation(along);
+            var hit = panel.gameObject.AddComponent<BoxCollider>();
+            hit.size = size;
+            hit.center = Vector3.up * (size.y * 0.5f);
+
+            Transform Part(string suffix, Vector3 position, Vector3 scale, Material material)
+            {
+                var part = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                part.name = panel.name + suffix;
+                Object.DestroyImmediate(part.GetComponent<Collider>());
+                part.GetComponent<Renderer>().sharedMaterial = material;
+                part.transform.SetParent(panel, false);
+                part.transform.localPosition = position;
+                part.transform.localScale = scale;
+                return part.transform;
+            }
+
+            Part(" Post", new Vector3(0f, 0.45f, 0f), new Vector3(0.18f, 0.9f, 0.18f), materials.Conveyor);
+            var board = Part(" Board", new Vector3(0f, 1.4f, 0f), new Vector3(size.x, 1f, 0.12f), materials.Conveyor);
+            var bar = Part(" Bar", new Vector3(0f, 1.1f, 0f), new Vector3(size.x - 0.2f, 0.2f, 0.18f), materials.Conveyor);
+            var arrows = new GameObject(panel.name + " Arrows", typeof(MeshFilter), typeof(MeshRenderer));
+            arrows.GetComponent<Renderer>().sharedMaterial = materials.Conveyor;
+            arrows.transform.SetParent(panel, false);
+
+            var link = new SerializedObject(panel.gameObject.AddComponent<ConveyorLink>());
+            link.FindProperty("settings").objectReferenceValue = settings;
+            link.FindProperty("belt").objectReferenceValue = belt;
+            link.ApplyModifiedPropertiesWithoutUndo();
+            var view = new SerializedObject(panel.gameObject.AddComponent<ConveyorView>());
+            view.FindProperty("arrows").objectReferenceValue = arrows.GetComponent<MeshFilter>();
+            view.FindProperty("board").objectReferenceValue = board.GetComponent<Renderer>();
+            view.FindProperty("bar").objectReferenceValue = bar.GetComponent<Renderer>();
+            view.ApplyModifiedPropertiesWithoutUndo();
         }
 
         /// <summary>

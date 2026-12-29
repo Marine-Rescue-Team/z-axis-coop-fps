@@ -180,7 +180,7 @@ namespace Game.Maps.Tests
         [Test]
         public void Icicles_CanBeHitOnlyWhenReady_AndPointAtTheFloorBelow()
         {
-            var icicles = prefab.transform.Find("Icicles");
+            var icicles = instance.transform.Find("Icicles");
             Assert.That(icicles.GetComponent<IcicleField>(), Is.Not.Null);
             var links = icicles.GetComponentsInChildren<IcicleLink>(true);
             Assert.That(links, Has.Length.EqualTo(layout.IcicleMarks.Count));
@@ -197,9 +197,10 @@ namespace Game.Maps.Tests
 
                 // 낙하 표시가 벨트에 가려지지 않는다(3, 4번은 컨베이어 B 위에 걸친다).
                 var warning = links[i].transform.Find(links[i].name + " Warning").position;
-                foreach (var belt in prefab.transform.Find("Conveyors").GetComponentsInChildren<Collider>())
+                foreach (var belt in instance.transform.Find("Conveyors").GetComponentsInChildren<Collider>())
                 {
                     var bounds = belt.bounds;
+                    Assert.That(bounds.size.y, Is.GreaterThan(0f));
                     if (warning.x > bounds.min.x && warning.x < bounds.max.x && warning.z > bounds.min.z && warning.z < bounds.max.z
                         && Mathf.Abs(warning.y - bounds.max.y) < 1f)
                     {
@@ -208,6 +209,35 @@ namespace Game.Maps.Tests
                 }
 
                 Assert.That(links[i].Settings, Is.Not.Null);
+            }
+        }
+
+        [Test]
+        public void ConveyorPanels_StandBesideTheirBelts_AndPushTowardTheEntrances()
+        {
+            var conveyors = instance.transform.Find("Conveyors");
+            Assert.That(conveyors.GetComponent<ConveyorField>(), Is.Not.Null);
+            var links = conveyors.GetComponentsInChildren<ConveyorLink>(true);
+            var belts = layout.Props.Where(prop => prop.Kind == PropKind.Conveyor).ToArray();
+            Assert.That(links.Select(link => link.Belt.name), Is.EquivalentTo(belts.Select(belt => belt.Name)));
+            foreach (var link in links)
+            {
+                Assert.That(Vector3.Distance(conveyors.InverseTransformDirection(link.Direction), Vector3.right), Is.LessThan(0.01f));
+                Assert.That(link.IsOnBelt(link.transform.position + Vector3.up * 0.15f), Is.False);
+                Assert.That(link.IsOnBelt(link.Belt.position + Vector3.up * 0.1f), Is.True);
+                Assert.That(link.GetComponent<ConveyorView>(), Is.Not.Null);
+
+                // 벨트 밖에 서고, 다른 물체와 겹치지 않는다.
+                var box = link.GetComponent<BoxCollider>();
+                var bounds = box.bounds;
+                Assert.That(bounds.size.y, Is.GreaterThan(1f));
+                foreach (var other in instance.GetComponentsInChildren<Collider>())
+                {
+                    if (other != box && other.enabled && other.bounds.max.y > bounds.min.y + 0.2f)
+                    {
+                        Assert.That(other.bounds.Intersects(bounds), Is.False, other.name);
+                    }
+                }
             }
         }
 
