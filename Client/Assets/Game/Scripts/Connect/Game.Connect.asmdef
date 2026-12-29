@@ -2,8 +2,10 @@
     "name": "Game.Connect",
     "rootNamespace": "Game.Connect",
     "references": [
+        "Game.Lobby",
         "Game.Net",
         "Game.Runtime",
+        "Game.Shared",
         "Unity.InputSystem",
         "UnityEngine.UI"
     ],

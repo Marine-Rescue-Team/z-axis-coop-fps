@@ -22,6 +22,7 @@ namespace Game.Net
         private readonly List<uint> memberIds = new List<uint>();
         private readonly List<uint> latestIds = new List<uint>();
         private uint memberHost;
+        private bool single;
 
         // 연결이 끝나 접속 씬을 다시 여는 중. 이 오브젝트는 곧 사라지므로 새 접속을 받지 않는다.
         private bool replaced;
@@ -35,7 +36,12 @@ namespace Game.Net
 
         public IReadOnlyList<RoomMember> Members { get; private set; }
 
-        public int Capacity => PlayerCountScaling.FullPlayerCount;
+        public int Capacity => single ? 1 : PlayerCountScaling.FullPlayerCount;
+
+        public string RoomCode => network.TargetRoom?.Code ?? string.Empty;
+
+        // 서버의 캐릭터 선택은 #367에서 만든다. 그때 이 값과 PickHero, Members의 Hero를 서버 값으로 채운다.
+        public bool CanPickHero => false;
 
         public event Action Changed;
 
@@ -80,17 +86,18 @@ namespace Game.Net
             UpdateMembers(sync.HostNetId);
         }
 
-        public void Connect(string host, ushort port)
+        public void Connect(string host, ushort port, string roomCode = "", bool single = false)
         {
             if (State != RoomSessionState.Offline || replaced)
             {
                 return;
             }
 
+            this.single = single;
             Set(RoomSessionState.Connecting, RoomSessionEnd.None);
             try
             {
-                network.ConnectTo(new RoomInfo { Code = string.Empty, Host = host, Port = port });
+                network.ConnectTo(new RoomInfo { Code = roomCode, Host = host, Port = port });
             }
             catch (Exception e)
             {
@@ -116,6 +123,10 @@ namespace Game.Net
 
             // 방 안에서는 서버가 끊어 줄 때까지(최대 1초) 상태가 그대로다.
             network.Leave();
+        }
+
+        public void PickHero(RoomHero hero)
+        {
         }
 
         public void RequestStart()
