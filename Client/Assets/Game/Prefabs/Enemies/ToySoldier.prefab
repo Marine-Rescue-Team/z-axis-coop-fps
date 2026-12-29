@@ -64,6 +64,7 @@ GameObject:
   - component: {fileID: 8578361940077580864}
   - component: {fileID: 7754397039731433427}
   - component: {fileID: 8945677080419957822}
+  - component: {fileID: 634588194335796211}
   - component: {fileID: 776785559793112110}
   m_Layer: 0
   m_Name: ToySoldier
@@ -241,6 +242,18 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Game.Enemies::Game.Enemies.RangedHarasserDriver
   turnSpeed: 540
+--- !u!114 &634588194335796211
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5580651244836110058}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe7206f1b2ac92940a017a8be4baea2a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Waves::Game.Waves.ToySoldierSkillDriver
 --- !u!114 &776785559793112110
 MonoBehaviour:
   m_ObjectHideFlags: 0

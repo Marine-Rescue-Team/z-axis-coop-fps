@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 27b679954172377499653e0e927120c9, type: 3}
+  m_Name: SoldierPotbellyType
+  m_EditorClassIdentifier: Game.Data::Game.Data.EnemyTypeAsset
+  id: soldier-potbelly
+  displayName: "\uBCD1\uC815 \uBC30\uBD88\uB69D\uC774"
+  unit: {fileID: 11400000, guid: c55ca9b2500bdca41b0e1e0e1bfd6987, type: 2}
+  corpseLingerTime: 5
+  prefab: {fileID: 9196224183929252386, guid: 87d8def86b28f45459c62c528fd143e4, type: 3}
+  attack: {fileID: 11400000, guid: ec6dfebf03aca894f8d5e72ee610cdea, type: 2}
+  winsMatchOnDefeat: 0
+  gateArrivalDelay: 1.5
+  preferredDistance: 12
+  distanceTolerance: 4
+  stopsToAttack: 1
+  aimTime: 0.5
+  projectileFlightTime: 0.8
+  blastRadius: 2
+  singleTarget: 0
+  knockbackDistance: 1.5
+  knockbackDuration: 0.2
+  projectilePrefab: {fileID: 0}
+  hitscan: 0
+  gateFocus: 0
+  chaseStartDistance: 12
+  chaseGiveUpDistance: 18
+  chaseHiddenGiveUpTime: 5
+  gateDamage: 15
+  skills: {fileID: 0}

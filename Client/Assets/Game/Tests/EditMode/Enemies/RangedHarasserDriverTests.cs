@@ -71,9 +71,10 @@ namespace Game.Enemies.Tests
         }
 
         [TestCase(17f, 1f, 0)]
-        [TestCase(14f, 1f, 1)]
-        [TestCase(10f, -1f, 1)]
-        public void Step_SetsApproachOrRetreatIntent(float distance, float directionZ, int throwCount)
+        [TestCase(13f, 1f, 0)]
+        [TestCase(12f, 0f, 1)]
+        [TestCase(3f, 0f, 1)]
+        public void Step_ApproachesThenStandsStillToThrow(float distance, float directionZ, int throwCount)
         {
             Initialize();
             BindEnemy();
@@ -87,22 +88,20 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
-        public void Step_StrafesAndFacesTarget_ThenSwitchesSide()
+        public void Step_StandsStillAndFacesTarget()
         {
             BindEnemy();
             Initialize();
             CreateUnit(Team.Player, Origin + Vector3.right * 12f);
 
-            driver.Step(0.5f);
-            var firstDirection = driver.LastIntent.Direction;
+            for (var i = 0; i < 10; i++)
+            {
+                driver.Step(0.5f);
+                Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            }
 
-            Assert.That(firstDirection, Is.EqualTo(-System.Numerics.Vector3.UnitZ));
             Assert.That(Vector3.Angle(driver.transform.forward, Vector3.right), Is.LessThan(1f));
-
-            driver.Step(1.5f);
-
-            Assert.That(driver.LastIntent.Direction, Is.EqualTo(-firstDirection));
-            Assert.That(Vector3.Angle(driver.transform.forward, Vector3.right), Is.LessThan(1f));
+            Assert.That(spawner.SpawnCount, Is.EqualTo(2));
         }
 
         [Test]
@@ -138,7 +137,7 @@ namespace Game.Enemies.Tests
             var rotation = driver.transform.rotation;
 
             unit.TakeDamage(new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
-            // 살아 있었다면 좌우로 움직이며 던지고 돌아설 거리의 플레이어.
+            // 살아 있었다면 서서 던지고 돌아설 거리의 플레이어.
             CreateUnit(Team.Player, Origin + Vector3.right * 12f);
             driver.Step(0.5f);
 
@@ -215,12 +214,7 @@ namespace Game.Enemies.Tests
             var wall = CreateWall(Origin + Vector3.forward * 6f, new Vector3(4f, 4f, 0.5f));
             Physics.SyncTransforms();
 
-            // 가려진 지 유예(0.3초) 전에는 거리별 행동(좌우 이동)을 하되 던지지 않는다.
-            driver.Step(0.1f);
-            Assert.That(driver.LastIntent.Direction.Z, Is.Zero);
-            Assert.That(spawner.SpawnCount, Is.Zero);
-
-            // 유예가 지나 다가간다. 이 자리엔 NavMesh가 아예 없어(출발점도 NavMesh 밖) 길이 없다고 단정하지 않고 곧장 간다.
+            // 가려져 있으니 다가간다. 이 자리엔 NavMesh가 아예 없어(출발점도 NavMesh 밖) 길이 없다고 단정하지 않고 곧장 간다.
             driver.Step(0.25f);
             Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.UnitZ));
             Assert.That(driver.GetComponent<EnemyNavigator>().IsDestinationUnreachable, Is.False);
@@ -230,10 +224,9 @@ namespace Game.Enemies.Tests
             Physics.SyncTransforms();
             driver.Step(0.1f);
 
-            // 다시 보이면 곧바로 던지고, 유예 동안은 좌우로 움직인다.
+            // 다시 보이면 그 자리에 서서 던진다.
             Assert.That(spawner.SpawnCount, Is.EqualTo(1));
-            Assert.That(driver.LastIntent.Direction.Z, Is.Zero);
-            Assert.That(driver.LastIntent.Direction.X, Is.Not.Zero);
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
         }
 
         [Test]
@@ -324,10 +317,41 @@ namespace Game.Enemies.Tests
             Assert.That(spawner.SpawnCount, Is.Zero);
         }
 
-        // 벽 뒤 플레이어 A를 쫓아 다가가다(chase), 가까이 보이는 B로 대상이 바뀌면 A 기준의 유예를 넘기지 않고
-        // 곧바로 B 기준 거리별 행동(5m라 물러남)을 한다.
+        // 다른 섬의 보이는 플레이어. 유지 거리(12m)까지 갈 길이 없으면 잠시 뒤 사거리 안에서 서서 던진다.
         [Test]
-        public void Step_TargetSwitchFromHiddenToVisible_ClearsChaseAndRetreats()
+        public void Step_VisiblePlayerOnOtherIsland_StandsAndThrowsWithinRange()
+        {
+            BuildNavMeshIslands(new[]
+            {
+                (Origin + new Vector3(0f, -0.5f, 0f), new Vector3(3f, 1f, 3f)),
+                (Origin + new Vector3(0f, -0.5f, 15f), new Vector3(3f, 1f, 3f)),
+            });
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + new Vector3(0f, 0f, 15f));
+            Physics.SyncTransforms();
+
+            // 이 시험은 몸을 옮기지 않는다. 길 끝에 막혀 더 가지 못하는 것과 같다.
+            for (var step = 0; step < 4; step++)
+            {
+                driver.Step(0.1f);
+                Assert.That(spawner.SpawnCount, Is.Zero);
+            }
+
+            driver.transform.position += Vector3.forward * 1.2f;
+            driver.Brain.Owner.Position = driver.transform.position.ToNumerics();
+            for (var step = 0; step < 12; step++)
+            {
+                driver.Step(0.1f);
+            }
+
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(spawner.SpawnCount, Is.EqualTo(1));
+        }
+
+        // 벽 뒤 플레이어 A를 쫓아 다가가다(chase), 가까이 보이는 B로 대상이 바뀌면 그 자리에 서서 B에게 던진다.
+        [Test]
+        public void Step_TargetSwitchFromHiddenToVisible_StopsAndThrows()
         {
             Initialize();
             BindEnemy();
@@ -343,7 +367,8 @@ namespace Game.Enemies.Tests
             Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.UnitZ));
 
             driver.Step(0.2f);
-            Assert.That(driver.LastIntent.Direction, Is.EqualTo(-System.Numerics.Vector3.UnitX));
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(spawner.SpawnCount, Is.EqualTo(1));
         }
 
         // 높이 2.8m 몸(손 높이 규칙을 보는 시험 치수. 키다리 프리팹은 2.0m다, #235)의 손 높이(약 2.38m)에서 본다. 0.6m 벽은 발 높이만 가리고,
@@ -578,26 +603,8 @@ namespace Game.Enemies.Tests
             Assert.That(avoidance.State.Side, Is.Not.EqualTo(BlockSide.None));
         }
 
-        // 좌우 이동(대상이 오른쪽 12m라 -Z로 감)과 물러남(대상이 앞 10m라 -Z로 감) 모두 가는 쪽 바로 앞에 유닛이 있다.
-        [TestCase(12f, 0f)]
-        [TestCase(0f, 10f)]
-        public void StrafeAndRetreat_DoNotSteer(float targetX, float targetZ)
-        {
-            var avoidance = driver.gameObject.AddComponent<BlockAvoidance>();
-            Initialize();
-            BindEnemy();
-            CreateUnit(Team.Player, Origin + new Vector3(targetX, 0f, targetZ));
-            CreateBlockingEnemy(Origin + new Vector3(0f, 0f, -1.5f));
-            Physics.SyncTransforms();
-
-            driver.Step(0.5f);
-
-            Assert.That(driver.LastIntent.Direction, Is.EqualTo(-System.Numerics.Vector3.UnitZ));
-            Assert.That(avoidance.State.Side, Is.EqualTo(BlockSide.None));
-        }
-
         [Test]
-        public void ApproachThenStrafe_ResetsAvoidanceState()
+        public void ApproachThenHold_ResetsAvoidanceState()
         {
             var avoidance = driver.gameObject.AddComponent<BlockAvoidance>();
             Initialize();
@@ -641,7 +648,7 @@ namespace Game.Enemies.Tests
         private void Initialize()
         {
             driver.Initialize(context, new AttackDefinition(10, 2.5f, 16f, 0, 0f),
-                new RangedHarasserSettings(12f, 1.5f, 2f, 0.8f, 2f, 1.5f, 0.2f), projectilePrefab, spawner);
+                new RangedHarasserSettings(12f, 1.5f, 0.8f, 2f, 1.5f, 0.2f), projectilePrefab, spawner);
         }
 
         private Unit BindEnemy()

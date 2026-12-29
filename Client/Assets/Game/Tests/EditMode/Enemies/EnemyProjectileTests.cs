@@ -37,7 +37,7 @@ namespace Game.Enemies.Tests
             registry = new UnitRegistry();
             var owner = registry.Create(Definition(removeOnDowned: true), Team.Enemy, Origin.ToNumerics());
             attack = new Attack(owner, new AttackDefinition(Damage, 2.5f, 16f, 0, 0f));
-            settings = new RangedHarasserSettings(12f, 1.5f, 2f, FlightTime, 2f, 1.5f, 0.2f);
+            settings = new RangedHarasserSettings(12f, 1.5f, FlightTime, 2f, 1.5f, 0.2f);
         }
 
         [TearDown]
@@ -818,7 +818,7 @@ namespace Game.Enemies.Tests
 
         private void UseSingleTarget()
         {
-            settings = new RangedHarasserSettings(14f, 0f, 2f, FlightTime, 1f, 0f, 0f, strafes: false,
+            settings = new RangedHarasserSettings(14f, 0f, FlightTime, 1f, 0f, 0f, stopsToAttack: false,
                 singleTarget: true);
         }
 
