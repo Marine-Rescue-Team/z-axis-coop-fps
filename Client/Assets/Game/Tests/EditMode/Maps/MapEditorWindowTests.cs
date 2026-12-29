@@ -511,9 +511,7 @@ namespace Game.Maps.Tests
         private static GameObject Create(MapLayout layout)
         {
             var materials = new LoadingDockBuilder.MapMaterials((name, color) => null);
-            var woodenCrate = AssetDatabase.LoadAssetAtPath<GameObject>(LoadingDockBuilder.WoodenCratePath);
-            var giftCrate = AssetDatabase.LoadAssetAtPath<GameObject>(LoadingDockBuilder.GiftCratePath);
-            return LoadingDockBuilder.CreateMapObject(layout, materials, woodenCrate, giftCrate, null, null);
+            return LoadingDockBuilder.CreateMapObject(layout, materials, LoadingDockBuilder.MapModels.Load(), null, null);
         }
 
         private static Transform Find(GameObject map, string path)
