@@ -243,8 +243,9 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("attack").objectReferenceValue = attack;
                 data.FindProperty("corpseLingerTime").floatValue = 5f;
                 data.FindProperty("preferredDistance").floatValue = 12f;
-                data.FindProperty("distanceTolerance").floatValue = 1.5f;
-                data.FindProperty("strafeSwitchInterval").floatValue = 2f;
+                data.FindProperty("distanceTolerance").floatValue = 4f;
+                data.FindProperty("stopsToAttack").boolValue = true;
+                data.FindProperty("aimTime").floatValue = 0.5f;
                 data.FindProperty("projectileFlightTime").floatValue = 0.8f;
                 data.FindProperty("blastRadius").floatValue = 2f;
                 data.FindProperty("knockbackDistance").floatValue = 1.5f;

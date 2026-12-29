@@ -43,7 +43,7 @@ namespace Game.Waves.Tests
             Assert.That(unit.AutoRevive, Is.False);
             Assert.That(settings.PreferredDistance, Is.EqualTo(stopDistance));
             Assert.That(settings.DistanceTolerance, Is.Zero);
-            Assert.That(settings.Strafes, Is.False);
+            Assert.That(settings.StopsToAttack, Is.False);
             Assert.That(attack.Damage, Is.EqualTo(damage));
             Assert.That(attack.FireInterval, Is.EqualTo(interval).Within(1e-6f));
             Assert.That(attack.MagazineSize, Is.EqualTo(magazine));
@@ -54,6 +54,43 @@ namespace Game.Waves.Tests
             // 보스는 원거리 연결부로 움직이고 쏜다. 총(즉시 명중)은 투척물이 없다.
             Assert.That(type.Prefab.GetComponent<RangedHarasserDriver>(), Is.Not.Null);
             Assert.That(type.ProjectilePrefab == null, Is.EqualTo(hitscan));
+        }
+
+        // 키다리(#357): 12m에서 서고, 사거리(16m)를 벗어나야 다시 다가가며, 서서 0.5초 겨눈 뒤 던진다.
+        [Test]
+        public void Lanky_StandsStillToThrow()
+        {
+            var type = Load("LankyType");
+            var settings = type.ToRangedHarasserSettings();
+
+            Assert.That(settings.StopsToAttack, Is.True);
+            Assert.That(settings.AimTime, Is.EqualTo(0.5f));
+            Assert.That(settings.PreferredDistance, Is.EqualTo(12f));
+            Assert.That(settings.PreferredDistance + settings.DistanceTolerance,
+                Is.EqualTo(type.Attack.ToDefinition().Range));
+        }
+
+        // 쫓기 시작하는 거리, 포기하는 거리, 거점 피해(#353). 기획이 정하기 전의 임시 값이다.
+        [TestCase("ToySoldierType", 12f, 18f, 15)]
+        [TestCase("TreeManType", 16f, 22f, 15)]
+        [TestCase("FakeSantaType", 20f, 28f, 3)]
+        public void Bosses_FocusTheGate_AndChaseNearbyPlayers(string name, float start, float giveUp, int gateDamage)
+        {
+            var type = Load(name);
+            var focus = type.ToGateFocusSettings();
+
+            Assert.That(focus, Is.Not.Null);
+            Assert.That(focus.ChaseStartDistance, Is.EqualTo(start));
+            Assert.That(focus.ChaseGiveUpDistance, Is.EqualTo(giveUp));
+            Assert.That(focus.GateDamage, Is.EqualTo(gateDamage));
+            // 멈추는 거리보다 멀리서 쫓기 시작해야 다가간다.
+            Assert.That(start, Is.GreaterThan(type.ToRangedHarasserSettings().PreferredDistance));
+        }
+
+        [Test]
+        public void Lanky_DoesNotFocusTheGate()
+        {
+            Assert.That(Load("LankyType").ToGateFocusSettings(), Is.Null);
         }
 
         [Test]

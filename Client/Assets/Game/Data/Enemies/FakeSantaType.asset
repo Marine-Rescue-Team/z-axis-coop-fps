@@ -22,8 +22,7 @@ MonoBehaviour:
   gateArrivalDelay: 1.5
   preferredDistance: 18
   distanceTolerance: 0
-  strafe: 0
-  strafeSwitchInterval: 2
+  stopsToAttack: 0
   projectileFlightTime: 0.8
   blastRadius: 1
   singleTarget: 0
@@ -31,3 +30,8 @@ MonoBehaviour:
   knockbackDuration: 0
   projectilePrefab: {fileID: 0}
   hitscan: 1
+  gateFocus: 1
+  chaseStartDistance: 20
+  chaseGiveUpDistance: 28
+  chaseHiddenGiveUpTime: 5
+  gateDamage: 3
