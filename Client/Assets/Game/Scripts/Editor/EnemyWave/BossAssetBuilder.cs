@@ -139,7 +139,7 @@ namespace Game.EnemyWave.Editor
         /// 보스 적 종류. 셋 모두 원거리 연결부(RangedHarasserDriver)를 쓰고 멈추는 거리에서 좌우로 움직이지 않고 선다.
         /// bulb가 없으면 즉시 명중(총)이다. 거점을 주 목표로 삼고, chaseStart 안의 보이는 플레이어를 쫓다가
         /// chaseGiveUp보다 멀어지면 거점으로 돌아간다(#353). 쫓는 거리와 거점 피해는 기획(#345)이 정하기 전의 임시 값이다.
-        /// 거점 피해는 보스 혼자 약 초당 10(거점 1000을 약 100초)이 되게 잡았다.
+        /// 거점 피해는 보스 혼자 약 초당 10(거점 2500을 약 250초)이 되게 잡았다.
         /// </summary>
         private static void WriteType(string path, string id, string displayName, UnitDefinitionAsset unit,
             GameObject prefab, AttackDefinitionAsset attack, float stopDistance, bool hitscan, GameObject bulb,

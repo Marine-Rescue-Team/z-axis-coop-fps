@@ -144,6 +144,45 @@ namespace Game.Core.Tests
         }
 
         [Test]
+        public void ChasedPlayerLeaves_PlayerBetweenStartAndGiveUp_IsNotChased()
+        {
+            var first = Player(10f);
+            Player(16f);
+            Assert.AreSame(first, Update());
+
+            first.Position = new Vector3(0f, 0f, 19f);
+
+            Assert.IsNull(Update());
+            Assert.IsNull(Update());
+        }
+
+        [Test]
+        public void CloserPlayerOutsideStartDistance_DoesNotInterruptChase()
+        {
+            var first = Player(10f);
+            var second = Player(14f);
+            Assert.AreSame(first, Update());
+
+            first.Position = new Vector3(0f, 0f, 17f);
+            Assert.AreSame(first, Update());
+
+            second.Position = new Vector3(0f, 0f, 11f);
+            Assert.AreSame(second, Update());
+        }
+
+        [Test]
+        public void ChasedPlayerHidden_SwitchesToVisibleNearbyPlayerAfterShortDelay()
+        {
+            var first = Player(5f);
+            var second = Player(9f);
+            Assert.AreSame(first, Update());
+            hidden.Add(first);
+
+            Assert.AreSame(first, Update(0.2f));
+            Assert.AreSame(second, Update(0.2f));
+        }
+
+        [Test]
         public void Reset_ForgetsChase()
         {
             var player = Player(10f);
