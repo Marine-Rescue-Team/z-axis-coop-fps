@@ -74,7 +74,8 @@ namespace Game.EnemyWave.Editor
             });
             var prefab = BuildPrefab(EnemyPrefabFolder + "/ToySoldier.prefab", unit, ToySoldierHeight,
                 AddToySoldierVisual);
-            WriteType(ToySoldierTypePath, "toy-soldier", "장난감 병정", unit, prefab, attack, 6f, true, null);
+            WriteType(ToySoldierTypePath, "toy-soldier", "장난감 병정", unit, prefab, attack, 6f, true, null,
+                12f, 18f, 15);
         }
 
         /// <summary>
@@ -89,7 +90,8 @@ namespace Game.EnemyWave.Editor
             var prefab = BuildPrefab(EnemyPrefabFolder + "/TreeMan.prefab", unit, TreeManHeight,
                 root => AddCapsuleVisual(root, material, TreeManHeight));
             var bulb = BuildBulbPrefab(material);
-            WriteType(TreeManTypePath, "tree-man", "트리 맨", unit, prefab, attack, 14f, false, bulb);
+            WriteType(TreeManTypePath, "tree-man", "트리 맨", unit, prefab, attack, 14f, false, bulb,
+                16f, 22f, 15);
         }
 
         /// <summary>
@@ -104,7 +106,7 @@ namespace Game.EnemyWave.Editor
             var prefab = BuildPrefab(EnemyPrefabFolder + "/FakeSanta.prefab", unit, FakeSantaHeight,
                 root => AddCapsuleVisual(root, material, FakeSantaHeight));
             WriteType(FakeSantaTypePath, "fake-santa", "가짜 산타", unit, prefab, attack, 18f, true, null,
-                winsMatchOnDefeat: true);
+                20f, 28f, 3, winsMatchOnDefeat: true);
         }
 
         // 보스 공통: 쓰러진 몸이 남고(스포너가 남는 시간 뒤 제거), 점프하지 않고, 기절과 밀림에 면역.
@@ -135,11 +137,13 @@ namespace Game.EnemyWave.Editor
 
         /// <summary>
         /// 보스 적 종류. 셋 모두 원거리 연결부(RangedHarasserDriver)를 쓰고 멈추는 거리에서 좌우로 움직이지 않고 선다.
-        /// bulb가 없으면 즉시 명중(총)이다. 공격 대상은 플레이어뿐이다(원거리 연결부는 플레이어만 노린다).
+        /// bulb가 없으면 즉시 명중(총)이다. 거점을 주 목표로 삼고, chaseStart 안의 보이는 플레이어를 쫓다가
+        /// chaseGiveUp보다 멀어지면 거점으로 돌아간다(#353). 쫓는 거리와 거점 피해는 기획(#345)이 정하기 전의 임시 값이다.
+        /// 거점 피해는 보스 혼자 약 초당 10(거점 1000을 약 100초)이 되게 잡았다.
         /// </summary>
         private static void WriteType(string path, string id, string displayName, UnitDefinitionAsset unit,
             GameObject prefab, AttackDefinitionAsset attack, float stopDistance, bool hitscan, GameObject bulb,
-            bool winsMatchOnDefeat = false)
+            float chaseStart, float chaseGiveUp, int gateDamage, bool winsMatchOnDefeat = false)
         {
             WriteAsset<EnemyTypeAsset>(path, data =>
             {
@@ -161,6 +165,11 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("knockbackDistance").floatValue = 0f;
                 data.FindProperty("knockbackDuration").floatValue = 0f;
                 data.FindProperty("projectilePrefab").objectReferenceValue = bulb;
+                data.FindProperty("gateFocus").boolValue = true;
+                data.FindProperty("chaseStartDistance").floatValue = chaseStart;
+                data.FindProperty("chaseGiveUpDistance").floatValue = chaseGiveUp;
+                data.FindProperty("chaseHiddenGiveUpTime").floatValue = 5f;
+                data.FindProperty("gateDamage").intValue = gateDamage;
             });
         }
 

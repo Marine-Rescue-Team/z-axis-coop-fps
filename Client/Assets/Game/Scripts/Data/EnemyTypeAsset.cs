@@ -71,6 +71,22 @@ namespace Game.Data
             "쏠지는 투척과 같이 던지는 손 높이에서 대상이 보일 때만 정한다. 투척물·폭발·넉백 수치는 쓰지 않는다.")]
         [SerializeField] private bool hitscan;
 
+        [Header("거점 우선형 (보스)")]
+        [Tooltip("켜면(보스) 거점을 주 목표로 공격하고, 가까운 플레이어만 쫓는다. 끄면(키다리) 플레이어만 노린다.")]
+        [SerializeField] private bool gateFocus;
+
+        [Tooltip("보이는 플레이어가 이 수평 거리 안에 들어오면 쫓기 시작한다, m.")]
+        [SerializeField, Min(0.01f)] private float chaseStartDistance = 12f;
+
+        [Tooltip("쫓던 플레이어가 이 수평 거리보다 멀어지면 포기하고 거점으로 돌아간다, m. 시작 거리보다 커야 한다.")]
+        [SerializeField, Min(0.01f)] private float chaseGiveUpDistance = 18f;
+
+        [Tooltip("쫓던 플레이어가 이만큼 이어서 벽에 가려져 있으면 포기한다, 초.")]
+        [SerializeField, Min(0.01f)] private float chaseHiddenGiveUpTime = 5f;
+
+        [Tooltip("한 번 맞힐 때 거점이 받는 피해. 플레이어가 받는 피해(공격 데이터)와 따로다.")]
+        [SerializeField, Min(1)] private int gateDamage = 15;
+
         public string Id => id;
         public string DisplayName => displayName;
         public UnitDefinitionAsset Unit => unit;
@@ -98,6 +114,14 @@ namespace Game.Data
         {
             return new RangedHarasserSettings(preferredDistance, distanceTolerance, strafeSwitchInterval,
                 projectileFlightTime, blastRadius, knockbackDistance, knockbackDuration, strafe, singleTarget);
+        }
+
+        /// <summary>거점을 주 목표로 삼는 수치. 거점 우선형이 아니면 null.</summary>
+        public GateFocusSettings ToGateFocusSettings()
+        {
+            return gateFocus
+                ? new GateFocusSettings(chaseStartDistance, chaseGiveUpDistance, chaseHiddenGiveUpTime, gateDamage)
+                : null;
         }
     }
 }
