@@ -17,7 +17,8 @@ namespace Game.Waves.Tests
                 var serialized = new SerializedObject(asset);
                 serialized.FindProperty("preferredDistance").floatValue = 13f;
                 serialized.FindProperty("distanceTolerance").floatValue = 0.75f;
-                serialized.FindProperty("strafeSwitchInterval").floatValue = 1.25f;
+                serialized.FindProperty("stopsToAttack").boolValue = true;
+                serialized.FindProperty("aimTime").floatValue = 1.25f;
                 serialized.FindProperty("projectileFlightTime").floatValue = 0.6f;
                 serialized.FindProperty("blastRadius").floatValue = 2.25f;
                 serialized.FindProperty("knockbackDistance").floatValue = 1.75f;
@@ -28,7 +29,8 @@ namespace Game.Waves.Tests
                 var settings = asset.ToRangedHarasserSettings();
                 Assert.That(settings.PreferredDistance, Is.EqualTo(13f));
                 Assert.That(settings.DistanceTolerance, Is.EqualTo(0.75f));
-                Assert.That(settings.StrafeSwitchInterval, Is.EqualTo(1.25f));
+                Assert.That(settings.StopsToAttack, Is.True);
+                Assert.That(settings.AimTime, Is.EqualTo(1.25f));
                 Assert.That(settings.ProjectileFlightTime, Is.EqualTo(0.6f));
                 Assert.That(settings.BlastRadius, Is.EqualTo(2.25f));
                 Assert.That(settings.KnockbackDistance, Is.EqualTo(1.75f));

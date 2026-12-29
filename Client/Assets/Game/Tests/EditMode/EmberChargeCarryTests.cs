@@ -123,7 +123,7 @@ namespace Game.Core.Tests
             var rangedOwner = Enemy(Vector3.Zero);
             var rangedBrain = new RangedHarasserBrain(rangedOwner,
                 new Attack(rangedOwner, new AttackDefinition(10, 2.5f, 16f, magazineSize: 0, reloadTime: 0f)),
-                new RangedHarasserSettings(12f, 2f, 1f, 0.5f, 2f, 1.5f, 0.2f));
+                new RangedHarasserSettings(12f, 2f, 0.5f, 2f, 1.5f, 0.2f));
             var thrown = 0;
             rangedBrain.Thrown += (_, _, _) => thrown++;
 

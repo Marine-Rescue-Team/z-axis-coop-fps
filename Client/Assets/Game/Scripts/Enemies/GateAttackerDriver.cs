@@ -31,6 +31,7 @@ namespace Game.Enemies
         private EnemyNavigator navigator;
         private BlockAvoidance avoidance;
         private EnemyAttackFeedback feedback;
+        private Attack currentAttack;
         private bool listening;
 
         // 이번 스텝에 잰 거점 표면의 점. 타격 표시에 쓴다.
@@ -222,8 +223,18 @@ namespace Game.Enemies
                 return;
             }
 
-            Brain = new GateAttackerBrain(unit, new Attack(unit, attackDefinition), settings);
+            currentAttack = new Attack(unit, attackDefinition);
+            Brain = new GateAttackerBrain(unit, currentAttack, settings);
             Brain.Attacked += OnBrainAttacked;
+        }
+
+        /// <summary>지금 두뇌의 공격 피해에 곱할 배율(#354 강화). 두뇌를 새로 만들면 1로 돌아간다.</summary>
+        internal void SetDamageMultiplier(float multiplier)
+        {
+            if (currentAttack != null)
+            {
+                currentAttack.DamageMultiplier = multiplier;
+            }
         }
 
         private void DropBrain()
@@ -233,6 +244,8 @@ namespace Game.Enemies
                 Brain.Attacked -= OnBrainAttacked;
                 Brain = null;
             }
+
+            currentAttack = null;
         }
 
         private void SetIntent(MoveIntent intent)
