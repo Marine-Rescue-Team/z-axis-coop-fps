@@ -56,6 +56,29 @@ namespace Game.Waves.Tests
             Assert.That(type.ProjectilePrefab == null, Is.EqualTo(hitscan));
         }
 
+        // 쫓기 시작하는 거리, 포기하는 거리, 거점 피해(#353). 기획이 정하기 전의 임시 값이다.
+        [TestCase("ToySoldierType", 12f, 18f, 15)]
+        [TestCase("TreeManType", 16f, 22f, 15)]
+        [TestCase("FakeSantaType", 20f, 28f, 3)]
+        public void Bosses_FocusTheGate_AndChaseNearbyPlayers(string name, float start, float giveUp, int gateDamage)
+        {
+            var type = Load(name);
+            var focus = type.ToGateFocusSettings();
+
+            Assert.That(focus, Is.Not.Null);
+            Assert.That(focus.ChaseStartDistance, Is.EqualTo(start));
+            Assert.That(focus.ChaseGiveUpDistance, Is.EqualTo(giveUp));
+            Assert.That(focus.GateDamage, Is.EqualTo(gateDamage));
+            // 멈추는 거리보다 멀리서 쫓기 시작해야 다가간다.
+            Assert.That(start, Is.GreaterThan(type.ToRangedHarasserSettings().PreferredDistance));
+        }
+
+        [Test]
+        public void Lanky_DoesNotFocusTheGate()
+        {
+            Assert.That(Load("LankyType").ToGateFocusSettings(), Is.Null);
+        }
+
         [Test]
         public void TreeMan_ThrowsSingleProjectileWithoutAreaOrKnockback()
         {

@@ -53,6 +53,8 @@ namespace Game.Enemies
         private float arcHeight;
         private uint flightVersion;
         private Action<Vector3> landed;
+        private IDamageable gate;
+        private Attack gateAttack;
 
         // 보이기만 하는 비행. 계속 날아도 되는지 묻는 함수가 있으면 보이기만 하는 것이다.
         private Func<bool> keepsFlying;
@@ -65,9 +67,11 @@ namespace Game.Enemies
         /// 풀에서 꺼낸 뒤 부른다. 유한한 좌표만 받으며, 비행 시간이 0이면 즉시 명중을 판정한다.
         /// 판 정보(context)가 주어지면 던진 판이 진행 중일 때만 폭발한다.
         /// landed는 터지는 순간, 피해를 주기 전에 터진 자리로 한 번 부른다. 폭발 없이 반환되면 부르지 않는다.
+        /// gate와 gateAttack은 하나만 맞히는 투척물을 거점에 던질 때만 넣는다. 떨어진 곳에 맞을 플레이어나 상자가 없으면 거점이 gateAttack의 피해를 받는다.
         /// </summary>
         public void Launch(Attack attack, Vector3 from, Vector3 to, float flightTime, RangedHarasserSettings settings,
-            IObjectSpawner spawner, EnemyContext context = null, Action<Vector3> landed = null)
+            IObjectSpawner spawner, EnemyContext context = null, Action<Vector3> landed = null,
+            IDamageable gate = null, Attack gateAttack = null)
         {
             if (!(flightTime >= 0f) || float.IsInfinity(flightTime))
             {
@@ -101,6 +105,8 @@ namespace Game.Enemies
             this.settings = settings;
             this.context = context;
             this.landed = landed;
+            this.gate = gate;
+            this.gateAttack = gateAttack;
             matchGeneration = context != null ? context.MatchGeneration : 0;
             SetPath(from, to, flightTime);
 
@@ -425,6 +431,11 @@ namespace Game.Enemies
                 {
                     targets.Add(single);
                 }
+                else if (gate != null && gateAttack != null)
+                {
+                    attack = gateAttack;
+                    targets.Add(gate);
+                }
 
                 Explode(targets);
                 return;
@@ -556,6 +567,8 @@ namespace Game.Enemies
             spawner = null;
             context = null;
             landed = null;
+            gate = null;
+            gateAttack = null;
             keepsFlying = null;
             VisualThrowId = 0;
             visualRadius = 0f;

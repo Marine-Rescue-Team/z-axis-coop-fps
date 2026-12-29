@@ -30,3 +30,8 @@ MonoBehaviour:
   knockbackDuration: 0
   projectilePrefab: {fileID: 7288906844955583726, guid: a33f6f7de1c9a5145ab8d5212f388125, type: 3}
   hitscan: 0
+  gateFocus: 1
+  chaseStartDistance: 16
+  chaseGiveUpDistance: 22
+  chaseHiddenGiveUpTime: 5
+  gateDamage: 15
