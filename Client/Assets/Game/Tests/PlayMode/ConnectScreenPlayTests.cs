@@ -119,6 +119,35 @@ namespace Game.PlayMode.Tests
         }
 
         [UnityTest]
+        public IEnumerator Single_Cancelled_ThenJoiningByCode_IsMulti()
+        {
+            var session = Open();
+            yield return null;
+            yield return Click(Center("SingleButton"));
+            yield return Click(Center("LeaveButton"));
+            yield return Click(Center("MultiButton"));
+            Field("Code").text = "ABCDE";
+            yield return Click(Center("JoinButton"));
+            session.Answer("ABCDE");
+
+            Assert.That(session.Requests, Is.EqualTo(new[] { "create", "join ABCDE", "10.0.0.1:7001 'ABCDE' multi" }));
+        }
+
+        [UnityTest]
+        public IEnumerator LosingTheRoom_ShowsWhy()
+        {
+            var session = Open();
+            yield return null;
+            session.Enter(new RoomMember("가", true, true));
+            session.End(RoomSessionEnd.ConnectionLost);
+            yield return null;
+
+            Assert.That(GameObject.Find("Status").GetComponent<Text>().text,
+                Is.EqualTo("서버와 연결이 끊겼습니다."));
+            Assert.That(GameObject.Find("SingleButton"), Is.Not.Null);
+        }
+
+        [UnityTest]
         public IEnumerator InRoom_PicksFreeHero_NotTheTakenOne()
         {
             var session = Open();
@@ -177,7 +206,7 @@ namespace Game.PlayMode.Tests
             public readonly List<string> Requests = new List<string>();
 
             public RoomSessionState State { get; private set; }
-            public RoomSessionEnd LastEnd => RoomSessionEnd.None;
+            public RoomSessionEnd LastEnd { get; private set; }
             public IReadOnlyList<RoomMember> Members { get; private set; }
             public int Capacity => 3;
 
@@ -193,6 +222,13 @@ namespace Game.PlayMode.Tests
             {
                 State = RoomSessionState.InRoom;
                 Members = members;
+                Changed?.Invoke();
+            }
+
+            public void End(RoomSessionEnd reason)
+            {
+                State = RoomSessionState.Offline;
+                LastEnd = reason;
                 Changed?.Invoke();
             }
 
