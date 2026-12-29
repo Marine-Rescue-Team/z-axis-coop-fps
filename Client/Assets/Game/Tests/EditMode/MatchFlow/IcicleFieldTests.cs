@@ -89,6 +89,42 @@ namespace Game.MatchFlow.Tests
         }
 
         [Test]
+        public void MatchLostByTheFall_SparesTheRest_AndTurnsEverythingOff()
+        {
+            var player = match.AddPlayer(Define(100), At(0f, 0f).ToNumerics());
+            // 혼자면 쓰러져도 지지 않으므로, 이미 쓰러진 동료를 한 명 둔다.
+            var other = match.AddPlayer(Define(100), new Vector3(-500f, 0f, 0f).ToNumerics());
+            var enemy = Enemy(1000, At(1f, 0f));
+            match.Start();
+            other.TakeDamage(new DamageInfo(100, DamageKind.NormalAttack));
+            field.Step(match, 1, 5f);
+            links[1].Icicle.TakeDamage(new DamageInfo(1000, DamageKind.NormalAttack));
+            field.Step(match, 1, 0.8f);
+
+            Assert.That(player.State, Is.EqualTo(UnitLifeState.Downed));
+            Assert.That(match.State, Is.EqualTo(MatchState.Lost));
+            Assert.That(enemy.CurrentHealth, Is.EqualTo(1000));
+
+            field.Step(match, 1, 0.1f);
+            Assert.That(links[0].Icicle.State, Is.EqualTo(IcicleState.Off));
+            Assert.That(links[1].Icicle.State, Is.EqualTo(IcicleState.Off));
+        }
+
+        [Test]
+        public void MatchEndingDuringTheWarning_ClearsIt_WithoutDamage()
+        {
+            var player = match.AddPlayer(Define(1000), At(0f, 0f).ToNumerics());
+            match.Start();
+            field.Step(match, 1, 5f);
+            links[1].Icicle.TakeDamage(new DamageInfo(1000, DamageKind.NormalAttack));
+            match.Base.TakeDamage(new DamageInfo(1000, DamageKind.NormalAttack));
+            field.Step(match, 1, 1f);
+
+            Assert.That(links[1].Icicle.State, Is.EqualTo(IcicleState.Off));
+            Assert.That(player.CurrentHealth, Is.EqualTo(1000));
+        }
+
+        [Test]
         public void Rounds_TurnSpotsOnAndOff()
         {
             var data = new SerializedObject(settings);

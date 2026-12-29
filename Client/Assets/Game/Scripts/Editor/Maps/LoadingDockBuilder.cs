@@ -654,7 +654,7 @@ namespace Game.Maps.Editor
                 Object.DestroyImmediate(warning.GetComponent<Collider>());
                 warning.GetComponent<Renderer>().sharedMaterial = materials.Icicle;
                 warning.GetComponent<Renderer>().enabled = false;
-                Attach(warning.transform, mark.transform, parent, layout.ToUnity(area.CenterX, area.CenterY, floor + 0.03f));
+                Attach(warning.transform, mark.transform, parent, layout.ToUnity(area.CenterX, area.CenterY, WarningHeight(layout, area, floor)));
 
                 var link = new SerializedObject(mark.AddComponent<IcicleLink>());
                 link.FindProperty("settings").objectReferenceValue = settings;
@@ -667,6 +667,23 @@ namespace Game.Maps.Editor
                 view.FindProperty("warning").objectReferenceValue = warning.GetComponent<Renderer>();
                 view.ApplyModifiedPropertiesWithoutUndo();
             }
+        }
+
+        // 낙하 표시의 높이. 바닥보다 높은 컨베이어에 가려지지 않게, 자리에 걸친 벨트가 있으면 그 위에 놓는다.
+        private static float WarningHeight(MapLayout layout, MapRect area, float floor)
+        {
+            var top = floor;
+            foreach (var prop in layout.Props)
+            {
+                var belt = prop.Area;
+                if (prop.Kind == PropKind.Conveyor && belt.MinX < area.MaxX && belt.MaxX > area.MinX && belt.MinY < area.MaxY
+                    && belt.MaxY > area.MinY && Mathf.Approximately(layout.FloorAt(belt.CenterX, belt.CenterY), floor))
+                {
+                    top = Mathf.Max(top, floor + prop.Height);
+                }
+            }
+
+            return top + 0.03f;
         }
 
         // 스케일이 있는 물체 아래에 붙이되, 자리는 맵 기준으로 정한다.

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using Game.Runtime;
 using Mirror;
 using UnityEngine;
@@ -23,11 +24,14 @@ namespace Game.Net
     public sealed class DeviceSync : NetworkBehaviour
     {
         private readonly SyncList<DeviceState> states = new SyncList<DeviceState>();
+        // 서버와 클라가 같은 장치에 같은 번호를 매겼는지 견주는 값.
+        [SyncVar] private int mapHash;
+
         private readonly List<ITerrainDevice> devices = new List<ITerrainDevice>();
 
         public override void OnStartServer()
         {
-            Collect();
+            mapHash = Collect();
             foreach (var device in devices)
             {
                 states.Add(Capture(device));
@@ -50,8 +54,7 @@ namespace Game.Net
                 return;
             }
 
-            Collect();
-            if (devices.Count != states.Count)
+            if (Collect() != mapHash || devices.Count != states.Count)
             {
                 Debug.LogError($"[Room] 맵이 서버와 달라 지형 장치를 맞출 수 없다. 서버 {states.Count}개, 이 PC {devices.Count}개.");
                 return;
@@ -96,13 +99,20 @@ namespace Game.Net
             };
         }
 
-        private void Collect()
+        private int Collect()
         {
             devices.Clear();
+            var names = new StringBuilder();
             foreach (var root in gameObject.scene.GetRootGameObjects().OrderBy(item => item.name, StringComparer.Ordinal))
             {
-                devices.AddRange(root.GetComponentsInChildren<ITerrainDevice>(true));
+                foreach (var device in root.GetComponentsInChildren<ITerrainDevice>(true))
+                {
+                    devices.Add(device);
+                    names.Append(root.name).Append('/').Append(((Component)device).name).Append(';');
+                }
             }
+
+            return names.ToString().GetStableHashCode();
         }
     }
 }

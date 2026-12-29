@@ -184,15 +184,22 @@ namespace Game.PlayMode.Tests
             var own = Find<IcicleLink>(serverScene).Single();
             var copy = Find<IcicleLink>(clientScene).Single();
             own.Icicle.TurnOn();
-            yield return new WaitForSeconds(1.5f);
+            for (var waited = 0f; waited < 1.5f; waited += Time.deltaTime)
+            {
+                yield return null;
+                own.Icicle.Tick(Time.deltaTime);
+            }
+
             yield return Connect();
             yield return Until(() => copy.Icicle.State == IcicleState.Forming);
 
             // 늦게 들어와도 같은 만큼 자란 모습이다.
-            Assert.That(copy.Icicle.Elapsed, Is.EqualTo(1.5f).Within(0.6f));
-            Assert.That(server.TryGetId(own, out var id), Is.True);
-            Assert.That(copy.gameObject.scene, Is.EqualTo(clientScene));
-            Assert.That(id, Is.GreaterThan(0));
+            Assert.That(copy.Icicle.Elapsed, Is.EqualTo(own.Icicle.Elapsed).Within(0.6f));
+
+            // 클라가 쏜 고드름의 번호로 서버가 같은 고드름을 찾는다.
+            Assert.That(Find<MapSync>(clientScene).Single().TryGetId(copy, out var id), Is.True);
+            Assert.That(server.TryGet(id, out var target), Is.True);
+            Assert.That(target, Is.SameAs(own));
 
             own.Icicle.Tick(6f);
             yield return Until(() => copy.Icicle.State == IcicleState.Ready);

@@ -194,6 +194,19 @@ namespace Game.Maps.Tests
                 Assert.That(Vector3.Distance(ground,
                     layout.ToUnity(area.CenterX, area.CenterY, layout.FloorAt(area.CenterX, area.CenterY))), Is.LessThan(0.01f));
                 Assert.That(links[i].GetComponent<IcicleView>(), Is.Not.Null);
+
+                // 낙하 표시가 벨트에 가려지지 않는다(3, 4번은 컨베이어 B 위에 걸친다).
+                var warning = links[i].transform.Find(links[i].name + " Warning").position;
+                foreach (var belt in prefab.transform.Find("Conveyors").GetComponentsInChildren<Collider>())
+                {
+                    var bounds = belt.bounds;
+                    if (warning.x > bounds.min.x && warning.x < bounds.max.x && warning.z > bounds.min.z && warning.z < bounds.max.z
+                        && Mathf.Abs(warning.y - bounds.max.y) < 1f)
+                    {
+                        Assert.That(warning.y, Is.GreaterThan(bounds.max.y));
+                    }
+                }
+
                 Assert.That(links[i].Settings, Is.Not.Null);
             }
         }

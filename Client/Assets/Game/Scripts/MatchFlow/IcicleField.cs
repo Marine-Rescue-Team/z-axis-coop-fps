@@ -50,8 +50,10 @@ namespace Game.MatchFlow
 
         internal void Step(Match current, int round, float deltaTime)
         {
-            if (!ReferenceEquals(match, current))
+            var running = current != null && current.State == MatchState.InProgress;
+            if (!ReferenceEquals(match, current) || (match != null && !running))
             {
+                // 새 판이거나 판이 끝났다. 끝난 뒤에 낙하 표시가 멈춘 채 남지 않게 모두 끈다.
                 match = current;
                 foreach (var link in links)
                 {
@@ -59,14 +61,8 @@ namespace Game.MatchFlow
                 }
             }
 
-            for (var i = 0; i < links.Length; i++)
+            for (var i = 0; i < links.Length && running; i++)
             {
-                // 피해로 판이 끝나면 나머지도 그 자리에서 멈춘다.
-                if (match == null || match.State != MatchState.InProgress)
-                {
-                    return;
-                }
-
                 if (links[i].Settings.IsOn(round, i + 1))
                 {
                     links[i].Icicle.TurnOn();
@@ -77,6 +73,9 @@ namespace Game.MatchFlow
                 }
 
                 links[i].Icicle.Tick(deltaTime);
+
+                // 떨어진 피해로 판이 끝나면 나머지는 흘리지 않는다.
+                running = match.State == MatchState.InProgress;
             }
         }
 
@@ -101,6 +100,12 @@ namespace Game.MatchFlow
 
             foreach (var unit in targets)
             {
+                // 이 피해로 판이 끝났으면 나머지는 더 다치지 않는다.
+                if (match.State != MatchState.InProgress)
+                {
+                    return;
+                }
+
                 var outward = unit.Position.ToUnity() - center;
                 outward.y = 0f;
                 unit.TakeDamage(new DamageInfo(settings.Damage, DamageKind.TerrainDevice, null, outward.ToNumerics()));

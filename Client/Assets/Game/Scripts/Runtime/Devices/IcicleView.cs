@@ -23,6 +23,7 @@ namespace Game.Runtime
 
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         private static readonly Color OffColor = new Color(0.3f, 0.33f, 0.36f);
+        private static readonly Color RegrowingColor = new Color(0.16f, 0.24f, 0.42f);
         private static readonly Color FormingColor = new Color(0.75f, 0.9f, 0.97f);
         private static readonly Color ReadyColor = new Color(0.05f, 0.45f, 0.95f);
         private static readonly Color DamagedColor = new Color(0.5f, 0.2f, 0.85f);
@@ -90,19 +91,25 @@ namespace Game.Runtime
                     color = WarningColor;
                     position = FallingPosition(elapsed / settings.WarningTime);
                     break;
-                case IcicleState.Regrowing when elapsed < ShatterTime:
+                case IcicleState.Regrowing:
+                    color = RegrowingColor;
+                    if (elapsed >= ShatterTime)
+                    {
+                        break;
+                    }
+
                     // 깨져서 납작하게 퍼진다.
                     size = 1.2f;
                     flat = Mathf.Lerp(0.35f, 0.02f, elapsed / ShatterTime);
                     position = link.GroundPoint + Vector3.up * (SpikeLength * size * flat);
-                    color = FormingColor;
                     break;
             }
 
             spikeRenderer.enabled = size > 0f;
             spikes.transform.position = position;
             SetWorldScale(spikes.transform, new Vector3(size, size * flat, size));
-            Tint(spikeRenderer, icicle.State == IcicleState.Falling ? ReadyColor : color);
+            Tint(spikeRenderer, icicle.State == IcicleState.Falling ? ReadyColor
+                : icicle.State == IcicleState.Regrowing ? FormingColor : color);
             Tint(box, color);
             warning.enabled = icicle.State == IcicleState.Falling;
             SetWorldScale(warning.transform, new Vector3(settings.Radius * 2f, 0.02f, settings.Radius * 2f));
