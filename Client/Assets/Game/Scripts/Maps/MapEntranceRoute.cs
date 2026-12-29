@@ -14,7 +14,9 @@ namespace Game.Maps
         internal MapEntranceRoute(MapLayout layout, MapWalkGrid grid, Entrance entrance)
         {
             Entrance = entrance;
-            var stops = new List<Vector2> { new Vector2(layout.EntranceSpawnX, entrance.CenterY) };
+            // 나오는 자리가 입구 안쪽(맵 밖)까지 들어가 있어도 된다. 거기서는 곧장 나오므로 맵 안의 첫 자리에서 잰다.
+            var start = Mathf.Min(layout.EntranceSpawnX, layout.Width - MapWalkGrid.BodyRadius - MapWalkGrid.CellSize);
+            var stops = new List<Vector2> { new Vector2(start, entrance.CenterY) };
             stops.AddRange(entrance.Path);
             var legs = new List<IReadOnlyList<Vector2>>();
             var straight = new List<bool>();

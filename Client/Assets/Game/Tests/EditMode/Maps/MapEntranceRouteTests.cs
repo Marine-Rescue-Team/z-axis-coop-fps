@@ -211,6 +211,37 @@ namespace Game.Maps.Tests
         }
 
         [Test]
+        public void SpawnInsideTheEntrance_IsNotAProblem()
+        {
+            var data = MapTestLayout.LoadData();
+            data.entranceSpawnX = data.width;
+
+            Assert.That(new MapLayout(data).Routes.All(route => route.IsComplete), Is.True);
+        }
+
+        [Test]
+        public void HighConveyor_BlocksThePoint_LowOneDoesNot()
+        {
+            var data = MapTestLayout.LoadData();
+            var belt = data.props.First(prop => prop.name == "Conveyor B");
+            var point = new MapPointData { x = (belt.area.minX + belt.area.maxX) / 2f, y = (belt.area.minY + belt.area.maxY) / 2f };
+            data.entrances[2].path = new[] { point };
+            Assert.That(new MapLayout(data).Routes[2].BlockedPoints, Is.Empty);
+
+            belt.height = 3f;
+            Assert.That(new MapLayout(data).Routes[2].BlockedPoints, Is.EqualTo(new[] { 0 }));
+        }
+
+        [Test]
+        public void HugeMap_IsRefusedBeforeRoutesAreComputed()
+        {
+            var data = MapTestLayout.LoadData();
+            data.width = 10000f;
+
+            Assert.That(MapLayoutValidator.StructureIssues(data).Any(issue => issue.Message.Contains("맵 크기")), Is.True);
+        }
+
+        [Test]
         public void InsertIndex_FollowsTheNearestLeg()
         {
             session.InsertPathPoint(3, 0, OnFloor15.x, OnFloor15.y);

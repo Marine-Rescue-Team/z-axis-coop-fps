@@ -72,6 +72,9 @@ namespace Game.Maps
         /// <summary>물체 좌표의 절댓값 한계(m). 맵은 수십 m라 이보다 멀면 잘못 적은 값이다. 편집 세션이 decimal로 셈해도 넘치지 않는다.</summary>
         public const float MaxCoordinate = 10000f;
 
+        /// <summary>맵 가로와 세로의 최댓값(m). 경로 검사가 맵 전체를 0.25m 칸으로 나누므로(MapWalkGrid) 잘못 적은 큰 값은 받지 않는다.</summary>
+        public const float MaxMapSize = 500f;
+
         /// <summary>물체 회전의 절댓값 한계(도). 이보다 크면 float로 360의 나머지를 셀 때 각도가 뭉개진다(1e10도 → 0도).</summary>
         public const float MaxRotation = 36000f;
 
@@ -148,6 +151,11 @@ namespace Game.Maps
 
             RequirePositive(problems, "width(맵 가로)", data.width);
             RequirePositive(problems, "depth(맵 세로)", data.depth);
+            if (data.width > MaxMapSize || data.depth > MaxMapSize)
+            {
+                problems.Add($"맵 크기가 {data.width} × {data.depth}이다. 가로와 세로는 {MaxMapSize}m 이하여야 한다.");
+            }
+
             if (!(Finite(data.floor1) && Finite(data.floor15) && Finite(data.floor2)
                 && data.floor1 < data.floor15 && data.floor15 < data.floor2))
             {

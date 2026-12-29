@@ -60,8 +60,8 @@ namespace Game.Maps
 
             foreach (var prop in layout.Props)
             {
-                // 컨베이어 판은 올라설 수 있다(MapLayoutValidator.Blockers와 같은 기준).
-                if (prop.Kind != PropKind.Conveyor)
+                // 컨베이어 판은 턱보다 낮으면 올라선다. 더 높으면 다른 물체처럼 돌아가야 한다.
+                if (prop.Kind != PropKind.Conveyor || prop.Height > ClimbHeight)
                 {
                     Block(prop.Footprint, prop.Kind == PropKind.IcePillar);
                 }

@@ -98,7 +98,9 @@ namespace Game.Enemies.Tests
             driver.Step(0.1f, gatePoint);
             Assert.That(driver.LastIntent.Direction.Z, Is.GreaterThan(0.9f));
 
+            // 남은 점이 있는 채로 풀에 돌아갔다가, 경로 없는 적으로 다시 나온다.
             driver.transform.position = Origin;
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f), new[] { Origin + new Vector3(10f, 0f, 0f) });
             driver.OnDespawned();
             driver.Initialize(context, Axe(), new GateAttackerSettings(0f));
             driver.Step(0.1f, gatePoint);

@@ -313,6 +313,8 @@ namespace Game.Maps.Editor
             selectedPoint = route != null && point >= 0 && point < route.Entrance.Path.Count ? point : -1;
             if (selectedPoint >= 0)
             {
+                // 보이지 않는 점을 Delete로 지우지 않게 한다.
+                showRoutes = true;
                 Select(null);
             }
 
@@ -1151,7 +1153,7 @@ namespace Game.Maps.Editor
             foreach (var route in layout.Routes.OrderBy(route => route.Entrance.Number == routeEntrance))
             {
                 var chosen = route.Entrance.Number == routeEntrance;
-                var color = RouteColors[(route.Entrance.Number - 1) % RouteColors.Length];
+                var color = RouteColors[Mathf.Abs(route.Entrance.Number - 1) % RouteColors.Length];
                 color.a = chosen || routeEntrance == 0 ? 1f : 0.3f;
                 for (var leg = 0; leg < route.Legs.Count; leg++)
                 {
@@ -1718,7 +1720,8 @@ namespace Game.Maps.Editor
         {
             if (showRoutes)
             {
-                foreach (var entrance in session.Layout.Entrances.OrderByDescending(item => item.Number == routeEntrance))
+                // 그린 차례의 거꾸로: 위에 보이는 점을 먼저 고른다.
+                foreach (var entrance in session.Layout.Entrances.Reverse().OrderByDescending(item => item.Number == routeEntrance))
                 {
                     for (var i = entrance.Path.Count - 1; i >= 0; i--)
                     {

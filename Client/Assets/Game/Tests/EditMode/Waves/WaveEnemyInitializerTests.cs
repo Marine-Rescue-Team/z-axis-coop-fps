@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Game.Core;
 using Game.Data;
@@ -119,11 +120,11 @@ namespace Game.Waves.Tests
         public void SpawnedGateAttacker_FollowsTheRouteOfItsEntrance_AndSummonedOnesDoNot()
         {
             SetWave(1);
-            foreach (var entrance in entrances)
+            // 거점은 앞쪽(+Z)이다. 입구마다 다른 쪽으로 보내 어느 입구의 경로를 받았는지 가린다.
+            var ways = new[] { Vector3.left, Vector3.back, Vector3.right };
+            for (var i = 0; i < entrances.Length; i++)
             {
-                // 거점과 반대쪽으로 돌아가는 경로. 거점으로 곧장 가는 적과 방향이 갈린다.
-                entrance.gameObject.AddComponent<EntranceRoute>()
-                    .SetWorldPoints(new[] { entrance.position + new Vector3(0f, 0f, -50f) });
+                entrances[i].gameObject.AddComponent<EntranceRoute>().SetWorldPoints(new[] { entrances[i].position + ways[i] * 50f });
             }
 
             var gate = NewObject("Gate").AddComponent<GateLink>();
@@ -136,8 +137,12 @@ namespace Game.Waves.Tests
             var unitFromEntrance = spawned[0].Unit;
             Assert.That(spawner.RouteOf(unitFromEntrance), Is.Not.Null);
             var driver = spawned[0].GetComponent<GateAttackerDriver>();
-            driver.Step(0.1f, driver.transform.position + new Vector3(0f, 0f, 50f));
-            Assert.That(driver.LastIntent.Direction.Z, Is.EqualTo(-1f).Within(1e-4f));
+            var from = entrances.OrderBy(entrance => Vector3.Distance(entrance.position, driver.transform.position)).First();
+            driver.transform.position = from.position;
+            driver.Step(0.1f, from.position + new Vector3(0f, 0f, 50f));
+            var way = ways[System.Array.IndexOf(entrances, from)];
+            Assert.That(driver.LastIntent.Direction.X, Is.EqualTo(way.x).Within(1e-4f));
+            Assert.That(driver.LastIntent.Direction.Z, Is.EqualTo(way.z).Within(1e-4f));
 
             var summoned = spawner.Summon(enemy, new Vector3(500f, 0f, 500f), Quaternion.identity);
             Assert.That(summoned, Is.Not.Null);
