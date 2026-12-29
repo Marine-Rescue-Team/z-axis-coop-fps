@@ -193,13 +193,18 @@ namespace Game.Maps.Tests
         /// 모델(#314)이 콜라이더와 같은 자리를 채운다. 선물 상자의 리본, 보에 달린 갈고리처럼 위아래로 나온 것은 빼고
         /// 가로세로와, 상자류는 바닥을 본다.
         /// </summary>
-        [TestCase("Crates")]
-        [TestCase("GiftBoxes")]
         [TestCase("IcePillars")]
         [TestCase("Rails")]
         public void PropModels_FillTheirColliders(string group)
         {
-            // 지금 맵에는 상자가 없으므로(#361) 테스트용 배치로 만든 맵에서 본다.
+            CheckModels(instance, group);
+        }
+
+        /// <summary>지금 맵에는 상자가 없으므로(#361) 상자의 모델은 테스트용 배치로 만든 맵에서 본다.</summary>
+        [TestCase("Crates")]
+        [TestCase("GiftBoxes")]
+        public void CrateModels_FillTheirColliders(string group)
+        {
             var map = LoadingDockBuilder.CreateMapObject(MapTestLayout.Load(),
                 new LoadingDockBuilder.MapMaterials((name, color) => null), LoadingDockBuilder.MapModels.Load(), null, null);
             try
@@ -482,12 +487,18 @@ namespace Game.Maps.Tests
         /// 적이 그 앞에서 멈춘다(#361: 난간이 막아 주던 가운데 계단 옆면).
         /// </summary>
         [Test]
-        public void NavMeshStep_IsNotHigherThanEnemiesCanClimb([Values("Potbelly", "Lanky")] string enemy)
+        public void NavMeshStep_IsNotHigherThanEnemiesCanClimb()
         {
-            var body = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Game/Prefabs/Enemies/{enemy}.prefab")
-                .GetComponent<CharacterController>();
+            var bodies = AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Game/Prefabs/Enemies" })
+                .Select(guid => AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid)))
+                .Where(enemy => enemy.GetComponent<CharacterController>() != null).ToList();
 
-            Assert.That(surface.GetBuildSettings().agentClimb, Is.LessThanOrEqualTo(body.stepOffset));
+            Assert.That(bodies.Select(enemy => enemy.name), Does.Contain("Potbelly").And.Contain("Lanky"));
+            foreach (var enemy in bodies)
+            {
+                var step = enemy.GetComponent<CharacterController>().stepOffset * enemy.transform.lossyScale.y;
+                Assert.That(surface.GetBuildSettings().agentClimb, Is.LessThanOrEqualTo(step), enemy.name);
+            }
         }
 
         /// <summary>
@@ -528,13 +539,19 @@ namespace Game.Maps.Tests
 
                 // 가장자리 높이에서 몸 폭으로 떨어뜨려 처음 닿는 자리.
                 var from = TestOffset + layout.ToUnity(x, y, floor.Top + PotbellyRadius + FloorClearance);
-                if (Physics.CheckSphere(from, PotbellyRadius)
-                    || !Physics.SphereCast(from, PotbellyRadius, Vector3.down, out var hit, 20f))
+                if (Physics.CheckSphere(from, PotbellyRadius, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 {
                     return;
                 }
 
-                // 얼음 기둥 위는 좁고 길이 없어 적이 거점 쪽으로 곧장 걸어 내려온다.
+                if (!Physics.SphereCast(from, PotbellyRadius, Vector3.down, out var hit, 20f, Physics.DefaultRaycastLayers,
+                        QueryTriggerInteraction.Ignore))
+                {
+                    stuck.Add($"{floor.Name} 가장자리 ({x:0.0}, {y:0.0}): 아래에 바닥이 없다");
+                    return;
+                }
+
+                // 얼음 기둥 위는 좁고 길이 없어 적이 거점 쪽으로 곧장 걸어 내려온다(NavMesh로는 볼 수 없어 빌드에서 확인했다).
                 if (hit.collider.transform.IsChildOf(instance.transform.Find(MapObjectNames.IcePillars)))
                 {
                     return;
