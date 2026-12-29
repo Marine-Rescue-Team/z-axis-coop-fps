@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Game.Enemies.Tests
 {
     /// <summary>
-    /// 투척물 없이 초기화한 원거리 연결부(즉시 명중, 보스의 총, #198)와 멈추는 거리에서 서기(Strafes가 false).
+    /// 투척물 없이 초기화한 원거리 연결부(즉시 명중, 보스의 총, #198)와 멈추는 거리에서 서기(StopsToAttack이 false).
     /// 수치는 장난감 병정(멈추는 거리 6m, 5m 안 45 → 15m에서 15, 6발 / 2.5초, 1.2초 간격).
     /// </summary>
     public class RangedHarasserDriverHitscanTests
@@ -31,7 +31,7 @@ namespace Game.Enemies.Tests
             driver = boss.AddComponent<RangedHarasserDriver>();
             var attack = new AttackDefinition(45, 1.2f, 15f, 6, 2.5f, falloff: new DamageFalloff(5f, 15f, 15f / 45f));
             driver.Initialize(context, attack,
-                new RangedHarasserSettings(6f, 0f, 2f, 0.8f, 1f, 0f, 0f, strafes: false), null, null);
+                new RangedHarasserSettings(6f, 0f, 0.8f, 1f, 0f, 0f, stopsToAttack: false), null, null);
             var unit = registry.Create(new UnitDefinition(6000, false, false, 0f, RevivePointRule.DownedPosition, 1f,
                 immuneToStun: true, immuneToPush: true), Team.Enemy, Origin.ToNumerics());
             driver.GetComponent<UnitLink>().Bind(unit);

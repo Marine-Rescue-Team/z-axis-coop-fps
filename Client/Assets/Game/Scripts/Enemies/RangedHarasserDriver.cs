@@ -233,7 +233,7 @@ namespace Game.Enemies
                     isTargetVisible, players, out targetVisible, out var targetChanged);
                 if (targetChanged)
                 {
-                    // 이전 대상을 쫓던 상태(다가가기, 다시 보인 뒤의 유예)를 새 대상에 넘기지 않는다.
+                    // 이전 대상에게 서서 겨누던 상태를 새 대상에 넘기지 않는다.
                     brain.ResetChase();
                 }
             }
@@ -250,7 +250,8 @@ namespace Game.Enemies
 
             aimTarget = target;
             aimGate = gate;
-            var decision = brain.Tick(deltaTime, targetPosition, targetVisible);
+            var decision = brain.Tick(deltaTime, targetPosition, targetVisible,
+                !(approaching && navigator.IsDestinationUnreachable));
             aimTarget = null;
             aimGate = null;
             // 피격 알림에서 연결이 바뀌었으면 이전 유닛의 이동 결정을 버린다.
@@ -428,7 +429,7 @@ namespace Game.Enemies
                 navigator.ResetPath();
             }
 
-            // 다가가지 않는 동안(좌우 이동, 물러남, 정지)은 조향을 거치지 않으므로 고른 쪽을 남기지 않는다.
+            // 다가가지 않는 동안은 조향을 거치지 않으므로 고른 쪽을 남기지 않는다.
             if (avoidance != null)
             {
                 avoidance.ResetState();

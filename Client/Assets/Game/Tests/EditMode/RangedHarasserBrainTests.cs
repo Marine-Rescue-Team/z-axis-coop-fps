@@ -10,7 +10,7 @@ namespace Game.Core.Tests
         private const float Range = 16f;
         private const float FlightTime = 0.5f;
 
-        private static readonly Vector3 StrafeTarget = new Vector3(0f, 0f, 12f);
+        private static readonly Vector3 HoldTarget = new Vector3(0f, 0f, 12f);
 
         private UnitRegistry registry;
         private Unit owner;
@@ -32,11 +32,12 @@ namespace Game.Core.Tests
         }
 
         private static RangedHarasserSettings CreateSettings(float preferredDistance = 12f, float distanceTolerance = 2f,
-            float strafeSwitchInterval = 1f, float projectileFlightTime = FlightTime, float blastRadius = 2f,
-            float knockbackDistance = 1.5f, float knockbackDuration = 0.2f)
+            float projectileFlightTime = FlightTime, float blastRadius = 2f,
+            float knockbackDistance = 1.5f, float knockbackDuration = 0.2f,
+            float aimTime = 0f)
         {
-            return new RangedHarasserSettings(preferredDistance, distanceTolerance, strafeSwitchInterval,
-                projectileFlightTime, blastRadius, knockbackDistance, knockbackDuration);
+            return new RangedHarasserSettings(preferredDistance, distanceTolerance, projectileFlightTime, blastRadius,
+                knockbackDistance, knockbackDuration, aimTime: aimTime);
         }
 
         [TestCase(-1f)]
@@ -47,7 +48,7 @@ namespace Game.Core.Tests
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => CreateSettings(preferredDistance: bad));
             Assert.Throws<ArgumentOutOfRangeException>(() => CreateSettings(distanceTolerance: bad));
-            Assert.Throws<ArgumentOutOfRangeException>(() => CreateSettings(strafeSwitchInterval: bad));
+            Assert.Throws<ArgumentOutOfRangeException>(() => CreateSettings(aimTime: bad));
             Assert.Throws<ArgumentOutOfRangeException>(() => CreateSettings(projectileFlightTime: bad));
             Assert.Throws<ArgumentOutOfRangeException>(() => CreateSettings(blastRadius: bad));
             Assert.Throws<ArgumentOutOfRangeException>(() => CreateSettings(knockbackDistance: bad));
@@ -55,10 +56,9 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void Settings_OnlyToleranceAndKnockbackAcceptZero()
+        public void Settings_OnlyToleranceKnockbackAndAimTimeAcceptZero()
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => CreateSettings(preferredDistance: 0f));
-            Assert.Throws<ArgumentOutOfRangeException>(() => CreateSettings(strafeSwitchInterval: 0f));
             Assert.Throws<ArgumentOutOfRangeException>(() => CreateSettings(projectileFlightTime: 0f));
             Assert.Throws<ArgumentOutOfRangeException>(() => CreateSettings(blastRadius: 0f));
 
@@ -75,17 +75,62 @@ namespace Game.Core.Tests
             Assert.Throws<ArgumentException>(() => new RangedHarasserBrain(other, attack, CreateSettings()));
         }
 
-        [TestCase(9.75f, RangedHarasserState.Retreat, 0f, -1f)]
-        [TestCase(10f, RangedHarasserState.Strafe, 1f, 0f)]
-        [TestCase(14f, RangedHarasserState.Strafe, 1f, 0f)]
-        [TestCase(14.25f, RangedHarasserState.Approach, 0f, 1f)]
-        public void Tick_ClassifiesDistanceAndIncludesBothBoundaries(float distance,
-            RangedHarasserState expectedState, float x, float z)
+        [TestCase(0.5f, RangedHarasserState.Hold, 0f)]
+        [TestCase(12f, RangedHarasserState.Hold, 0f)]
+        [TestCase(12.25f, RangedHarasserState.Approach, 1f)]
+        public void Tick_StopsAtPreferredDistanceAndNeverRetreats(float distance, RangedHarasserState expectedState, float z)
         {
             var result = brain.Tick(0.25f, new Vector3(0f, 0f, distance));
 
             Assert.AreEqual(expectedState, result.State);
-            Assert.AreEqual(new Vector3(x, 0f, z), result.Direction);
+            Assert.AreEqual(new Vector3(0f, 0f, z), result.Direction);
+        }
+
+        // 선 뒤에는 유지 거리 + 범위(14m)까지 서 있고, 그보다 멀어지면 유지 거리(12m)까지 다시 다가간다.
+        [Test]
+        public void Tick_HoldsUntilTargetLeavesTolerance_ThenApproachesBackToPreferredDistance()
+        {
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0.1f, HoldTarget).State);
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0.1f, Vector3.UnitZ * 14f).State);
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.1f, Vector3.UnitZ * 14.25f).State);
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.1f, Vector3.UnitZ * 13f).State);
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0.1f, HoldTarget).State);
+        }
+
+        [Test]
+        public void Tick_AimsBeforeFirstThrow_ThenThrowsEveryFireInterval()
+        {
+            brain = new RangedHarasserBrain(owner, attack, CreateSettings(aimTime: 0.5f));
+            var throws = 0;
+            brain.Thrown += (_, _, _) => throws++;
+
+            brain.Tick(0.25f, HoldTarget);
+            brain.Tick(0.25f, HoldTarget);
+            Assert.AreEqual(0, throws);
+            brain.Tick(0.25f, HoldTarget);
+            Assert.AreEqual(1, throws);
+            brain.Tick(FireInterval, HoldTarget);
+            Assert.AreEqual(2, throws);
+
+            // 다시 다가갔다가 서면 처음부터 겨눈다.
+            brain.Tick(FireInterval, Vector3.UnitZ * 15f);
+            brain.Tick(0.25f, HoldTarget);
+            brain.Tick(0.25f, HoldTarget);
+            Assert.AreEqual(2, throws);
+            brain.Tick(0.25f, HoldTarget);
+            Assert.AreEqual(3, throws);
+        }
+
+        // 갈 길이 없으면 유지 거리까지 못 가도 사거리(16m) 안에서 서서 던진다. 사거리 밖이면 다가가려 한다.
+        [Test]
+        public void Tick_CannotApproach_HoldsAndThrowsInsideRange()
+        {
+            var throws = 0;
+            brain.Thrown += (_, _, _) => throws++;
+
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.1f, Vector3.UnitZ * 16.25f, true, false).State);
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0.1f, Vector3.UnitZ * 13.5f, true, false).State);
+            Assert.AreEqual(1, throws);
         }
 
         [Test]
@@ -105,7 +150,7 @@ namespace Game.Core.Tests
         {
             var result = brain.Tick(0.25f, new Vector3(0f, targetHeight, 0f));
 
-            Assert.AreEqual(RangedHarasserState.Retreat, result.State);
+            Assert.AreEqual(RangedHarasserState.Hold, result.State);
             Assert.AreEqual(Vector3.Zero, result.Direction);
         }
 
@@ -117,55 +162,13 @@ namespace Game.Core.Tests
 
             Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(0.25f, null));
             Assert.AreEqual(0, throws);
-            brain.Tick(0.25f, StrafeTarget);
+            brain.Tick(0.25f, HoldTarget);
             Assert.AreEqual(1, throws);
 
             Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(FireInterval, null));
             Assert.AreEqual(1, throws);
-            brain.Tick(0.25f, StrafeTarget);
+            brain.Tick(0.25f, HoldTarget);
             Assert.AreEqual(2, throws);
-        }
-
-        [Test]
-        public void Tick_OddAndEvenIdsStartOnOppositeSides()
-        {
-            var even = registry.Create(TestDefinitions.Boss(), Team.Enemy, Vector3.Zero);
-            var evenBrain = new RangedHarasserBrain(even, CreateAttack(even), CreateSettings());
-
-            Assert.AreEqual(Vector3.UnitX, brain.Tick(0.25f, StrafeTarget).Direction);
-            Assert.AreEqual(-Vector3.UnitX, evenBrain.Tick(0.25f, StrafeTarget).Direction);
-        }
-
-        [Test]
-        public void Tick_FlipsAtExactIntervalAndKeepsTheRemainder()
-        {
-            Assert.AreEqual(Vector3.UnitX, brain.Tick(0.75f, StrafeTarget).Direction);
-            Assert.AreEqual(-Vector3.UnitX, brain.Tick(0.25f, StrafeTarget).Direction);
-            Assert.AreEqual(Vector3.UnitX, brain.Tick(1.75f, StrafeTarget).Direction);
-            Assert.AreEqual(-Vector3.UnitX, brain.Tick(0.25f, StrafeTarget).Direction);
-        }
-
-        [Test]
-        public void Tick_StrafeTimerPausesOutsideStrafing()
-        {
-            brain.Tick(0.75f, StrafeTarget);
-            brain.Tick(1f, null);
-            brain.Tick(1f, Vector3.UnitZ * 20f);
-
-            Assert.AreEqual(Vector3.UnitX, brain.Tick(0.125f, StrafeTarget).Direction);
-            Assert.AreEqual(-Vector3.UnitX, brain.Tick(0.125f, StrafeTarget).Direction);
-        }
-
-        [Test]
-        public void Tick_LargeStepPreservesStrafePhaseAndThrowsOnce()
-        {
-            brain.Tick(0.75f, StrafeTarget);
-            var throws = 0;
-            brain.Thrown += (_, _, _) => throws++;
-
-            Assert.AreEqual(Vector3.UnitX, brain.Tick(float.MaxValue, StrafeTarget).Direction);
-            Assert.AreEqual(1, throws);
-            Assert.AreEqual(-Vector3.UnitX, brain.Tick(0.25f, StrafeTarget).Direction);
         }
 
         [TestCase(0f)]
@@ -179,17 +182,15 @@ namespace Game.Core.Tests
             brain.Thrown += (_, _, _) => throws++;
 
             Assert.IsTrue(attack.CanFire);
-            Assert.AreEqual(Vector3.UnitX, brain.Tick(dt, StrafeTarget).Direction);
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(dt, HoldTarget).State);
             Assert.AreEqual(0, throws);
             Assert.IsTrue(attack.CanFire);
 
-            brain.Tick(0.75f, StrafeTarget);
+            brain.Tick(0.75f, HoldTarget);
 
-            Assert.AreEqual(Vector3.UnitX, brain.Tick(dt, StrafeTarget).Direction);
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(dt, HoldTarget).State);
             Assert.AreEqual(1, throws);
             Assert.IsFalse(attack.CanFire);
-            Assert.AreEqual(-Vector3.UnitX, brain.Tick(0.25f, StrafeTarget).Direction);
-            Assert.AreEqual(1, throws);
         }
 
         [TestCase(float.NaN)]
@@ -202,10 +203,10 @@ namespace Game.Core.Tests
             brain.Thrown += (_, _, _) => throws++;
             owner.Position = new Vector3(0f, height, 0f);
 
-            Assert.AreEqual(idle, brain.Tick(0.25f, StrafeTarget));
+            Assert.AreEqual(idle, brain.Tick(0.25f, HoldTarget));
 
             owner.Position = Vector3.Zero;
-            Assert.AreEqual(idle, brain.Tick(0.25f, new Vector3(0f, height, StrafeTarget.Z)));
+            Assert.AreEqual(idle, brain.Tick(0.25f, new Vector3(0f, height, HoldTarget.Z)));
             Assert.AreEqual(0, throws);
             Assert.IsTrue(attack.CanFire);
         }
@@ -213,6 +214,7 @@ namespace Game.Core.Tests
         [Test]
         public void Tick_ThrowsAtExactRangeAndRespectsFireInterval()
         {
+            brain = new RangedHarasserBrain(owner, attack, CreateSettings(preferredDistance: Range));
             var throws = 0;
             brain.Thrown += (_, _, _) => throws++;
             var atRange = new Vector3(0f, 100f, Range);
@@ -227,22 +229,19 @@ namespace Game.Core.Tests
             Assert.AreEqual(2, throws);
         }
 
-        // 물러날 거리, 좌우로 움직일 거리, 다가갈 거리 모두 사거리 안이다.
-        // 가려진 지 HiddenApproachDelay(0.3초)가 되기 전에는 거리별 행동을 그대로 하고, 그 뒤로는 다가간다. 그동안 던지지 않는다.
-        [TestCase(5f, RangedHarasserState.Retreat)]
-        [TestCase(12f, RangedHarasserState.Strafe)]
-        [TestCase(15f, RangedHarasserState.Approach)]
-        public void Tick_HiddenTarget_ApproachesAfterDelayWithoutThrowingEvenInRange(float distance,
-            RangedHarasserState beforeDelay)
+        // 서 있던 적은 가려진 지 HiddenApproachDelay(0.3초)가 되기 전에는 서 있고, 그 뒤로는 다가간다. 그동안 던지지 않는다.
+        [TestCase(5f)]
+        [TestCase(12f)]
+        public void Tick_HiddenTarget_ApproachesAfterDelayWithoutThrowing(float distance)
         {
+            var target = new Vector3(0f, 0f, distance);
+            brain.Tick(0.1f, target, true);
             var throws = 0;
             brain.Thrown += (_, _, _) => throws++;
-            var target = new Vector3(0f, 0f, distance);
 
-            Assert.AreEqual(beforeDelay, brain.Tick(0.25f, target, false).State);
-            var result = brain.Tick(0.125f, target, false);
-
-            Assert.AreEqual((Vector3.UnitZ, RangedHarasserState.Approach), result);
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0.25f, target, false).State);
+            Assert.AreEqual((Vector3.UnitZ, RangedHarasserState.Approach), brain.Tick(0.125f, target, false));
+            brain.Tick(FireInterval, target, false);
             Assert.AreEqual(0, throws);
             Assert.IsTrue(attack.CanFire);
         }
@@ -276,64 +275,20 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void Tick_RevealedAtCloseRangeWhileChasing_StrafesBeforeRetreating()
+        public void ResetChase_StartsAimingAgain()
         {
-            var close = new Vector3(0f, 0f, 5f);
-            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.5f, close, false).State);
-
-            // 모퉁이를 돌아 막 보였다. 곧바로 물러나지 않는다.
-            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.25f, close, true).State);
-            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.125f, close, true).State);
-            // 다시 보인 지 RevealedApproachHold(0.5초)가 지나면 거리별 행동(물러남)으로 돌아간다.
-            Assert.AreEqual(RangedHarasserState.Retreat, brain.Tick(0.25f, close, true).State);
-        }
-
-        [Test]
-        public void Tick_RevealedFarWhileChasing_KeepsApproachingThenStrafesInBand()
-        {
-            var far = new Vector3(0f, 0f, 15f);
-            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.5f, StrafeTarget, false).State);
-
-            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.25f, far, true).State);
-            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.25f, StrafeTarget, true).State);
-        }
-
-        [Test]
-        public void Tick_HideDuringChaseHold_ShortKeepsHoldLongRestartsApproach()
-        {
-            var close = new Vector3(0f, 0f, 5f);
-            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.5f, close, false).State);
-            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.25f, close, true).State);
-
-            // 유예보다 짧게 가려지면 그대로 좌우로 움직인다.
-            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.0625f, close, false).State);
-            // 가려짐이 0.3초를 넘기면 다시 다가가고, 다시 보이면 유예를 처음부터 센다.
-            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.25f, close, false).State);
-            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.25f, close, true).State);
-            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.125f, close, true).State);
-            Assert.AreEqual(RangedHarasserState.Retreat, brain.Tick(0.25f, close, true).State);
-        }
-
-        [Test]
-        public void Tick_LosingTarget_ClearsChase()
-        {
-            var close = new Vector3(0f, 0f, 5f);
-            brain.Tick(0.5f, close, false);
-            Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(0.1f, null, false));
-
-            Assert.AreEqual(RangedHarasserState.Retreat, brain.Tick(0.1f, close, true).State);
-        }
-
-        [Test]
-        public void Tick_VisibleTarget_KeepsDistanceRulesAndThrows()
-        {
+            brain = new RangedHarasserBrain(owner, attack, CreateSettings(aimTime: 0.5f));
             var throws = 0;
             brain.Thrown += (_, _, _) => throws++;
+            brain.Tick(0.1f, HoldTarget);
+            brain.Tick(0.4f, HoldTarget);
+            brain.ResetChase();
 
-            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.25f, StrafeTarget, true).State);
+            brain.Tick(0.1f, HoldTarget);
+            brain.Tick(0.4f, HoldTarget);
+            Assert.AreEqual(0, throws);
+            brain.Tick(0.1f, HoldTarget);
             Assert.AreEqual(1, throws);
-            Assert.AreEqual((-Vector3.UnitZ, RangedHarasserState.Retreat),
-                brain.Tick(0.25f, new Vector3(0f, 0f, 5f), true));
         }
 
         [Test]
@@ -341,17 +296,17 @@ namespace Game.Core.Tests
         {
             var throws = 0;
             brain.Thrown += (_, _, _) => throws++;
-            brain.Tick(0.25f, StrafeTarget, true);
+            brain.Tick(0.25f, HoldTarget, true);
             Assert.AreEqual(1, throws);
 
             // 대기시간이 끝나는 스텝에 가려졌다. 던지지 않고 다가가며, 대기시간은 그대로 흘렀다.
-            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(FireInterval, StrafeTarget, false).State);
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(FireInterval, HoldTarget, false).State);
             Assert.AreEqual(1, throws);
             Assert.IsTrue(attack.CanFire);
-            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.25f, StrafeTarget, false).State);
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.25f, HoldTarget, false).State);
             Assert.AreEqual(1, throws);
 
-            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.01f, StrafeTarget, true).State);
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0.01f, HoldTarget, true).State);
             Assert.AreEqual(2, throws);
         }
 
@@ -359,7 +314,7 @@ namespace Game.Core.Tests
         public void Thrown_UsesLaunchPositionsAfterUpdatingTimersWithoutApplyingDamage()
         {
             var launchPosition = new Vector3(3f, 10f, 4f);
-            var target = registry.Create(TestDefinitions.Player(), Team.Player, launchPosition + StrafeTarget + Vector3.UnitY);
+            var target = registry.Create(TestDefinitions.Player(), Team.Player, launchPosition + HoldTarget + Vector3.UnitY);
             var targetPosition = target.Position;
             owner.Position = launchPosition;
             attack.Fired += _ =>
@@ -373,13 +328,12 @@ namespace Game.Core.Tests
             {
                 throws++;
                 Assert.IsFalse(attack.CanFire);
-                Assert.AreEqual(-Vector3.UnitX, brain.Tick(0f, StrafeTarget).Direction);
                 Assert.AreEqual(launchPosition, origin);
                 Assert.AreEqual(targetPosition, destination);
                 Assert.AreEqual(FlightTime, flightTime);
             };
 
-            Assert.AreEqual(-Vector3.UnitX, brain.Tick(1f, target.Position).Direction);
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(1f, target.Position).State);
             Assert.AreEqual(1, throws);
             Assert.AreEqual(target.MaxHealth, target.CurrentHealth);
         }
@@ -389,14 +343,14 @@ namespace Game.Core.Tests
         {
             var throws = 0;
             brain.Thrown += (_, _, _) => throws++;
-            brain.Tick(0.75f, StrafeTarget);
+            brain.Tick(0.75f, HoldTarget);
             owner.TakeDamage(new DamageInfo(owner.MaxHealth, DamageKind.NormalAttack));
 
-            Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(FireInterval, StrafeTarget));
+            Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(FireInterval, HoldTarget));
             Assert.AreEqual(1, throws);
             Assert.IsTrue(owner.Revive(Vector3.Zero, owner.MaxHealth));
             Assert.IsFalse(attack.CanFire);
-            Assert.AreEqual(Vector3.UnitX, brain.Tick(0f, StrafeTarget).Direction);
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0f, HoldTarget).State);
         }
 
         [Test]
@@ -405,7 +359,7 @@ namespace Game.Core.Tests
             owner.Remove();
             brain.Thrown += (_, _, _) => Assert.Fail("제거된 유닛이 투척했다.");
 
-            Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(0.25f, StrafeTarget));
+            Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(0.25f, HoldTarget));
         }
 
         [Test]
@@ -413,12 +367,12 @@ namespace Game.Core.Tests
         {
             attack = new Attack(owner, new AttackDefinition(10, FireInterval, Range, magazineSize: 1, reloadTime: 1f));
             brain = new RangedHarasserBrain(owner, attack, CreateSettings());
-            brain.Tick(0.25f, StrafeTarget);
-            brain.Tick(0.25f, StrafeTarget);
+            brain.Tick(0.25f, HoldTarget);
+            brain.Tick(0.25f, HoldTarget);
             Assert.IsTrue(attack.IsReloading);
             attack.Reloaded += _ => owner.Remove();
 
-            Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(1f, StrafeTarget));
+            Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(1f, HoldTarget));
             Assert.IsTrue(owner.IsRemoved);
         }
 
@@ -428,7 +382,7 @@ namespace Game.Core.Tests
             attack.Fired += _ => owner.TakeDamage(new DamageInfo(owner.MaxHealth, DamageKind.NormalAttack));
             brain.Thrown += (_, _, _) => Assert.Fail("발사 알림 중 쓰러진 유닛이 투척했다.");
 
-            Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(0.25f, StrafeTarget));
+            Assert.AreEqual((Vector3.Zero, RangedHarasserState.Idle), brain.Tick(0.25f, HoldTarget));
             Assert.AreEqual(UnitLifeState.Downed, owner.State);
         }
     }

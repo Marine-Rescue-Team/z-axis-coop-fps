@@ -136,7 +136,7 @@ namespace Game.EnemyWave.Editor
         }
 
         /// <summary>
-        /// 보스 적 종류. 셋 모두 원거리 연결부(RangedHarasserDriver)를 쓰고 멈추는 거리에서 좌우로 움직이지 않고 선다.
+        /// 보스 적 종류. 셋 모두 원거리 연결부(RangedHarasserDriver)를 쓰고 멈추는 거리에서 선다. 다가가면서도 쏜다.
         /// bulb가 없으면 즉시 명중(총)이다. 거점을 주 목표로 삼고, chaseStart 안의 보이는 플레이어를 쫓다가
         /// chaseGiveUp보다 멀어지면 거점으로 돌아간다(#353). 쫓는 거리와 거점 피해는 기획(#345)이 정하기 전의 임시 값이다.
         /// 거점 피해는 보스 혼자 약 초당 10(거점 2500을 약 250초)이 되게 잡았다.
@@ -156,7 +156,7 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("corpseLingerTime").floatValue = 5f;
                 data.FindProperty("preferredDistance").floatValue = stopDistance;
                 data.FindProperty("distanceTolerance").floatValue = 0f;
-                data.FindProperty("strafe").boolValue = false;
+                data.FindProperty("stopsToAttack").boolValue = false;
                 data.FindProperty("hitscan").boolValue = hitscan;
                 data.FindProperty("projectileFlightTime").floatValue = 0.8f;
                 data.FindProperty("blastRadius").floatValue = 1f;

@@ -6,7 +6,7 @@ namespace Game.Core.Tests
 {
     /// <summary>
     /// 보스 공통 규칙 가운데 유닛 정의 값으로 내는 것(#198): 기절 면역, 엠버의 돌진에 밀리지 않음,
-    /// 멈추는 거리에서 좌우로 움직이지 않고 서기(RangedHarasserSettings.Strafes가 false).
+    /// 멈추는 거리에서 서기(RangedHarasserSettings.StopsToAttack이 false).
     /// </summary>
     public class BossRulesTests
     {
@@ -92,16 +92,16 @@ namespace Game.Core.Tests
 
         private RangedHarasserBrain HoldingBrain(Unit owner, Attack attack)
         {
-            // 장난감 병정과 같은 멈추는 거리 6m, 범위 0, 좌우 이동 없음.
+            // 장난감 병정과 같은 멈추는 거리 6m, 범위 0, 다가가면서도 쏨.
             return new RangedHarasserBrain(owner, attack,
-                new RangedHarasserSettings(6f, 0f, 2f, 0.8f, 1f, 0f, 0f, strafes: false));
+                new RangedHarasserSettings(6f, 0f, 0.8f, 1f, 0f, 0f, stopsToAttack: false));
         }
 
         [TestCase(10f, RangedHarasserState.Approach)]
         [TestCase(6f, RangedHarasserState.Hold)]
         [TestCase(5f, RangedHarasserState.Hold)]
         [TestCase(1f, RangedHarasserState.Hold)]
-        public void Brain_WithoutStrafe_ApproachesUntilStopDistanceThenHoldsWithoutRetreat(float distance,
+        public void Brain_Boss_ApproachesUntilStopDistanceThenHoldsWithoutRetreat(float distance,
             RangedHarasserState expected)
         {
             var owner = registry.Create(BossDefinition(), Team.Enemy, Vector3.Zero);
@@ -114,7 +114,7 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void Brain_WithoutStrafe_HiddenThenRevealedInsideStopDistance_Holds()
+        public void Brain_Boss_HiddenThenRevealedInsideStopDistance_Holds()
         {
             var owner = registry.Create(BossDefinition(), Team.Enemy, Vector3.Zero);
             var brain = HoldingBrain(owner, new Attack(owner, new AttackDefinition(45, 1.2f, 15f, 6, 2.5f)));
@@ -158,7 +158,7 @@ namespace Game.Core.Tests
             // 키다리·트리 맨처럼 탄창이 없는 공격은 쏜 뒤에도 재장전하지 않고 간격마다 쏜다.
             var owner = registry.Create(TestDefinitions.Boss(), Team.Enemy, Vector3.Zero);
             var attack = new Attack(owner, new AttackDefinition(15, 2.5f, 16f, 0, 0f));
-            var brain = new RangedHarasserBrain(owner, attack, new RangedHarasserSettings(12f, 1.5f, 2f, 0.8f, 2f, 1.5f, 0.2f));
+            var brain = new RangedHarasserBrain(owner, attack, new RangedHarasserSettings(12f, 1.5f, 0.8f, 2f, 1.5f, 0.2f));
             var shots = 0;
             brain.Thrown += (_, _, _) => shots++;
 
@@ -170,16 +170,20 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void Brain_WithStrafeDefault_StillStrafesAndRetreats()
+        public void Brain_BossShootsWhileApproaching_LankyOnlyWhileStanding()
         {
-            var settings = new RangedHarasserSettings(12f, 1.5f, 2f, 0.8f, 2f, 1.5f, 0.2f);
-            Assert.IsTrue(settings.Strafes);
-            var owner = registry.Create(TestDefinitions.Boss(), Team.Enemy, Vector3.Zero);
-            var brain = new RangedHarasserBrain(owner, new Attack(owner, new AttackDefinition(15, 2.5f, 16f, 0, 0f)),
-                settings);
+            var target = new Vector3(0, 0, 10);
+            foreach (var stops in new[] { false, true })
+            {
+                var owner = registry.Create(BossDefinition(), Team.Enemy, Vector3.Zero);
+                var brain = new RangedHarasserBrain(owner, new Attack(owner, new AttackDefinition(45, 1.2f, 15f, 6, 2.5f)),
+                    new RangedHarasserSettings(6f, 0f, 0.8f, 1f, 0f, 0f, stopsToAttack: stops));
+                var shots = 0;
+                brain.Thrown += (_, _, _) => shots++;
 
-            Assert.AreEqual(RangedHarasserState.Strafe, brain.Tick(0.1f, new Vector3(0, 0, 12), true).State);
-            Assert.AreEqual(RangedHarasserState.Retreat, brain.Tick(0.1f, new Vector3(0, 0, 5), true).State);
+                Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.1f, target, true).State);
+                Assert.AreEqual(stops ? 0 : 1, shots);
+            }
         }
     }
 }

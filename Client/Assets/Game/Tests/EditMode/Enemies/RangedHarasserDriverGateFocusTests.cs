@@ -81,7 +81,7 @@ namespace Game.Enemies.Tests
             bossObject.AddComponent<EnemyAttackFeedback>();
             driver = bossObject.AddComponent<RangedHarasserDriver>();
             driver.Initialize(context, new AttackDefinition(PlayerDamage, 1.2f, 15f, 6, 2.5f),
-                new RangedHarasserSettings(6f, 0f, 2f, 0.8f, 1f, 0f, 0f, strafes: false, singleTarget: projectile != null),
+                new RangedHarasserSettings(6f, 0f, 0.8f, 1f, 0f, 0f, stopsToAttack: false, singleTarget: projectile != null),
                 projectile, spawner, new GateFocusSettings(12f, 18f, 5f, GateDamage));
             boss = registry.Create(new UnitDefinition(6000, false, false, 0f, RevivePointRule.DownedPosition, 1f,
                 immuneToStun: immune, immuneToPush: immune), Team.Enemy, Origin.ToNumerics());

@@ -35,18 +35,17 @@ namespace Game.Data
         [SerializeField, Min(0f)] private float gateArrivalDelay = 1.5f;
 
         [Header("원거리 견제형")]
-        [Tooltip("플레이어와 유지하려는 수평 거리, m.")]
+        [Tooltip("플레이어에게 다가가 서는 수평 거리, m.")]
         [SerializeField, Min(0.01f)] private float preferredDistance = 12f;
 
-        [Tooltip("선호 거리 앞뒤로 좌우 이동을 하는 폭, m.")]
-        [SerializeField, Min(0f)] private float distanceTolerance = 1.5f;
+        [Tooltip("선 뒤에 플레이어가 서는 거리보다 이만큼 더 멀어져야 다시 다가간다, m.")]
+        [SerializeField, Min(0f)] private float distanceTolerance = 4f;
 
-        [Tooltip("켜면(키다리) 선호 거리 범위 안에서 좌우로 움직이고 너무 가까우면 물러난다. " +
-            "끄면(보스) 선호 거리 + 범위보다 멀 때만 다가가고 그 안에서는 그 자리에 선다(멈추는 거리).")]
-        [SerializeField] private bool strafe = true;
+        [Tooltip("켜면(키다리) 서 있을 때만 공격한다. 끄면(보스) 다가가면서도 사거리 안이면 공격한다.")]
+        [SerializeField] private bool stopsToAttack = true;
 
-        [Tooltip("좌우 이동 방향을 바꾸는 간격, 초.")]
-        [SerializeField, Min(0.01f)] private float strafeSwitchInterval = 2f;
+        [Tooltip("서 있을 때만 공격하는 적이 선 뒤 첫 공격까지 겨누는 시간, 초.")]
+        [SerializeField, Min(0f)] private float aimTime = 0.5f;
 
         [Tooltip("투척물이 목표 지점까지 날아가는 시간, 초.")]
         [SerializeField, Min(0.01f)] private float projectileFlightTime = 0.8f;
@@ -112,8 +111,8 @@ namespace Game.Data
         /// <summary>직렬화 값으로 원거리 견제형의 이동, 투척, 넉백 수치를 만든다.</summary>
         public RangedHarasserSettings ToRangedHarasserSettings()
         {
-            return new RangedHarasserSettings(preferredDistance, distanceTolerance, strafeSwitchInterval,
-                projectileFlightTime, blastRadius, knockbackDistance, knockbackDuration, strafe, singleTarget);
+            return new RangedHarasserSettings(preferredDistance, distanceTolerance, projectileFlightTime, blastRadius,
+                knockbackDistance, knockbackDuration, stopsToAttack, singleTarget, aimTime);
         }
 
         /// <summary>거점을 주 목표로 삼는 수치. 거점 우선형이 아니면 null.</summary>

@@ -177,10 +177,13 @@ namespace Game.Waves.Tests
             Assert.That(second.Brain, Is.Not.Null);
             Assert.That(first.Brain, Is.Not.SameAs(second.Brain));
 
-            // 각 적은 에셋의 선호 거리 범위에서 좌우 이동을 시작하며, 제각기 첫 투척을 한다.
-            var target = spawned[0].Unit.Position + new NumericsVector3(15.5f, 0f, 0f);
-            Assert.That(first.Brain.Tick(0.1f, target).State, Is.EqualTo(RangedHarasserState.Strafe));
-            Assert.That(second.Brain.Tick(0.1f, target).State, Is.EqualTo(RangedHarasserState.Strafe));
+            // 각 적은 에셋의 유지 거리 안에서 서서 겨눈 뒤, 제각기 첫 투척을 한다.
+            var target = spawned[0].Unit.Position + new NumericsVector3(11f, 0f, 0f);
+            foreach (var brain in new[] { first.Brain, second.Brain })
+            {
+                Assert.That(brain.Tick(0.1f, target).State, Is.EqualTo(RangedHarasserState.Hold));
+                Assert.That(brain.Tick(1f, target).State, Is.EqualTo(RangedHarasserState.Hold));
+            }
 
             var stats = new List<PoolStats>();
             pool.GetStats(stats);

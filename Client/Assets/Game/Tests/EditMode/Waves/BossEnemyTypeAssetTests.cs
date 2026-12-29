@@ -43,7 +43,7 @@ namespace Game.Waves.Tests
             Assert.That(unit.AutoRevive, Is.False);
             Assert.That(settings.PreferredDistance, Is.EqualTo(stopDistance));
             Assert.That(settings.DistanceTolerance, Is.Zero);
-            Assert.That(settings.Strafes, Is.False);
+            Assert.That(settings.StopsToAttack, Is.False);
             Assert.That(attack.Damage, Is.EqualTo(damage));
             Assert.That(attack.FireInterval, Is.EqualTo(interval).Within(1e-6f));
             Assert.That(attack.MagazineSize, Is.EqualTo(magazine));
