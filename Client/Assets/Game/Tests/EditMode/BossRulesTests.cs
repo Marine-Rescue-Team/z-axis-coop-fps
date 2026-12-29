@@ -124,6 +124,17 @@ namespace Game.Core.Tests
             Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0.1f, target, true).State);
         }
 
+        [Test]
+        public void Brain_Boss_TargetHidesWhileEnteringStopDistance_HoldsUntilHiddenDelay()
+        {
+            var owner = registry.Create(BossDefinition(), Team.Enemy, Vector3.Zero);
+            var brain = HoldingBrain(owner, new Attack(owner, new AttackDefinition(45, 1.2f, 15f, 6, 2.5f)));
+
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.1f, new Vector3(0, 0, 7), true).State);
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0.1f, new Vector3(0, 0, 5), false).State);
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.3f, new Vector3(0, 0, 5), false).State);
+        }
+
         // ---- 탄창이 비면 바로 재장전 ----
 
         [Test]

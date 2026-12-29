@@ -129,8 +129,12 @@ namespace Game.Core.Tests
             brain.Thrown += (_, _, _) => throws++;
 
             Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.1f, Vector3.UnitZ * 16.25f, true, false).State);
-            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0.1f, Vector3.UnitZ * 13.5f, true, false).State);
+            // 유지 거리 + 범위(14m)보다 멀어도 선다. 선 뒤에는 갈 길이 없다고 다시 알리지 않아도 사거리까지 서 있다.
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(0.1f, Vector3.UnitZ * 15f, true, false).State);
             Assert.AreEqual(1, throws);
+            Assert.AreEqual(RangedHarasserState.Hold, brain.Tick(FireInterval, Vector3.UnitZ * 15f).State);
+            Assert.AreEqual(2, throws);
+            Assert.AreEqual(RangedHarasserState.Approach, brain.Tick(0.1f, Vector3.UnitZ * 16.25f).State);
         }
 
         [Test]

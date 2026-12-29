@@ -40,6 +40,10 @@ namespace Game.Enemies
         private EnemyAttackFeedback feedback;
         private bool listening;
         private bool approaching;
+
+        // 길이 끊긴 채 이만큼(초) 이어져야 더 다가갈 수 없다고 본다. 대상이 잠깐 뛰거나 옮겨 간 것으로 일찍 서지 않게 한다.
+        private const float UnreachableDelay = 0.5f;
+        private float unreachableTime;
         private bool waitingForBind;
 
         private EnemyContext context;
@@ -251,7 +255,7 @@ namespace Game.Enemies
             aimTarget = target;
             aimGate = gate;
             var decision = brain.Tick(deltaTime, targetPosition, targetVisible,
-                !(approaching && navigator.IsDestinationUnreachable));
+                unreachableTime < UnreachableDelay);
             aimTarget = null;
             aimGate = null;
             // 피격 알림에서 연결이 바뀌었으면 이전 유닛의 이동 결정을 버린다.
@@ -273,6 +277,7 @@ namespace Game.Enemies
             {
                 approaching = true;
                 var direction = navigator.Steer(position, destination, deltaTime);
+                unreachableTime = navigator.IsDestinationUnreachable ? unreachableTime + deltaTime : 0f;
                 if (!targetVisible && navigator.IsDestinationUnreachable)
                 {
                     // 가려진 대상에게 갈 길이 없거나 끊긴 길의 끝에 왔다. 곧장 가면 벽을 밀게 되므로 제자리에 선다.
@@ -436,6 +441,7 @@ namespace Game.Enemies
             }
 
             approaching = false;
+            unreachableTime = 0f;
         }
 
         private void SetIntent(MoveIntent intent)

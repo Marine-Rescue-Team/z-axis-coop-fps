@@ -56,6 +56,20 @@ namespace Game.Waves.Tests
             Assert.That(type.ProjectilePrefab == null, Is.EqualTo(hitscan));
         }
 
+        // 키다리(#357): 12m에서 서고, 사거리(16m)를 벗어나야 다시 다가가며, 서서 0.5초 겨눈 뒤 던진다.
+        [Test]
+        public void Lanky_StandsStillToThrow()
+        {
+            var type = Load("LankyType");
+            var settings = type.ToRangedHarasserSettings();
+
+            Assert.That(settings.StopsToAttack, Is.True);
+            Assert.That(settings.AimTime, Is.EqualTo(0.5f));
+            Assert.That(settings.PreferredDistance, Is.EqualTo(12f));
+            Assert.That(settings.PreferredDistance + settings.DistanceTolerance,
+                Is.EqualTo(type.Attack.ToDefinition().Range));
+        }
+
         // 쫓기 시작하는 거리, 포기하는 거리, 거점 피해(#353). 기획이 정하기 전의 임시 값이다.
         [TestCase("ToySoldierType", 12f, 18f, 15)]
         [TestCase("TreeManType", 16f, 22f, 15)]

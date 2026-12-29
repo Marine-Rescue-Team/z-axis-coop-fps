@@ -30,6 +30,7 @@ namespace Game.Core
         private readonly RangedHarasserSettings settings;
         private readonly double leaveDistance;
         private bool holding;
+        private double holdLeaveDistance;
         private double holdTime;
         private double hiddenTime;
 
@@ -160,13 +161,17 @@ namespace Game.Core
             hiddenTime = targetVisible ? 0d : hiddenTime + dt;
             if (holding)
             {
-                holding = distance <= Math.Max(leaveDistance, stopDistance) && hiddenTime < HiddenApproachDelay;
+                holding = distance <= holdLeaveDistance && hiddenTime < HiddenApproachDelay;
                 holdTime = holding ? holdTime + dt : 0d;
                 return;
             }
 
-            holding = targetVisible && distance <= stopDistance;
+            // 보스는 막 가려진 순간에도 유지 거리 안이면 선다. 키다리는 보여야 서서 겨눈다.
+            var seen = targetVisible || (!settings.StopsToAttack && hiddenTime < HiddenApproachDelay);
+            holding = seen && distance <= stopDistance;
             holdTime = 0d;
+            // 서면 길을 버려 다음 스텝에는 갈 길이 없는지 모른다. 설 때의 거리로 떠날 거리를 정해 섰다 걷기를 되풀이하지 않는다.
+            holdLeaveDistance = Math.Max(leaveDistance, stopDistance);
         }
 
         /// <summary>서 있던 상태와 겨눈 시간을 지운다. 대상이 바뀌면 바깥에서 부른다(이전 대상 기준의 상태를 넘기지 않는다).</summary>

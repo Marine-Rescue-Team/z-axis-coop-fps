@@ -317,6 +317,38 @@ namespace Game.Enemies.Tests
             Assert.That(spawner.SpawnCount, Is.Zero);
         }
 
+        // 다른 섬의 보이는 플레이어. 유지 거리(12m)까지 갈 길이 없으면 잠시 뒤 사거리 안에서 서서 던진다.
+        [Test]
+        public void Step_VisiblePlayerOnOtherIsland_StandsAndThrowsWithinRange()
+        {
+            BuildNavMeshIslands(new[]
+            {
+                (Origin + new Vector3(0f, -0.5f, 0f), new Vector3(3f, 1f, 3f)),
+                (Origin + new Vector3(0f, -0.5f, 15f), new Vector3(3f, 1f, 3f)),
+            });
+            Initialize();
+            BindEnemy();
+            CreateUnit(Team.Player, Origin + new Vector3(0f, 0f, 15f));
+            Physics.SyncTransforms();
+
+            // 이 시험은 몸을 옮기지 않는다. 길 끝에 막혀 더 가지 못하는 것과 같다.
+            for (var step = 0; step < 4; step++)
+            {
+                driver.Step(0.1f);
+                Assert.That(spawner.SpawnCount, Is.Zero);
+            }
+
+            driver.transform.position += Vector3.forward * 1.2f;
+            driver.Brain.Owner.Position = driver.transform.position.ToNumerics();
+            for (var step = 0; step < 12; step++)
+            {
+                driver.Step(0.1f);
+            }
+
+            Assert.That(driver.LastIntent.Direction, Is.EqualTo(System.Numerics.Vector3.Zero));
+            Assert.That(spawner.SpawnCount, Is.EqualTo(1));
+        }
+
         // 벽 뒤 플레이어 A를 쫓아 다가가다(chase), 가까이 보이는 B로 대상이 바뀌면 그 자리에 서서 B에게 던진다.
         [Test]
         public void Step_TargetSwitchFromHiddenToVisible_StopsAndThrows()
