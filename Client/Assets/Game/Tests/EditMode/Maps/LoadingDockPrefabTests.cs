@@ -414,6 +414,19 @@ namespace Game.Maps.Tests
         }
 
         /// <summary>
+        /// 길찾기가 오를 수 있다고 보는 턱은 적의 몸이 실제로 오르는 턱보다 높지 않다. 높으면 계단 옆면 같은 곳이 길로 열려
+        /// 적이 그 앞에서 멈춘다(#361: 난간이 막아 주던 가운데 계단 옆면).
+        /// </summary>
+        [Test]
+        public void NavMeshStep_IsNotHigherThanEnemiesCanClimb([Values("Potbelly", "Lanky")] string enemy)
+        {
+            var body = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Game/Prefabs/Enemies/{enemy}.prefab")
+                .GetComponent<CharacterController>();
+
+            Assert.That(surface.GetBuildSettings().agentClimb, Is.LessThanOrEqualTo(body.stepOffset));
+        }
+
+        /// <summary>
         /// 난간이 없어(#361) 2F와 1.5F의 어느 가장자리에서나 떨어질 수 있다. 가장자리 바로 바깥 어디에 떨어져도 배불뚝이가 설 자리가 있고,
         /// 거기서 거점까지 걸어갈 수 있다(맵 밖이나 갇힌 자리가 없다).
         /// </summary>
