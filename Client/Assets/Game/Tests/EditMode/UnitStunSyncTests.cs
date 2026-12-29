@@ -29,7 +29,14 @@ namespace Game.Core.Tests
             Assert.That(unit.CaptureSnapshot().EqualsExceptTime(sent), Is.True);
             Assert.That(replica.StunRemaining, Is.EqualTo(1.5f));
 
-            replica.TickReplica(1.5f);
+            // 늦게 온 값으로 늘어나지 않고, 서버에 더 적게 남았으면 줄어든다.
+            replica.ApplySnapshot(sent);
+            Assert.That(replica.StunRemaining, Is.EqualTo(1.5f));
+            registry.Tick(1f);
+            replica.ApplySnapshot(unit.CaptureSnapshot());
+            Assert.That(replica.StunRemaining, Is.EqualTo(0.5f));
+
+            replica.TickReplica(0.5f);
             Assert.That(replica.IsStunned, Is.False);
         }
 

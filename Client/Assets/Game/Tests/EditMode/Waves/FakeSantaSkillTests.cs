@@ -69,6 +69,8 @@ namespace Game.Waves.Tests
             Assert.That(player.Unit.StunRemaining, Is.EqualTo(2f));
             Assert.That(box.IsBroken, Is.EqualTo(crate));
             Assert.That(reports.Last().To.z, Is.InRange(14.5f, 15.6f));
+            // 닿은 자리(약 7m)에서 썰매가 멈춘 자리까지만 민다. 부서진 상자 너머로 더 밀지 않는다.
+            Assert.That(pulls.Sum(pull => pull.Displacement.z), Is.InRange(7f, 8.7f));
         }
 
         [Test]
@@ -123,6 +125,36 @@ namespace Game.Waves.Tests
 
             Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth));
             Assert.That(reports.Last().Kind, Is.EqualTo(EnemyAttackKind.SledEnd));
+        }
+
+        [Test]
+        public void Sled_BossDownedWhileDragging_ReleasesWithoutCrash()
+        {
+            var player = AddPlayer(new Vector3(0f, 0f, 8f));
+            Wall(new Vector3(0f, 2f, 16f), new Vector3(6f, 4f, 0.5f));
+            var boss = StartSled();
+            StepSled(boss, 1.6f);
+            Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth - 30));
+            Kill(boss.Unit);
+            var count = pulls.Count;
+            StepSled(boss, 3f);
+
+            Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth - 30));
+            Assert.That(pulls, Has.Count.EqualTo(count));
+        }
+
+        // 1m 이하로 낮아지는 턱은 벽으로 보지 않고 내려간다.
+        [Test]
+        public void SledPath_GoesDownLowLedge([Values(0.3f, 0.7f, 0.95f)] float drop, [Values(5f, 5.1f, 5.4f)] float edge)
+        {
+            Wall(new Vector3(0f, drop * 0.5f, 0f), new Vector3(6f, drop, edge * 2f));
+            var path = new SledPath();
+
+            path.Build(Vector3.up * drop, Vector3.forward, 14f);
+
+            Assert.That(path.EndsAtWall, Is.False);
+            Assert.That(path.Length, Is.EqualTo(14f).Within(0.01f));
+            Assert.That(path.PointAt(13f).y, Is.EqualTo(0f).Within(0.01f));
         }
 
         [Test]

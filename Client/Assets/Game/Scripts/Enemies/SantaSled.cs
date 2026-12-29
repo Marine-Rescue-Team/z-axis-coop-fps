@@ -197,7 +197,7 @@ namespace Game.Enemies
             }
         }
 
-        // 다음 DragInterval 동안 썰매가 갈 만큼 민다.
+        // 다음 DragInterval 동안 썰매가 갈 만큼 민다. 상자나 거점에 막힐 자리를 넘겨 밀지 않는다.
         private void Drag()
         {
             if (!IsAlive(caught) || travelled < dragged - 1e-3f)
@@ -206,6 +206,13 @@ namespace Game.Enemies
             }
 
             var length = Mathf.Min(settings.Speed * DragInterval, path.Length - dragged);
+            var from = path.PointAt(dragged) + Vector3.up * SledPath.BodyHeight;
+            var ahead = path.PointAt(dragged + length) + Vector3.up * SledPath.BodyHeight - from;
+            if (length > 0.01f && FindBlock(from, ahead.normalized, ahead.magnitude, out var blockDistance, out _))
+            {
+                length = Mathf.Min(length, blockDistance);
+            }
+
             if (length > 0.01f)
             {
                 dragged += length;

@@ -190,8 +190,8 @@ namespace Game.Core
             InvincibleRemaining = snapshot.InvincibleRemaining;
             DownedDirection = snapshot.DownedDirection;
 
-            // 다른 값이 바뀌어 온 것이면 이 PC에서 줄이던 시간을 이어 간다. 받은 값으로 맞춰도 지연만큼 늘어날 뿐이다.
-            if (StunCount != snapshot.StunCount || State != UnitLifeState.Alive)
+            // 다른 값이 바뀌어 온 것이면 이 PC에서 줄이던 시간을 이어 간다(맞추면 지연만큼 늘어난다). 서버에 더 적게 남았으면 맞춘다.
+            if (StunCount != snapshot.StunCount || State != UnitLifeState.Alive || snapshot.StunRemaining < StunRemaining)
             {
                 StunRemaining = snapshot.StunRemaining;
             }

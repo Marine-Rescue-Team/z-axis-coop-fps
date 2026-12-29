@@ -50,8 +50,9 @@ namespace Game.Enemies
                 var next = current + Direction * length;
                 var grounded = FindGround(next, out var ground);
 
-                // 경사와 계단에 걸리지 않게 다음 바닥 높이로 기울여 본다. 바닥이 없으면(벽 속이거나 가장자리) 곧게 본다.
-                var target = grounded ? ground : next;
+                // 오르막은 걸리지 않게 다음 바닥 높이로 기울여 본다. 내려갈 때와 바닥이 없을 때(벽 속이거나 가장자리)는 곧게 본다.
+                // 내려가며 기울이면 낮은 턱의 모서리를 벽으로 잘못 본다.
+                var target = grounded && ground.y > current.y ? ground : next;
                 if (IsBlocked(current, target, out var free))
                 {
                     if (free > 0.01f)
@@ -131,13 +132,29 @@ namespace Game.Enemies
             var step = to - from;
             var distance = step.magnitude;
             var nearest = float.PositiveInfinity;
-            var count = Cast(from + Vector3.up * BodyHeight, BodyRadius, step / distance, distance);
+            var center = from + Vector3.up * BodyHeight;
+            var count = Cast(center, BodyRadius, step / distance, distance);
             for (var index = 0; index < count; index++)
             {
-                if (hits[index].distance < nearest && LineOfSight.IsWall(hits[index].collider))
+                var hit = hits[index];
+                if (!LineOfSight.IsWall(hit.collider))
                 {
-                    nearest = hits[index].distance;
+                    continue;
                 }
+
+                // 처음부터 닿아 있으면 앞을 막을 때만 벽이다. 방금 내려온 턱이나 옆에 스친 벽은 아니다.
+                var reach = hit.distance;
+                if (!(reach > 0f))
+                {
+                    if (!hit.collider.Raycast(new Ray(center, step / distance), out var ahead, distance + BodyRadius))
+                    {
+                        continue;
+                    }
+
+                    reach = Mathf.Max(0f, ahead.distance - BodyRadius);
+                }
+
+                nearest = Mathf.Min(nearest, reach);
             }
 
             Array.Clear(hits, 0, count);

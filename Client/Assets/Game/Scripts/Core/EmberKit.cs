@@ -646,7 +646,8 @@ namespace Game.Core
             }
 
             var ember = Hero.Unit;
-            EndCarry(ember.State == UnitLifeState.Alive && !ember.IsRemoved);
+            // 기절한 엠버는 밀지 않는다. 기절한 프레임에 돌진의 끝을 먼저 알려 올 수 있다(#356).
+            EndCarry(ember.State == UnitLifeState.Alive && !ember.IsRemoved && !ember.IsStunned);
         }
 
         /// <summary>

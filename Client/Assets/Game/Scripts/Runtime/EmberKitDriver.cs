@@ -427,9 +427,9 @@ namespace Game.Runtime
                 replica.ClearPredictions();
                 replicaCharge.Stop();
             }
-            else if (!replica.IsWaiting(AbilitySlot.Skill1) && !state.Skill1.Active)
+            else if (Link.Unit.IsStunned || (!replica.IsWaiting(AbilitySlot.Skill1) && !state.Skill1.Active))
             {
-                // 서버가 거절했거나, 끌려가던 적이 벽에 막혀 끝냈다. 그 자리에서 멈춘다.
+                // 서버가 거절했거나, 끌려가던 적이 벽에 막혀 끝냈거나, 기절했다(#356). 그 자리에서 멈춘다.
                 replicaCharge.Stop();
             }
             else if (resumeCharge)
