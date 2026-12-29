@@ -207,7 +207,8 @@ namespace Game.Net
 
         private void OnEnemySpawned(WaveSpawner source, UnitLink link, EnemyTypeAsset type)
         {
-            tracked.Add(new Tracked { Id = ++lastId, Type = type.Id, Link = link, Unit = link.Unit });
+            tracked.Add(new Tracked { Id = ++lastId, Type = type.Id, Link = link, Unit = link.Unit,
+                BoostBody = link.GetComponent<EnemyBoostBody>() });
             watched.RemoveWhere(body => body == null);
             if (link.TryGetComponent<EnemyAttackFeedback>(out var feedback) && watched.Add(feedback))
             {
@@ -278,6 +279,13 @@ namespace Game.Net
                     enemy.Sent = state;
                     RpcState(enemy.Id, state);
                 }
+
+                var boost = enemy.Boost;
+                if (boost != enemy.SentBoost)
+                {
+                    enemy.SentBoost = boost;
+                    RpcBoost(enemy.Id, boost);
+                }
             }
         }
 
@@ -285,6 +293,7 @@ namespace Game.Net
         {
             enemy.Announced = true;
             enemy.Sent = state;
+            enemy.SentBoost = enemy.Boost;
             RpcSpawn(Describe(enemy));
         }
 
@@ -329,6 +338,7 @@ namespace Game.Net
                 Position = body.position,
                 Yaw = body.eulerAngles.y,
                 Unit = enemy.Unit.CaptureSnapshot(),
+                Boost = enemy.Boost,
             };
         }
 
@@ -344,6 +354,12 @@ namespace Game.Net
         private void RpcState(uint id, UnitSnapshot state)
         {
             replicas?.ApplyState(id, state);
+        }
+
+        [ClientRpc]
+        private void RpcBoost(uint id, EnemyBoostFlags flags)
+        {
+            replicas?.ShowBoost(id, flags);
         }
 
         [ClientRpc]
@@ -415,6 +431,12 @@ namespace Game.Net
             public Unit Unit;
             public bool Announced;
             public UnitSnapshot Sent;
+            public EnemyBoostFlags SentBoost;
+
+            // 강화를 받지 않는 적(보스, 북)은 언제나 None.
+            public EnemyBoostFlags Boost => BoostBody != null ? BoostBody.Flags : EnemyBoostFlags.None;
+
+            public EnemyBoostBody BoostBody;
 
             // 풀에 돌아간 오브젝트는 이미 다른 적으로 나와 있을 수 있어 유닛으로 견준다.
             public bool IsPresent => !Unit.IsRemoved && Link != null && ReferenceEquals(Link.Unit, Unit);

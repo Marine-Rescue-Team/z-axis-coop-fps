@@ -86,6 +86,10 @@ namespace Game.Data
         [Tooltip("한 번 맞힐 때 거점이 받는 피해. 플레이어가 받는 피해(공격 데이터)와 따로다.")]
         [SerializeField, Min(1)] private int gateDamage = 15;
 
+        [Header("보스 기술")]
+        [Tooltip("보스의 스킬과 궁극기 수치. 비우면 일반 공격만 한다. 프리팹 최상위에 그 보스의 기술 드라이버가 있어야 한다.")]
+        [SerializeField] private BossSkillsAsset skills;
+
         public string Id => id;
         public string DisplayName => displayName;
         public UnitDefinitionAsset Unit => unit;
@@ -103,6 +107,10 @@ namespace Game.Data
         public bool WinsMatchOnDefeat => winsMatchOnDefeat;
 
         public float GateArrivalDelay => gateArrivalDelay;
+
+        /// <summary>보스의 스킬과 궁극기 수치. 일반 적은 null.</summary>
+        public BossSkillsAsset Skills => skills;
+
         public GameObject ProjectilePrefab => projectilePrefab;
 
         /// <summary>true이면 원거리 공격이 투척물 없이 쏘는 순간 대상에게 맞는다(RangedHarasserDriver의 즉시 명중).</summary>

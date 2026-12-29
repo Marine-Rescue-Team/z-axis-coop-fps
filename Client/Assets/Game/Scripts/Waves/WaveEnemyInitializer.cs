@@ -136,7 +136,8 @@ namespace Game.Waves
 
             var gateAttacker = link.GetComponent<GateAttackerDriver>();
             var rangedHarasser = link.GetComponent<RangedHarasserDriver>();
-            if (gateAttacker == null && rangedHarasser == null)
+            var bossSkills = enemy.Skills != null ? link.GetComponent<BossSkillDriver>() : null;
+            if (gateAttacker == null && rangedHarasser == null && bossSkills == null)
             {
                 return;
             }
@@ -155,6 +156,11 @@ namespace Game.Waves
             if (rangedHarasser != null)
             {
                 InitializeRangedHarasser(rangedHarasser, enemy);
+            }
+
+            if (bossSkills != null)
+            {
+                bossSkills.Initialize(context, attachedSpawner, enemy.Skills);
             }
         }
 

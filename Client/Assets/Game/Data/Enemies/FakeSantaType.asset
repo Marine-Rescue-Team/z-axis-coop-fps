@@ -23,6 +23,7 @@ MonoBehaviour:
   preferredDistance: 18
   distanceTolerance: 0
   stopsToAttack: 0
+  aimTime: 0.5
   projectileFlightTime: 0.8
   blastRadius: 1
   singleTarget: 0
@@ -35,3 +36,4 @@ MonoBehaviour:
   chaseGiveUpDistance: 28
   chaseHiddenGiveUpTime: 5
   gateDamage: 3
+  skills: {fileID: 0}

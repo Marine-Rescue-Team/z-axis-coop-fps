@@ -4,6 +4,7 @@ using Game.Data;
 using Game.Enemies;
 using Game.Runtime;
 using Game.Runtime.Feedback;
+using Game.Waves;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -13,14 +14,15 @@ namespace Game.EnemyWave.Editor
     /// <summary>
     /// 임시 보스 셋(장난감 병정, 트리 맨, 가짜 산타, #198)의 유닛·공격·적 종류 에셋과 프리팹을 만들거나 덮어쓴다.
     /// 여러 번 돌려도 같은 결과를 내고, 기존 에셋을 가리키는 참조(판 계획 등)는 유지한다.
-    /// 체력, 이동, 일반 공격만 있다. 수치는 기획서 "보스 수치 (초안)"의 3명 기준이다(인원 보정은 #197).
-    /// 스킬과 궁극기는 아직 없다. 장난감 병정은 모델(#313)이고, 나머지 둘은 임시 캡슐이라 큰 몸집과 색으로 구분한다.
+    /// 수치는 기획서 "보스 수치 (초안)"의 3명 기준이다(인원 보정은 #197).
+    /// 장난감 병정의 스킬과 궁극기(#354)에 쓰는 북, 모자 쓴 배불뚝이, 기술 수치도 만든다. 나머지 둘의 기술은 아직 없다. 장난감 병정은 모델(#313)이고, 나머지 둘은 임시 캡슐이라 큰 몸집과 색으로 구분한다.
     /// </summary>
     public static class BossAssetBuilder
     {
         private const string GameFolder = "Assets/Game";
         private const string EnemyDataFolder = GameFolder + "/Data/Enemies";
         private const string EnemyPrefabFolder = GameFolder + "/Prefabs/Enemies";
+        private const string PotbellyPrefabPath = EnemyPrefabFolder + "/Potbelly.prefab";
         private const string EnemyMaterialPath = GameFolder + "/Prefabs/Materials/Enemy.mat";
         private const string BossMaterialPath = GameFolder + "/Prefabs/Materials/Boss.mat";
         // 장난감 병정 모델(#313). 임포트 설정에서 키를 ToySoldierHeight로 맞춰 두었다.
@@ -73,9 +75,155 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("falloffMinMultiplier").floatValue = 15f / 45f;
             });
             var prefab = BuildPrefab(EnemyPrefabFolder + "/ToySoldier.prefab", unit, ToySoldierHeight,
-                AddToySoldierVisual);
+                root =>
+                {
+                    AddToySoldierVisual(root);
+                    root.AddComponent<ToySoldierSkillDriver>();
+                });
             WriteType(ToySoldierTypePath, "toy-soldier", "장난감 병정", unit, prefab, attack, 6f, true, null,
-                12f, 18f, 15);
+                12f, 18f, 15, skills: BuildToySoldierSkills());
+        }
+
+        /// <summary>
+        /// 장난감 병정의 기술(#354). 대기시간은 북 소환 25초, 병정 집결 45초. 북은 이동 속도 +30%(10초), 공격력 +20%(8초)를
+        /// 10초마다 다시 건다. 병정은 10마리이고 동시 상한 30마리에 든다.
+        /// </summary>
+        private static ToySoldierSkillsAsset BuildToySoldierSkills()
+        {
+            // 강화를 받는 적은 배불뚝이와 키다리다. 이미 있는 프리팹에 붙인다.
+            AddBoostBody(PotbellyPrefabPath, EnemyWaveSceneBuilder.PotbellyRadius, EnemyWaveSceneBuilder.PotbellyHeight);
+            AddBoostBody(EnemyPrefabFolder + "/Lanky.prefab", EnemyWaveSceneBuilder.LankyRadius,
+                EnemyWaveSceneBuilder.LankyHeight);
+            var drum = BuildDrum();
+            var soldier = BuildSoldier();
+            return WriteAsset<ToySoldierSkillsAsset>(EnemyDataFolder + "/ToySoldierSkills.asset", data =>
+            {
+                data.FindProperty("firstSkillDelay").floatValue = 5f;
+                data.FindProperty("skillCooldown").floatValue = 25f;
+                data.FindProperty("ultimateCooldown").floatValue = 45f;
+                data.FindProperty("drum").objectReferenceValue = drum;
+                data.FindProperty("speedMultiplier").floatValue = 1.3f;
+                data.FindProperty("speedDuration").floatValue = 10f;
+                data.FindProperty("damageMultiplier").floatValue = 1.2f;
+                data.FindProperty("damageDuration").floatValue = 8f;
+                data.FindProperty("boostInterval").floatValue = 10f;
+                data.FindProperty("soldier").objectReferenceValue = soldier;
+                data.FindProperty("soldierCount").intValue = 10;
+                data.FindProperty("maxAliveEnemies").intValue = 30;
+            });
+        }
+
+        private static void AddBoostBody(string prefabPath, float radius, float height)
+        {
+            var root = PrefabUtility.LoadPrefabContents(prefabPath);
+            try
+            {
+                EnemyWaveSceneBuilder.AddBoostBody(root, radius, height);
+                SavePrefab(root, prefabPath);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        // 북: 체력 600(싱글 300은 스포너가 줄인다). 두뇌가 없어 움직이지 않고, 몸은 적과 같은 CharacterController라 모두와 부딪히고 총알에 맞는다.
+        private static EnemyTypeAsset BuildDrum()
+        {
+            const float radius = 0.7f;
+            const float height = 1.4f;
+            var unit = WriteUnit("BoostDrumUnit", 600, 1f);
+            var root = new GameObject("BoostDrum");
+            try
+            {
+                var controller = root.AddComponent<CharacterController>();
+                controller.center = new Vector3(0f, height * 0.5f, 0f);
+                controller.height = height;
+                controller.radius = radius;
+                var motor = new SerializedObject(root.AddComponent<UnitMotorDriver>());
+                motor.FindProperty("definition").objectReferenceValue = unit;
+                motor.ApplyModifiedPropertiesWithoutUndo();
+                root.AddComponent<UnitLink>();
+                AddFeedback(root, height);
+                root.AddComponent<EnemyBody>();
+                root.AddComponent<BoostDrum>();
+
+                var visual = new GameObject("Visual");
+                visual.transform.SetParent(root.transform, false);
+                AddPart(visual, PrimitiveType.Cylinder, "Shell", new Vector3(0f, height * 0.5f, 0f),
+                    new Vector3(radius * 2f, height * 0.5f, radius * 2f), "FB_Red");
+                AddPart(visual, PrimitiveType.Cylinder, "Top Rim", new Vector3(0f, height - 0.08f, 0f),
+                    new Vector3(radius * 2.1f, 0.08f, radius * 2.1f), "FB_Yellow");
+                AddPart(visual, PrimitiveType.Cylinder, "Bottom Rim", new Vector3(0f, 0.08f, 0f),
+                    new Vector3(radius * 2.1f, 0.08f, radius * 2.1f), "FB_Yellow");
+                AddPart(visual, PrimitiveType.Cylinder, "Skin", new Vector3(0f, height, 0f),
+                    new Vector3(radius * 1.9f, 0.02f, radius * 1.9f), "FB_White");
+                var prefab = SavePrefab(root, EnemyPrefabFolder + "/BoostDrum.prefab");
+                return WriteAsset<EnemyTypeAsset>(EnemyDataFolder + "/BoostDrumType.asset", data =>
+                {
+                    data.FindProperty("id").stringValue = "boost-drum";
+                    data.FindProperty("displayName").stringValue = "장난감 병정의 북";
+                    data.FindProperty("unit").objectReferenceValue = unit;
+                    data.FindProperty("prefab").objectReferenceValue = prefab;
+                    // 부서진 북은 몸을 남기지 않는다.
+                    data.FindProperty("corpseLingerTime").floatValue = 0f;
+                });
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        // 병정 모자를 쓴 배불뚝이: 배불뚝이 프리팹의 변형이라 배불뚝이를 고치면 따라온다. 수치도 배불뚝이와 같다.
+        private static EnemyTypeAsset BuildSoldier()
+        {
+            const float hatHeight = 0.5f;
+            var potbelly = LoadRequired<EnemyTypeAsset>(EnemyDataFolder + "/PotbellyType.asset");
+            var root = (GameObject)PrefabUtility.InstantiatePrefab(LoadRequired<GameObject>(PotbellyPrefabPath));
+            try
+            {
+                root.name = "SoldierPotbelly";
+                var hat = new GameObject("Hat");
+                hat.transform.SetParent(root.transform, false);
+                hat.transform.localPosition = new Vector3(0f, EnemyWaveSceneBuilder.PotbellyHeight - 0.1f, 0f);
+                AddPart(hat, PrimitiveType.Cylinder, "Crown", new Vector3(0f, hatHeight * 0.5f, 0f),
+                    new Vector3(0.6f, hatHeight * 0.5f, 0.6f), "FB_Red");
+                AddPart(hat, PrimitiveType.Cylinder, "Band", new Vector3(0f, 0.08f, 0f),
+                    new Vector3(0.66f, 0.06f, 0.66f), "FB_Yellow");
+                foreach (var component in new Component[]
+                         { root.GetComponent<UnitFeedback>(), root.GetComponent<UnitOverheadFeedback>() })
+                {
+                    // 표시가 모자에 가리지 않게 올린다.
+                    var feedback = new SerializedObject(component);
+                    feedback.FindProperty("offset").vector3Value += Vector3.up * (hatHeight - 0.1f);
+                    feedback.ApplyModifiedPropertiesWithoutUndo();
+                }
+
+                var prefab = SavePrefab(root, EnemyPrefabFolder + "/SoldierPotbelly.prefab");
+                return WriteAsset<EnemyTypeAsset>(EnemyDataFolder + "/SoldierPotbellyType.asset", data =>
+                {
+                    data.FindProperty("id").stringValue = "soldier-potbelly";
+                    data.FindProperty("displayName").stringValue = "병정 배불뚝이";
+                    data.FindProperty("unit").objectReferenceValue = potbelly.Unit;
+                    data.FindProperty("prefab").objectReferenceValue = prefab;
+                    data.FindProperty("attack").objectReferenceValue = potbelly.Attack;
+                    data.FindProperty("gateArrivalDelay").floatValue = potbelly.GateArrivalDelay;
+                    data.FindProperty("corpseLingerTime").floatValue = potbelly.CorpseLingerTime;
+                });
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        private static void AddPart(GameObject parent, PrimitiveType type, string name, Vector3 position, Vector3 scale,
+            string materialName)
+        {
+            PlacePrimitive(type, name, position, scale,
+                    LoadRequired<Material>($"{FeedbackPrefabFolder}/Materials/{materialName}.mat"))
+                .transform.SetParent(parent.transform, false);
         }
 
         /// <summary>
@@ -143,7 +291,8 @@ namespace Game.EnemyWave.Editor
         /// </summary>
         private static void WriteType(string path, string id, string displayName, UnitDefinitionAsset unit,
             GameObject prefab, AttackDefinitionAsset attack, float stopDistance, bool hitscan, GameObject bulb,
-            float chaseStart, float chaseGiveUp, int gateDamage, bool winsMatchOnDefeat = false)
+            float chaseStart, float chaseGiveUp, int gateDamage, bool winsMatchOnDefeat = false,
+            BossSkillsAsset skills = null)
         {
             WriteAsset<EnemyTypeAsset>(path, data =>
             {
@@ -170,6 +319,7 @@ namespace Game.EnemyWave.Editor
                 data.FindProperty("chaseGiveUpDistance").floatValue = chaseGiveUp;
                 data.FindProperty("chaseHiddenGiveUpTime").floatValue = 5f;
                 data.FindProperty("gateDamage").intValue = gateDamage;
+                data.FindProperty("skills").objectReferenceValue = skills;
             });
         }
 

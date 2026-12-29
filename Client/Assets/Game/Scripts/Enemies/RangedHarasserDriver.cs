@@ -410,6 +410,15 @@ namespace Game.Enemies
             }
         }
 
+        /// <summary>지금 두뇌의 공격 피해에 곱할 배율(#354 강화). 투척은 떨어질 때의 배율로 맞는다. 두뇌를 새로 만들면 1로 돌아간다.</summary>
+        internal void SetDamageMultiplier(float multiplier)
+        {
+            if (currentAttack != null)
+            {
+                currentAttack.DamageMultiplier = multiplier;
+            }
+        }
+
         private void DropBrain()
         {
             if (Brain != null)

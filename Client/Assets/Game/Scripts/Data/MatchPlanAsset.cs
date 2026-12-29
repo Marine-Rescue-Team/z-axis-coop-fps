@@ -96,7 +96,7 @@ namespace Game.Data
             return plans;
         }
 
-        /// <summary>입력한 ID의 적 에셋을 보스 목록에서 먼저, 없으면 각 라운드의 웨이브 구성(일반 구간, 보스 구간 순)에서 찾는다.</summary>
+        /// <summary>입력한 ID의 적 에셋을 보스 목록에서 먼저, 없으면 각 라운드의 웨이브 구성(일반 구간, 보스 구간 순), 그래도 없으면 보스의 기술이 내보내는 적에서 찾는다.</summary>
         public bool TryFindEnemy(string id, out EnemyTypeAsset enemy)
         {
             enemy = null;
@@ -130,6 +130,27 @@ namespace Game.Data
                 }
             }
 
+            foreach (var round in rounds ?? Array.Empty<Round>())
+            {
+                foreach (var boss in round?.bosses ?? Array.Empty<Boss>())
+                {
+                    if (boss?.enemy == null || boss.enemy.Skills == null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var summoned in boss.enemy.Skills.SummonedTypes)
+                    {
+                        if (summoned != null && string.Equals(summoned.Id, id, StringComparison.Ordinal))
+                        {
+                            enemy = summoned;
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            enemy = null;
             return false;
         }
     }

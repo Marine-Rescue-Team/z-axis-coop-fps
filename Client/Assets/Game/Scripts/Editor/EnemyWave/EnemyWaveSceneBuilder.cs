@@ -288,6 +288,7 @@ namespace Game.EnemyWave.Editor
 
                 addVisual(root);
                 AddAttackFeedback(root);
+                AddBoostBody(root, radius, height);
 
                 return SavePrefab(root, path);
             }
@@ -295,6 +296,44 @@ namespace Game.EnemyWave.Editor
             {
                 Object.DestroyImmediate(root);
             }
+        }
+
+        /// <summary>
+        /// 강화(#354)를 받는 몸과 그 표시를 붙인다. 이동 속도는 발밑 하늘색 원판, 공격력은 몸통을 감싼 붉은 캡슐이고 꺼 둔 채로 시작한다.
+        /// 이미 붙어 있으면 표시를 새로 만든다. 임시 모양이다.
+        /// </summary>
+        internal static void AddBoostBody(GameObject root, float radius, float height)
+        {
+            if (!root.TryGetComponent<EnemyBoostBody>(out var body))
+            {
+                body = root.AddComponent<EnemyBoostBody>();
+            }
+
+            var data = new SerializedObject(body);
+            data.FindProperty("speedAura").objectReferenceValue = AddAura(root, PrimitiveType.Cylinder, "Speed Aura",
+                new Vector3(0f, 0.05f, 0f), new Vector3(radius * 3.2f, 0.03f, radius * 3.2f), "FB_SkyBlue_Transparent");
+            data.FindProperty("attackAura").objectReferenceValue = AddAura(root, PrimitiveType.Capsule, "Attack Aura",
+                new Vector3(0f, height * 0.5f, 0f), new Vector3(radius * 2.5f, height * 0.54f, radius * 2.5f),
+                "FB_Red_Transparent");
+            data.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static GameObject AddAura(GameObject root, PrimitiveType type, string name, Vector3 position, Vector3 scale,
+            string materialName)
+        {
+            var previous = root.transform.Find(name);
+            if (previous != null)
+            {
+                Object.DestroyImmediate(previous.gameObject);
+            }
+
+            var aura = PlacePrimitive(type, name, position, scale,
+                LoadRequired<Material>($"{FeedbackPrefabFolder}/Materials/{materialName}.mat"));
+            Object.DestroyImmediate(aura.GetComponent<Collider>());
+            aura.transform.SetParent(root.transform, false);
+            aura.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            aura.SetActive(false);
+            return aura;
         }
 
         /// <summary>적의 공격 표시(#199). 보이는 몸(Visual)을 붙인 뒤에 부른다. 보스 빌더도 쓴다.</summary>

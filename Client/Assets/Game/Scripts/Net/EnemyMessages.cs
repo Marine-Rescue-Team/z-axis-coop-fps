@@ -19,6 +19,9 @@ namespace Game.Net
         public float Yaw;
 
         public UnitSnapshot Unit;
+
+        /// <summary>지금 걸려 있는 강화의 표시(#354).</summary>
+        public EnemyBoostFlags Boost;
     }
 
     /// <summary>적 하나의 한 순간 위치(#191). 여러 적을 한 묶음으로 이어 써서 보낸다.</summary>
