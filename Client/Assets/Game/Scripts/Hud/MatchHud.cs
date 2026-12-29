@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Core;
 using Game.Runtime;
 using UnityEngine;
 
@@ -359,10 +360,13 @@ namespace Game.Hud
                 width, height);
         }
 
+        /// <summary>방에서 시작을 기다리는 중. 대기 화면(Game.Connect)이 화면을 덮으므로 HUD를 그리지 않는다. OnGUI는 늘 그 위에 그려진다.</summary>
+        internal static bool IsWaiting => MatchViews.Match != null && MatchViews.Match.State == MatchState.Waiting;
+
         private void OnGUI()
         {
             // 값을 한 프레임에 한 번만 읽고 그리게 Repaint에서만 그린다.
-            if (Event.current.type != EventType.Repaint)
+            if (Event.current.type != EventType.Repaint || IsWaiting)
             {
                 return;
             }

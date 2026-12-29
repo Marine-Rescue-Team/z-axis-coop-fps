@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using Game.Lobby;
 using Game.Net;
 using Game.Runtime;
+using Game.Shared.Rooms;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -10,8 +12,9 @@ using UnityEngine.UI;
 namespace Game.Connect
 {
     /// <summary>
-    /// 접속 화면(#201): 서버 주소와 포트를 넣어 접속하고, 방에 모인 사람을 보며 기다리다가, 방장이 시작한다. 방 코드 입장은 #153 뒤에 붙인다.
-    /// 같은 씬의 <see cref="IRoomSession"/>을 찾아 그 값만 보여 주고 요청만 보낸다. 입장하면 게임 씬이 먼저 열리고 거기서 기다리므로,
+    /// 홈 화면과 대기 화면(#201, #363): 싱글이나 멀티(방 만들기, 방 코드)를 고르고, 방에서 캐릭터를 고르며 기다리다가, 방장이 시작한다.
+    /// 서버 주소를 직접 넣는 접속은 개발용으로 남긴다.
+    /// 같은 씬의 <see cref="IRoomFinder"/>로 방을 찾고 <see cref="IRoomSession"/>으로 들어간다. 그 값만 보여 주고 요청만 보낸다. 입장하면 게임 씬이 먼저 열리고 거기서 기다리므로,
     /// 이 화면은 RoomNetworkManager 오브젝트의 자식으로 두어 게임 씬 위에 남기고 판이 시작되면 숨긴다.
     /// <para>
     /// 글자를 입력받아야 해서 HUD(OnGUI)와 달리 uGUI를 쓴다. 새 Input System만 쓰는 이 프로젝트의 빌드에서 OnGUI는 입력을 받지 않는다.
@@ -22,10 +25,14 @@ namespace Game.Connect
     [DisallowMultipleComponent]
     public sealed class ConnectScreen : MonoBehaviour
     {
+        // 기획서의 이름 후보(가칭).
+        private const string GameTitle = "작전명: 고요한 밤";
+
         private const float RowWidth = 640f;
 
         private static readonly Color Background = new Color(0.08f, 0.1f, 0.14f);
         private static readonly Color ButtonColor = new Color(0.25f, 0.4f, 0.6f);
+        private static readonly Color PickedColor = new Color(0.2f, 0.55f, 0.35f);
         private static readonly Color FieldColor = new Color(0.18f, 0.2f, 0.26f);
 
         // 마지막으로 접속한 주소와 포트. 나갔다 오면 씬과 함께 화면이 새로 만들어지므로 게임이 켜져 있는 동안 여기에 남긴다(#331).
@@ -33,15 +40,31 @@ namespace Game.Connect
         private static string lastPort = ServerAddressInput.DefaultPort;
 
         private readonly List<Text> seatTexts = new List<Text>();
+        private readonly List<HeroButton> heroButtons = new List<HeroButton>();
 
         private IRoomSession session;
+        private IRoomFinder finder;
+        private ConnectPage page;
+
+        // 입장 전 화면의 안내(실패 이유). 다른 버튼을 누르면 지운다.
+        private string notice = string.Empty;
+
+        // 로비에 보낸 요청이 싱글인지.
+        private bool single;
+        private RoomSessionState seenState;
         private Font font;
         private GameObject root;
         private GraphicRaycaster raycaster;
         private bool shown;
         private RectTransform column;
         private RectTransform seatList;
-        private GameObject form;
+        private GameObject homePage;
+        private GameObject multiPage;
+        private GameObject addressPage;
+        private GameObject codeRow;
+        private GameObject heroRow;
+        private InputField codeField;
+        private Text codeText;
         private InputField hostField;
         private InputField portField;
         private Text statusText;
@@ -51,16 +74,21 @@ namespace Game.Connect
 
         private void Start()
         {
-            session = FindSession();
-            if (session == null)
+            session = Find<IRoomSession>();
+            finder = Find<IRoomFinder>();
+            if (session == null || finder == null)
             {
-                Debug.LogError("[Connect] 씬에 IRoomSession(MirrorRoomSession)이 없어 접속 화면을 열지 않는다.");
+                Debug.LogError("[Connect] 씬에 IRoomSession(MirrorRoomSession)이나 IRoomFinder(RoomFinder)가 없어 홈 화면을 열지 않는다.");
                 enabled = false;
                 return;
             }
 
             Build();
-            session.Changed += Refresh;
+            notice = ConnectReadout.Describe(session.LastEnd);
+            seenState = session.State;
+            session.Changed += OnSessionChanged;
+            finder.RoomFound += OnRoomFound;
+            finder.RequestFailed += OnRequestFailed;
             Refresh();
         }
 
@@ -102,15 +130,21 @@ namespace Game.Connect
             CursorClaims.Release(this);
             if (session != null)
             {
-                session.Changed -= Refresh;
+                session.Changed -= OnSessionChanged;
+            }
+
+            if (finder != null)
+            {
+                finder.RoomFound -= OnRoomFound;
+                finder.RequestFailed -= OnRequestFailed;
             }
         }
 
-        private static IRoomSession FindSession()
+        private static T Find<T>() where T : class
         {
             foreach (var behaviour in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
             {
-                if (behaviour is IRoomSession found)
+                if (behaviour is T found)
                 {
                     return found;
                 }
@@ -119,11 +153,76 @@ namespace Game.Connect
             return null;
         }
 
+        private void OnSessionChanged()
+        {
+            if (session.State == RoomSessionState.Offline && seenState != RoomSessionState.Offline)
+            {
+                notice = ConnectReadout.Describe(session.LastEnd);
+            }
+
+            seenState = session.State;
+            Refresh();
+        }
+
+        private void OnRoomFound(RoomInfo room)
+        {
+            session.Connect(room.Host, (ushort)room.Port, room.Code, single);
+            Refresh();
+        }
+
+        private void OnRequestFailed(string message)
+        {
+            notice = message;
+            Refresh();
+        }
+
+        private void Open(ConnectPage next)
+        {
+            page = next;
+            notice = string.Empty;
+            Refresh();
+        }
+
+        private void CreateRoom(bool alone)
+        {
+            single = alone;
+            notice = string.Empty;
+            finder.CreateRoom();
+            Refresh();
+        }
+
+        private void JoinByCode()
+        {
+            single = false;
+            notice = string.Empty;
+            finder.JoinByCode(codeField.text);
+            Refresh();
+        }
+
+        // 한 버튼이 때에 따라 뒤로, 취소, 나가기가 된다.
+        private void Back()
+        {
+            if (session.State != RoomSessionState.Offline)
+            {
+                session.Leave();
+            }
+            else if (finder.IsBusy)
+            {
+                finder.Cancel();
+                Refresh();
+            }
+            else
+            {
+                Open(ConnectPage.Home);
+            }
+        }
+
         private void Connect()
         {
             if (!ServerAddressInput.TryParse(hostField.text, portField.text, out var host, out var port, out var error))
             {
-                statusText.text = error;
+                notice = error;
+                Refresh();
                 return;
             }
 
@@ -134,9 +233,19 @@ namespace Game.Connect
 
         private void Refresh()
         {
-            var readout = ConnectReadout.From(session);
+            var readout = ConnectReadout.From(session, page, finder.IsBusy, notice);
             Show(readout.Visible);
-            form.SetActive(readout.ShowForm);
+            homePage.SetActive(readout.Page == ConnectPage.Home);
+            multiPage.SetActive(readout.Page == ConnectPage.Multi);
+            addressPage.SetActive(readout.Page == ConnectPage.Address);
+            codeRow.SetActive(readout.RoomCode.Length > 0);
+            codeText.text = "방 코드  " + readout.RoomCode;
+            heroRow.SetActive(readout.Heroes.Count > 0);
+            for (var i = 0; i < readout.Heroes.Count; i++)
+            {
+                heroButtons[i].Show(readout.Heroes[i]);
+            }
+
             startButton.gameObject.SetActive(readout.ShowStart);
             startButton.interactable = readout.CanStart;
             leaveButton.gameObject.SetActive(readout.ShowLeave);
@@ -206,19 +315,77 @@ namespace Game.Connect
             background.sizeDelta = Vector2.zero;
 
             column = AddColumn(background, "Column", 24f);
-            AddText(column, "Title", 56, 90f).text = "게임 접속";
+            AddText(column, "Title", 56, 90f).text = GameTitle;
 
-            var formColumn = AddColumn(column, "Form", 16f);
-            form = formColumn.gameObject;
-            hostField = AddField(formColumn, "Host", "서버 주소 (IP)", lastHost, 64);
-            portField = AddField(formColumn, "Port", "포트", lastPort, 16);
+            var homeColumn = AddColumn(column, "Home", 16f);
+            homePage = homeColumn.gameObject;
+            AddButton(homeColumn, "SingleButton", "싱글", () => CreateRoom(true), out _);
+            AddButton(homeColumn, "MultiButton", "멀티", () => Open(ConnectPage.Multi), out _);
+            AddButton(homeColumn, "AddressButton", "주소로 접속 (개발용)", () => Open(ConnectPage.Address), out _);
+            AddButton(homeColumn, "QuitButton", "종료", Application.Quit, out _);
+
+            var multiColumn = AddColumn(column, "Multi", 16f);
+            multiPage = multiColumn.gameObject;
+            AddButton(multiColumn, "CreateButton", "방 만들기", () => CreateRoom(false), out _);
+            codeField = AddField(multiColumn, "Code", "방 코드 다섯 글자", string.Empty, 16, JoinByCode);
+            AddButton(multiColumn, "JoinButton", "방 코드로 입장", JoinByCode, out _);
+
+            var formColumn = AddColumn(column, "Address", 16f);
+            addressPage = formColumn.gameObject;
+            hostField = AddField(formColumn, "Host", "서버 주소 (IP)", lastHost, 64, Connect);
+            portField = AddField(formColumn, "Port", "포트", lastPort, 16, Connect);
             portField.contentType = InputField.ContentType.IntegerNumber;
             AddButton(formColumn, "ConnectButton", "접속", Connect, out _);
 
+            var codeColumn = AddColumn(column, "RoomCode", 8f);
+            codeRow = codeColumn.gameObject;
+            codeText = AddText(codeColumn, "CodeText", 44, 64f);
+            AddButton(codeColumn, "CopyButton", "코드 복사", () => GUIUtility.systemCopyBuffer = session.RoomCode, out _);
+
             seatList = AddColumn(column, "Seats", 8f);
+            AddHeroRow();
             statusText = AddText(column, "Status", 28, 48f);
             startButton = AddButton(column, "StartButton", "시작", () => session.RequestStart(), out _);
-            leaveButton = AddButton(column, "LeaveButton", string.Empty, () => session.Leave(), out leaveText);
+            leaveButton = AddButton(column, "LeaveButton", string.Empty, Back, out leaveText);
+        }
+
+        private void AddHeroRow()
+        {
+            var row = new GameObject("Heroes", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            row.transform.SetParent(column, false);
+            var layout = row.GetComponent<HorizontalLayoutGroup>();
+            layout.spacing = 20f;
+            layout.childForceExpandWidth = false;
+            heroRow = row;
+            foreach (var hero in HeroText.All)
+            {
+                var button = AddButton(row.transform, hero + "Button", string.Empty, () => session.PickHero(hero), out var label);
+                var size = button.GetComponent<LayoutElement>();
+                size.preferredWidth = 300f;
+                size.preferredHeight = 170f;
+                label.fontSize = 24;
+                heroButtons.Add(new HeroButton(button, label));
+            }
+        }
+
+        private readonly struct HeroButton
+        {
+            private readonly Button button;
+            private readonly Text label;
+
+            public HeroButton(Button button, Text label)
+            {
+                this.button = button;
+                this.label = label;
+            }
+
+            public void Show(HeroChoice choice)
+            {
+                button.interactable = choice.CanPick;
+                button.targetGraphic.color = choice.Mine ? PickedColor : ButtonColor;
+                label.text = HeroText.Name(choice.Hero) + "\n" + HeroText.Summary(choice.Hero) + "\n"
+                             + (choice.Mine ? "내 캐릭터" : choice.Owner);
+            }
         }
 
         private static RectTransform AddPanel(Transform parent, string name, Color color)
@@ -287,7 +454,8 @@ namespace Game.Connect
             return button;
         }
 
-        private InputField AddField(Transform parent, string name, string hint, string value, int maxLength)
+        private InputField AddField(Transform parent, string name, string hint, string value, int maxLength,
+            UnityEngine.Events.UnityAction submit)
         {
             var rect = AddPanel(parent, name, FieldColor);
             SetRowSize(rect, 68f);
@@ -304,7 +472,7 @@ namespace Game.Connect
             field.placeholder = placeholder;
             field.characterLimit = maxLength;
             field.text = value;
-            field.onSubmit.AddListener(_ => Connect());
+            field.onSubmit.AddListener(_ => submit());
             return field;
         }
 

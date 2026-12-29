@@ -2,7 +2,9 @@
     "name": "Game.Dev.Connect",
     "rootNamespace": "Game.Dev.Connect",
     "references": [
-        "Game.Net"
+        "Game.Lobby",
+        "Game.Net",
+        "Game.Shared"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

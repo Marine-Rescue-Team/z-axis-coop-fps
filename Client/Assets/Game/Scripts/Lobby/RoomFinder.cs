@@ -11,7 +11,7 @@ namespace Game.Lobby
     /// 방 서버 주소를 받으면 <see cref="RoomFound"/>를 알린다. 그 주소로 방 서버에 Mirror 접속하는 일은 구독하는 쪽이 한다.
     /// <para>로비 서버 주소: 화면에서 정한 값(<see cref="UseServerUrl"/>), 없으면 실행 인자 <c>-lobbyUrl</c>, 없으면 인스펙터의 값.</para>
     /// </summary>
-    public sealed class RoomFinder : MonoBehaviour
+    public sealed class RoomFinder : MonoBehaviour, IRoomFinder
     {
         public enum Status
         {
@@ -32,6 +32,9 @@ namespace Game.Lobby
 
         /// <summary>방 서버 주소를 받았다. 인자는 방 코드, 방 서버 Host·Port가 든 방 정보.</summary>
         public event Action<RoomInfo> RoomFound;
+
+        /// <summary>요청이 실패했다. 인자는 <see cref="ErrorText"/>와 같다.</summary>
+        public event Action<string> RequestFailed;
 
         public Status Current { get; private set; } = Status.Idle;
 
@@ -231,6 +234,7 @@ namespace Game.Lobby
             Current = Status.Failed;
             Error = error;
             Debug.LogWarning($"[Lobby] 실패 {error}: {message}", this);
+            RequestFailed?.Invoke(ErrorText);
         }
     }
 }

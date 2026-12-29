@@ -47,6 +47,16 @@ namespace Game.Net
         HostLeft,
     }
 
+    /// <summary>대기 화면에서 고르는 캐릭터.</summary>
+    public enum RoomHero
+    {
+        /// <summary>아직 고르지 않음.</summary>
+        None,
+        Ember,
+        Twig,
+        Bobbin,
+    }
+
     /// <summary>대기 중인 방의 한 사람.</summary>
     public readonly struct RoomMember
     {
@@ -58,11 +68,15 @@ namespace Game.Net
         /// <summary>이 PC의 사람인지.</summary>
         public readonly bool IsMe;
 
-        public RoomMember(string name, bool isHost, bool isMe)
+        /// <summary>서버가 확인한 이 사람의 캐릭터.</summary>
+        public readonly RoomHero Hero;
+
+        public RoomMember(string name, bool isHost, bool isMe, RoomHero hero = RoomHero.None)
         {
             Name = name;
             IsHost = isHost;
             IsMe = isMe;
+            Hero = hero;
         }
     }
 
@@ -83,14 +97,26 @@ namespace Game.Net
         /// <summary>방의 정원. 이만큼 모여야 시작할 수 있다. 싱글은 1.</summary>
         int Capacity { get; }
 
+        /// <summary>친구에게 알려 줄 방 코드. 주소로 직접 접속했으면 빈 글자.</summary>
+        string RoomCode { get; }
+
+        /// <summary>서버가 캐릭터 선택을 받는지. false면 고르는 화면을 보이지 않고, 고르지 않아도 시작할 수 있다.</summary>
+        bool CanPickHero { get; }
+
         /// <summary>위 값 가운데 하나라도 바뀌었다.</summary>
         event Action Changed;
 
-        /// <summary>방 서버에 접속한다. Offline이 아니면 아무것도 하지 않는다.</summary>
-        void Connect(string host, ushort port);
+        /// <summary>
+        /// 방 서버에 접속한다. Offline이 아니면 아무것도 하지 않는다.
+        /// roomCode는 로비 서버가 알려 준 방 코드이고, single이면 혼자 하는 방이라 정원이 1이다.
+        /// </summary>
+        void Connect(string host, ushort port, string roomCode = "", bool single = false);
 
         /// <summary>접속을 취소하거나 방에서 나간다. 방에서 나갈 때는 연결이 끝난 뒤에 Offline이 된다.</summary>
         void Leave();
+
+        /// <summary>캐릭터를 고르겠다고 요청한다. 결과는 서버가 확인한 뒤 <see cref="Members"/>로 온다. 이미 남이 골랐으면 바뀌지 않는다.</summary>
+        void PickHero(RoomHero hero);
 
         /// <summary>시작을 요청한다. 방장인지와 인원은 서버가 다시 확인한다.</summary>
         void RequestStart();

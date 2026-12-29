@@ -9,6 +9,8 @@
         "Game.Hud",
         "Game.Net",
         "Game.Connect",
+        "Game.Lobby",
+        "Game.Shared",
         "UnityEngine.UI",
         "Mirror",
         "Mirror.Transports",
