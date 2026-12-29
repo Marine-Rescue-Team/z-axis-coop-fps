@@ -115,7 +115,7 @@ namespace Game.Maps.Tests
         public void EditSession_MovedAndResizedBox_IsInTheRebuiltMap()
         {
             const string name = "Wooden Crate 2";
-            var session = new MapLayoutEditSession(LoadingDockLayoutFile.LoadData());
+            var session = new MapLayoutEditSession(MapTestLayout.LoadData());
             // 원래 x 20.3~23, y 3.7~6.3, 높이 2.5(2F 바닥 6.3 위). 왼쪽으로 0.5m 옮기고, 왼쪽 변과 아래쪽 변을 두고 3.2 × 3으로, 높이 3으로.
             Assert.That(session.MoveProp(name, 21.15f, 5f), Is.True);
             Assert.That(session.ResizeProp(name, 3.2f, 3f, MapResizeAnchor.Min, MapResizeAnchor.Max), Is.True);
@@ -129,7 +129,7 @@ namespace Game.Maps.Tests
 
             var layout = new MapLayout(MapLayoutJson.Parse(text.Json));
             Assert.That(LoadingDockBuilder.CheckBuildable(layout), Is.Empty);
-            original = Create(LoadingDockLayoutFile.Load());
+            original = Create(MapTestLayout.Load());
             changed = Create(layout);
 
             // 새 영역 x 19.8~23, y 3.3~6.3: 가운데 (21.4, 4.8), Unity Z = 35 − 4.8. 나무상자 프리팹 한 변은 1m다.
@@ -147,7 +147,7 @@ namespace Game.Maps.Tests
         public void EditSession_RotatedBox_IsBuiltOnTheSameFootprintTheValidatorSees()
         {
             const string name = "Wooden Crate 2";
-            var session = new MapLayoutEditSession(LoadingDockLayoutFile.LoadData());
+            var session = new MapLayoutEditSession(MapTestLayout.LoadData());
             Assert.That(session.RotateProp(name, 30f), Is.True);
 
             var layout = new MapLayout(MapLayoutJson.Parse(session.CreateSaveText().Json));
@@ -174,7 +174,7 @@ namespace Game.Maps.Tests
         [Test]
         public void UnturnedProps_GetNoRotationOverride()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Wooden Crate 3").rotation = 360f;
             Prop(data, "Gift Box 3").rotation = -720f;
             var layout = new MapLayout(data);
@@ -265,7 +265,7 @@ namespace Game.Maps.Tests
         [Test]
         public void PropNamedLikeMapRoot_IsNotBuildable()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Wooden Crate 2").name = Path.GetFileNameWithoutExtension(LoadingDockBuilder.MapPrefabPath);
 
             Assert.That(LoadingDockBuilder.CheckBuildable(new MapLayout(data)), Has.Some.Contains("루트 이름"));
@@ -275,7 +275,7 @@ namespace Game.Maps.Tests
         [Test]
         public void InvalidLayout_StopsBuildBeforeAnyAssetIsWritten()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Gift Box 2").area = Prop(data, "Gift Box 6").area;
             var layout = new MapLayout(data);
             var watched = new[]
@@ -304,7 +304,7 @@ namespace Game.Maps.Tests
         [TestCase("Gift Box 7", 0f)]
         public void LongGiftBoxes_KeepTheirFootprint(string name, float rotation)
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, name).rotation = rotation;
             var layout = new MapLayout(data);
             changed = Create(layout);
@@ -328,7 +328,7 @@ namespace Game.Maps.Tests
 
         private void Build(Action<MapLayoutData> change)
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             original = Create(new MapLayout(data));
             change(data);
             changed = Create(new MapLayout(data));

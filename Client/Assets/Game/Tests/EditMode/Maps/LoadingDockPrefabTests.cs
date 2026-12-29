@@ -46,6 +46,9 @@ namespace Game.Maps.Tests
         private const float SpawnNavMeshDistance = 0.3f;
         private const int SpawnSamples = 16;
 
+        // 가장자리에서 떨어질 때 몸 가운데가 가장자리 밖으로 나가는 거리. 배불뚝이 몸이 턱에 걸리지 않는 만큼.
+        private const float EdgeFallDistance = 0.8f;
+
         private const float SampleRadius = 1.5f;
         private const float PositionTolerance = 1e-3f;
         private const float HeightTolerance = 0.01f;
@@ -164,7 +167,7 @@ namespace Game.Maps.Tests
         }
 
         [Test]
-        public void Prefab_UsesDestructibleCrates_ForAllFourteenBoxes()
+        public void Prefab_HasOneDestructibleCrate_PerBoxInTheFile()
         {
             var crates = prefab.GetComponentsInChildren<DestructibleLink>(true);
             var expected = layout.Props.Count(prop =>
@@ -196,9 +199,24 @@ namespace Game.Maps.Tests
         [TestCase("Rails")]
         public void PropModels_FillTheirColliders(string group)
         {
+            // 지금 맵에는 상자가 없으므로(#361) 테스트용 배치로 만든 맵에서 본다.
+            var map = LoadingDockBuilder.CreateMapObject(MapTestLayout.Load(),
+                new LoadingDockBuilder.MapMaterials((name, color) => null), LoadingDockBuilder.MapModels.Load(), null, null);
+            try
+            {
+                CheckModels(map, group);
+            }
+            finally
+            {
+                Object.DestroyImmediate(map);
+            }
+        }
+
+        private static void CheckModels(GameObject map, string group)
+        {
             Physics.SyncTransforms();
             var checkedCount = 0;
-            foreach (var collider in instance.transform.Find(group).GetComponentsInChildren<Collider>(true))
+            foreach (var collider in map.transform.Find(group).GetComponentsInChildren<Collider>(true))
             {
                 // 임시 모양이 모델과 함께 남아 있지 않게 하나뿐인지도 본다.
                 var renderer = collider.GetComponentsInChildren<Renderer>(true).Single();
@@ -392,6 +410,68 @@ namespace Game.Maps.Tests
                 var to = Sample(points[i]);
                 var length = PathLength(from, to);
                 Assert.That(length, Is.LessThanOrEqualTo(Vector3.Distance(from, to) * DetourRatio), $"구간 {i}: {from} → {to}");
+            }
+        }
+
+        /// <summary>
+        /// 난간이 없어(#361) 2F와 1.5F의 어느 가장자리에서나 떨어질 수 있다. 가장자리 바로 바깥 어디에 떨어져도 배불뚝이가 설 자리가 있고,
+        /// 거기서 거점까지 걸어갈 수 있다(맵 밖이나 갇힌 자리가 없다).
+        /// </summary>
+        [Test]
+        public void FallingOffAnyEdge_LandsWhereTheGateCanBeReached()
+        {
+            var edges = 0;
+            var stuck = new List<string>();
+            var goal = GateDestination(layout.Gate.CenterY);
+            foreach (var floor in layout.Floors)
+            {
+                var area = floor.Area;
+                for (var x = area.MinX + 0.25f; x < area.MaxX; x += 0.5f)
+                {
+                    Fall(floor, x, area.MinY - EdgeFallDistance);
+                    Fall(floor, x, area.MaxY + EdgeFallDistance);
+                }
+
+                for (var y = area.MinY + 0.25f; y < area.MaxY; y += 0.5f)
+                {
+                    Fall(floor, area.MinX - EdgeFallDistance, y);
+                    Fall(floor, area.MaxX + EdgeFallDistance, y);
+                }
+            }
+
+            Assert.That(edges, Is.GreaterThan(100));
+            Assert.That(stuck, Is.Empty, string.Join("\n", stuck));
+
+            void Fall(FloorBlock floor, float x, float y)
+            {
+                if (x <= 0f || y <= 0f || x >= layout.Width || y >= layout.Depth || layout.FloorAt(x, y) >= floor.Top)
+                {
+                    return;
+                }
+
+                // 가장자리 높이에서 몸 폭으로 떨어뜨려 처음 닿는 자리.
+                var from = TestOffset + layout.ToUnity(x, y, floor.Top + PotbellyRadius + FloorClearance);
+                if (Physics.CheckSphere(from, PotbellyRadius)
+                    || !Physics.SphereCast(from, PotbellyRadius, Vector3.down, out var hit, 20f))
+                {
+                    return;
+                }
+
+                // 얼음 기둥 위는 좁고 길이 없어 적이 거점 쪽으로 곧장 걸어 내려온다.
+                if (hit.collider.transform.IsChildOf(instance.transform.Find(MapObjectNames.IcePillars)))
+                {
+                    return;
+                }
+
+                edges++;
+                var landed = from + Vector3.down * (hit.distance + PotbellyRadius);
+                var path = new NavMeshPath();
+                if (!NavMesh.SamplePosition(landed, out var start, NavigatorSampleDistance, NavMesh.AllAreas)
+                    || !NavMesh.CalculatePath(start.position, goal, NavMesh.AllAreas, path)
+                    || path.status != NavMeshPathStatus.PathComplete)
+                {
+                    stuck.Add($"{floor.Name} 가장자리 ({x:0.0}, {y:0.0}) → {landed - TestOffset}");
+                }
             }
         }
 
