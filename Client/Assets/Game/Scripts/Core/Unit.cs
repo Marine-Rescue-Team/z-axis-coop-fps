@@ -55,6 +55,9 @@ namespace Game.Core
 
         public bool IsStunned => StunRemaining > 0f;
 
+        /// <summary>기절이 걸리거나 늘어난 횟수. 클라에 새 기절을 알릴 때 쓴다(UnitSnapshot).</summary>
+        public int StunCount { get; private set; }
+
         /// <summary>
         /// 붙잡혀 있는지(#127 뿔 들이받기에 끌려가는 중, #159 띄워져 아직 착지하지 않음). Hold로 건 효과가 하나라도 남아 있으면 true.
         /// 붙잡힌 유닛은 스스로 움직이지도 공격하지도 않는다(두뇌가 본다). 시간이 정해진 상태가 아니라 효과를 끝내면 풀린다.
@@ -115,7 +118,8 @@ namespace Game.Core
         /// <summary>지금 상태를 보낼 값으로 꺼낸다.</summary>
         public UnitSnapshot CaptureSnapshot()
         {
-            return new UnitSnapshot(CurrentHealth, MaxHealth, State, InvincibleRemaining, DownedDirection, IsRemoved);
+            return new UnitSnapshot(CurrentHealth, MaxHealth, State, InvincibleRemaining, DownedDirection, IsRemoved,
+                StunRemaining, StunCount);
         }
 
         /// <summary>
@@ -168,12 +172,13 @@ namespace Game.Core
             }
         }
 
-        /// <summary>복제 유닛의 남은 무적 시간을 이 PC에서 줄인다. 복제가 아니거나 0 이하·NaN이면 아무 일도 하지 않는다(진짜 유닛은 UnitRegistry.Tick).</summary>
+        /// <summary>복제 유닛의 남은 무적과 기절 시간을 이 PC에서 줄인다. 복제가 아니거나 0 이하·NaN이면 아무 일도 하지 않는다(진짜 유닛은 UnitRegistry.Tick).</summary>
         public void TickReplica(float deltaTime)
         {
             if (IsReplica && deltaTime > 0f)
             {
                 TickInvincibility(deltaTime);
+                TickStun(deltaTime);
             }
         }
 
@@ -184,6 +189,14 @@ namespace Game.Core
             State = snapshot.State;
             InvincibleRemaining = snapshot.InvincibleRemaining;
             DownedDirection = snapshot.DownedDirection;
+
+            // 다른 값이 바뀌어 온 것이면 이 PC에서 줄이던 시간을 이어 간다. 받은 값으로 맞춰도 지연만큼 늘어날 뿐이다.
+            if (StunCount != snapshot.StunCount || State != UnitLifeState.Alive)
+            {
+                StunRemaining = snapshot.StunRemaining;
+            }
+
+            StunCount = snapshot.StunCount;
         }
 
         public void TakeDamage(DamageInfo damage)
@@ -307,12 +320,17 @@ namespace Game.Core
                 return false;
             }
 
-            StunRemaining = Math.Max(StunRemaining, duration);
+            if (duration > StunRemaining)
+            {
+                StunRemaining = duration;
+                StunCount++;
+            }
+
             return true;
         }
 
         /// <summary>
-        /// 기절 시간을 흘린다. UnitRegistry.Tick에서만 부른다. 남은 시간이 정확히 0이 되면 그 순간부터 기절이 아니다.
+        /// 기절 시간을 흘린다. UnitRegistry.Tick(복제 유닛은 TickReplica)에서만 부른다. 남은 시간이 정확히 0이 되면 그 순간부터 기절이 아니다.
         /// </summary>
         internal void TickStun(float deltaTime)
         {

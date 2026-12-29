@@ -6,7 +6,7 @@ namespace Game.Runtime
 {
     /// <summary>
     /// 플레이어의 Move·Jump·Crouch 입력을 이동 의도로 바꿔 UnitMotorDriver에 넘긴다. 이동 방향은 몸이 보는 방향(yaw) 기준이다.
-    /// 연결된 유닛이 없거나 살아 있지 않으면(쓰러짐) 멈춤 의도를 넘긴다.
+    /// 연결된 유닛이 없거나 살아 있지 않거나(쓰러짐) 기절했으면 멈춤 의도를 넘긴다.
     /// 점프는 이번 프레임에 눌렀는지로 읽는다. 드라이버(실행 순서 0)보다 먼저 돌아서 같은 프레임 스텝에 반영되고,
     /// 다음 프레임에는 다시 false가 되므로 한 번 누르면 한 번만 뛴다.
     /// 앉기는 누르고 있는 동안 앉고 싶음으로 넘긴다(토글이 아니다). 쓰러졌거나 이 컴포넌트가 꺼지면 앉고 싶음도 없어져,
@@ -61,7 +61,7 @@ namespace Game.Runtime
         private void Update()
         {
             var unit = link.Unit;
-            if (unit == null || unit.State != UnitLifeState.Alive || unit.IsRemoved)
+            if (unit == null || unit.State != UnitLifeState.Alive || unit.IsRemoved || unit.IsStunned)
             {
                 driver.SetIntent(MoveIntent.None);
                 return;

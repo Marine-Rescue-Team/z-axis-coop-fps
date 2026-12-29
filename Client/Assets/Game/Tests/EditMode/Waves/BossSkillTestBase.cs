@@ -22,6 +22,9 @@ namespace Game.Waves.Tests
         protected WaveSpawner spawner;
         protected EnemyContext context;
 
+        /// <summary>AddPlayer로 만든 플레이어가 밀린 기록.</summary>
+        protected readonly List<(Vector3 Displacement, float Duration)> pulls = new List<(Vector3, float)>();
+
         [SetUp]
         public void SetUp()
         {
@@ -73,6 +76,7 @@ namespace Game.Waves.Tests
 
             objects.Clear();
             spawned.Clear();
+            pulls.Clear();
             MatchViews.Clear();
         }
 
@@ -120,6 +124,40 @@ namespace Game.Waves.Tests
             var gameObject = new GameObject(name);
             objects.Add(gameObject);
             return gameObject;
+        }
+
+        // 다른 PC가 옮기는 플레이어. 끌기는 그 PC에 넘기는 값(KnockedBack)으로 본다.
+        protected UnitLink AddPlayer(Vector3 position)
+        {
+            var body = NewObject("Player");
+            body.transform.position = position;
+            var controller = body.AddComponent<CharacterController>();
+            controller.center = Vector3.up * 0.9f;
+            controller.height = 1.8f;
+            controller.radius = 0.35f;
+            var motor = body.AddComponent<UnitMotorDriver>();
+            motor.MovedRemotely = true;
+            motor.KnockedBack += (displacement, duration) => pulls.Add((displacement, duration));
+            var link = body.AddComponent<UnitLink>();
+            link.Bind(context.Registry.Create(new UnitDefinition(250, false, false, 0f, RevivePointRule.DownedPosition, 1f),
+                Team.Player, position.ToNumerics()));
+            // 에디트 모드에서는 바꾼 몸 크기가 물리에 바로 들어가지 않는다.
+            controller.enabled = false;
+            controller.enabled = true;
+            Physics.SyncTransforms();
+            return link;
+        }
+
+        protected static void Move(UnitLink link, Vector3 position)
+        {
+            link.transform.position = position;
+            Physics.SyncTransforms();
+        }
+
+        // 판의 기본 플레이어는 오브젝트가 없다. 무작위 대상에 섞이지 않게 멀리 둔다.
+        protected void MoveDefaultPlayerAway()
+        {
+            matchRunner.Player.Position = new System.Numerics.Vector3(1000f, 0f, 0f);
         }
     }
 }

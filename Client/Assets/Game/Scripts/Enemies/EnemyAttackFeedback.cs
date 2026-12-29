@@ -107,6 +107,15 @@ namespace Game.Enemies
                     }
 
                     break;
+                case EnemyAttackKind.SledWarn:
+                case EnemyAttackKind.SledRun:
+                case EnemyAttackKind.SledEnd:
+                    if (TryGetComponent<SantaSledView>(out var sled))
+                    {
+                        sled.Show(attack);
+                    }
+
+                    break;
             }
         }
 

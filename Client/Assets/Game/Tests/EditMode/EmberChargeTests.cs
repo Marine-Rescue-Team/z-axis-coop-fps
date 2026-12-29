@@ -56,6 +56,24 @@ namespace Game.Core.Tests
             AssertVector(Vector3.UnitX, kit.ChargeDirection);
         }
 
+        // 가짜 산타의 썰매(#356)에 부딪히면 돌진이 멈추고, 풀릴 때까지 스킬을 쓰지 못한다.
+        [Test]
+        public void Stunned_StopsCharge_WithoutPushing_AndCannotUseUntilOver()
+        {
+            var kit = Kit();
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+            kit.Tick(0.05f);
+            emberUnit.Stun(1f);
+            kit.Tick(0.05f);
+            Assert.IsFalse(kit.IsCharging);
+            Assert.IsEmpty(pushes);
+
+            kit.Tick(TestDefinitions.ChargeCooldown + TestDefinitions.EmberSharedGap);
+            Assert.IsFalse(kit.TryCharge(Vector3.UnitZ));
+            registry.Tick(1f);
+            Assert.IsTrue(kit.TryCharge(Vector3.UnitZ));
+        }
+
         [Test]
         public void CanCrouch_FalseWhileCharging_TrueAgainAfter()
         {

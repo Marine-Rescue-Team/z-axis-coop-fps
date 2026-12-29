@@ -44,7 +44,7 @@ namespace Game.Runtime
 
         public AbilitySlotState Get(AbilitySlot slot)
         {
-            var canUse = owner.State == UnitLifeState.Alive && !owner.IsRemoved
+            var canUse = owner.State == UnitLifeState.Alive && !owner.IsRemoved && !owner.IsStunned
                 && (slot != AbilitySlot.Ultimate || (GaugeMax > 0 && GaugeCurrent >= GaugeMax));
             if (skills == null)
             {

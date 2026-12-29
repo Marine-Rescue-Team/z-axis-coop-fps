@@ -74,7 +74,8 @@ namespace Game.Runtime
             while (queue.Count > 0)
             {
                 var report = queue.Peek().Report;
-                var alive = acting && attack.Owner.State == UnitLifeState.Alive && !attack.Owner.IsRemoved;
+                var alive = acting && attack.Owner.State == UnitLifeState.Alive && !attack.Owner.IsRemoved
+                                    && !attack.Owner.IsStunned;
                 var outOfAmmo = attack.UsesAmmo && attack.Ammo == 0 && !attack.IsReloading;
                 if (alive && report.Action == WeaponAction.Shot && !outOfAmmo && !attack.CanFire)
                 {

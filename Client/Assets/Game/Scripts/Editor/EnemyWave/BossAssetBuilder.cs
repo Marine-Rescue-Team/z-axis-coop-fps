@@ -15,7 +15,7 @@ namespace Game.EnemyWave.Editor
     /// 임시 보스 셋(장난감 병정, 트리 맨, 가짜 산타, #198)의 유닛·공격·적 종류 에셋과 프리팹을 만들거나 덮어쓴다.
     /// 여러 번 돌려도 같은 결과를 내고, 기존 에셋을 가리키는 참조(판 계획 등)는 유지한다.
     /// 수치는 기획서 "보스 수치 (초안)"의 3명 기준이다(인원 보정은 #197).
-    /// 장난감 병정의 스킬과 궁극기(#354)에 쓰는 북, 모자 쓴 배불뚝이, 기술 수치도 만든다. 트리 맨의 그랩과 별(#355)에 쓰는 줄, 별, 기술 수치도 만든다. 가짜 산타의 기술은 아직 없다. 장난감 병정은 모델(#313)이고, 나머지 둘은 임시 캡슐이라 큰 몸집과 색으로 구분한다.
+    /// 장난감 병정의 스킬과 궁극기(#354)에 쓰는 북, 모자 쓴 배불뚝이, 기술 수치도 만든다. 트리 맨의 그랩과 별(#355)에 쓰는 줄, 별, 기술 수치, 가짜 산타의 썰매와 루돌프 터렛(#356)도 만든다. 장난감 병정은 모델(#313)이고, 나머지 둘은 임시 캡슐이라 큰 몸집과 색으로 구분한다.
     /// </summary>
     public static class BossAssetBuilder
     {
@@ -411,9 +411,90 @@ namespace Game.EnemyWave.Editor
             var attack = WriteAsset<AttackDefinitionAsset>(EnemyDataFolder + "/FakeSantaAttack.asset",
                 data => SetAttack(data, 10, 0.2f, 40f, 25, 3f));
             var prefab = BuildPrefab(EnemyPrefabFolder + "/FakeSanta.prefab", unit, FakeSantaHeight,
-                root => AddCapsuleVisual(root, material, FakeSantaHeight));
+                root =>
+                {
+                    AddCapsuleVisual(root, material, FakeSantaHeight);
+                    AddSled(root);
+                    root.AddComponent<FakeSantaSkillDriver>();
+                });
             WriteType(FakeSantaTypePath, "fake-santa", "가짜 산타", unit, prefab, attack, 18f, true, null,
-                20f, 28f, 3, winsMatchOnDefeat: true);
+                20f, 28f, 3, winsMatchOnDefeat: true, skills: BuildFakeSantaSkills());
+        }
+
+        /// <summary>가짜 산타의 기술(#356). 썰매는 16초, 루돌프 머신건은 45초마다. 터렛 체력 500(싱글 250은 스포너가 줄인다).</summary>
+        private static FakeSantaSkillsAsset BuildFakeSantaSkills()
+        {
+            var turret = BuildTurret();
+            return WriteAsset<FakeSantaSkillsAsset>(EnemyDataFolder + "/FakeSantaSkills.asset", data =>
+            {
+                data.FindProperty("firstSkillDelay").floatValue = 5f;
+                data.FindProperty("skillCooldown").floatValue = 16f;
+                data.FindProperty("ultimateCooldown").floatValue = 45f;
+                data.FindProperty("warningTime").floatValue = 1f;
+                data.FindProperty("distance").floatValue = 24f;
+                data.FindProperty("speed").floatValue = 16f;
+                data.FindProperty("damage").intValue = 30;
+                data.FindProperty("crashDamage").intValue = 70;
+                data.FindProperty("crashStun").floatValue = 2f;
+                data.FindProperty("turret").objectReferenceValue = turret;
+                data.FindProperty("turretDuration").floatValue = 8f;
+            });
+        }
+
+        // 바닥의 경로(너비는 닿는 판정과 같은 1.6m)와 썰매 모양. 둘 다 꺼 둔다.
+        private static void AddSled(GameObject root)
+        {
+            root.AddComponent<SantaSled>();
+            var marker = AddLine(root, "Sled Path", 1.6f, "FB_Red");
+            marker.alignment = LineAlignment.TransformZ;
+            marker.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            var sled = new GameObject("Sled");
+            sled.transform.SetParent(root.transform, false);
+            AddPart(sled, PrimitiveType.Cube, "Seat", new Vector3(0f, 0.55f, 0f), new Vector3(1.2f, 0.35f, 1.8f), "FB_Red");
+            AddPart(sled, PrimitiveType.Cube, "Back", new Vector3(0f, 1f, -0.8f), new Vector3(1.2f, 0.7f, 0.15f), "FB_Red");
+            AddPart(sled, PrimitiveType.Cube, "Left Runner", new Vector3(-0.5f, 0.1f, 0.1f), new Vector3(0.1f, 0.12f, 2.2f), "FB_Yellow");
+            AddPart(sled, PrimitiveType.Cube, "Right Runner", new Vector3(0.5f, 0.1f, 0.1f), new Vector3(0.1f, 0.12f, 2.2f), "FB_Yellow");
+            sled.AddComponent<DisguiseExempt>();
+            sled.SetActive(false);
+            var view = new SerializedObject(root.AddComponent<SantaSledView>());
+            view.FindProperty("marker").objectReferenceValue = marker;
+            view.FindProperty("sled").objectReferenceValue = sled.transform;
+            view.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // 루돌프 터렛: 움직이지 않는(최고 속도 0) 즉시 명중 원거리 적. 거점을 보지 않으므로 보이는 플레이어만 쏜다.
+        private static EnemyTypeAsset BuildTurret()
+        {
+            const float radius = 0.6f;
+            const float height = 1.6f;
+            var unit = WriteUnit("RudolphTurretUnit", 500, 0f);
+            var attack = WriteAsset<AttackDefinitionAsset>(EnemyDataFolder + "/RudolphTurretAttack.asset",
+                data => SetAttack(data, 6, 0.125f, 30f, 0, 0f));
+            var prefab = BuildPrefab(EnemyPrefabFolder + "/RudolphTurret.prefab", unit, height, root =>
+            {
+                root.AddComponent<UnitLifetime>();
+                var visual = new GameObject("Visual");
+                visual.transform.SetParent(root.transform, false);
+                AddPart(visual, PrimitiveType.Cylinder, "Stand", new Vector3(0f, 0.4f, 0f), new Vector3(1f, 0.4f, 1f), "FB_White");
+                AddPart(visual, PrimitiveType.Cube, "Head", new Vector3(0f, 1.15f, 0f), new Vector3(0.7f, 0.6f, 0.8f), "FB_Yellow");
+                AddPart(visual, PrimitiveType.Sphere, "Nose", new Vector3(0f, 1.15f, 0.5f), Vector3.one * 0.3f, "FB_Red");
+                AddPart(visual, PrimitiveType.Cube, "Left Antler", new Vector3(-0.3f, 1.65f, 0f), new Vector3(0.1f, 0.5f, 0.1f), "FB_White");
+                AddPart(visual, PrimitiveType.Cube, "Right Antler", new Vector3(0.3f, 1.65f, 0f), new Vector3(0.1f, 0.5f, 0.1f), "FB_White");
+            }, radius);
+            return WriteAsset<EnemyTypeAsset>(EnemyDataFolder + "/RudolphTurretType.asset", data =>
+            {
+                data.FindProperty("id").stringValue = "rudolph-turret";
+                data.FindProperty("displayName").stringValue = "루돌프 머신건";
+                data.FindProperty("unit").objectReferenceValue = unit;
+                data.FindProperty("prefab").objectReferenceValue = prefab;
+                data.FindProperty("attack").objectReferenceValue = attack;
+                data.FindProperty("corpseLingerTime").floatValue = 0f;
+                data.FindProperty("preferredDistance").floatValue = 30f;
+                data.FindProperty("distanceTolerance").floatValue = 0f;
+                data.FindProperty("stopsToAttack").boolValue = false;
+                data.FindProperty("hitscan").boolValue = true;
+                data.FindProperty("gateFocus").boolValue = false;
+            });
         }
 
         // 보스 공통: 쓰러진 몸이 남고(스포너가 남는 시간 뒤 제거), 점프하지 않고, 기절과 밀림에 면역.
@@ -506,7 +587,7 @@ namespace Game.EnemyWave.Editor
         // 일반 적 프리팹(EnemyWaveSceneBuilder)과 같은 구성에 원거리 연결부를 붙인다. 머리 판정 치수도 같은 규칙(HeadSphere)이다.
         // addVisual은 보이는 몸(Visual)을 붙인다. 판정에는 영향을 주지 않는다.
         private static GameObject BuildPrefab(string path, UnitDefinitionAsset unit, float height,
-            Action<GameObject> addVisual)
+            Action<GameObject> addVisual, float radius = BossRadius)
         {
             var root = new GameObject(Path.GetFileNameWithoutExtension(path));
             try
@@ -515,7 +596,7 @@ namespace Game.EnemyWave.Editor
                 var controller = root.AddComponent<CharacterController>();
                 controller.center = bodyCenter;
                 controller.height = height;
-                controller.radius = BossRadius;
+                controller.radius = radius;
                 var motor = new SerializedObject(root.AddComponent<UnitMotorDriver>());
                 motor.FindProperty("definition").objectReferenceValue = unit;
                 motor.ApplyModifiedPropertiesWithoutUndo();
@@ -526,7 +607,7 @@ namespace Game.EnemyWave.Editor
                 root.AddComponent<BlockAvoidance>();
                 root.AddComponent<RangedHarasserDriver>();
 
-                EnemyWaveSceneBuilder.HeadSphere(BossRadius, height, out var headHeight, out var headRadius);
+                EnemyWaveSceneBuilder.HeadSphere(radius, height, out var headHeight, out var headRadius);
                 var head = new GameObject("Head");
                 head.transform.SetParent(root.transform, false);
                 head.transform.localPosition = new Vector3(0f, headHeight, 0f);

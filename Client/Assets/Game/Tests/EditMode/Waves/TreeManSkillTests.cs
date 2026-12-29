@@ -13,17 +13,13 @@ namespace Game.Waves.Tests
     /// <summary>트리 맨의 전구 장식 그랩과 별 장식(#355)을 실제 에셋과 프리팹으로 확인한다. 시간은 직접 흘린다.</summary>
     public class TreeManSkillTests : BossSkillTestBase
     {
-        private readonly List<(Vector3 Displacement, float Duration)> pulls = new List<(Vector3, float)>();
         private readonly List<EnemyAttackKind> reports = new List<EnemyAttackKind>();
 
         [SetUp]
         public void ClearRecords()
         {
-            pulls.Clear();
             reports.Clear();
-
-            // 판의 기본 플레이어는 오브젝트가 없다. 무작위 대상에 섞이지 않게 멀리 둔다.
-            matchRunner.Player.Position = new System.Numerics.Vector3(1000f, 0f, 0f);
+            MoveDefaultPlayerAway();
         }
 
         [Test]
@@ -257,34 +253,6 @@ namespace Game.Waves.Tests
             {
                 Grab(boss).Step(0.05f);
             }
-        }
-
-        // 다른 PC가 옮기는 플레이어. 끌기는 그 PC에 넘기는 값(KnockedBack)으로 본다.
-        private UnitLink AddPlayer(Vector3 position)
-        {
-            var body = NewObject("Player");
-            body.transform.position = position;
-            var controller = body.AddComponent<CharacterController>();
-            controller.center = Vector3.up * 0.9f;
-            controller.height = 1.8f;
-            controller.radius = 0.35f;
-            var motor = body.AddComponent<UnitMotorDriver>();
-            motor.MovedRemotely = true;
-            motor.KnockedBack += (displacement, duration) => pulls.Add((displacement, duration));
-            var link = body.AddComponent<UnitLink>();
-            link.Bind(context.Registry.Create(new UnitDefinition(250, false, false, 0f, RevivePointRule.DownedPosition, 1f),
-                Team.Player, position.ToNumerics()));
-            // 에디트 모드에서는 바꾼 몸 크기가 물리에 바로 들어가지 않는다.
-            controller.enabled = false;
-            controller.enabled = true;
-            Physics.SyncTransforms();
-            return link;
-        }
-
-        private static void Move(UnitLink link, Vector3 position)
-        {
-            link.transform.position = position;
-            Physics.SyncTransforms();
         }
     }
 }
