@@ -7,6 +7,7 @@ namespace Game.Runtime.Feedback
     /// <summary>
     /// 살아 있는 모든 유닛(적과 아군)을 이 화면에서만 같은 모양으로 보인다(#355 별 장식). 내 캐릭터는 그대로 둔다.
     /// 몸과 그 자식(머리 위 체력바 포함)을 그리지 않고 같은 크기의 모양을 그 자리에 둔다. 콜라이더와 규칙은 건드리지 않는다.
+    /// 공격 예고(DisguiseExempt)는 그대로 보인다.
     /// 켜 있는 동안 새로 나온 유닛도 같은 프레임에 가린다. 쓰러지거나 사라진 유닛은 되돌린다(풀에 돌아간 적이 안 보인 채로 다시 나오지 않게).
     /// </summary>
     [DisallowMultipleComponent]
@@ -101,7 +102,7 @@ namespace Game.Runtime.Feedback
                 link.GetComponentsInChildren(true, renderers);
                 foreach (var renderer in renderers)
                 {
-                    if (!renderer.forceRenderingOff)
+                    if (!renderer.forceRenderingOff && renderer.GetComponentInParent<DisguiseExempt>(true) == null)
                     {
                         renderer.forceRenderingOff = true;
                         hidden.Add(renderer);

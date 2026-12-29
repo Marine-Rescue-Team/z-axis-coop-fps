@@ -256,10 +256,11 @@ namespace Game.Enemies
             {
                 var hit = hits[index];
 
-                // 판정이 굵어 벽 너머에 닿을 수 있으므로 벽에 가리지 않는지 한 번 더 본다.
+                // 판정이 굵어 벽이나 상자 너머에 닿을 수 있으므로 가리지 않는지 한 번 더 본다.
                 if (hit.distance < playerDistance && UnitLink.TryGetDamageable(hit.collider, out var damageable)
                     && damageable is Unit unit && unit.Team != owner.Team && IsAlive(unit)
-                    && LineOfSight.IsClear(position + direction * hit.distance, LineOfSight.BodyCenter(unit), LineOfSight.Layers))
+                    && LineOfSight.IsClear(position + direction * hit.distance, LineOfSight.BodyCenter(unit), LineOfSight.Layers)
+                    && !LineOfSight.IsCovered(position + direction * hit.distance, LineOfSight.BodyCenter(unit)))
                 {
                     playerDistance = hit.distance;
                     player = unit;

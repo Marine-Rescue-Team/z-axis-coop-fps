@@ -274,6 +274,7 @@ namespace Game.EnemyWave.Editor
             var bulb = PlacePrimitive(PrimitiveType.Sphere, "Grab Bulb", Vector3.zero, Vector3.one * 0.7f, bulbMaterial);
             Object.DestroyImmediate(bulb.GetComponent<Collider>());
             bulb.transform.SetParent(root.transform, false);
+            bulb.AddComponent<DisguiseExempt>();
             bulb.SetActive(false);
             var view = new SerializedObject(root.AddComponent<BulbGrabView>());
             view.FindProperty("aimLine").objectReferenceValue = AddLine(root, "Grab Aim", 0.06f, "FB_Red");
@@ -286,6 +287,7 @@ namespace Game.EnemyWave.Editor
         {
             var part = new GameObject(name);
             part.transform.SetParent(root.transform, false);
+            part.AddComponent<DisguiseExempt>();
             var line = part.AddComponent<LineRenderer>();
             line.useWorldSpace = true;
             line.positionCount = 2;

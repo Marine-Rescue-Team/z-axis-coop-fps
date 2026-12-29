@@ -9,6 +9,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 4101431580166137049}
+  - component: {fileID: 5380854685125428398}
   - component: {fileID: 8349452474642014919}
   m_Layer: 0
   m_Name: Grab Aim
@@ -32,6 +33,18 @@ Transform:
   m_Children: []
   m_Father: {fileID: 2253478592067288609}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5380854685125428398
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 705254909338683676}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fde699952fd500747b4104a117ce69b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.DisguiseExempt
 --- !u!120 &8349452474642014919
 LineRenderer:
   serializedVersion: 3
@@ -409,6 +422,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 8099314973743158751}
+  - component: {fileID: 4746204421534877701}
   - component: {fileID: 5824075006818623859}
   m_Layer: 0
   m_Name: Grab Cord
@@ -432,6 +446,18 @@ Transform:
   m_Children: []
   m_Father: {fileID: 2253478592067288609}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &4746204421534877701
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3869444658744890601}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fde699952fd500747b4104a117ce69b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.DisguiseExempt
 --- !u!120 &5824075006818623859
 LineRenderer:
   serializedVersion: 3
@@ -599,6 +625,7 @@ GameObject:
   - component: {fileID: 1321496579025613504}
   - component: {fileID: 1662154523781478838}
   - component: {fileID: 4219648078413772593}
+  - component: {fileID: 3826172676709655050}
   m_Layer: 0
   m_Name: Grab Bulb
   m_TagString: Untagged
@@ -678,6 +705,18 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!114 &3826172676709655050
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8813330413426411304}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fde699952fd500747b4104a117ce69b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.Feedback.DisguiseExempt
 --- !u!1 &9067046485650819641
 GameObject:
   m_ObjectHideFlags: 0

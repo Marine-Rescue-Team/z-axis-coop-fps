@@ -43,8 +43,13 @@ namespace Game.Runtime.Tests
             var me = AddUnit(Team.Player, out var myBody);
             me.gameObject.AddComponent<PlayerLocality>().IsLocalPlayer = true;
 
+            var warning = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            warning.transform.SetParent(enemy.transform, false);
+            warning.AddComponent<DisguiseExempt>();
+
             disguise.Show(shape);
             disguise.Refresh();
+            Assert.That(warning.GetComponent<Renderer>().forceRenderingOff, Is.False);
             Assert.That(enemyBody.forceRenderingOff && allyBody.forceRenderingOff, Is.True);
             Assert.That(myBody.forceRenderingOff, Is.False);
             Assert.That(enemy.GetComponentInChildren<Collider>().enabled, Is.True);

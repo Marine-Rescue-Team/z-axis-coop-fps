@@ -37,7 +37,7 @@ namespace Game.Waves.Tests
             Assert.That(Grab(boss).IsBusy, Is.True);
 
             StepGrab(boss, 0.75f);
-            Assert.That(reports, Is.All.EqualTo(EnemyAttackKind.GrabAim));
+            Assert.That(reports, Is.Not.Empty.And.All.EqualTo(EnemyAttackKind.GrabAim));
             StepGrab(boss, 0.7f);
 
             Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth - 30));
@@ -106,6 +106,20 @@ namespace Game.Waves.Tests
             Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth));
             Assert.That(box.CurrentHealth, Is.EqualTo(crate ? 70 : 100));
             Assert.That(Grab(boss).IsBusy, Is.False);
+        }
+
+        // 굵은 판정이 상자를 넘어 바로 뒤의 플레이어에게 먼저 닿지 않는다.
+        [Test]
+        public void Grab_PlayerRightBehindThinCrate_IsCovered()
+        {
+            var player = AddPlayer(new Vector3(0f, 0f, 10f));
+            var boss = StartGrab();
+            var box = new Destructible(100);
+            Wall(new Vector3(0f, 1.5f, 9.5f), new Vector3(3f, 3f, 0.1f)).AddComponent<DestructibleLink>().Bind(box);
+            StepGrab(boss, 2f);
+
+            Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth));
+            Assert.That(box.CurrentHealth, Is.EqualTo(70));
         }
 
         [Test]
