@@ -626,14 +626,17 @@ namespace Game.Maps.Editor
         }
 
         /// <summary>
-        /// 컨베이어 패널(#360). 벨트의 긴 변 가운데에서 맵 안쪽으로 조금 떨어져 서고, 앞(+Z)이 벨트가 미는 방향(적 입구가 있는 +X 쪽)이다.
+        /// 컨베이어 패널(#360). 벨트의 긴 변 가운데에서 맵 안쪽으로 조금 떨어져 서고, 앞(+Z)이 벨트가 미는 방향(가장 가까운 적 입구 쪽)이다.
         /// </summary>
         private static void BuildConveyorPanel(MapLayout layout, Transform parent, Transform belt, Prop prop,
             MapMaterials materials, ConveyorSettingsAsset settings)
         {
             var longX = prop.Area.SizeX >= prop.Area.SizeY;
             var along = belt.localRotation * (longX ? Vector3.right : Vector3.forward);
-            along = along.x < 0f ? -along : along;
+            var toEntrance = layout.Entrances
+                .Select(entrance => layout.ToUnity(layout.EntranceSpawnX, entrance.CenterY, 0f) - layout.ToUnity(prop.Area.CenterX, prop.Area.CenterY, 0f))
+                .OrderBy(way => way.sqrMagnitude).First();
+            along = Vector3.Dot(along, toEntrance) < 0f ? -along : along;
             var at = layout.ConveyorPanel(prop);
             var size = new Vector3(MapLayout.ConveyorPanelWidth, MapLayout.ConveyorPanelHeight, MapLayout.ConveyorPanelThickness);
 

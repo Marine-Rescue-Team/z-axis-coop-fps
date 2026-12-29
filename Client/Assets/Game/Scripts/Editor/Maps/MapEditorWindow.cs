@@ -1116,6 +1116,12 @@ namespace Game.Maps.Editor
                     Fill(footprint.Corners(), color);
                 }
 
+                if (prop.Kind == PropKind.Conveyor)
+                {
+                    // 컨베이어를 켜는 패널. 길을 막으므로 자리를 보인다.
+                    Fill(layout.ConveyorPanel(prop).Corners(), new Color(0.2f, 0.8f, 0.3f, color.a));
+                }
+
                 var problem = problemNames.Contains(prop.Name);
                 var edge = problem ? new Color(ProblemColor.r, ProblemColor.g, ProblemColor.b, shown ? 1f : 0.35f) : new Color(0f, 0f, 0f, 0.6f);
                 if (problem || shown)

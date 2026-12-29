@@ -39,8 +39,10 @@ namespace Game.MatchFlow
 
         internal void Step(Match current, float deltaTime)
         {
-            if (!ReferenceEquals(match, current))
+            var running = current != null && current.State == MatchState.InProgress;
+            if (!ReferenceEquals(match, current) || (match != null && !running))
             {
+                // 새 판이거나 판이 끝났다. 끝난 뒤에 도는 모습이 남지 않게 모두 멈춘다.
                 match = current;
                 foreach (var link in links)
                 {
@@ -48,7 +50,7 @@ namespace Game.MatchFlow
                 }
             }
 
-            if (match == null || match.State != MatchState.InProgress)
+            if (!running)
             {
                 return;
             }
@@ -63,14 +65,16 @@ namespace Game.MatchFlow
             }
         }
 
+        // 띄워진 적과 돌진에 끌려가는 적은 밀지 않는다.
         private void Push(ConveyorLink link, float deltaTime)
         {
             var move = link.Direction * (link.Conveyor.Settings.Speed * deltaTime);
             match.Registry.GetUnits(Team.Enemy, UnitLifeState.Alive, enemies);
             foreach (var enemy in enemies)
             {
-                if (!enemy.Definition.ImmuneToPush && link.IsOnBelt(enemy.Position.ToUnity())
-                    && UnitLink.TryFind(enemy, out var body) && body.TryGetComponent<UnitMotorDriver>(out var motor))
+                if (!enemy.Definition.ImmuneToPush && !enemy.IsHeld && link.IsOnBelt(enemy.Position.ToUnity())
+                    && UnitLink.TryFind(enemy, out var body) && body.TryGetComponent<UnitMotorDriver>(out var motor)
+                    && !motor.IsLaunched)
                 {
                     motor.AddDisplacement(move);
                 }

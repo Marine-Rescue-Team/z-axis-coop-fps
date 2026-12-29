@@ -65,6 +65,9 @@ namespace Game.Maps
         public static string RampStep(string ramp, int index) => $"{ramp} Step {index:00}";
         public static string RampCollider(string ramp) => $"{ramp} Ramp Collider";
 
+        // 컨베이어마다 컨베이어 이름 뒤에 붙는 패널과 그 부품의 이름.
+        private static readonly Regex PanelName = new Regex(@" Panel( Post| Board| Bar| Arrows)?$");
+
         /// <summary>
         /// name이 빌더가 짓는 이름과 겹칠 수 있으면 그 이유를, 아니면 null을 돌려준다.
         /// rampNames는 배치의 계단 이름들(계단마다 받침·디딤판·경사 콜라이더 이름이 생긴다).
@@ -76,7 +79,7 @@ namespace Game.Maps
                 return "'/'는 프리팹 경로 구분자라 이름에 쓸 수 없다";
             }
 
-            if (System.Array.IndexOf(Fixed, name) >= 0 || Numbered.IsMatch(name))
+            if (System.Array.IndexOf(Fixed, name) >= 0 || Numbered.IsMatch(name) || PanelName.IsMatch(name))
             {
                 return "빌더가 만드는 오브젝트 이름과 겹친다";
             }

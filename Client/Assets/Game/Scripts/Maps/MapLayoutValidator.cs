@@ -468,7 +468,11 @@ namespace Game.Maps
 
         private static void CollectPropOverlaps(MapLayout layout, Issues problems)
         {
-            var props = layout.Props;
+            // 컨베이어 패널도 물체로 본다. 문제는 그 컨베이어의 것으로 알린다(Owner).
+            var props = layout.Props.Select(prop => (prop.Name, Owner: prop.Name, prop.Footprint))
+                .Concat(layout.Props.Where(prop => prop.Kind == PropKind.Conveyor)
+                    .Select(prop => (Name: MapObjectNames.ConveyorPanel(prop.Name), Owner: prop.Name, Footprint: layout.ConveyorPanel(prop))))
+                .ToList();
             for (var i = 0; i < props.Count; i++)
             {
                 for (var j = i + 1; j < props.Count; j++)
@@ -476,7 +480,7 @@ namespace Game.Maps
                     if (props[i].Footprint.Overlaps(props[j].Footprint))
                     {
                         problems.Add($"{props[i].Name} {props[i].Footprint}와 {props[j].Name} {props[j].Footprint}가 겹친다.",
-                            props[i].Name, props[j].Name);
+                            props[i].Owner, props[j].Owner);
                     }
                 }
             }
@@ -488,7 +492,7 @@ namespace Game.Maps
                 {
                     if (footprint.Overlaps(railing.Area))
                     {
-                        problems.Add($"{prop.Name} {footprint}와 {railing.Name} {railing.Area}가 겹친다.", prop.Name, railing.Name);
+                        problems.Add($"{prop.Name} {footprint}와 {railing.Name} {railing.Area}가 겹친다.", prop.Owner, railing.Name);
                     }
                 }
 
@@ -496,23 +500,23 @@ namespace Game.Maps
                 {
                     if (footprint.Overlaps(ramp.Area))
                     {
-                        problems.Add($"{prop.Name} {footprint}이 {ramp.Name} {ramp.Area} 위에 있다.", prop.Name, ramp.Name);
+                        problems.Add($"{prop.Name} {footprint}이 {ramp.Name} {ramp.Area} 위에 있다.", prop.Owner, ramp.Name);
                     }
                 }
 
                 if (footprint.Overlaps(layout.Gate))
                 {
-                    problems.Add($"{prop.Name} {footprint}이 거점 {layout.Gate}과 겹친다.", prop.Name);
+                    problems.Add($"{prop.Name} {footprint}이 거점 {layout.Gate}과 겹친다.", prop.Owner);
                 }
 
                 if (footprint.Overlaps(layout.TreeFoliage))
                 {
-                    problems.Add($"{prop.Name} {footprint}이 트리 {layout.TreeFoliage}와 겹친다.", prop.Name);
+                    problems.Add($"{prop.Name} {footprint}이 트리 {layout.TreeFoliage}와 겹친다.", prop.Owner);
                 }
 
                 if (footprint.Overlaps(layout.TreeTrunk))
                 {
-                    problems.Add($"{prop.Name} {footprint}이 트리 줄기 {layout.TreeTrunk}와 겹친다.", prop.Name);
+                    problems.Add($"{prop.Name} {footprint}이 트리 줄기 {layout.TreeTrunk}와 겹친다.", prop.Owner);
                 }
             }
 
@@ -694,6 +698,11 @@ namespace Game.Maps
             foreach (var prop in layout.Props)
             {
                 CollectOnSingleFloor(problems, layout, prop.Name, prop.Footprint, layout.FloorAt(prop.Area.CenterX, prop.Area.CenterY));
+                if (prop.Kind == PropKind.Conveyor)
+                {
+                    CollectOnSingleFloor(problems, layout, prop.Name, layout.ConveyorPanel(prop),
+                        layout.FloorAt(prop.Area.CenterX, prop.Area.CenterY));
+                }
             }
         }
 
@@ -715,6 +724,17 @@ namespace Game.Maps
                 if (!CanRotate(prop.Kind) && MapFootprint.NormalizeRotation(prop.Rotation) != 0f)
                 {
                     problems.Add($"{prop.Name}의 회전이 {prop.Rotation}도다. {prop.Kind}는 돌릴 수 없어 0이어야 한다.", prop.Name);
+                }
+
+                // 벨트는 긴 쪽으로 민다. 입구는 모두 x가 큰 쪽 벽에 있으므로 가로에서 60도 넘게 돌아가면 입구로 밀지 못한다.
+                if (prop.Kind == PropKind.Conveyor)
+                {
+                    var belt = prop.Footprint;
+                    var along = prop.Area.SizeX >= prop.Area.SizeY ? belt.ToPlan(1f, 0f) : belt.ToPlan(0f, 1f);
+                    if (Mathf.Abs(along.x - belt.CenterX) < 0.5f)
+                    {
+                        problems.Add($"{prop.Name}의 긴 쪽이 적 입구를 향하지 않는다. 컨베이어는 긴 쪽으로 밀므로 가로(x)에 가깝게 놓아야 한다.", prop.Name);
+                    }
                 }
             }
         }
@@ -832,6 +852,10 @@ namespace Game.Maps
             foreach (var prop in layout.Props)
             {
                 yield return (prop.Name, prop.Footprint);
+                if (prop.Kind == PropKind.Conveyor)
+                {
+                    yield return (prop.Name, layout.ConveyorPanel(prop));
+                }
             }
 
             foreach (var railing in layout.Railings)

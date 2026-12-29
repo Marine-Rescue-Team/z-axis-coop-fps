@@ -41,6 +41,20 @@ namespace Game.PlayMode.Tests
             Assert.That(onBelt.transform.position.z, Is.EqualTo(25f).Within(0.3f));
         }
 
+        [UnityTest]
+        public IEnumerator MatchEnding_StopsTheBelt()
+        {
+            TestStage.Floor();
+            var link = CreateConveyor();
+            yield return SpawnEmber(new Vector3(0f, 0.1f, 8f));
+            link.Damageable.TakeDamage(new DamageInfo(1, DamageKind.NormalAttack, Ember.PlayerUnit));
+            Runner.Current.Base.TakeDamage(new DamageInfo(Runner.Current.Base.MaxDurability, DamageKind.NormalAttack));
+            yield return WaitFrames(2);
+
+            Assert.That(Runner.Current.IsEnded, Is.True);
+            Assert.That(link.Conveyor.State, Is.EqualTo(ConveyorState.Ready));
+        }
+
         private static ConveyorLink CreateConveyor()
         {
             var root = new GameObject("Conveyors");

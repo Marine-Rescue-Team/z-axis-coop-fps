@@ -98,10 +98,19 @@ namespace Game.Enemies
             return covered;
         }
 
-        /// <summary>이 규칙의 벽인지. null이거나 트리거이거나 부모 쪽에 피해 대상이 있으면 false.</summary>
+        /// <summary>
+        /// 이 규칙의 벽인지. null이거나 트리거이거나 부모 쪽에 피해 대상이 있으면 false.
+        /// 지형 장치(컨베이어 패널 등)는 피해 대상이지만 부서져 사라지지 않고 적의 공격에 반응하지도 않으므로 벽으로 본다.
+        /// </summary>
         public static bool IsWall(Collider collider)
         {
-            return collider != null && !collider.isTrigger && collider.GetComponentInParent<IDamageableSource>() == null;
+            if (collider == null || collider.isTrigger)
+            {
+                return false;
+            }
+
+            var source = collider.GetComponentInParent<IDamageableSource>();
+            return source == null || source is ITerrainDevice;
         }
 
         /// <summary>

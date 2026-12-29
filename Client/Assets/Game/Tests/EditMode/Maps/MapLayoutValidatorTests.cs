@@ -181,13 +181,41 @@ namespace Game.Maps.Tests
                          MapObjectNames.Entrance(1), MapObjectNames.EntranceMarker(2), MapObjectNames.EntranceAlcoveFloor(1),
                          MapObjectNames.WallEast(3), MapObjectNames.GantryBeam(0), MapObjectNames.IcicleMark(4),
                          MapObjectNames.TreeModel, MapObjectNames.CranePlatform(0), MapObjectNames.RampSupport("A"), MapObjectNames.RampStep("A", 12),
-                         MapObjectNames.RampCollider("A"),
+                         MapObjectNames.RampCollider("A"), MapObjectNames.ConveyorPanel("Belt"), MapObjectNames.ConveyorPanel("Belt") + " Bar",
                      })
             {
                 Assert.That(MapObjectNames.FindClash(name, ramps), Is.Not.Null, name);
             }
 
             Assert.That(MapObjectNames.FindClash("Wooden Crate 1", ramps), Is.Null);
+        }
+
+        [Test]
+        public void ConveyorPanel_BuriedInACrate_IsReportedForTheConveyor()
+        {
+            var plain = Changed(data => { });
+            var conveyor = plain.Props.First(prop => prop.Kind == PropKind.Conveyor);
+            var panel = plain.ConveyorPanel(conveyor);
+            var layout = Changed(data => data.props = data.props.Append(new MapPropData
+            {
+                name = "Test Crate", kind = nameof(PropKind.WoodenCrate), height = 1f,
+                area = new MapRectData(panel.CenterX - 0.05f, panel.CenterY - 0.05f, panel.CenterX + 0.05f, panel.CenterY + 0.05f),
+            }).ToArray());
+
+            Assert.That(MapLayoutValidator.CheckPropOverlaps(plain), Is.Empty);
+            Assert.That(MapLayoutValidator.CheckPropOverlaps(layout),
+                Has.Some.Contains(MapObjectNames.ConveyorPanel(conveyor.Name)));
+        }
+
+        [TestCase(0f, false)]
+        [TestCase(180f, false)]
+        [TestCase(45f, false)]
+        [TestCase(90f, true)]
+        public void Conveyor_ThatPushesSideways_IsReported(float rotation, bool reported)
+        {
+            var layout = Changed(data => data.props.First(prop => prop.kind == nameof(PropKind.Conveyor)).rotation = rotation);
+
+            Assert.That(MapLayoutValidator.CheckPropRotations(layout), reported ? Is.Not.Empty : Is.Empty);
         }
 
         private static MapLayout Changed(Action<MapLayoutData> change)
