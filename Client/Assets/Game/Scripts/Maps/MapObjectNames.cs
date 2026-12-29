@@ -46,7 +46,7 @@ namespace Game.Maps
 
         // 번호가 붙는 이름(입구, 오른쪽 벽 조각, 갠트리 보, 매단 발판, 고드름 표시).
         private static readonly Regex Numbered = new Regex(
-            @"^(Entrance \d+( Marker| Alcove Floor)?|Wall East \d+|Gantry Beam \d+|Crane Platform \d+|Icicle Mark \d+)$");
+            @"^(Entrance \d+( Marker| Alcove Floor)?|Wall East \d+|Gantry Beam \d+|Crane Platform \d+|Icicle Mark \d+( Spikes| Ground| Warning)?)$");
 
         public static string Entrance(int number) => $"Entrance {number}";
         public static string EntranceMarker(int number) => $"Entrance {number} Marker";
@@ -54,6 +54,9 @@ namespace Game.Maps
         public static string WallEast(int number) => $"Wall East {number}";
         public static string GantryBeam(int index) => $"Gantry Beam {index}";
         public static string IcicleMark(int number) => $"Icicle Mark {number}";
+        public static string IcicleSpikes(int number) => $"Icicle Mark {number} Spikes";
+        public static string IcicleGround(int number) => $"Icicle Mark {number} Ground";
+        public static string IcicleWarning(int number) => $"Icicle Mark {number} Warning";
         public static string CranePlatform(int index) => $"Crane Platform {index}";
 
         // 계단마다 계단 이름 뒤에 붙는 이름.

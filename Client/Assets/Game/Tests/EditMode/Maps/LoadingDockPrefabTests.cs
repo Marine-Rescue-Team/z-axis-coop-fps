@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Game.MatchFlow;
 using Game.MatchScene;
 using Game.Maps.Editor;
 using Game.Runtime;
@@ -177,12 +178,29 @@ namespace Game.Maps.Tests
         }
 
         [Test]
-        public void IcicleMarksAndTreeModel_HaveNoColliders()
+        public void Icicles_CanBeHitOnlyWhenReady_AndPointAtTheFloorBelow()
         {
             var icicles = prefab.transform.Find("Icicles");
-            Assert.That(icicles.childCount, Is.EqualTo(layout.IcicleMarks.Count));
-            Assert.That(icicles.GetComponentsInChildren<Collider>(true), Is.Empty);
+            Assert.That(icicles.GetComponent<IcicleField>(), Is.Not.Null);
+            var links = icicles.GetComponentsInChildren<IcicleLink>(true);
+            Assert.That(links, Has.Length.EqualTo(layout.IcicleMarks.Count));
+            var colliders = icicles.GetComponentsInChildren<Collider>(true);
+            Assert.That(colliders, Has.Length.EqualTo(links.Length));
+            Assert.That(colliders.Any(item => item.enabled), Is.False);
+            for (var i = 0; i < links.Length; i++)
+            {
+                var area = layout.IcicleMarks[i];
+                var ground = icicles.InverseTransformPoint(links[i].GroundPoint);
+                Assert.That(Vector3.Distance(ground,
+                    layout.ToUnity(area.CenterX, area.CenterY, layout.FloorAt(area.CenterX, area.CenterY))), Is.LessThan(0.01f));
+                Assert.That(links[i].GetComponent<IcicleView>(), Is.Not.Null);
+                Assert.That(links[i].Settings, Is.Not.Null);
+            }
+        }
 
+        [Test]
+        public void TreeModel_HasNoCollider()
+        {
             var tree = prefab.transform.Find("Tree");
             var colliders = tree.GetComponentsInChildren<Collider>(true);
             Assert.That(colliders, Has.Length.EqualTo(1));

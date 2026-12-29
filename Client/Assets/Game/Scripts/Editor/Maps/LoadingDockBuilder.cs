@@ -73,6 +73,7 @@ namespace Game.Maps.Editor
         private const string EmberUnitPath = GameFolder + "/Data/Heroes/Ember.asset";
         private const string PotbellyTypePath = GameFolder + "/Data/Enemies/PotbellyType.asset";
         private const string LankyTypePath = GameFolder + "/Data/Enemies/LankyType.asset";
+        private const string IcicleSettingsPath = GameFolder + "/Data/Devices/Icicle.asset";
         private const string GateDamagedPath = PrefabFolder + "/Feedback/FB_Gate_Damaged.prefab";
         private const string GateDestroyedPath = PrefabFolder + "/Feedback/FB_Gate_Destroyed.prefab";
 
@@ -347,6 +348,7 @@ namespace Game.Maps.Editor
             public MapModel GantryBeam { get; private set; }
             public MapModel CranePlatform { get; private set; }
             public MapModel Tree { get; private set; }
+            public IcicleSettingsAsset Icicle { get; private set; }
 
             public static MapModels Load() => new MapModels
             {
@@ -358,6 +360,7 @@ namespace Game.Maps.Editor
                 GantryBeam = new MapModel("GantryBeam", "GantryCrane"),
                 CranePlatform = new MapModel("CranePlatform", "CranePlatform"),
                 Tree = new MapModel("ChristmasTree", "ChristmasTree"),
+                Icicle = LoadRequired<IcicleSettingsAsset>(IcicleSettingsPath),
             };
         }
 
@@ -403,7 +406,7 @@ namespace Game.Maps.Editor
                 BuildProps(layout, materials, models, Group(root.transform, MapObjectNames.Crates),
                     Group(root.transform, MapObjectNames.GiftBoxes), Group(root.transform, MapObjectNames.IcePillars),
                     Group(root.transform, MapObjectNames.Conveyors), rails);
-                BuildIcicleMarks(layout, Group(root.transform, MapObjectNames.Icicles), materials);
+                BuildIcicleMarks(layout, Group(root.transform, MapObjectNames.Icicles), materials, models.Icicle);
                 BuildTree(layout, Group(root.transform, MapObjectNames.Tree), models);
                 BuildGate(layout, Group(root.transform, MapObjectNames.Gate), materials, gateDamaged, gateDestroyed);
                 BuildEntrances(layout, Group(root.transform, MapObjectNames.Entrances), materials);
@@ -616,16 +619,61 @@ namespace Game.Maps.Editor
             }
         }
 
-        /// <summary>고드름 기믹 자리의 더미 표시. 레일 보 아래에 매단 상자이고 콜라이더가 없다.</summary>
-        private static void BuildIcicleMarks(MapLayout layout, Transform parent, MapMaterials materials)
+        /// <summary>
+        /// 고드름 기믹(#359). 레일 보 아래에 매단 상자마다 규칙과 총알이 맞는 자리(IcicleLink), 표시(IcicleView)를 붙인다.
+        /// 콜라이더는 꺼 두고 파괴 가능할 때만 IcicleLink가 켠다. 꺼진 콜라이더는 NavMesh에도 들어가지 않는다.
+        /// </summary>
+        private static void BuildIcicleMarks(MapLayout layout, Transform parent, MapMaterials materials, IcicleSettingsAsset settings)
         {
+            parent.gameObject.AddComponent<IcicleField>();
             var top = layout.GantryTop - layout.GantryBeamThickness;
             for (var i = 0; i < layout.IcicleMarks.Count; i++)
             {
                 var mark = PlaceBox(layout, parent, MapObjectNames.IcicleMark(i + 1), layout.IcicleMarks[i],
                     top - layout.IcicleMarkHeight, top, materials.Icicle);
-                Object.DestroyImmediate(mark.GetComponent<Collider>());
+                var bottom = top - layout.IcicleMarkHeight;
+                var area = layout.IcicleMarks[i];
+                var floor = layout.FloorAt(area.CenterX, area.CenterY);
+
+                // 맞는 자리는 상자와 그 아래의 고드름을 함께 덮는다.
+                var hit = mark.GetComponent<BoxCollider>();
+                var height = (layout.IcicleMarkHeight + IcicleView.SpikeLength) / layout.IcicleMarkHeight;
+                hit.size = new Vector3(1f, height, 1f);
+                hit.center = new Vector3(0f, (1f - height) * 0.5f, 0f);
+                hit.enabled = false;
+
+                var spikes = new GameObject(MapObjectNames.IcicleSpikes(i + 1), typeof(MeshFilter), typeof(MeshRenderer));
+                spikes.GetComponent<Renderer>().sharedMaterial = materials.Icicle;
+                Attach(spikes.transform, mark.transform, parent, layout.ToUnity(area.CenterX, area.CenterY, bottom));
+
+                var ground = new GameObject(MapObjectNames.IcicleGround(i + 1)).transform;
+                Attach(ground, mark.transform, parent, layout.ToUnity(area.CenterX, area.CenterY, floor));
+
+                var warning = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                warning.name = MapObjectNames.IcicleWarning(i + 1);
+                Object.DestroyImmediate(warning.GetComponent<Collider>());
+                warning.GetComponent<Renderer>().sharedMaterial = materials.Icicle;
+                warning.GetComponent<Renderer>().enabled = false;
+                Attach(warning.transform, mark.transform, parent, layout.ToUnity(area.CenterX, area.CenterY, floor + 0.03f));
+
+                var link = new SerializedObject(mark.AddComponent<IcicleLink>());
+                link.FindProperty("settings").objectReferenceValue = settings;
+                link.FindProperty("hitCollider").objectReferenceValue = hit;
+                link.FindProperty("ground").objectReferenceValue = ground;
+                link.ApplyModifiedPropertiesWithoutUndo();
+                var view = new SerializedObject(mark.AddComponent<IcicleView>());
+                view.FindProperty("box").objectReferenceValue = mark.GetComponent<Renderer>();
+                view.FindProperty("spikes").objectReferenceValue = spikes.GetComponent<MeshFilter>();
+                view.FindProperty("warning").objectReferenceValue = warning.GetComponent<Renderer>();
+                view.ApplyModifiedPropertiesWithoutUndo();
             }
+        }
+
+        // 스케일이 있는 물체 아래에 붙이되, 자리는 맵 기준으로 정한다.
+        private static void Attach(Transform child, Transform parent, Transform map, Vector3 mapPosition)
+        {
+            child.SetParent(parent, false);
+            child.position = map.TransformPoint(mapPosition);
         }
 
         /// <summary>왼쪽 위 트리. 줄기는 보이지 않는 콜라이더이고, 모델은 잎 영역의 짧은 변에 폭을 맞춘다(높이는 폭의 약 1.5배).</summary>
