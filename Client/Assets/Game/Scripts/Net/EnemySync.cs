@@ -40,6 +40,10 @@ namespace Game.Net
         private readonly HashSet<EnemyAttackFeedback> watched = new HashSet<EnemyAttackFeedback>();
         private WaveSpawner waves;
         private uint lastId;
+
+        // 서버: 모두를 별로 보는 상태(#355)와 마지막으로 보낸 때의 번호.
+        private EnemyContext context;
+        private int sentVisionVersion;
         private double nextSendAt;
 
         // 클라: 이 PC에 보이는 적.
@@ -114,6 +118,8 @@ namespace Game.Net
             }
 
             waves.EnemySpawned += OnEnemySpawned;
+            context = FindAnyObjectByType<EnemyContext>();
+            sentVisionVersion = context != null ? StarVision.Of(context).Version : 0;
         }
 
         public override void OnStopServer()
@@ -136,6 +142,7 @@ namespace Game.Net
         public override void OnStopClient()
         {
             replicas?.Clear();
+            ShowStarVision(null, 0f);
         }
 
         // 접속한 순간 이미 나와 있는 적. 아직 알리지 않은 적은 곧 RpcSpawn으로 간다.
@@ -161,6 +168,10 @@ namespace Game.Net
                     writer.Write(Describe(enemy));
                 }
             }
+
+            var vision = context != null ? StarVision.Of(context) : null;
+            writer.WriteString(vision != null ? vision.TypeId : null);
+            writer.WriteFloat(vision != null ? vision.Remaining : 0f);
         }
 
         public override void OnDeserialize(NetworkReader reader, bool initialState)
@@ -175,6 +186,9 @@ namespace Game.Net
             {
                 SpawnReplica(reader.Read<EnemySpawnData>());
             }
+
+            var starType = reader.ReadString();
+            ShowStarVision(starType, reader.ReadFloat());
         }
 
         private void Update()
@@ -287,6 +301,16 @@ namespace Game.Net
                     RpcBoost(enemy.Id, boost);
                 }
             }
+
+            if (context != null)
+            {
+                var vision = StarVision.Of(context);
+                if (vision.Version != sentVisionVersion)
+                {
+                    sentVisionVersion = vision.Version;
+                    RpcStarVision(vision.TypeId, vision.Remaining);
+                }
+            }
         }
 
         private void Announce(Tracked enemy, UnitSnapshot state)
@@ -363,6 +387,12 @@ namespace Game.Net
         }
 
         [ClientRpc]
+        private void RpcStarVision(string starType, float remaining)
+        {
+            ShowStarVision(starType, remaining);
+        }
+
+        [ClientRpc]
         private void RpcRemove(uint id)
         {
             replicas?.Remove(id);
@@ -401,6 +431,30 @@ namespace Game.Net
                 {
                     replicas.AddMove(EnemyMove.Read(reader), NetworkClient.connection.remoteTimeStamp, NetworkTime.localTime);
                 }
+            }
+        }
+
+        // 모두를 별로 보인다(#355). 남은 시간이 없으면 끈다.
+        private static void ShowStarVision(string starType, float remaining)
+        {
+            var scene = FindAnyObjectByType<EnemyContext>();
+            if (scene == null)
+            {
+                return;
+            }
+
+            var vision = StarVision.Of(scene);
+            if (!(remaining > 0f))
+            {
+                vision.End();
+                return;
+            }
+
+            var runner = FindAnyObjectByType<MatchRunner>();
+            if (runner != null && runner.Plan != null && runner.Plan.TryFindEnemy(starType, out var type) && type.Prefab != null
+                && type.Prefab.TryGetComponent<StarOrnament>(out var star))
+            {
+                vision.Begin(starType, star.DisguisePrefab, remaining);
             }
         }
 

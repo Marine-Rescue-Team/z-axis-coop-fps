@@ -15,7 +15,7 @@ namespace Game.EnemyWave.Editor
     /// 임시 보스 셋(장난감 병정, 트리 맨, 가짜 산타, #198)의 유닛·공격·적 종류 에셋과 프리팹을 만들거나 덮어쓴다.
     /// 여러 번 돌려도 같은 결과를 내고, 기존 에셋을 가리키는 참조(판 계획 등)는 유지한다.
     /// 수치는 기획서 "보스 수치 (초안)"의 3명 기준이다(인원 보정은 #197).
-    /// 장난감 병정의 스킬과 궁극기(#354)에 쓰는 북, 모자 쓴 배불뚝이, 기술 수치도 만든다. 나머지 둘의 기술은 아직 없다. 장난감 병정은 모델(#313)이고, 나머지 둘은 임시 캡슐이라 큰 몸집과 색으로 구분한다.
+    /// 장난감 병정의 스킬과 궁극기(#354)에 쓰는 북, 모자 쓴 배불뚝이, 기술 수치도 만든다. 트리 맨의 그랩과 별(#355)에 쓰는 줄, 별, 기술 수치도 만든다. 가짜 산타의 기술은 아직 없다. 장난감 병정은 모델(#313)이고, 나머지 둘은 임시 캡슐이라 큰 몸집과 색으로 구분한다.
     /// </summary>
     public static class BossAssetBuilder
     {
@@ -41,6 +41,7 @@ namespace Game.EnemyWave.Editor
         internal const float TreeManHeight = 3.4f;
         internal const float FakeSantaHeight = 3.2f;
         private const float TreeManBulbDiameter = 0.5f;
+        private const float StarRadius = 0.6f;
 
         // 보스 색. 일반 적(붉은색)과 구분되는 금색.
         private static readonly Color BossColor = new Color(0.95f, 0.75f, 0.15f, 1f);
@@ -236,10 +237,166 @@ namespace Game.EnemyWave.Editor
             var attack = WriteAsset<AttackDefinitionAsset>(EnemyDataFolder + "/TreeManAttack.asset",
                 data => SetAttack(data, 30, 1.5f, 25f, 0, 0f));
             var prefab = BuildPrefab(EnemyPrefabFolder + "/TreeMan.prefab", unit, TreeManHeight,
-                root => AddCapsuleVisual(root, material, TreeManHeight));
+                root =>
+                {
+                    AddCapsuleVisual(root, material, TreeManHeight);
+                    AddBulbGrab(root, material);
+                    root.AddComponent<TreeManSkillDriver>();
+                });
             var bulb = BuildBulbPrefab(material);
             WriteType(TreeManTypePath, "tree-man", "트리 맨", unit, prefab, attack, 14f, false, bulb,
-                16f, 22f, 15);
+                16f, 22f, 15, skills: BuildTreeManSkills());
+        }
+
+        /// <summary>트리 맨의 기술(#355). 그랩은 14초, 별 장식은 40초마다. 별은 체력 900(싱글 450은 스포너가 줄인다).</summary>
+        private static TreeManSkillsAsset BuildTreeManSkills()
+        {
+            var star = BuildStar();
+            return WriteAsset<TreeManSkillsAsset>(EnemyDataFolder + "/TreeManSkills.asset", data =>
+            {
+                data.FindProperty("firstSkillDelay").floatValue = 5f;
+                data.FindProperty("skillCooldown").floatValue = 14f;
+                data.FindProperty("ultimateCooldown").floatValue = 40f;
+                data.FindProperty("aimTime").floatValue = 0.8f;
+                data.FindProperty("range").floatValue = 20f;
+                data.FindProperty("speed").floatValue = 25f;
+                data.FindProperty("damage").intValue = 30;
+                data.FindProperty("pullStopDistance").floatValue = 2f;
+                data.FindProperty("star").objectReferenceValue = star;
+                data.FindProperty("starDuration").floatValue = 10f;
+                data.FindProperty("disguiseDuration").floatValue = 10f;
+            });
+        }
+
+        private static void AddBulbGrab(GameObject root, Material bulbMaterial)
+        {
+            root.AddComponent<BulbGrab>();
+            var bulb = PlacePrimitive(PrimitiveType.Sphere, "Grab Bulb", Vector3.zero, Vector3.one * 0.7f, bulbMaterial);
+            Object.DestroyImmediate(bulb.GetComponent<Collider>());
+            bulb.transform.SetParent(root.transform, false);
+            bulb.SetActive(false);
+            var view = new SerializedObject(root.AddComponent<BulbGrabView>());
+            view.FindProperty("aimLine").objectReferenceValue = AddLine(root, "Grab Aim", 0.06f, "FB_Red");
+            view.FindProperty("cord").objectReferenceValue = AddLine(root, "Grab Cord", 0.12f, "FB_Green");
+            view.FindProperty("bulb").objectReferenceValue = bulb.transform;
+            view.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static LineRenderer AddLine(GameObject root, string name, float width, string materialName)
+        {
+            var part = new GameObject(name);
+            part.transform.SetParent(root.transform, false);
+            var line = part.AddComponent<LineRenderer>();
+            line.useWorldSpace = true;
+            line.positionCount = 2;
+            line.widthMultiplier = width;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.sharedMaterial = LoadRequired<Material>($"{FeedbackPrefabFolder}/Materials/{materialName}.mat");
+            part.SetActive(false);
+            return line;
+        }
+
+        // 별: 보스 머리 위에서 총에 맞는 유닛. 움직임과 두뇌가 없고 구 콜라이더만 있다. 모두를 별로 보일 때 씌우는 모양도 같은 메시다.
+        private static EnemyTypeAsset BuildStar()
+        {
+            var unit = WriteUnit("TreeStarUnit", 900, 1f);
+            var mesh = BuildStarMesh();
+            var shape = BuildStarShape("StarDisguise", mesh, 1.1f);
+            GameObject disguise;
+            try
+            {
+                disguise = SavePrefab(shape, EnemyPrefabFolder + "/StarDisguise.prefab");
+            }
+            finally
+            {
+                Object.DestroyImmediate(shape);
+            }
+
+            var root = new GameObject("TreeStar");
+            try
+            {
+                root.AddComponent<SphereCollider>().radius = StarRadius;
+                root.AddComponent<UnitLink>();
+                AddFeedback(root, StarRadius);
+                BuildStarShape("Visual", mesh, StarRadius * 1.25f).transform.SetParent(root.transform, false);
+                var star = new SerializedObject(root.AddComponent<StarOrnament>());
+                star.FindProperty("disguisePrefab").objectReferenceValue = disguise;
+                star.FindProperty("radius").floatValue = StarRadius;
+                star.ApplyModifiedPropertiesWithoutUndo();
+                var prefab = SavePrefab(root, EnemyPrefabFolder + "/TreeStar.prefab");
+                return WriteAsset<EnemyTypeAsset>(EnemyDataFolder + "/TreeStarType.asset", data =>
+                {
+                    data.FindProperty("id").stringValue = "tree-star";
+                    data.FindProperty("displayName").stringValue = "별 장식";
+                    data.FindProperty("unit").objectReferenceValue = unit;
+                    data.FindProperty("prefab").objectReferenceValue = prefab;
+                    data.FindProperty("corpseLingerTime").floatValue = 0f;
+                });
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        private static GameObject BuildStarShape(string name, Mesh mesh, float radius)
+        {
+            var shape = new GameObject(name);
+            shape.transform.localScale = Vector3.one * radius;
+            shape.AddComponent<MeshFilter>().sharedMesh = mesh;
+            shape.AddComponent<MeshRenderer>().sharedMaterial =
+                LoadRequired<Material>(FeedbackPrefabFolder + "/Materials/FB_Yellow.mat");
+            shape.AddComponent<FeedbackSpin>();
+            return shape;
+        }
+
+        // 반지름 1의 오각별. 앞뒤 가운데가 볼록하고, 면마다 꼭짓점을 따로 두어 각이 져 보인다.
+        private static Mesh BuildStarMesh()
+        {
+            const string path = EnemyPrefabFolder + "/TreeStar.mesh";
+            var vertices = new Vector3[60];
+            var triangles = new int[60];
+            for (var index = 0; index < 10; index++)
+            {
+                var from = StarCorner(index);
+                var to = StarCorner(index + 1);
+                for (var side = 0; side < 2; side++)
+                {
+                    var start = index * 6 + side * 3;
+                    vertices[start] = new Vector3(0f, 0f, side == 0 ? -0.35f : 0.35f);
+                    vertices[start + 1] = side == 0 ? from : to;
+                    vertices[start + 2] = side == 0 ? to : from;
+                }
+            }
+
+            for (var index = 0; index < triangles.Length; index++)
+            {
+                triangles[index] = index;
+            }
+
+            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            var isNew = mesh == null;
+            mesh = isNew ? new Mesh() : mesh;
+            mesh.Clear();
+            mesh.name = "TreeStar";
+            mesh.vertices = vertices;
+            mesh.triangles = triangles;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            if (isNew)
+            {
+                AssetDatabase.CreateAsset(mesh, path);
+            }
+
+            EditorUtility.SetDirty(mesh);
+            return mesh;
+        }
+
+        private static Vector3 StarCorner(int index)
+        {
+            var angle = index * Mathf.PI / 5f;
+            var distance = index % 2 == 0 ? 1f : 0.45f;
+            return new Vector3(Mathf.Sin(angle) * distance, Mathf.Cos(angle) * distance, 0f);
         }
 
         /// <summary>

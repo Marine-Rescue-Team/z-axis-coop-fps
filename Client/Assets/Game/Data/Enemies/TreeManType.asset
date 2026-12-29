@@ -36,4 +36,4 @@ MonoBehaviour:
   chaseGiveUpDistance: 22
   chaseHiddenGiveUpTime: 5
   gateDamage: 15
-  skills: {fileID: 0}
+  skills: {fileID: 11400000, guid: c66c1388955468945b0868923a43a217, type: 2}

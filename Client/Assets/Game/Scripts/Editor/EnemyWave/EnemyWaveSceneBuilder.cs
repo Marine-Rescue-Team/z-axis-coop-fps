@@ -300,7 +300,7 @@ namespace Game.EnemyWave.Editor
 
         /// <summary>
         /// 강화(#354)를 받는 몸과 그 표시를 붙인다. 이동 속도는 발밑 하늘색 원판, 공격력은 몸통을 감싼 붉은 캡슐이고 꺼 둔 채로 시작한다.
-        /// 이미 붙어 있으면 표시를 새로 만든다. 임시 모양이다.
+        /// 이미 붙어 있으면 그대로 둔다(모양을 바꾸려면 자식을 지우고 다시 만든다). 임시 모양이다.
         /// </summary>
         internal static void AddBoostBody(GameObject root, float radius, float height)
         {
@@ -324,7 +324,7 @@ namespace Game.EnemyWave.Editor
             var previous = root.transform.Find(name);
             if (previous != null)
             {
-                Object.DestroyImmediate(previous.gameObject);
+                return previous.gameObject;
             }
 
             var aura = PlacePrimitive(type, name, position, scale,

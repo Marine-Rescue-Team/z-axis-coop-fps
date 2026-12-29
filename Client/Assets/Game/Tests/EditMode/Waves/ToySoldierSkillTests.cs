@@ -18,68 +18,8 @@ namespace Game.Waves.Tests
     /// 장난감 병정의 북 소환과 병정 집결(#354)을 실제 에셋과 프리팹으로 확인한다. 판 계획이 없는 판이라 인원 보정은 1(3명)이다.
     /// 에디트 모드에서는 Update가 돌지 않아 시간을 직접 흘린다.
     /// </summary>
-    public class ToySoldierSkillTests
+    public class ToySoldierSkillTests : BossSkillTestBase
     {
-        private readonly List<Object> objects = new List<Object>();
-        private readonly List<UnitLink> spawned = new List<UnitLink>();
-        private MatchRunner matchRunner;
-        private WaveSpawner spawner;
-        private EnemyContext context;
-
-        [SetUp]
-        public void SetUp()
-        {
-            var floor = NewObject("Floor");
-            floor.AddComponent<BoxCollider>().size = new Vector3(400f, 1f, 400f);
-            floor.transform.position = Vector3.down * 0.5f;
-            Physics.SyncTransforms();
-            matchRunner = NewObject("MatchRunner").AddComponent<MatchRunner>();
-            var pool = NewObject("Pool").AddComponent<PoolService>();
-            spawner = NewObject("WaveSpawner").AddComponent<WaveSpawner>();
-            context = NewObject("EnemyContext").AddComponent<EnemyContext>();
-            var initializer = NewObject("WaveEnemyInitializer").AddComponent<WaveEnemyInitializer>();
-            var round = ScriptableObject.CreateInstance<RoundWavesAsset>();
-            objects.Add(round);
-
-            var data = new SerializedObject(spawner);
-            data.FindProperty("runner").objectReferenceValue = matchRunner;
-            data.FindProperty("pool").objectReferenceValue = pool;
-            data.FindProperty("round").objectReferenceValue = round;
-            var entrances = data.FindProperty("entrances");
-            entrances.arraySize = round.EntranceCount;
-            for (var index = 0; index < entrances.arraySize; index++)
-            {
-                entrances.GetArrayElementAtIndex(index).objectReferenceValue = NewObject($"Entrance {index}").transform;
-            }
-
-            data.ApplyModifiedPropertiesWithoutUndo();
-            spawner.EnemySpawned += (_, link, _) =>
-            {
-                spawned.Add(link);
-                objects.Add(link.gameObject);
-            };
-            initializer.Attach(spawner, matchRunner, context, pool);
-            spawner.Attach(matchRunner);
-            matchRunner.Restart();
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            Object.DestroyImmediate(spawner.gameObject);
-            for (var index = objects.Count - 1; index >= 0; index--)
-            {
-                if (objects[index] != null)
-                {
-                    Object.DestroyImmediate(objects[index]);
-                }
-            }
-
-            objects.Clear();
-            spawned.Clear();
-            MatchViews.Clear();
-        }
-
         [Test]
         public void Drum_PlacedAfterFiveSeconds_BoostsMobsButNotBossOrDrum()
         {
@@ -343,15 +283,6 @@ namespace Game.Waves.Tests
             }
         }
 
-        private GameObject Wall(Vector3 center, Vector3 size)
-        {
-            var wall = NewObject("Wall");
-            wall.AddComponent<BoxCollider>().size = size;
-            wall.transform.position = center;
-            Physics.SyncTransforms();
-            return wall;
-        }
-
         // 클라는 받은 적 종류를 판 계획에서 찾는다. 보스가 부르는 적도 찾아야 화면에 나온다.
         [Test]
         public void MatchPlan_FindsSummonedTypes()
@@ -377,48 +308,15 @@ namespace Game.Waves.Tests
             return Summon("ToySoldierType", 0f);
         }
 
-        private UnitLink Summon(string type, float x)
-        {
-            var unit = spawner.Summon(Load(type), new Vector3(x, 0f, 0f), Quaternion.identity);
-            Assert.That(unit, Is.Not.Null, type);
-            Assert.That(UnitLink.TryFind(unit, out var link), Is.True);
-            Physics.SyncTransforms();
-            return link;
-        }
-
         private BoostDrum PlaceDrum(UnitLink boss)
         {
             Step(boss, 5.1f);
             return Alive("boost-drum").Single().GetComponent<BoostDrum>();
         }
 
-        private static void Step(UnitLink boss, float seconds)
-        {
-            boss.GetComponent<BossSkillDriver>().Step(seconds);
-        }
-
-        private static void Kill(Unit unit)
-        {
-            unit.TakeDamage(new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
-        }
-
         private List<UnitLink> Alive(string id)
         {
-            var prefab = id == "boost-drum" ? "BoostDrum" : "SoldierPotbelly";
-            return spawned.Where(link => link != null && link.Unit != null && link.Unit.State == UnitLifeState.Alive
-                                         && link.name.StartsWith(prefab)).ToList();
-        }
-
-        private static EnemyTypeAsset Load(string name)
-        {
-            return AssetDatabase.LoadAssetAtPath<EnemyTypeAsset>("Assets/Game/Data/Enemies/" + name + ".asset");
-        }
-
-        private GameObject NewObject(string name)
-        {
-            var gameObject = new GameObject(name);
-            objects.Add(gameObject);
-            return gameObject;
+            return AliveNamed(id == "boost-drum" ? "BoostDrum" : "SoldierPotbelly");
         }
     }
 }

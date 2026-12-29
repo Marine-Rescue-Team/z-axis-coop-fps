@@ -42,6 +42,7 @@ namespace Game.Waves
             Spawner = spawner;
             Owner = GetComponent<UnitLink>().Unit;
             Clock = skills.CreateClock();
+            OnInitialized();
         }
 
         public void OnSpawned()
@@ -55,6 +56,11 @@ namespace Game.Waves
 
         /// <summary>이 보스의 기술 수치이면 기억하고 true.</summary>
         protected abstract bool Accept(BossSkillsAsset skills);
+
+        /// <summary>판, 유닛, 수치가 모두 정해진 뒤 한 번 불린다.</summary>
+        protected virtual void OnInitialized()
+        {
+        }
 
         protected abstract bool CanUseSkill { get; }
 
