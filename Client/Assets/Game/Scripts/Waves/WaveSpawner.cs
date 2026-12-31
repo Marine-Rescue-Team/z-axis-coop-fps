@@ -64,6 +64,9 @@ namespace Game.Waves
             new Dictionary<UnitLink, (Unit Unit, Action<UnitLink> OnUnbound, Action<Unit> OnDowned, Action<Unit> OnRevived)>();
         private readonly HashSet<string> warnings = new HashSet<string>();
 
+        // 입구에서 나온 적이 따라갈 진입 경로(#362). 경로가 있는 입구에서 나온, 아직 내보낸 채인 유닛만 있다.
+        private readonly Dictionary<Unit, EntranceRoute> routes = new Dictionary<Unit, EntranceRoute>();
+
         // 쓰러진 채 남아 있는 몸(연결된 오브젝트와 유닛)과 사라지기까지 남은 시간, 초. 모두 enemies에 있는 유닛이다.
         private readonly List<(UnitLink Link, Unit Unit, float Remaining)> corpses =
             new List<(UnitLink Link, Unit Unit, float Remaining)>();
@@ -533,6 +536,51 @@ namespace Game.Waves
                 return null;
             }
 
+            var entrance = entrances[entranceIndex];
+            return SpawnAt(source, enemy, entrance.position + SpawnOffset(spawnIndex), entrance.rotation, healthScale,
+                entrance.GetComponent<EntranceRoute>());
+        }
+
+        /// <summary>그 유닛이 나온 입구의 진입 경로. 입구에서 나오지 않았거나(보스가 부른 적) 입구에 경로가 없으면 null.</summary>
+        public EntranceRoute RouteOf(Unit unit)
+        {
+            return unit != null && routes.TryGetValue(unit, out var route) ? route : null;
+        }
+
+        /// <summary>지금 판의 인원별 보정. 판 계획이 없으면 보정하지 않으므로 1.</summary>
+        public float PlayerScale => flow?.PlayerScale ?? 1f;
+
+        /// <summary>
+        /// 보스의 기술이 부르는 적(#354)을 정한 자리에 내보낸다. 웨이브의 적과 같은 길로 나와 같은 규칙(쓰러진 몸, 새 판에서 치우기,
+        /// 클라에 알리기)을 따르고, 웨이브 진행에는 세지 않는다. 판이 진행 중이 아니거나 내보내지 못했으면 null.
+        /// </summary>
+        /// <param name="healthScale">최대 체력에 곱할 인원별 보정. 일반 적은 1.</param>
+        public Unit Summon(EnemyTypeAsset enemy, Vector3 position, Quaternion rotation, float healthScale = 1f)
+        {
+            if (enemy == null)
+            {
+                return null;
+            }
+
+            if (pool == null)
+            {
+                WarnOnce("PoolService가 비어 있다.");
+                return null;
+            }
+
+            return SpawnAt(flow != null ? (object)flow : Runner, enemy, position, rotation, healthScale);
+        }
+
+        private Unit SpawnAt(object source, EnemyTypeAsset enemy, Vector3 position, Quaternion rotation, float healthScale,
+            EntranceRoute route = null)
+        {
+            var currentMatch = match;
+            if (!IsCurrentSource(source) || currentMatch?.State != MatchState.InProgress)
+            {
+                return null;
+            }
+
+            var enemyId = enemy.Id;
             var prefab = enemy.Prefab;
             if (prefab == null)
             {
@@ -547,10 +595,8 @@ namespace Game.Waves
 
             definition = PlayerCountScaling.ScaleBoss(definition, healthScale);
 
-            var entrance = entrances[entranceIndex];
-            var position = entrance.position + SpawnOffset(spawnIndex);
             IObjectSpawner spawner = pool;
-            var instance = spawner.Spawn(prefab, position, entrance.rotation);
+            var instance = spawner.Spawn(prefab, position, rotation);
             if (instance == null)
             {
                 return null;
@@ -607,6 +653,11 @@ namespace Game.Waves
             Action<Unit> onDowned = downed => OnEnemyDowned(link, downed, lingerTime);
             Action<Unit> onRevived = revived => OnEnemyRevived(link, revived);
             enemies.Add(link, (unit, onUnbound, onDowned, onRevived));
+            if (route != null)
+            {
+                routes.Add(unit, route);
+            }
+
             link.Unbound += onUnbound;
             try
             {
@@ -813,6 +864,7 @@ namespace Game.Waves
         private void ReleaseEnemy(UnitLink link, (Unit Unit, Action<UnitLink> OnUnbound, Action<Unit> OnDowned, Action<Unit> OnRevived) enemy,
             bool returnToPool)
         {
+            routes.Remove(enemy.Unit);
             enemy.Unit.Downed -= enemy.OnDowned;
             enemy.Unit.Revived -= enemy.OnRevived;
             RemoveCorpse(enemy.Unit);

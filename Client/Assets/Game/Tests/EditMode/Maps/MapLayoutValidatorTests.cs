@@ -132,7 +132,7 @@ namespace Game.Maps.Tests
         [Test]
         public void NullOptionalLists_AreEmpty_AndNullRequiredLists_AreReported()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             data.ramps = null;
             data.railings = null;
             data.gantryBeams = null;
@@ -154,7 +154,7 @@ namespace Game.Maps.Tests
         [Test]
         public void NamesThatClashWithBuilderObjects_OrContainSlash_AreReported()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Wooden Crate 2").name = MapObjectNames.RevivePoint;
             Prop(data, "Wooden Crate 3").name = "Center Stairs 2F-1F Step 03";
             Prop(data, "Wooden Crate 4").name = "Crate/4";
@@ -180,7 +180,7 @@ namespace Game.Maps.Tests
                          MapObjectNames.Ground, MapObjectNames.GateBase, MapObjectNames.Crates, MapObjectNames.TreeTrunk,
                          MapObjectNames.Entrance(1), MapObjectNames.EntranceMarker(2), MapObjectNames.EntranceAlcoveFloor(1),
                          MapObjectNames.WallEast(3), MapObjectNames.GantryBeam(0), MapObjectNames.IcicleMark(4),
-                         MapObjectNames.TreeFoliage(1), MapObjectNames.RampSupport("A"), MapObjectNames.RampStep("A", 12),
+                         MapObjectNames.TreeModel, MapObjectNames.CranePlatform(0), MapObjectNames.RampSupport("A"), MapObjectNames.RampStep("A", 12),
                          MapObjectNames.RampCollider("A"),
                      })
             {
@@ -192,7 +192,7 @@ namespace Game.Maps.Tests
 
         private static MapLayout Changed(Action<MapLayoutData> change)
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             change(data);
             return new MapLayout(data);
         }

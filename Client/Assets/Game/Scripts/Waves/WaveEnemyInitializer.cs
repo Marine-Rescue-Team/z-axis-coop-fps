@@ -31,8 +31,8 @@ namespace Game.Waves
 
         private readonly Dictionary<EnemyTypeAsset, (AttackDefinition Attack, GateAttackerSettings Settings)> gateAttackers =
             new Dictionary<EnemyTypeAsset, (AttackDefinition Attack, GateAttackerSettings Settings)>();
-        private readonly Dictionary<EnemyTypeAsset, (AttackDefinition Attack, RangedHarasserSettings Settings)> rangedHarassers =
-            new Dictionary<EnemyTypeAsset, (AttackDefinition Attack, RangedHarasserSettings Settings)>();
+        private readonly Dictionary<EnemyTypeAsset, (AttackDefinition Attack, RangedHarasserSettings Settings, GateFocusSettings Focus)> rangedHarassers =
+            new Dictionary<EnemyTypeAsset, (AttackDefinition Attack, RangedHarasserSettings Settings, GateFocusSettings Focus)>();
         private readonly HashSet<string> warnings = new HashSet<string>();
 
         // 링크마다 마지막으로 초기화한 유닛. 한 유닛의 스폰 알림을 두 번 처리하지 않게 한다.
@@ -136,7 +136,8 @@ namespace Game.Waves
 
             var gateAttacker = link.GetComponent<GateAttackerDriver>();
             var rangedHarasser = link.GetComponent<RangedHarasserDriver>();
-            if (gateAttacker == null && rangedHarasser == null)
+            var bossSkills = enemy.Skills != null ? link.GetComponent<BossSkillDriver>() : null;
+            if (gateAttacker == null && rangedHarasser == null && bossSkills == null)
             {
                 return;
             }
@@ -149,12 +150,19 @@ namespace Game.Waves
 
             if (gateAttacker != null && TryGetGateAttacker(enemy, out var gateConfig))
             {
-                gateAttacker.Initialize(context, gateConfig.Attack, gateConfig.Settings);
+                var route = attachedSpawner != null ? attachedSpawner.RouteOf(unit) : null;
+                gateAttacker.Initialize(context, gateConfig.Attack, gateConfig.Settings,
+                    route != null ? route.WorldPoints() : null);
             }
 
             if (rangedHarasser != null)
             {
                 InitializeRangedHarasser(rangedHarasser, enemy);
+            }
+
+            if (bossSkills != null)
+            {
+                bossSkills.Initialize(context, attachedSpawner, enemy.Skills);
             }
         }
 
@@ -224,7 +232,8 @@ namespace Game.Waves
 
                 try
                 {
-                    rangedConfig = (enemy.Attack.ToDefinition(), enemy.ToRangedHarasserSettings());
+                    rangedConfig = (enemy.Attack.ToDefinition(), enemy.ToRangedHarasserSettings(),
+                        enemy.ToGateFocusSettings());
                 }
                 catch (ArgumentException exception)
                 {
@@ -236,7 +245,7 @@ namespace Game.Waves
             }
 
             driver.Initialize(context, rangedConfig.Attack, rangedConfig.Settings, projectile,
-                projectile != null ? pool : null);
+                projectile != null ? pool : null, rangedConfig.Focus);
         }
 
         private void OnEnemySpawned(WaveSpawner source, UnitLink link, EnemyTypeAsset enemy)

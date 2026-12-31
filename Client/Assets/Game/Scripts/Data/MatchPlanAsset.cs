@@ -96,7 +96,7 @@ namespace Game.Data
             return plans;
         }
 
-        /// <summary>입력한 ID의 적 에셋을 보스 목록에서 먼저, 없으면 각 라운드의 웨이브 구성(일반 구간, 보스 구간 순)에서 찾는다.</summary>
+        /// <summary>입력한 ID의 적 에셋을 보스 목록에서 먼저, 없으면 각 라운드의 웨이브 구성(일반 구간, 보스 구간 순), 그래도 없으면 보스의 기술이 내보내는 적에서 찾는다.</summary>
         public bool TryFindEnemy(string id, out EnemyTypeAsset enemy)
         {
             enemy = null;
@@ -130,7 +130,53 @@ namespace Game.Data
                 }
             }
 
+            foreach (var type in EnemyTypes())
+            {
+                if (type.Skills == null)
+                {
+                    continue;
+                }
+
+                foreach (var summoned in type.Skills.SummonedTypes)
+                {
+                    if (summoned != null && string.Equals(summoned.Id, id, StringComparison.Ordinal))
+                    {
+                        enemy = summoned;
+                        return true;
+                    }
+                }
+            }
+
+            enemy = null;
             return false;
+        }
+
+        // 보스 목록과 웨이브 구성에 든 모든 적 종류. 웨이브에 보스를 넣은 판도 있으므로 함께 본다.
+        private IEnumerable<EnemyTypeAsset> EnemyTypes()
+        {
+            foreach (var round in rounds ?? Array.Empty<Round>())
+            {
+                foreach (var boss in round?.bosses ?? Array.Empty<Boss>())
+                {
+                    if (boss?.enemy != null)
+                    {
+                        yield return boss.enemy;
+                    }
+                }
+
+                foreach (var waves in new[] { round?.waves, round?.bossWaves })
+                {
+                    if (waves == null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var type in waves.EnemyTypes)
+                    {
+                        yield return type;
+                    }
+                }
+            }
         }
     }
 }

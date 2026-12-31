@@ -16,6 +16,8 @@ namespace Game.Net
             writer.WriteFloat(value.DownedDirection.Y);
             writer.WriteFloat(value.DownedDirection.Z);
             writer.WriteBool(value.Removed);
+            writer.WriteFloat(value.StunRemaining);
+            writer.WriteInt(value.StunCount);
         }
 
         public static UnitSnapshot ReadUnitSnapshot(this NetworkReader reader)
@@ -25,7 +27,8 @@ namespace Game.Net
             var state = (UnitLifeState)reader.ReadByte();
             var invincible = reader.ReadFloat();
             var direction = new System.Numerics.Vector3(reader.ReadFloat(), reader.ReadFloat(), reader.ReadFloat());
-            return new UnitSnapshot(health, maxHealth, state, invincible, direction, reader.ReadBool());
+            return new UnitSnapshot(health, maxHealth, state, invincible, direction, reader.ReadBool(),
+                reader.ReadFloat(), reader.ReadInt());
         }
     }
 }

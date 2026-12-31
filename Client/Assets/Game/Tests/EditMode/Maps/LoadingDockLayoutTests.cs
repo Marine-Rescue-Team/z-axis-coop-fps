@@ -74,23 +74,9 @@ namespace Game.Maps.Tests
         }
 
         [Test]
-        public void Props_DoNotOverlapEachOtherOrRailingsOrStairs()
+        public void Props_DoNotOverlapEachOtherOrStairs()
         {
             Assert.That(MapLayoutValidator.CheckPropOverlaps(layout), Is.Empty);
-        }
-
-        [Test]
-        public void RailingsAndGuards_StayOutsideStairs()
-        {
-            Assert.That(MapLayoutValidator.CheckRailingsOutsideRamps(layout), Is.Empty);
-        }
-
-        [Test]
-        public void Railings_AreTallerThanEmberJump()
-        {
-            // 엠버 점프 높이: jumpSpeed² / (2 × gravity) = 7² / 40 ≈ 1.23m(Data/Heroes/Ember.asset).
-            Assert.That(MapLayoutValidator.EmberJumpHeight, Is.EqualTo(1.225f).Within(Tolerance));
-            Assert.That(MapLayoutValidator.CheckRailingHeights(layout), Is.Empty);
         }
 
         /// <summary>
@@ -129,13 +115,14 @@ namespace Game.Maps.Tests
             Assert.That(MapLayoutValidator.CheckIcePillarsAreRound(layout), Is.Empty);
         }
 
+        /// <summary>회의 결정(#361): 상자와 난간은 놓지 않는다. 난간 규칙은 MapLayoutValidatorTests가 테스트용 배치로 본다.</summary>
         [Test]
-        public void PlannedCounts_FourteenCratesAndFourIcePillars()
+        public void PlannedCounts_NoCratesOrRailings()
         {
             var kinds = layout.Props.GroupBy(prop => prop.Kind).ToDictionary(group => group.Key, group => group.Count());
 
-            Assert.That(kinds[PropKind.WoodenCrate], Is.EqualTo(7));
-            Assert.That(kinds[PropKind.GiftCrate], Is.EqualTo(7));
+            Assert.That(kinds.ContainsKey(PropKind.WoodenCrate) || kinds.ContainsKey(PropKind.GiftCrate), Is.False);
+            Assert.That(layout.Railings, Is.Empty);
             Assert.That(kinds[PropKind.IcePillar], Is.EqualTo(4));
             Assert.That(kinds[PropKind.Conveyor], Is.EqualTo(2));
         }
@@ -156,16 +143,6 @@ namespace Game.Maps.Tests
             Assert.That(center.Area.MinX, Is.EqualTo(21f));
             Assert.That(center.High, Is.EqualTo(layout.Floor2));
             Assert.That(center.Low, Is.EqualTo(layout.Floor1));
-        }
-
-        [Test]
-        public void CenterStairsGuard_ReachesRailingHeightAboveStairsWhere2FEnds()
-        {
-            // 가운데 계단의 1F 쪽 옆벽: 2F 덩어리가 끝나는 x 28.5에서의 계단 면 높이(1.8m) + 난간 높이.
-            var guard = layout.Railings.Single(railing => railing.Name == "Center Stairs Guard");
-            var expected = FindRamp(CenterStairs).HeightAt(28.5f, 21.8f) + layout.RailingHeight;
-
-            Assert.That(guard.Top, Is.EqualTo(expected).Within(Tolerance));
         }
 
         [Test]

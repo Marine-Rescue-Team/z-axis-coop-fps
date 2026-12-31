@@ -82,6 +82,31 @@ namespace Game.Enemies.Tests
             Assert.That(GateDamageTaken, Is.Zero);
         }
 
+        /// <summary>진입 경로(#362)가 있으면 그 점을 먼저 향하고, 지나면 거점으로 간다. 풀에 돌아가면 이전 경로를 버린다.</summary>
+        [Test]
+        public void Route_IsFollowedBeforeTheGate_AndDroppedOnDespawn()
+        {
+            var driver = CreateEnemy(Origin);
+            var gatePoint = Origin + new Vector3(0f, 0f, 30f);
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f), new[] { Origin + new Vector3(10f, 0f, 0f) });
+            Bind(driver);
+
+            driver.Step(0.1f, gatePoint);
+            Assert.That(driver.LastIntent.Direction.X, Is.EqualTo(1f).Within(1e-5f));
+
+            driver.transform.position = Origin + new Vector3(9f, 0f, 0f);
+            driver.Step(0.1f, gatePoint);
+            Assert.That(driver.LastIntent.Direction.Z, Is.GreaterThan(0.9f));
+
+            // 남은 점이 있는 채로 풀에 돌아갔다가, 경로 없는 적으로 다시 나온다.
+            driver.transform.position = Origin;
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f), new[] { Origin + new Vector3(10f, 0f, 0f) });
+            driver.OnDespawned();
+            driver.Initialize(context, Axe(), new GateAttackerSettings(0f));
+            driver.Step(0.1f, gatePoint);
+            Assert.That(driver.LastIntent.Direction.Z, Is.EqualTo(1f).Within(1e-5f));
+        }
+
         [Test]
         public void OutOfRange_IgnoresHeightOfGatePoint()
         {

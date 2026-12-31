@@ -29,6 +29,9 @@ namespace Game.Enemies
 
         internal const int InitialBufferSize = 16;
 
+        // 짧은 거리만 보므로 이만큼이면 넉넉하다.
+        private static readonly RaycastHit[] coverHits = new RaycastHit[32];
+
         private static RaycastHit[] hits = new RaycastHit[InitialBufferSize];
 
         /// <summary>지금 버퍼 길이(테스트용).</summary>
@@ -73,6 +76,26 @@ namespace Game.Enemies
             }
 
             return from + direction * Mathf.Max(0f, wallDistance - LiftMargin);
+        }
+
+        /// <summary>
+        /// 두 점 사이에 거점이나 부서지지 않은 상자가 있는지. 시야는 막지 않지만 날아가는 것은 막는 물체다.
+        /// 굵은 판정(SphereCast)이 상자 바로 뒤의 플레이어에게 먼저 닿는 것을 거르는 데 쓴다.
+        /// </summary>
+        internal static bool IsCovered(Vector3 from, Vector3 to)
+        {
+            var path = to - from;
+            var count = Physics.RaycastNonAlloc(from, path.normalized, coverHits, path.magnitude, Physics.AllLayers,
+                QueryTriggerInteraction.Ignore);
+            var covered = false;
+            for (var index = 0; index < count; index++)
+            {
+                covered |= UnitLink.TryGetDamageable(coverHits[index].collider, out var damageable) && !(damageable is Unit)
+                           && !(damageable is Destructible crate && crate.IsBroken);
+            }
+
+            Array.Clear(coverHits, 0, count);
+            return covered;
         }
 
         /// <summary>이 규칙의 벽인지. null이거나 트리거이거나 부모 쪽에 피해 대상이 있으면 false.</summary>

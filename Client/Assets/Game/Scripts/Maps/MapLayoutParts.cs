@@ -494,13 +494,17 @@ namespace Game.Maps
         public readonly MapRect Area;
         public readonly float Floor;
 
-        public Entrance(int number, float minY, float maxY, MapRect area, float floor)
+        /// <summary>적이 거점까지 가며 차례로 지날 점(평면도). 비어 있으면 가장 짧은 길로 간다.</summary>
+        public readonly IReadOnlyList<Vector2> Path;
+
+        public Entrance(int number, float minY, float maxY, MapRect area, float floor, IReadOnlyList<Vector2> path)
         {
             Number = number;
             MinY = minY;
             MaxY = maxY;
             Area = area;
             Floor = floor;
+            Path = path;
         }
 
         public float CenterY => (MinY + MaxY) * 0.5f;

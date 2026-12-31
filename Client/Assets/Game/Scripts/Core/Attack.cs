@@ -73,8 +73,8 @@ namespace Game.Core
             set => ammoFreeCount = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value));
         }
 
-        /// <summary>주인이 살아 있고, 발사 간격이 지났고, 재장전 중이 아니고, 탄이 있는지(탄을 쓰지 않는 중이면 탄은 보지 않는다).</summary>
-        public bool CanFire => IsOwnerAlive
+        /// <summary>주인이 살아 있고, 기절하지 않았고, 발사 간격이 지났고, 재장전 중이 아니고, 탄이 있는지(탄을 쓰지 않는 중이면 탄은 보지 않는다).</summary>
+        public bool CanFire => CanOwnerAct
                                && cooldownRemaining <= 0f
                                && !IsReloading
                                && (!UsesAmmo || Ammo > 0);
@@ -92,6 +92,7 @@ namespace Game.Core
         /// <summary>다음 발이 탄을 쓰는지. 탄창이 없거나 탄을 쓰지 않는 중(AmmoFreeCount)이면 false.</summary>
         public bool UsesAmmo => HasMagazine && ammoFreeCount == 0;
 
+        private bool CanOwnerAct => IsOwnerAlive && !Owner.IsStunned;
         private bool IsOwnerAlive => Owner.State == UnitLifeState.Alive && !Owner.IsRemoved;
         private float CurrentFireInterval => Definition.FireInterval / fireRateMultiplier;
 
@@ -175,13 +176,13 @@ namespace Game.Core
         }
 
         /// <summary>
-        /// 재장전을 시작한다. 탄창이 있고, 덜 찼고, 재장전 중이 아니고, 주인이 살아 있을 때만 시작하고 true.
+        /// 재장전을 시작한다. 탄창이 있고, 덜 찼고, 재장전 중이 아니고, 주인이 살아 있고 기절하지 않았을 때만 시작하고 true. 하던 재장전은 기절해도 이어진다.
         /// 남은 재장전은 ReloadTime에서 시작해 Tick마다 그때의 ReloadSpeedMultiplier만큼 빨리 준다.
         /// 그래서 진행 중이던 재장전도 배율이 바뀌면 남은 부분이 빨라지거나 느려진다.
         /// </summary>
         public bool StartReload()
         {
-            if (!HasMagazine || Ammo >= Definition.MagazineSize || IsReloading || !IsOwnerAlive)
+            if (!HasMagazine || Ammo >= Definition.MagazineSize || IsReloading || !CanOwnerAct)
             {
                 return false;
             }

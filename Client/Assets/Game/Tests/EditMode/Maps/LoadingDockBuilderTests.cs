@@ -115,7 +115,7 @@ namespace Game.Maps.Tests
         public void EditSession_MovedAndResizedBox_IsInTheRebuiltMap()
         {
             const string name = "Wooden Crate 2";
-            var session = new MapLayoutEditSession(LoadingDockLayoutFile.LoadData());
+            var session = new MapLayoutEditSession(MapTestLayout.LoadData());
             // 원래 x 20.3~23, y 3.7~6.3, 높이 2.5(2F 바닥 6.3 위). 왼쪽으로 0.5m 옮기고, 왼쪽 변과 아래쪽 변을 두고 3.2 × 3으로, 높이 3으로.
             Assert.That(session.MoveProp(name, 21.15f, 5f), Is.True);
             Assert.That(session.ResizeProp(name, 3.2f, 3f, MapResizeAnchor.Min, MapResizeAnchor.Max), Is.True);
@@ -129,7 +129,7 @@ namespace Game.Maps.Tests
 
             var layout = new MapLayout(MapLayoutJson.Parse(text.Json));
             Assert.That(LoadingDockBuilder.CheckBuildable(layout), Is.Empty);
-            original = Create(LoadingDockLayoutFile.Load());
+            original = Create(MapTestLayout.Load());
             changed = Create(layout);
 
             // 새 영역 x 19.8~23, y 3.3~6.3: 가운데 (21.4, 4.8), Unity Z = 35 − 4.8. 나무상자 프리팹 한 변은 1m다.
@@ -147,7 +147,7 @@ namespace Game.Maps.Tests
         public void EditSession_RotatedBox_IsBuiltOnTheSameFootprintTheValidatorSees()
         {
             const string name = "Wooden Crate 2";
-            var session = new MapLayoutEditSession(LoadingDockLayoutFile.LoadData());
+            var session = new MapLayoutEditSession(MapTestLayout.LoadData());
             Assert.That(session.RotateProp(name, 30f), Is.True);
 
             var layout = new MapLayout(MapLayoutJson.Parse(session.CreateSaveText().Json));
@@ -168,12 +168,13 @@ namespace Game.Maps.Tests
 
         /// <summary>
         /// 돌리지 않은 물체(0도, 360도는 읽을 때 0으로 접힌다)는 회전을 건드리지 않는다: localRotation이 정확히 단위 회전이고,
-        /// 상자 프리팹 인스턴스에는 단위 회전이 아닌 회전 오버라이드가 생기지 않는다. 회전을 넣기 전 프리팹과 바이트 단위로 같게 빌드되는 근거다.
+        /// 상자 프리팹 인스턴스에는 단위 회전이 아닌 회전 오버라이드가 생기지 않는다.
+        /// 세로로 긴 선물 상자(1, 7)만 모델을 긴 변에 맞추느라 90도 돌아 있다(#314). 차지하는 자리는 LongGiftBoxes_KeepTheirFootprint가 본다.
         /// </summary>
         [Test]
         public void UnturnedProps_GetNoRotationOverride()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Wooden Crate 3").rotation = 360f;
             Prop(data, "Gift Box 3").rotation = -720f;
             var layout = new MapLayout(data);
@@ -184,6 +185,12 @@ namespace Game.Maps.Tests
             Assert.That(built.Select(t => t.name), Is.EquivalentTo(names));
             foreach (var prop in built)
             {
+                if (prop.name == "Gift Box 1" || prop.name == "Gift Box 7")
+                {
+                    Assert.That(Quaternion.Angle(prop.localRotation, Quaternion.Euler(0f, 90f, 0f)), Is.LessThan(0.01f), prop.name);
+                    continue;
+                }
+
                 var rotation = prop.localRotation;
                 Assert.That((rotation.x, rotation.y, rotation.z, rotation.w), Is.EqualTo((0f, 0f, 0f, 1f)), prop.name);
                 foreach (var modification in PrefabUtility.GetPropertyModifications(prop.gameObject)
@@ -258,7 +265,7 @@ namespace Game.Maps.Tests
         [Test]
         public void PropNamedLikeMapRoot_IsNotBuildable()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Wooden Crate 2").name = Path.GetFileNameWithoutExtension(LoadingDockBuilder.MapPrefabPath);
 
             Assert.That(LoadingDockBuilder.CheckBuildable(new MapLayout(data)), Has.Some.Contains("루트 이름"));
@@ -268,7 +275,7 @@ namespace Game.Maps.Tests
         [Test]
         public void InvalidLayout_StopsBuildBeforeAnyAssetIsWritten()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Gift Box 2").area = Prop(data, "Gift Box 6").area;
             var layout = new MapLayout(data);
             var watched = new[]
@@ -290,9 +297,38 @@ namespace Game.Maps.Tests
             }
         }
 
+        /// <summary>긴 선물 상자는 배치를 돌려도 콜라이더의 네 모서리가 평면도 자리와 같다. 모델 때문에 돌린 90도가 판정을 바꾸지 않는다.</summary>
+        [TestCase("Gift Box 1", 0f)]
+        [TestCase("Gift Box 1", 30f)]
+        [TestCase("Gift Box 5", 0f)]
+        [TestCase("Gift Box 7", 0f)]
+        public void LongGiftBoxes_KeepTheirFootprint(string name, float rotation)
+        {
+            var data = MapTestLayout.LoadData();
+            Prop(data, name).rotation = rotation;
+            var layout = new MapLayout(data);
+            changed = Create(layout);
+
+            var area = layout.Props.Single(prop => prop.Name == name).Area;
+            var box = Find(changed, $"{MapObjectNames.GiftBoxes}/{name}");
+            var half = box.GetComponent<BoxCollider>().size * 0.5f;
+            var center = box.localPosition;
+            foreach (var x in new[] { -1f, 1f })
+            {
+                foreach (var z in new[] { -1f, 1f })
+                {
+                    var expected = center + Quaternion.Euler(0f, rotation, 0f)
+                        * new Vector3(area.SizeX * 0.5f * x, 0f, area.SizeY * 0.5f * z);
+                    var nearest = new[] { -1f, 1f }.SelectMany(a => new[] { -1f, 1f }.Select(b =>
+                        Vector3.Distance(expected, box.TransformPoint(new Vector3(half.x * a, 0f, half.z * b))))).Min();
+                    Assert.That(nearest, Is.LessThan(1e-3f), $"{name} ({x}, {z})");
+                }
+            }
+        }
+
         private void Build(Action<MapLayoutData> change)
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             original = Create(new MapLayout(data));
             change(data);
             changed = Create(new MapLayout(data));
@@ -301,11 +337,7 @@ namespace Game.Maps.Tests
         private static GameObject Create(MapLayout layout)
         {
             var materials = new LoadingDockBuilder.MapMaterials((name, color) => null);
-            var woodenCrate = AssetDatabase.LoadAssetAtPath<GameObject>(LoadingDockBuilder.WoodenCratePath);
-            var giftCrate = AssetDatabase.LoadAssetAtPath<GameObject>(LoadingDockBuilder.GiftCratePath);
-            Assert.That(woodenCrate, Is.Not.Null);
-            Assert.That(giftCrate, Is.Not.Null);
-            return LoadingDockBuilder.CreateMapObject(layout, materials, woodenCrate, giftCrate, null, null);
+            return LoadingDockBuilder.CreateMapObject(layout, materials, LoadingDockBuilder.MapModels.Load(), null, null);
         }
 
         private static MapPropData Prop(MapLayoutData data, string name) => data.props.Single(prop => prop.name == name);

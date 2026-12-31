@@ -42,7 +42,7 @@ namespace Game.Maps
     /// <summary>
     /// 맵 배치 편집(#205)의 화면 없는 핵심. 배치 데이터의 작업 사본을 들고 물체 고르기, 편집 명령, 검사, 되돌리기, 저장할 글을 맡는다.
     /// 화면(게임 안 편집 모드든 에디터 창이든)은 평면도 좌표로 이것을 부르고 Layout·Problems를 그린다.
-    /// 편집 대상은 물체(props)뿐이고, 층·계단·난간·입구·거점은 Layout으로 읽기만 한다.
+    /// 편집 대상은 물체(props)와 입구의 진입 경로(#362)이고, 층·계단·난간·입구 자리·거점은 Layout으로 읽기만 한다.
     /// <para>
     /// 명령은 바꾸지 못하면(이름이 없음, 크기가 MinPropSize 미만, 좌표가 MaxCoordinate 밖, 돌릴 수 없는 종류, 수가 아님) 아무것도 바꾸지 않고
     /// false(추가·복제는 null)를 돌려준다. 새 상태(데이터, Layout, 글)를 모두 만든 뒤에 한 번에 바꿔 끼우므로, 만드는 도중 실패해도 세션은 그대로다.
@@ -449,6 +449,69 @@ namespace Game.Maps
 
             error = "이 이름으로는 배치를 만들 수 없다.";
             return false;
+        }
+
+        // ---- 진입 경로 ----
+
+        /// <summary>
+        /// 입구(번호 entrance)의 진입 경로 index 자리에 점을 끼워 넣는다. index는 0부터 지금 점의 수까지.
+        /// snap이 0보다 크면 x와 y를 격자에 맞춘다. 입구나 자리가 없거나 값이 잘못되면 false.
+        /// </summary>
+        public bool InsertPathPoint(int entrance, int index, float x, float y, float snap = 0f)
+        {
+            var path = FindPath(data, entrance);
+            if (path == null || index < 0 || index > path.Length || !TryPoint(x, y, snap, out var point))
+            {
+                return false;
+            }
+
+            return Apply($"입구 {entrance} 경로 점 더하기", target => EditPath(target, entrance, points => points.Insert(index, point)));
+        }
+
+        /// <summary>경로 점을 옮긴다. snap은 InsertPathPoint와 같다.</summary>
+        public bool MovePathPoint(int entrance, int index, float x, float y, float snap = 0f)
+        {
+            var path = FindPath(data, entrance);
+            if (path == null || index < 0 || index >= path.Length || !TryPoint(x, y, snap, out var point))
+            {
+                return false;
+            }
+
+            return (path[index].x == point.x && path[index].y == point.y)
+                || Apply($"입구 {entrance} 경로 점 {index + 1} 옮기기", target => EditPath(target, entrance, points => points[index] = point));
+        }
+
+        public bool RemovePathPoint(int entrance, int index)
+        {
+            var path = FindPath(data, entrance);
+            return path != null && index >= 0 && index < path.Length
+                && Apply($"입구 {entrance} 경로 점 {index + 1} 지우기", target => EditPath(target, entrance, points => points.RemoveAt(index)));
+        }
+
+        /// <summary>경로 점을 모두 지운다. 적은 가장 짧은 길로 간다.</summary>
+        public bool ClearPath(int entrance)
+        {
+            return FindPath(data, entrance) != null
+                && Apply($"입구 {entrance} 경로 비우기", target => EditPath(target, entrance, points => points.Clear()));
+        }
+
+        private static MapPointData[] FindPath(MapLayoutData source, int entrance)
+        {
+            var found = source.entrances.FirstOrDefault(item => item.number == entrance);
+            return found == null ? null : found.path ?? Array.Empty<MapPointData>();
+        }
+
+        private static void EditPath(MapLayoutData target, int entrance, Action<List<MapPointData>> change)
+        {
+            var points = FindPath(target, entrance).ToList();
+            change(points);
+            target.entrances.First(item => item.number == entrance).path = points.ToArray();
+        }
+
+        private static bool TryPoint(float x, float y, float snap, out MapPointData point)
+        {
+            point = Usable(x) && Usable(y) && UsableStep(snap) ? new MapPointData { x = Snap(x, snap), y = Snap(y, snap) } : null;
+            return point != null && Usable(point.x) && Usable(point.y);
         }
 
         /// <summary>
