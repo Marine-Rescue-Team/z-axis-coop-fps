@@ -149,6 +149,26 @@ namespace Game.Waves.Tests
             Assert.That(reports.Last(), Is.EqualTo(EnemyAttackKind.GrabEnd));
         }
 
+        // 겨누는 동안이면 던지지 못하고, 이미 던진 전구는 그대로 날아간다.
+        [Test]
+        public void Grab_BossStunnedOrHeld_StopsOnlyWhileAiming([Values] bool stunned, [Values] bool thrown)
+        {
+            var player = AddPlayer(new Vector3(0f, 0f, 15f));
+            var boss = StartGrab();
+            for (var step = 0; step < 100 && (thrown ? !reports.Contains(EnemyAttackKind.GrabThrow) : step < 4); step++)
+            {
+                StepGrab(boss, 0.05f);
+            }
+
+            Disable(boss.Unit, stunned);
+            StepGrab(boss, 0.05f);
+            Assert.That(Grab(boss).IsBusy, Is.EqualTo(thrown));
+            StepGrab(boss, 2f);
+
+            Assert.That(player.Unit.CurrentHealth < player.Unit.MaxHealth, Is.EqualTo(thrown));
+            Assert.That(reports.Last(), Is.EqualTo(EnemyAttackKind.GrabEnd));
+        }
+
         [Test]
         public void Star_AfterFullCooldown_FollowsBossHead_AndUnbroken_DisguisesTenSeconds()
         {

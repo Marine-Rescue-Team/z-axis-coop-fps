@@ -122,6 +122,13 @@ namespace Game.Enemies
 
             if (phase == Phase.Aim)
             {
+                // 겨누다가 기절하거나 붙잡히면 던지지 못한다. 이미 던진 전구는 그대로 날아간다.
+                if (owner.IsStunned || owner.IsHeld)
+                {
+                    Finish(Hand, 0f);
+                    return;
+                }
+
                 Aim(deltaTime);
             }
             else
