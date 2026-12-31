@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Game.Core;
 using Game.Pooling;
 using Game.Runtime;
@@ -9,7 +10,7 @@ namespace Game.Enemies
     /// <summary>
     /// 거점만 공격하는 적(심술궂은 배불뚝이)의 연결부. 판단은 Core의 GateAttackerBrain이 한다.
     /// 매 스텝 거점 콜라이더의 ClosestPoint까지 수평 거리를 재서 두뇌에 넘기고,
-    /// 움직여야 하면 EnemyNavigator가 고른 방향을, 아니면 MoveIntent.None을 UnitMotorDriver에 넣는다.
+    /// 움직여야 하면 입구의 진입 경로(#362)에서 남은 점, 없으면 거점으로 EnemyNavigator가 고른 방향을, 아니면 MoveIntent.None을 UnitMotorDriver에 넣는다.
     /// 같은 오브젝트에 BlockAvoidance가 있고 켜져 있으면 움직일 방향을 그 조향에 한 번 더 거친다(다른 유닛을 옆으로 비켜 감).
     /// 멈춰 있는 동안에는 그 조향 상태를 처음으로 되돌린다.
     /// 판이 진행 중이 아니면(끝났거나 시작 전) 멈추고 두뇌를 돌리지 않는다.
@@ -31,6 +32,7 @@ namespace Game.Enemies
         private EnemyNavigator navigator;
         private BlockAvoidance avoidance;
         private EnemyAttackFeedback feedback;
+        private Attack currentAttack;
         private bool listening;
 
         // 이번 스텝에 잰 거점 표면의 점. 타격 표시에 쓴다.
@@ -39,6 +41,7 @@ namespace Game.Enemies
         private EnemyContext context;
         private AttackDefinition attackDefinition;
         private GateAttackerSettings settings;
+        private readonly RouteProgress route = new RouteProgress();
 
         /// <summary>지금 두뇌. 유닛 연결 전이나 Initialize 전이면 null.</summary>
         public GateAttackerBrain Brain { get; private set; }
@@ -55,7 +58,9 @@ namespace Game.Enemies
         /// 대상과 공격 수치를 넣는다. 스폰할 때 한 번 부른다. 유닛이 이미 연결돼 있으면 바로 두뇌를 만들고,
         /// 아니면 연결될 때 만든다. 다시 부르면 새 수치로 두뇌를 다시 만든다(도착 지연과 공격 간격도 처음부터).
         /// </summary>
-        public void Initialize(EnemyContext enemyContext, AttackDefinition attack, GateAttackerSettings attackerSettings)
+        /// <param name="routePoints">거점으로 가며 차례로 지날 점(월드). null이나 빈 목록이면 가장 짧은 길로 간다.</param>
+        public void Initialize(EnemyContext enemyContext, AttackDefinition attack, GateAttackerSettings attackerSettings,
+            IReadOnlyList<Vector3> routePoints = null)
         {
             if (enemyContext == null)
             {
@@ -65,6 +70,7 @@ namespace Game.Enemies
             context = enemyContext;
             attackDefinition = attack ?? throw new ArgumentNullException(nameof(attack));
             settings = attackerSettings ?? throw new ArgumentNullException(nameof(attackerSettings));
+            route.Begin(routePoints);
 
             EnsureComponents();
             RebuildBrain();
@@ -87,6 +93,7 @@ namespace Game.Enemies
             context = null;
             attackDefinition = null;
             settings = null;
+            route.Begin(null);
             SetIntent(MoveIntent.None);
         }
 
@@ -171,7 +178,8 @@ namespace Game.Enemies
 
             if (decision.ShouldMove)
             {
-                var direction = navigator.Steer(position, gatePoint, deltaTime);
+                var direction = navigator.Steer(position, route.Advance(position, gatePoint), deltaTime);
+                route.Report(navigator.IsDestinationUnreachable, deltaTime);
                 if (avoidance != null && avoidance.enabled)
                 {
                     // 다른 유닛이 길을 막으면 옆으로 비켜 간다(몸으로 막기).
@@ -222,8 +230,18 @@ namespace Game.Enemies
                 return;
             }
 
-            Brain = new GateAttackerBrain(unit, new Attack(unit, attackDefinition), settings);
+            currentAttack = new Attack(unit, attackDefinition);
+            Brain = new GateAttackerBrain(unit, currentAttack, settings);
             Brain.Attacked += OnBrainAttacked;
+        }
+
+        /// <summary>지금 두뇌의 공격 피해에 곱할 배율(#354 강화). 두뇌를 새로 만들면 1로 돌아간다.</summary>
+        internal void SetDamageMultiplier(float multiplier)
+        {
+            if (currentAttack != null)
+            {
+                currentAttack.DamageMultiplier = multiplier;
+            }
         }
 
         private void DropBrain()
@@ -233,6 +251,8 @@ namespace Game.Enemies
                 Brain.Attacked -= OnBrainAttacked;
                 Brain = null;
             }
+
+            currentAttack = null;
         }
 
         private void SetIntent(MoveIntent intent)

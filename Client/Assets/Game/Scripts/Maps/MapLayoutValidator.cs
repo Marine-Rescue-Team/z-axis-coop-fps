@@ -11,14 +11,22 @@ namespace Game.Maps
     /// </summary>
     public sealed class MapLayoutIssue
     {
-        public MapLayoutIssue(string message, IReadOnlyList<string> objectNames)
+        public MapLayoutIssue(string message, IReadOnlyList<string> objectNames, int entrance = 0, int pathPoint = -1)
         {
             Message = message;
             ObjectNames = objectNames;
+            Entrance = entrance;
+            PathPoint = pathPoint;
         }
 
         public string Message { get; }
         public IReadOnlyList<string> ObjectNames { get; }
+
+        /// <summary>진입 경로의 문제면 그 입구 번호(1부터). 아니면 0.</summary>
+        public int Entrance { get; }
+
+        /// <summary>문제가 된 경로 점(Entrance.Path의 번호). 경로 전체의 문제거나 경로 문제가 아니면 -1.</summary>
+        public int PathPoint { get; }
 
         public override string ToString() => Message;
     }
@@ -63,6 +71,9 @@ namespace Game.Maps
 
         /// <summary>물체 좌표의 절댓값 한계(m). 맵은 수십 m라 이보다 멀면 잘못 적은 값이다. 편집 세션이 decimal로 셈해도 넘치지 않는다.</summary>
         public const float MaxCoordinate = 10000f;
+
+        /// <summary>맵 가로와 세로의 최댓값(m). 경로 검사가 맵 전체를 0.25m 칸으로 나누므로(MapWalkGrid) 잘못 적은 큰 값은 받지 않는다.</summary>
+        public const float MaxMapSize = 500f;
 
         /// <summary>물체 회전의 절댓값 한계(도). 이보다 크면 float로 360의 나머지를 셀 때 각도가 뭉개진다(1e10도 → 0도).</summary>
         public const float MaxRotation = 36000f;
@@ -113,6 +124,7 @@ namespace Game.Maps
             CollectIcePillarsAreRound(layout, problems);
             CollectPropRotations(layout, problems);
             CollectRamps(layout, problems);
+            CollectEntranceRoutes(layout, problems);
             return problems.List;
         }
 
@@ -139,6 +151,11 @@ namespace Game.Maps
 
             RequirePositive(problems, "width(맵 가로)", data.width);
             RequirePositive(problems, "depth(맵 세로)", data.depth);
+            if (data.width > MaxMapSize || data.depth > MaxMapSize)
+            {
+                problems.Add($"맵 크기가 {data.width} × {data.depth}이다. 가로와 세로는 {MaxMapSize}m 이하여야 한다.");
+            }
+
             if (!(Finite(data.floor1) && Finite(data.floor15) && Finite(data.floor2)
                 && data.floor1 < data.floor15 && data.floor15 < data.floor2))
             {
@@ -245,6 +262,16 @@ namespace Game.Maps
                     {
                         problems.Add($"{label}(입구 {entrance.number})의 maxY({entrance.maxY})가 minY({entrance.minY})보다 커야 한다.");
                     }
+
+                    ForEach(problems, entrance.path, $"{label}.path", (point, pointLabel) =>
+                    {
+                        if (!Finite(point.x) || !Finite(point.y) || Mathf.Abs(point.x) > MaxCoordinate
+                            || Mathf.Abs(point.y) > MaxCoordinate)
+                        {
+                            problems.Add($"{pointLabel}(입구 {entrance.number}의 경로 점)의 자리가 ({point.x}, {point.y})이다. "
+                                + $"좌표의 절댓값이 {MaxCoordinate}m 이하여야 한다.");
+                        }
+                    });
                 });
             }
 
@@ -441,7 +468,11 @@ namespace Game.Maps
 
         private static void CollectPropOverlaps(MapLayout layout, Issues problems)
         {
-            var props = layout.Props;
+            // 컨베이어 패널도 물체로 본다. 문제는 그 컨베이어의 것으로 알린다(Owner).
+            var props = layout.Props.Select(prop => (prop.Name, Owner: prop.Name, prop.Footprint))
+                .Concat(layout.Props.Where(prop => prop.Kind == PropKind.Conveyor)
+                    .Select(prop => (Name: MapObjectNames.ConveyorPanel(prop.Name), Owner: prop.Name, Footprint: layout.ConveyorPanel(prop))))
+                .ToList();
             for (var i = 0; i < props.Count; i++)
             {
                 for (var j = i + 1; j < props.Count; j++)
@@ -449,7 +480,7 @@ namespace Game.Maps
                     if (props[i].Footprint.Overlaps(props[j].Footprint))
                     {
                         problems.Add($"{props[i].Name} {props[i].Footprint}와 {props[j].Name} {props[j].Footprint}가 겹친다.",
-                            props[i].Name, props[j].Name);
+                            props[i].Owner, props[j].Owner);
                     }
                 }
             }
@@ -461,7 +492,7 @@ namespace Game.Maps
                 {
                     if (footprint.Overlaps(railing.Area))
                     {
-                        problems.Add($"{prop.Name} {footprint}와 {railing.Name} {railing.Area}가 겹친다.", prop.Name, railing.Name);
+                        problems.Add($"{prop.Name} {footprint}와 {railing.Name} {railing.Area}가 겹친다.", prop.Owner, railing.Name);
                     }
                 }
 
@@ -469,23 +500,23 @@ namespace Game.Maps
                 {
                     if (footprint.Overlaps(ramp.Area))
                     {
-                        problems.Add($"{prop.Name} {footprint}이 {ramp.Name} {ramp.Area} 위에 있다.", prop.Name, ramp.Name);
+                        problems.Add($"{prop.Name} {footprint}이 {ramp.Name} {ramp.Area} 위에 있다.", prop.Owner, ramp.Name);
                     }
                 }
 
                 if (footprint.Overlaps(layout.Gate))
                 {
-                    problems.Add($"{prop.Name} {footprint}이 거점 {layout.Gate}과 겹친다.", prop.Name);
+                    problems.Add($"{prop.Name} {footprint}이 거점 {layout.Gate}과 겹친다.", prop.Owner);
                 }
 
                 if (footprint.Overlaps(layout.TreeFoliage))
                 {
-                    problems.Add($"{prop.Name} {footprint}이 트리 {layout.TreeFoliage}와 겹친다.", prop.Name);
+                    problems.Add($"{prop.Name} {footprint}이 트리 {layout.TreeFoliage}와 겹친다.", prop.Owner);
                 }
 
                 if (footprint.Overlaps(layout.TreeTrunk))
                 {
-                    problems.Add($"{prop.Name} {footprint}이 트리 줄기 {layout.TreeTrunk}와 겹친다.", prop.Name);
+                    problems.Add($"{prop.Name} {footprint}이 트리 줄기 {layout.TreeTrunk}와 겹친다.", prop.Owner);
                 }
             }
 
@@ -618,6 +649,37 @@ namespace Game.Maps
             }
         }
 
+        /// <summary>입구마다 적이 경로 점들을 차례로 지나 거점까지 갈 수 있다(#362). 배치 데이터로 어림한 길로 본다(MapWalkGrid).</summary>
+        public static List<string> CheckEntranceRoutes(MapLayout layout) => Run(layout, CollectEntranceRoutes);
+
+        private static void CollectEntranceRoutes(MapLayout layout, Issues problems)
+        {
+            foreach (var route in layout.Routes)
+            {
+                var number = route.Entrance.Number;
+                var path = route.Entrance.Path;
+                foreach (var point in route.BlockedPoints)
+                {
+                    problems.AddRoute($"입구 {number}의 경로 점 {point + 1}({path[point].x:0.##}, {path[point].y:0.##})에 적이 설 수 없다. "
+                        + "벽·물체·낭떠러지에서 떨어진 바닥으로 옮긴다.", number, point);
+                }
+
+                for (var leg = 0; leg < route.Legs.Count; leg++)
+                {
+                    // 설 수 없는 점에 닿은 구간은 위에서 이미 알렸다.
+                    if (!route.IsBroken(leg) || route.BlockedPoints.Contains(leg - 1) || route.BlockedPoints.Contains(leg))
+                    {
+                        continue;
+                    }
+
+                    var from = leg == 0 ? "나오는 자리" : $"경로 점 {leg}";
+                    var to = leg == path.Count ? "거점" : $"경로 점 {leg + 1}";
+                    problems.AddRoute($"입구 {number}의 적이 {from}에서 {to}까지 걸어갈 길이 없다.", number,
+                        leg < path.Count ? leg : path.Count - 1);
+                }
+            }
+        }
+
         private static void CollectIcicleMarks(MapLayout layout, Issues problems)
         {
             for (var i = 0; i < layout.IcicleMarks.Count; i++)
@@ -636,6 +698,11 @@ namespace Game.Maps
             foreach (var prop in layout.Props)
             {
                 CollectOnSingleFloor(problems, layout, prop.Name, prop.Footprint, layout.FloorAt(prop.Area.CenterX, prop.Area.CenterY));
+                if (prop.Kind == PropKind.Conveyor)
+                {
+                    CollectOnSingleFloor(problems, layout, prop.Name, layout.ConveyorPanel(prop),
+                        layout.FloorAt(prop.Area.CenterX, prop.Area.CenterY));
+                }
             }
         }
 
@@ -657,6 +724,17 @@ namespace Game.Maps
                 if (!CanRotate(prop.Kind) && MapFootprint.NormalizeRotation(prop.Rotation) != 0f)
                 {
                     problems.Add($"{prop.Name}의 회전이 {prop.Rotation}도다. {prop.Kind}는 돌릴 수 없어 0이어야 한다.", prop.Name);
+                }
+
+                // 벨트는 긴 쪽으로 민다. 입구는 모두 x가 큰 쪽 벽에 있으므로 가로에서 60도 넘게 돌아가면 입구로 밀지 못한다.
+                if (prop.Kind == PropKind.Conveyor)
+                {
+                    var belt = prop.Footprint;
+                    var along = prop.Area.SizeX >= prop.Area.SizeY ? belt.ToPlan(1f, 0f) : belt.ToPlan(0f, 1f);
+                    if (Mathf.Abs(along.x - belt.CenterX) < 0.5f)
+                    {
+                        problems.Add($"{prop.Name}의 긴 쪽이 적 입구를 향하지 않는다. 컨베이어는 긴 쪽으로 밀므로 가로(x)에 가깝게 놓아야 한다.", prop.Name);
+                    }
                 }
             }
         }
@@ -774,6 +852,10 @@ namespace Game.Maps
             foreach (var prop in layout.Props)
             {
                 yield return (prop.Name, prop.Footprint);
+                if (prop.Kind == PropKind.Conveyor)
+                {
+                    yield return (prop.Name, layout.ConveyorPanel(prop));
+                }
             }
 
             foreach (var railing in layout.Railings)
@@ -784,13 +866,15 @@ namespace Game.Maps
             yield return ("Tree", new MapFootprint(layout.TreeFoliage, 0f));
         }
 
-        /// <summary>바닥에 서서 길을 막는 물체: 상자, 얼음 기둥, 갠트리 기둥, 트리 줄기(컨베이어 판은 올라설 수 있어 뺀다).</summary>
+        /// <summary>바닥에 서서 길을 막는 물체: 상자, 얼음 기둥, 갠트리 기둥, 트리 줄기, 컨베이어 패널(벨트는 올라설 수 있어 뺀다).</summary>
         private static IEnumerable<(string Name, float Floor, Shape Shape)> Blockers(MapLayout layout)
         {
             foreach (var prop in layout.Props)
             {
                 if (prop.Kind == PropKind.Conveyor)
                 {
+                    var panel = layout.ConveyorPanel(prop);
+                    yield return (MapObjectNames.ConveyorPanel(prop.Name), layout.FloorAt(panel.CenterX, panel.CenterY), Shape.Of(panel));
                     continue;
                 }
 
@@ -979,6 +1063,12 @@ namespace Game.Maps
                 var related = (names ?? Array.Empty<string>()).Where(name => name != null && known.Contains(name)).Distinct()
                     .ToArray();
                 List.Add(new MapLayoutIssue(message, related));
+            }
+
+            /// <summary>진입 경로의 문제. 편집 창이 그 입구와 점을 고를 수 있게 번호를 함께 준다.</summary>
+            public void AddRoute(string message, int entrance, int pathPoint)
+            {
+                List.Add(new MapLayoutIssue(message, Array.Empty<string>(), entrance, pathPoint));
             }
         }
 

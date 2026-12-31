@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Game.Core;
 using Game.Data;
@@ -24,6 +25,7 @@ namespace Game.Waves.Tests
 
         private readonly List<Object> objects = new List<Object>();
         private readonly List<UnitLink> spawned = new List<UnitLink>();
+        private Transform[] entrances;
         private MatchRunner matchRunner;
         private PoolService pool;
         private WaveSpawner spawner;
@@ -43,7 +45,7 @@ namespace Game.Waves.Tests
             context = NewObject("EnemyContext").AddComponent<EnemyContext>();
             initializer = NewObject("WaveEnemyInitializer").AddComponent<WaveEnemyInitializer>();
 
-            var entrances = new Transform[3];
+            entrances = new Transform[3];
             for (var index = 0; index < entrances.Length; index++)
             {
                 entrances[index] = NewObject($"Entrance {index}").transform;
@@ -112,6 +114,44 @@ namespace Game.Waves.Tests
             MatchViews.Clear();
         }
 
+        // ---- 진입 경로(#362) ----
+
+        [Test]
+        public void SpawnedGateAttacker_FollowsTheRouteOfItsEntrance_AndSummonedOnesDoNot()
+        {
+            SetWave(1);
+            // 거점은 앞쪽(+Z)이다. 입구마다 다른 쪽으로 보내 어느 입구의 경로를 받았는지 가린다.
+            var ways = new[] { Vector3.left, Vector3.back, Vector3.right };
+            for (var i = 0; i < entrances.Length; i++)
+            {
+                entrances[i].gameObject.AddComponent<EntranceRoute>().SetWorldPoints(new[] { entrances[i].position + ways[i] * 50f });
+            }
+
+            var gate = NewObject("Gate").AddComponent<GateLink>();
+            gate.Bind(new Gate(Team.Player, 1000));
+            context.SetGate(gate, gate.gameObject.AddComponent<BoxCollider>());
+            initializer.Attach(spawner, matchRunner, context);
+            StartMatch();
+            spawner.Tick(0.1f);
+
+            var unitFromEntrance = spawned[0].Unit;
+            Assert.That(spawner.RouteOf(unitFromEntrance), Is.Not.Null);
+            var driver = spawned[0].GetComponent<GateAttackerDriver>();
+            var from = entrances.OrderBy(entrance => Vector3.Distance(entrance.position, driver.transform.position)).First();
+            driver.transform.position = from.position;
+            driver.Step(0.1f, from.position + new Vector3(0f, 0f, 50f));
+            var way = ways[System.Array.IndexOf(entrances, from)];
+            Assert.That(driver.LastIntent.Direction.X, Is.EqualTo(way.x).Within(1e-4f));
+            Assert.That(driver.LastIntent.Direction.Z, Is.EqualTo(way.z).Within(1e-4f));
+
+            var summoned = spawner.Summon(enemy, new Vector3(500f, 0f, 500f), Quaternion.identity);
+            Assert.That(summoned, Is.Not.Null);
+            Assert.That(spawner.RouteOf(summoned), Is.Null);
+
+            unitFromEntrance.Remove();
+            Assert.That(spawner.RouteOf(unitFromEntrance), Is.Null, "사라진 적의 경로를 붙들고 있지 않는다");
+        }
+
         // ---- 적 초기화 ----
 
         [Test]
@@ -177,10 +217,13 @@ namespace Game.Waves.Tests
             Assert.That(second.Brain, Is.Not.Null);
             Assert.That(first.Brain, Is.Not.SameAs(second.Brain));
 
-            // 각 적은 에셋의 선호 거리 범위에서 좌우 이동을 시작하며, 제각기 첫 투척을 한다.
-            var target = spawned[0].Unit.Position + new NumericsVector3(15.5f, 0f, 0f);
-            Assert.That(first.Brain.Tick(0.1f, target).State, Is.EqualTo(RangedHarasserState.Strafe));
-            Assert.That(second.Brain.Tick(0.1f, target).State, Is.EqualTo(RangedHarasserState.Strafe));
+            // 각 적은 에셋의 유지 거리 안에서 서서 겨눈 뒤, 제각기 첫 투척을 한다.
+            var target = spawned[0].Unit.Position + new NumericsVector3(11f, 0f, 0f);
+            foreach (var brain in new[] { first.Brain, second.Brain })
+            {
+                Assert.That(brain.Tick(0.1f, target).State, Is.EqualTo(RangedHarasserState.Hold));
+                Assert.That(brain.Tick(1f, target).State, Is.EqualTo(RangedHarasserState.Hold));
+            }
 
             var stats = new List<PoolStats>();
             pool.GetStats(stats);

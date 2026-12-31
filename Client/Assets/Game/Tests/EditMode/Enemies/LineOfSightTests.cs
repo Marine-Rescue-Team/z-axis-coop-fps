@@ -87,6 +87,15 @@ namespace Game.Enemies.Tests
         }
 
         [Test]
+        public void IsClear_TerrainDeviceBetween_ReturnsFalse()
+        {
+            CreateWall(Origin + Vector3.forward * 5f).AddComponent<ConveyorLink>();
+            Physics.SyncTransforms();
+
+            Assert.That(LineOfSight.IsClear(Origin, Target, LineOfSight.Layers), Is.False);
+        }
+
+        [Test]
         public void IsClear_IgnoresTriggerWall()
         {
             CreateWall(Origin + Vector3.forward * 5f).GetComponent<BoxCollider>().isTrigger = true;

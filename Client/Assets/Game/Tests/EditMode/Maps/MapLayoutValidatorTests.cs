@@ -132,7 +132,7 @@ namespace Game.Maps.Tests
         [Test]
         public void NullOptionalLists_AreEmpty_AndNullRequiredLists_AreReported()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             data.ramps = null;
             data.railings = null;
             data.gantryBeams = null;
@@ -154,7 +154,7 @@ namespace Game.Maps.Tests
         [Test]
         public void NamesThatClashWithBuilderObjects_OrContainSlash_AreReported()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Wooden Crate 2").name = MapObjectNames.RevivePoint;
             Prop(data, "Wooden Crate 3").name = "Center Stairs 2F-1F Step 03";
             Prop(data, "Wooden Crate 4").name = "Crate/4";
@@ -180,8 +180,8 @@ namespace Game.Maps.Tests
                          MapObjectNames.Ground, MapObjectNames.GateBase, MapObjectNames.Crates, MapObjectNames.TreeTrunk,
                          MapObjectNames.Entrance(1), MapObjectNames.EntranceMarker(2), MapObjectNames.EntranceAlcoveFloor(1),
                          MapObjectNames.WallEast(3), MapObjectNames.GantryBeam(0), MapObjectNames.IcicleMark(4),
-                         MapObjectNames.TreeFoliage(1), MapObjectNames.RampSupport("A"), MapObjectNames.RampStep("A", 12),
-                         MapObjectNames.RampCollider("A"),
+                         MapObjectNames.TreeModel, MapObjectNames.CranePlatform(0), MapObjectNames.RampSupport("A"), MapObjectNames.RampStep("A", 12),
+                         MapObjectNames.RampCollider("A"), MapObjectNames.ConveyorPanel("Belt"), MapObjectNames.ConveyorPanel("Belt") + " Bar",
                      })
             {
                 Assert.That(MapObjectNames.FindClash(name, ramps), Is.Not.Null, name);
@@ -190,9 +190,37 @@ namespace Game.Maps.Tests
             Assert.That(MapObjectNames.FindClash("Wooden Crate 1", ramps), Is.Null);
         }
 
+        [Test]
+        public void ConveyorPanel_BuriedInACrate_IsReportedForTheConveyor()
+        {
+            var plain = Changed(data => { });
+            var conveyor = plain.Props.First(prop => prop.Kind == PropKind.Conveyor);
+            var panel = plain.ConveyorPanel(conveyor);
+            var layout = Changed(data => data.props = data.props.Append(new MapPropData
+            {
+                name = "Test Crate", kind = nameof(PropKind.WoodenCrate), height = 1f,
+                area = new MapRectData(panel.CenterX - 0.05f, panel.CenterY - 0.05f, panel.CenterX + 0.05f, panel.CenterY + 0.05f),
+            }).ToArray());
+
+            Assert.That(MapLayoutValidator.CheckPropOverlaps(plain), Is.Empty);
+            Assert.That(MapLayoutValidator.CheckPropOverlaps(layout),
+                Has.Some.Contains(MapObjectNames.ConveyorPanel(conveyor.Name)));
+        }
+
+        [TestCase(0f, false)]
+        [TestCase(180f, false)]
+        [TestCase(45f, false)]
+        [TestCase(90f, true)]
+        public void Conveyor_ThatPushesSideways_IsReported(float rotation, bool reported)
+        {
+            var layout = Changed(data => data.props.First(prop => prop.kind == nameof(PropKind.Conveyor)).rotation = rotation);
+
+            Assert.That(MapLayoutValidator.CheckPropRotations(layout), reported ? Is.Not.Empty : Is.Empty);
+        }
+
         private static MapLayout Changed(Action<MapLayoutData> change)
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             change(data);
             return new MapLayout(data);
         }

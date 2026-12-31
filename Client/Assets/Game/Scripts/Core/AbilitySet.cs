@@ -82,7 +82,7 @@ namespace Game.Core
         {
             var ability = Get(slot);
             return ability != null
-                   && Owner.State == UnitLifeState.Alive && !Owner.IsRemoved
+                   && Owner.State == UnitLifeState.Alive && !Owner.IsRemoved && !Owner.IsStunned
                    && SharedGapRemaining <= 0f
                    && ability.IsReady
                    && (slot != AbilitySlot.Ultimate || Gauge.IsFull);

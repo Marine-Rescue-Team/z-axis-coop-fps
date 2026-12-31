@@ -125,6 +125,31 @@ namespace Game.Server.Tests
             Assert.That(second.transform.position, Is.EqualTo(new Vector3(5f, 0f, 0f)));
         }
 
+        // 강화 표시(#354)는 나올 때와 바뀔 때 받은 대로 보이고, 풀에서 다시 나온 적에게 넘어가지 않는다.
+        [Test]
+        public void Boost_ShowsReceivedFlags_AndReusedBodyStartsWithout()
+        {
+            var data = Data(1, Vector3.zero);
+            data.Boost = EnemyBoostFlags.Speed;
+            replicas.Spawn(data);
+            replicas.TryGet(1, out var link);
+            var speed = link.transform.Find("Speed Aura").gameObject;
+            var attack = link.transform.Find("Attack Aura").gameObject;
+            Assert.That(speed.activeSelf, Is.True);
+            Assert.That(attack.activeSelf, Is.False);
+
+            replicas.ShowBoost(1, EnemyBoostFlags.Attack);
+            replicas.ShowBoost(9, EnemyBoostFlags.Speed);
+            Assert.That(speed.activeSelf, Is.False);
+            Assert.That(attack.activeSelf, Is.True);
+
+            replicas.Remove(1);
+            replicas.Spawn(Data(2, Vector3.zero));
+            replicas.TryGet(2, out var reused);
+            Assert.That(reused, Is.SameAs(link));
+            Assert.That(speed.activeSelf || attack.activeSelf, Is.False);
+        }
+
         [Test]
         public void TryGetId_FollowsTheEnemy_NotTheReusedBody()
         {

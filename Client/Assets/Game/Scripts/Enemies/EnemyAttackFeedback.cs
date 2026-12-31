@@ -98,6 +98,24 @@ namespace Game.Enemies
                     }
 
                     break;
+                case EnemyAttackKind.GrabAim:
+                case EnemyAttackKind.GrabThrow:
+                case EnemyAttackKind.GrabEnd:
+                    if (TryGetComponent<BulbGrabView>(out var grab))
+                    {
+                        grab.Show(attack);
+                    }
+
+                    break;
+                case EnemyAttackKind.SledWarn:
+                case EnemyAttackKind.SledRun:
+                case EnemyAttackKind.SledEnd:
+                    if (TryGetComponent<SantaSledView>(out var sled))
+                    {
+                        sled.Show(attack);
+                    }
+
+                    break;
             }
         }
 

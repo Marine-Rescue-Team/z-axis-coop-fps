@@ -2,8 +2,10 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Game.Core;
+using Game.Data;
 using Game.Net;
 using Game.Runtime;
 using kcp2k;
@@ -176,6 +178,61 @@ namespace Game.PlayMode.Tests
             Assert.That(events, Is.EqualTo(new[] { "A Damaged", "A Broken" }));
         }
 
+        [UnityTest]
+        public IEnumerator Icicle_ShowsTheSameStateAndTimeOnTheClient()
+        {
+            var own = Find<IcicleLink>(serverScene).Single();
+            var copy = Find<IcicleLink>(clientScene).Single();
+            own.Icicle.TurnOn();
+            for (var waited = 0f; waited < 1.5f; waited += Time.deltaTime)
+            {
+                yield return null;
+                own.Icicle.Tick(Time.deltaTime);
+            }
+
+            yield return Connect();
+            yield return Until(() => copy.Icicle.State == IcicleState.Forming);
+
+            // 늦게 들어와도 같은 만큼 자란 모습이다.
+            Assert.That(copy.Icicle.Elapsed, Is.EqualTo(own.Icicle.Elapsed).Within(0.6f));
+
+            // 클라가 쏜 고드름의 번호로 서버가 같은 고드름을 찾는다.
+            Assert.That(Find<MapSync>(clientScene).Single().TryGetId(copy, out var id), Is.True);
+            Assert.That(server.TryGet(id, out var target), Is.True);
+            Assert.That(target, Is.SameAs(own));
+
+            own.Icicle.Tick(6f);
+            yield return Until(() => copy.Icicle.State == IcicleState.Ready);
+            Assert.That(copy.GetComponent<Collider>().enabled, Is.True);
+
+            own.Icicle.TakeDamage(Damage(30));
+            yield return Until(() => copy.Icicle.CurrentHealth == 70);
+
+            var landed = 0;
+            copy.Icicle.Landed += _ => landed++;
+            own.Icicle.TakeDamage(Damage(1000));
+            yield return Until(() => copy.Icicle.State == IcicleState.Falling);
+            Assert.That(copy.GetComponent<Collider>().enabled, Is.False);
+
+            // 클라는 시간이 지나도 스스로 떨어뜨리지 않는다. 서버가 떨어뜨려야 바뀐다.
+            yield return new WaitForSeconds(1f);
+            Assert.That(copy.Icicle.State, Is.EqualTo(IcicleState.Falling));
+            own.Icicle.Tick(1f);
+            yield return Until(() => copy.Icicle.State == IcicleState.Regrowing);
+            Assert.That(copy.Icicle.Elapsed, Is.LessThan(0.5f));
+            Assert.That(landed, Is.Zero);
+        }
+
+        private static IEnumerator Until(Func<bool> done)
+        {
+            var end = Time.realtimeSinceStartup + 5f;
+            while (!done())
+            {
+                Assert.That(Time.realtimeSinceStartup, Is.LessThan(end), "5초 안에 클라에 오지 않았다.");
+                yield return null;
+            }
+        }
+
         private Gate ServerGate => Find<GateLink>(serverScene).Single().Gate;
 
         private static DamageInfo Damage(int amount)
@@ -265,6 +322,20 @@ namespace Game.PlayMode.Tests
             Part("Gate", 0f).AddComponent<GateLink>();
             Part("A", 3f).AddComponent<DestructibleLink>();
             Part("B", 6f).AddComponent<DestructibleLink>();
+
+            // 켜질 때 수치를 읽으므로 값을 넣은 뒤에 켠다.
+            var icicle = Part("Icicle", 9f);
+            icicle.SetActive(false);
+            var link = icicle.AddComponent<IcicleLink>();
+            Put("settings", ScriptableObject.CreateInstance<IcicleSettingsAsset>());
+            Put("hitCollider", icicle.GetComponent<Collider>());
+            Put("ground", icicle.transform);
+            icicle.SetActive(true);
+
+            void Put(string field, Object value)
+            {
+                typeof(IcicleLink).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(link, value);
+            }
 
             GameObject Part(string name, float x)
             {

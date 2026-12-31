@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Game.Maps
@@ -97,9 +98,27 @@ namespace Game.Maps
             {
                 var center = (entrance.minY + entrance.maxY) * 0.5f;
                 return new Entrance(entrance.number, entrance.minY, entrance.maxY,
-                    new MapRect(EntranceMarkMinX, entrance.minY, Width, entrance.maxY), FloorAt(Width - 0.5f, center));
+                    new MapRect(EntranceMarkMinX, entrance.minY, Width, entrance.maxY), FloorAt(Width - 0.5f, center),
+                    ReadOnly(entrance.path, point => new Vector2(point.x, point.y)));
             });
         }
+
+        /// <summary>입구마다 적이 거점까지 가는 길(Entrances와 같은 차례). 처음 물을 때 한 번 구한다.</summary>
+        public IReadOnlyList<MapEntranceRoute> Routes
+        {
+            get
+            {
+                if (routes == null)
+                {
+                    var grid = new MapWalkGrid(this);
+                    routes = Entrances.Select(entrance => new MapEntranceRoute(this, grid, entrance)).ToList();
+                }
+
+                return routes;
+            }
+        }
+
+        private IReadOnlyList<MapEntranceRoute> routes;
 
         /// <summary>트리 줄기(콜라이더가 있는 원기둥)의 바닥을 감싸는 정사각형. 잎 가운데에 선다.</summary>
         public MapRect TreeTrunk => MapRect.Around(TreeFoliage.CenterX, TreeFoliage.CenterY, TreeTrunkDiameter);
@@ -117,6 +136,27 @@ namespace Game.Maps
         public Vector2 ToPlan(Vector3 unity)
         {
             return new Vector2(unity.x, Depth - unity.z);
+        }
+
+        /// <summary>컨베이어 패널(#360)의 크기와 벨트 가장자리에서 떨어진 거리, m.</summary>
+        public const float ConveyorPanelWidth = 1.4f;
+        public const float ConveyorPanelHeight = 1.9f;
+        public const float ConveyorPanelThickness = 0.2f;
+        private const float ConveyorPanelGap = 0.2f;
+
+        /// <summary>컨베이어 패널이 서는 자리: 벨트의 긴 변 가운데에서 맵 안쪽으로 조금 떨어진 곳. 넓은 면이 벨트 방향을 본다.</summary>
+        public MapFootprint ConveyorPanel(Prop conveyor)
+        {
+            var belt = conveyor.Footprint;
+            var alongX = conveyor.Area.SizeX >= conveyor.Area.SizeY;
+            var offset = (alongX ? belt.HalfY : belt.HalfX) + ConveyorPanelGap + ConveyorPanelWidth * 0.5f;
+            var one = alongX ? belt.ToPlan(0f, offset) : belt.ToPlan(offset, 0f);
+            var other = alongX ? belt.ToPlan(0f, -offset) : belt.ToPlan(-offset, 0f);
+            var middle = new Vector2(Width * 0.5f, Depth * 0.5f);
+            var at = (one - middle).sqrMagnitude <= (other - middle).sqrMagnitude ? one : other;
+            var halfX = (alongX ? ConveyorPanelThickness : ConveyorPanelWidth) * 0.5f;
+            var halfY = (alongX ? ConveyorPanelWidth : ConveyorPanelThickness) * 0.5f;
+            return new MapFootprint(new MapRect(at.x - halfX, at.y - halfY, at.x + halfX, at.y + halfY), conveyor.Rotation);
         }
 
         /// <summary>그 자리의 바닥 높이. 계단 위면 경사면 높이.</summary>
