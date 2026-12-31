@@ -355,6 +355,12 @@ namespace Game.Core
                     // Downed 이벤트 없이 상태가 바뀐 경우까지 막는 안전장치.
                     StopByEmberLoss();
                 }
+                else if (unit.IsStunned)
+                {
+                    // 기절하면(가짜 산타의 썰매, #356) 돌진을 멈추고 끌고 가던 적을 밀지 않고 놓는다.
+                    charge.Cancel();
+                    EndCarry(false);
+                }
                 else if (IsChargeBegun)
                 {
                     DetectChargeHits();
@@ -640,7 +646,8 @@ namespace Game.Core
             }
 
             var ember = Hero.Unit;
-            EndCarry(ember.State == UnitLifeState.Alive && !ember.IsRemoved);
+            // 기절한 엠버는 밀지 않는다. 기절한 프레임에 돌진의 끝을 먼저 알려 올 수 있다(#356).
+            EndCarry(ember.State == UnitLifeState.Alive && !ember.IsRemoved && !ember.IsStunned);
         }
 
         /// <summary>

@@ -76,6 +76,24 @@ namespace Game.Data
             return BuildDefinition();
         }
 
+        /// <summary>웨이브에 든 적 종류. 같은 종류가 여러 번 나올 수 있다.</summary>
+        public IEnumerable<EnemyTypeAsset> EnemyTypes
+        {
+            get
+            {
+                foreach (var wave in waves ?? Array.Empty<Wave>())
+                {
+                    foreach (var entry in wave?.entries ?? Array.Empty<Entry>())
+                    {
+                        if (entry?.enemy != null)
+                        {
+                            yield return entry.enemy;
+                        }
+                    }
+                }
+            }
+        }
+
         /// <summary>입력한 ID의 첫 번째 적 에셋을 찾는다. 같은 ID의 서로 다른 적은 Validate에서 확인할 수 있다.</summary>
         public bool TryFindEnemy(string id, out EnemyTypeAsset enemy)
         {

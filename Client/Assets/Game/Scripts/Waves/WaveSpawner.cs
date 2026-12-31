@@ -533,6 +533,43 @@ namespace Game.Waves
                 return null;
             }
 
+            var entrance = entrances[entranceIndex];
+            return SpawnAt(source, enemy, entrance.position + SpawnOffset(spawnIndex), entrance.rotation, healthScale);
+        }
+
+        /// <summary>지금 판의 인원별 보정. 판 계획이 없으면 보정하지 않으므로 1.</summary>
+        public float PlayerScale => flow?.PlayerScale ?? 1f;
+
+        /// <summary>
+        /// 보스의 기술이 부르는 적(#354)을 정한 자리에 내보낸다. 웨이브의 적과 같은 길로 나와 같은 규칙(쓰러진 몸, 새 판에서 치우기,
+        /// 클라에 알리기)을 따르고, 웨이브 진행에는 세지 않는다. 판이 진행 중이 아니거나 내보내지 못했으면 null.
+        /// </summary>
+        /// <param name="healthScale">최대 체력에 곱할 인원별 보정. 일반 적은 1.</param>
+        public Unit Summon(EnemyTypeAsset enemy, Vector3 position, Quaternion rotation, float healthScale = 1f)
+        {
+            if (enemy == null)
+            {
+                return null;
+            }
+
+            if (pool == null)
+            {
+                WarnOnce("PoolService가 비어 있다.");
+                return null;
+            }
+
+            return SpawnAt(flow != null ? (object)flow : Runner, enemy, position, rotation, healthScale);
+        }
+
+        private Unit SpawnAt(object source, EnemyTypeAsset enemy, Vector3 position, Quaternion rotation, float healthScale)
+        {
+            var currentMatch = match;
+            if (!IsCurrentSource(source) || currentMatch?.State != MatchState.InProgress)
+            {
+                return null;
+            }
+
+            var enemyId = enemy.Id;
             var prefab = enemy.Prefab;
             if (prefab == null)
             {
@@ -547,10 +584,8 @@ namespace Game.Waves
 
             definition = PlayerCountScaling.ScaleBoss(definition, healthScale);
 
-            var entrance = entrances[entranceIndex];
-            var position = entrance.position + SpawnOffset(spawnIndex);
             IObjectSpawner spawner = pool;
-            var instance = spawner.Spawn(prefab, position, entrance.rotation);
+            var instance = spawner.Spawn(prefab, position, rotation);
             if (instance == null)
             {
                 return null;

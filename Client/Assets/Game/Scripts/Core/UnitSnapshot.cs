@@ -22,8 +22,14 @@ namespace Game.Core
         /// <summary>게임에서 완전히 빠졌는지.</summary>
         public readonly bool Removed;
 
+        /// <summary>꺼낸 순간의 남은 기절 시간, 초. 무적처럼 받은 쪽이 스스로 줄인다.</summary>
+        public readonly float StunRemaining;
+
+        /// <summary>기절이 걸리거나 늘어난 횟수(Unit.StunCount). 남은 시간만으로는 새로 걸린 기절을 알 수 없다.</summary>
+        public readonly int StunCount;
+
         public UnitSnapshot(int health, int maxHealth, UnitLifeState state, float invincibleRemaining = 0f,
-            Vector3 downedDirection = default, bool removed = false)
+            Vector3 downedDirection = default, bool removed = false, float stunRemaining = 0f, int stunCount = 0)
         {
             Health = health;
             MaxHealth = maxHealth;
@@ -31,13 +37,15 @@ namespace Game.Core
             InvincibleRemaining = invincibleRemaining;
             DownedDirection = downedDirection;
             Removed = removed;
+            StunRemaining = stunRemaining;
+            StunCount = stunCount;
         }
 
-        /// <summary>남은 무적 시간만 빼고 같은지. 같으면 다시 보낼 필요가 없다(무적은 되살아날 때만 새로 생기고, 그때 State가 바뀐다).</summary>
+        /// <summary>남은 무적과 기절 시간만 빼고 같은지. 같으면 다시 보낼 필요가 없다(무적은 되살아날 때만 새로 생기고 그때 State가 바뀐다. 기절은 걸릴 때 StunCount가 바뀐다).</summary>
         public bool EqualsExceptTime(UnitSnapshot other)
         {
             return Health == other.Health && MaxHealth == other.MaxHealth && State == other.State
-                && DownedDirection == other.DownedDirection && Removed == other.Removed;
+                && DownedDirection == other.DownedDirection && Removed == other.Removed && StunCount == other.StunCount;
         }
     }
 }
