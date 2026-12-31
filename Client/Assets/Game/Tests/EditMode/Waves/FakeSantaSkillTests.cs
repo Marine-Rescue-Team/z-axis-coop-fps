@@ -63,7 +63,7 @@ namespace Game.Waves.Tests
                 wall.AddComponent<DestructibleLink>().Bind(box);
             }
 
-            StepSled(StartSled(), 3f);
+            StepSled(StartSled(), 3f, player);
 
             Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth - 100));
             Assert.That(player.Unit.StunRemaining, Is.EqualTo(2f));
@@ -71,6 +71,67 @@ namespace Game.Waves.Tests
             Assert.That(reports.Last().To.z, Is.InRange(14.5f, 15.6f));
             // 닿은 자리(약 7m)에서 썰매가 멈춘 자리까지만 민다. 부서진 상자 너머로 더 밀지 않는다.
             Assert.That(pulls.Sum(pull => pull.Displacement.z), Is.InRange(7f, 8.7f));
+        }
+
+        // 다른 PC가 옮기는 플레이어는 서버에서 늦게 따라온다. 그래도 곁까지 오면 맞는다.
+        [Test]
+        public void Sled_PlayerArrivesLate_StillCrashes()
+        {
+            var player = AddPlayer(new Vector3(0f, 0f, 8f));
+            Wall(new Vector3(0f, 2f, 16f), new Vector3(6f, 4f, 0.5f));
+            StepSled(StartSled(), 3f, player, 6);
+
+            Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth - 100));
+            Assert.That(player.Unit.StunRemaining, Is.EqualTo(2f));
+        }
+
+        // 끌려가다 무언가에 걸려 뒤에 남았다.
+        [Test]
+        public void Sled_PlayerLeftBehind_IsNotHurtByCrash()
+        {
+            var player = AddPlayer(new Vector3(0f, 0f, 8f));
+            Wall(new Vector3(0f, 2f, 16f), new Vector3(6f, 4f, 0.5f));
+            var boss = StartSled();
+            StepSled(boss, 3f);
+
+            Assert.That(reports.Last().Kind, Is.EqualTo(EnemyAttackKind.SledEnd));
+            Assert.That(reports.Last().To.z, Is.InRange(14.5f, 15.6f));
+            Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth - 30));
+            Assert.That(player.Unit.StunRemaining, Is.LessThan(2f));
+            Assert.That(Sled(boss).IsBusy, Is.False);
+        }
+
+        [Test]
+        public void Boss_StunnedOrHeld_StartsNothing_AndUsesSkillsAfterwards([Values] bool stunned)
+        {
+            AddPlayer(new Vector3(0f, 0f, 12f));
+            var boss = SummonBoss();
+            var release = Disable(boss.Unit, stunned);
+            Step(boss, 46f);
+            Assert.That(Sled(boss).IsBusy, Is.False);
+            Assert.That(AliveNamed("RudolphTurret"), Is.Empty);
+
+            release();
+            Step(boss, 0.1f);
+            Step(boss, 0.1f);
+            Assert.That(Sled(boss).IsBusy, Is.True);
+            Assert.That(AliveNamed("RudolphTurret"), Has.Count.EqualTo(1));
+        }
+
+        // 알리는 동안이면 나오지 않고, 이미 달리면 그대로 간다.
+        [Test]
+        public void Sled_BossStunnedOrHeld_StopsOnlyWhileWarning([Values] bool stunned, [Values] bool running)
+        {
+            var player = AddPlayer(new Vector3(0f, 0f, 18f));
+            var boss = StartSled();
+            StepSled(boss, running ? 1.4f : 0.5f);
+            Disable(boss.Unit, stunned);
+            StepSled(boss, 0.05f);
+            Assert.That(Sled(boss).IsBusy, Is.EqualTo(running));
+            StepSled(boss, 3f);
+
+            Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth - (running ? 30 : 0)));
+            Assert.That(reports.Last().Kind, Is.EqualTo(EnemyAttackKind.SledEnd));
         }
 
         [Test]
@@ -245,11 +306,19 @@ namespace Game.Waves.Tests
             return boss.GetComponent<SantaSled>();
         }
 
-        private static void StepSled(UnitLink boss, float seconds)
+        // follower가 있으면 밀린 만큼 앞으로 옮긴다. 벽 앞(z 15.4)에서 멈추고, delay걸음 늦게 따라온다.
+        private void StepSled(UnitLink boss, float seconds, UnitLink follower = null, int delay = 0)
         {
+            var start = follower != null ? follower.transform.position.z : 0f;
+            var goals = new List<float>();
             for (var left = seconds; left > 1e-4f; left -= 0.05f)
             {
                 Sled(boss).Step(0.05f);
+                if (follower != null)
+                {
+                    goals.Add(Mathf.Min(15.4f, start + pulls.Sum(pull => pull.Displacement.z)));
+                    Move(follower, new Vector3(0f, 0f, goals[Mathf.Max(0, goals.Count - 1 - delay)]));
+                }
             }
         }
 

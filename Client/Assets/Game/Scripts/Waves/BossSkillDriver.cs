@@ -86,6 +86,12 @@ namespace Game.Waves
             }
 
             Clock.Tick(deltaTime);
+            if (Owner.IsStunned || Owner.IsHeld)
+            {
+                // 기절하거나 붙잡힌 동안에도 대기시간은 흐르고, 새 기술만 시작하지 않는다.
+                return;
+            }
+
             var kind = Clock.Next(CanUseSkill, CanUseUltimate);
             if (kind == BossSkillKind.None)
             {

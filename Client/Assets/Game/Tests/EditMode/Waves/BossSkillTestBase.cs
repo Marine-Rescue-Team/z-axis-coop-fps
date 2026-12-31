@@ -103,6 +103,19 @@ namespace Game.Waves.Tests
             boss.GetComponent<BossSkillDriver>().Step(seconds);
         }
 
+        /// <summary>기절시키거나(보스는 아직 면역이라 값을 직접 넣는다) 붙잡는다. 돌려주는 것을 부르면 풀린다.</summary>
+        protected static System.Action Disable(Unit unit, bool stunned)
+        {
+            if (!stunned)
+            {
+                return unit.Hold().End;
+            }
+
+            var remaining = typeof(Unit).GetProperty(nameof(Unit.StunRemaining));
+            remaining.SetValue(unit, 100f);
+            return () => remaining.SetValue(unit, 0f);
+        }
+
         protected static void Kill(Unit unit)
         {
             unit.TakeDamage(new DamageInfo(unit.MaxHealth, DamageKind.NormalAttack));
