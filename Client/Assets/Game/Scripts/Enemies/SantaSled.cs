@@ -9,7 +9,7 @@ namespace Game.Enemies
     /// <summary>
     /// 가짜 산타의 썰매 소환(#356). 시작할 때 방향을 정해 바닥에 경로를 알리고, 잠시 뒤 그 길로 썰매가 달린다(SledPath).
     /// 처음 부딪힌 플레이어가 피해를 받고 끌려간다. 끌려가는 동안은 기절과 같아 움직이거나 쏘지 못한다.
-    /// 벽, 상자, 얼음 기둥, 거점에 닿으면 사라지고, 끌려가던 플레이어는 추가 피해를 받고 기절한다. 닿은 상자는 부서지고 거점은 피해를 받지 않는다.
+    /// 벽, 상자, 얼음 기둥, 거점에 닿으면 사라지고, 썰매 곁까지 끌려온 플레이어는 추가 피해를 받고 기절한다. 닿은 상자는 부서지고 거점은 피해를 받지 않는다.
     /// 끝까지 갔거나 바닥이 끊긴 자리에서는 추가 피해 없이 놓는다. 다른 적은 지나간다.
     /// 끌기는 넉백과 같은 길(Knockback)로 조금씩 나눠 보낸다. 그래야 상자에 막혀 일찍 끝나도 더 밀려가지 않는다.
     /// 서버에서만 돈다. 보이는 것은 EnemyAttackFeedback으로 알리고 SantaSledView가 그린다.
@@ -24,6 +24,12 @@ namespace Game.Enemies
         // 끌기를 나눠 보내는 간격, 초.
         private const float DragInterval = 0.1f;
 
+        // 부딪힌 썰매에서 이 안에 있어야 추가 피해를 받는다(몸 가운데 사이), m. 붙잡힌 플레이어는 썰매보다 1.2m쯤 앞에 있다.
+        internal const float CrashReach = 2.5f;
+
+        // 다른 PC가 옮기는 플레이어는 서버에서 늦게 따라온다. 부딪힌 뒤 곁에 올 때까지 이만큼 기다린다, 초.
+        internal const float CrashGrace = 0.5f;
+
         private static RaycastHit[] hits = new RaycastHit[32];
 
         private enum Phase
@@ -31,6 +37,9 @@ namespace Game.Enemies
             None,
             Warn,
             Run,
+
+            // 부딪혀 사라졌고, 끌려오던 플레이어가 곁에 오는지 기다린다.
+            Crash,
         }
 
         private readonly SledPath path = new SledPath();
@@ -44,8 +53,10 @@ namespace Game.Enemies
         private Unit caught;
         private float dragged;
 
-        /// <summary>경로를 알리거나 달리는 중인지.</summary>
+        /// <summary>경로를 알리거나, 달리거나, 부딪힌 결과를 기다리는 중인지.</summary>
         public bool IsBusy => phase != Phase.None;
+
+        private bool IsSameMatch => context != null && context.IsMatchInProgress && context.MatchGeneration == matchGeneration;
 
         public void Initialize(EnemyContext enemyContext, SantaSledSettings sledSettings)
         {
@@ -110,7 +121,22 @@ namespace Game.Enemies
                 return;
             }
 
-            if (context == null || !context.IsMatchInProgress || context.MatchGeneration != matchGeneration || !IsAlive(owner))
+            if (phase == Phase.Crash)
+            {
+                // 이미 부딪혔으므로 기다리는 동안 보스가 쓰러져도 결과는 준다. 끝난 것은 부딪힐 때 알렸다.
+                if (IsSameMatch)
+                {
+                    WaitCrash(deltaTime);
+                }
+                else
+                {
+                    Clear();
+                }
+
+                return;
+            }
+
+            if (!IsSameMatch || !IsAlive(owner))
             {
                 Finish();
                 return;
@@ -118,6 +144,13 @@ namespace Game.Enemies
 
             if (phase == Phase.Warn)
             {
+                // 알리는 동안 기절하거나 붙잡히면 썰매가 나오지 않는다. 이미 달리는 썰매는 그대로 간다.
+                if (owner.IsStunned || owner.IsHeld)
+                {
+                    Finish();
+                    return;
+                }
+
                 remaining -= deltaTime;
                 if (remaining > 0f)
                 {
@@ -223,17 +256,54 @@ namespace Game.Enemies
         private void End(bool crashed, Destructible crate)
         {
             var player = caught;
-            var sled = settings;
-            var damage = new DamageInfo(sled.CrashDamage, DamageKind.Skill, owner, path.Direction.ToNumerics());
             Finish();
             crate?.Break();
-            if (crashed && IsAlive(player))
+
+            // 알리거나 상자를 부수는 동안 판이 끝나거나 이 보스가 사라졌을 수 있다.
+            if (!crashed || phase != Phase.None || settings == null || !IsSameMatch || !IsAlive(player))
             {
+                return;
+            }
+
+            caught = player;
+            phase = Phase.Crash;
+            remaining = UnitLink.TryFind(player, out var link) && link.TryGetComponent<UnitMotorDriver>(out var motor)
+                                                              && motor.MovedRemotely
+                ? CrashGrace
+                : 0f;
+            WaitCrash(0f);
+            if (phase == Phase.Crash)
+            {
+                // 기다리는 동안 스스로 걸어 들어오거나 벗어나지 못하게 한다.
+                player.Stun(remaining);
+            }
+        }
+
+        // 끌려가다 뒤에 걸려 남은 플레이어는 썰매가 부딪혀도 맞지 않는다. 그래서 실제로 곁에 왔을 때만 추가 피해와 기절을 준다.
+        private void WaitCrash(float deltaTime)
+        {
+            remaining -= deltaTime;
+            var player = caught;
+            var point = path.PointAt(travelled) + Vector3.up * SledPath.BodyHeight;
+            if (remaining >= 0f && IsAlive(player) && (LineOfSight.BodyCenter(player) - point).sqrMagnitude <= CrashReach * CrashReach)
+            {
+                var stun = settings.CrashStun;
+                var damage = new DamageInfo(settings.CrashDamage, DamageKind.Skill, owner, path.Direction.ToNumerics());
+
+                // 피해를 주면 판이 끝나는 등 이 보스가 바뀔 수 있으므로 먼저 비운다.
+                Clear();
                 player.TakeDamage(damage);
                 if (IsAlive(player))
                 {
-                    player.Stun(sled.CrashStun);
+                    player.Stun(stun);
                 }
+
+                return;
+            }
+
+            if (remaining <= 0f || !IsAlive(player))
+            {
+                Clear();
             }
         }
 
