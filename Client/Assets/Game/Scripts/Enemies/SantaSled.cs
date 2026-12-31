@@ -56,6 +56,8 @@ namespace Game.Enemies
         /// <summary>경로를 알리거나, 달리거나, 부딪힌 결과를 기다리는 중인지.</summary>
         public bool IsBusy => phase != Phase.None;
 
+        private bool IsSameMatch => context != null && context.IsMatchInProgress && context.MatchGeneration == matchGeneration;
+
         public void Initialize(EnemyContext enemyContext, SantaSledSettings sledSettings)
         {
             context = enemyContext;
@@ -119,22 +121,24 @@ namespace Game.Enemies
                 return;
             }
 
-            if (context == null || !context.IsMatchInProgress || context.MatchGeneration != matchGeneration || !IsAlive(owner))
+            if (phase == Phase.Crash)
             {
-                if (phase == Phase.Crash)
+                // 이미 부딪혔으므로 기다리는 동안 보스가 쓰러져도 결과는 준다. 끝난 것은 부딪힐 때 알렸다.
+                if (IsSameMatch)
                 {
-                    // 끝난 것은 부딪힐 때 이미 알렸다.
+                    WaitCrash(deltaTime);
+                }
+                else
+                {
                     Clear();
-                    return;
                 }
 
-                Finish();
                 return;
             }
 
-            if (phase == Phase.Crash)
+            if (!IsSameMatch || !IsAlive(owner))
             {
-                WaitCrash(deltaTime);
+                Finish();
                 return;
             }
 
@@ -253,26 +257,35 @@ namespace Game.Enemies
         {
             var player = caught;
             Finish();
-            if (crashed && IsAlive(player))
+            crate?.Break();
+
+            // 알리거나 상자를 부수는 동안 판이 끝나거나 이 보스가 사라졌을 수 있다.
+            if (!crashed || phase != Phase.None || settings == null || !IsSameMatch || !IsAlive(player))
             {
-                caught = player;
-                remaining = CrashGrace;
-                phase = Phase.Crash;
+                return;
             }
 
-            crate?.Break();
+            caught = player;
+            phase = Phase.Crash;
+            remaining = UnitLink.TryFind(player, out var link) && link.TryGetComponent<UnitMotorDriver>(out var motor)
+                                                              && motor.MovedRemotely
+                ? CrashGrace
+                : 0f;
+            WaitCrash(0f);
             if (phase == Phase.Crash)
             {
-                WaitCrash(0f);
+                // 기다리는 동안 스스로 걸어 들어오거나 벗어나지 못하게 한다.
+                player.Stun(remaining);
             }
         }
 
         // 끌려가다 뒤에 걸려 남은 플레이어는 썰매가 부딪혀도 맞지 않는다. 그래서 실제로 곁에 왔을 때만 추가 피해와 기절을 준다.
         private void WaitCrash(float deltaTime)
         {
+            remaining -= deltaTime;
             var player = caught;
             var point = path.PointAt(travelled) + Vector3.up * SledPath.BodyHeight;
-            if (IsAlive(player) && (LineOfSight.BodyCenter(player) - point).sqrMagnitude <= CrashReach * CrashReach)
+            if (remaining >= 0f && IsAlive(player) && (LineOfSight.BodyCenter(player) - point).sqrMagnitude <= CrashReach * CrashReach)
             {
                 var stun = settings.CrashStun;
                 var damage = new DamageInfo(settings.CrashDamage, DamageKind.Skill, owner, path.Direction.ToNumerics());
@@ -288,7 +301,6 @@ namespace Game.Enemies
                 return;
             }
 
-            remaining -= deltaTime;
             if (remaining <= 0f || !IsAlive(player))
             {
                 Clear();

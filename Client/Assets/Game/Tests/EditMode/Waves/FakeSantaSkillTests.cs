@@ -74,12 +74,28 @@ namespace Game.Waves.Tests
         }
 
         // 다른 PC가 옮기는 플레이어는 서버에서 늦게 따라온다. 그래도 곁까지 오면 맞는다.
+        // 기다리는 동안 보스가 쓰러져도 이미 부딪힌 결과는 받는다.
         [Test]
-        public void Sled_PlayerArrivesLate_StillCrashes()
+        public void Sled_PlayerArrivesLate_StillCrashes([Values] bool bossDowned)
         {
             var player = AddPlayer(new Vector3(0f, 0f, 8f));
             Wall(new Vector3(0f, 2f, 16f), new Vector3(6f, 4f, 0.5f));
-            StepSled(StartSled(), 3f, player, 6);
+            var boss = StartSled();
+            for (var step = 0; step < 100 && reports.Last().Kind != EnemyAttackKind.SledEnd; step++)
+            {
+                StepSled(boss, 0.05f);
+            }
+
+            StepSled(boss, 0.3f);
+            Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth - 30));
+            Assert.That(player.Unit.IsStunned, Is.True);
+            if (bossDowned)
+            {
+                Kill(boss.Unit);
+            }
+
+            Move(player, new Vector3(0f, 0f, 15.4f));
+            StepSled(boss, 0.05f);
 
             Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth - 100));
             Assert.That(player.Unit.StunRemaining, Is.EqualTo(2f));
@@ -87,9 +103,10 @@ namespace Game.Waves.Tests
 
         // 끌려가다 무언가에 걸려 뒤에 남았다.
         [Test]
-        public void Sled_PlayerLeftBehind_IsNotHurtByCrash()
+        public void Sled_PlayerLeftBehind_IsNotHurtByCrash([Values] bool remote)
         {
             var player = AddPlayer(new Vector3(0f, 0f, 8f));
+            player.GetComponent<UnitMotorDriver>().MovedRemotely = remote;
             Wall(new Vector3(0f, 2f, 16f), new Vector3(6f, 4f, 0.5f));
             var boss = StartSled();
             StepSled(boss, 3f);
@@ -99,6 +116,11 @@ namespace Game.Waves.Tests
             Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth - 30));
             Assert.That(player.Unit.StunRemaining, Is.LessThan(2f));
             Assert.That(Sled(boss).IsBusy, Is.False);
+
+            // 기다리는 시간이 지난 뒤에 오면 맞지 않는다.
+            Move(player, new Vector3(0f, 0f, 15.4f));
+            StepSled(boss, 0.5f);
+            Assert.That(player.Unit.CurrentHealth, Is.EqualTo(player.Unit.MaxHealth - 30));
         }
 
         [Test]
@@ -306,18 +328,16 @@ namespace Game.Waves.Tests
             return boss.GetComponent<SantaSled>();
         }
 
-        // follower가 있으면 밀린 만큼 앞으로 옮긴다. 벽 앞(z 15.4)에서 멈추고, delay걸음 늦게 따라온다.
-        private void StepSled(UnitLink boss, float seconds, UnitLink follower = null, int delay = 0)
+        // follower가 있으면 밀린 만큼 앞으로 옮긴다. 벽 앞(z 15.4)에서 멈춘다.
+        private void StepSled(UnitLink boss, float seconds, UnitLink follower = null)
         {
             var start = follower != null ? follower.transform.position.z : 0f;
-            var goals = new List<float>();
             for (var left = seconds; left > 1e-4f; left -= 0.05f)
             {
                 Sled(boss).Step(0.05f);
                 if (follower != null)
                 {
-                    goals.Add(Mathf.Min(15.4f, start + pulls.Sum(pull => pull.Displacement.z)));
-                    Move(follower, new Vector3(0f, 0f, goals[Mathf.Max(0, goals.Count - 1 - delay)]));
+                    Move(follower, new Vector3(0f, 0f, Mathf.Min(15.4f, start + pulls.Sum(pull => pull.Displacement.z))));
                 }
             }
         }
