@@ -92,6 +92,17 @@ namespace Game.Net
             var unit = Unit.CreateReplica(type.Unit.ToDefinition(), Team.Enemy, data.Position.ToNumerics(), data.Unit);
             link.Bind(unit);
             replicas.Add(data.Id, new Replica(link, unit));
+            ShowBoost(data.Id, data.Boost);
+        }
+
+        /// <summary>적에 걸린 강화의 표시를 바꾼다(#354).</summary>
+        public void ShowBoost(uint id, EnemyBoostFlags flags)
+        {
+            if (replicas.TryGetValue(id, out var replica) && replica.Link != null
+                && replica.Link.TryGetComponent<EnemyBoostBody>(out var body))
+            {
+                body.Show(flags);
+            }
         }
 
         public void ApplyState(uint id, UnitSnapshot state)

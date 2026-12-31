@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 27b679954172377499653e0e927120c9, type: 3}
+  m_Name: TreeStarType
+  m_EditorClassIdentifier: Game.Data::Game.Data.EnemyTypeAsset
+  id: tree-star
+  displayName: "\uBCC4 \uC7A5\uC2DD"
+  unit: {fileID: 11400000, guid: 93a6e7b3f137c694daa2f3aeb33118cb, type: 2}
+  corpseLingerTime: 0
+  prefab: {fileID: 1952516429997560038, guid: db0cf66648082cd41b547631055ffaa8, type: 3}
+  attack: {fileID: 0}
+  winsMatchOnDefeat: 0
+  gateArrivalDelay: 1.5
+  preferredDistance: 12
+  distanceTolerance: 4
+  stopsToAttack: 1
+  aimTime: 0.5
+  projectileFlightTime: 0.8
+  blastRadius: 2
+  singleTarget: 0
+  knockbackDistance: 1.5
+  knockbackDuration: 0.2
+  projectilePrefab: {fileID: 0}
+  hitscan: 0
+  gateFocus: 0
+  chaseStartDistance: 12
+  chaseGiveUpDistance: 18
+  chaseHiddenGiveUpTime: 5
+  gateDamage: 15
+  skills: {fileID: 0}

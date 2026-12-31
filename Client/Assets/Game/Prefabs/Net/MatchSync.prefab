@@ -14,6 +14,7 @@ GameObject:
   - component: {fileID: 4277347085138215558}
   - component: {fileID: 6120020043317785121}
   - component: {fileID: 2873946105528317406}
+  - component: {fileID: 5530271846093174628}
   m_Layer: 0
   m_Name: MatchSync
   m_TagString: Untagged
@@ -113,6 +114,22 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d66ef90fd2b74024a6907549638e0617, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Net::Game.Net.RoundSync
+  syncMethod: 0
+  syncDirection: 0
+  syncMode: 0
+  syncInterval: 0
+--- !u!114 &5530271846093174628
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3576408310561646505}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f94a12ed87c44d04bdf93862b4ea4923, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Net::Game.Net.DeviceSync
   syncMethod: 0
   syncDirection: 0
   syncMode: 0

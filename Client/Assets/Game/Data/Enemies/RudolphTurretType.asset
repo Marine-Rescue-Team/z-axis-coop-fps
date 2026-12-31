@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 27b679954172377499653e0e927120c9, type: 3}
+  m_Name: RudolphTurretType
+  m_EditorClassIdentifier: Game.Data::Game.Data.EnemyTypeAsset
+  id: rudolph-turret
+  displayName: "\uB8E8\uB3CC\uD504 \uBA38\uC2E0\uAC74"
+  unit: {fileID: 11400000, guid: f947a192b310e5940b8292695dde1c62, type: 2}
+  corpseLingerTime: 0
+  prefab: {fileID: 4357801188175518698, guid: 07f7c49fd2afe1c43a30d9bd1784ab8d, type: 3}
+  attack: {fileID: 11400000, guid: c9c0c1506462315438c65eb3305922c7, type: 2}
+  winsMatchOnDefeat: 0
+  gateArrivalDelay: 1.5
+  preferredDistance: 30
+  distanceTolerance: 0
+  stopsToAttack: 0
+  aimTime: 0.5
+  projectileFlightTime: 0.8
+  blastRadius: 2
+  singleTarget: 0
+  knockbackDistance: 1.5
+  knockbackDuration: 0.2
+  projectilePrefab: {fileID: 0}
+  hitscan: 1
+  gateFocus: 0
+  chaseStartDistance: 12
+  chaseGiveUpDistance: 18
+  chaseHiddenGiveUpTime: 5
+  gateDamage: 15
+  skills: {fileID: 0}

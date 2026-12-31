@@ -18,11 +18,12 @@ MonoBehaviour:
   corpseLingerTime: 5
   prefab: {fileID: 2642615385153635637, guid: ab67853654676ee48ad1e56ed62de51d, type: 3}
   attack: {fileID: 11400000, guid: dc01d0aea698d9340ad6c94496f1423d, type: 2}
+  winsMatchOnDefeat: 0
   gateArrivalDelay: 1.5
   preferredDistance: 14
   distanceTolerance: 0
-  strafe: 0
-  strafeSwitchInterval: 2
+  stopsToAttack: 0
+  aimTime: 0.5
   projectileFlightTime: 0.8
   blastRadius: 1
   singleTarget: 1
@@ -30,3 +31,9 @@ MonoBehaviour:
   knockbackDuration: 0
   projectilePrefab: {fileID: 7288906844955583726, guid: a33f6f7de1c9a5145ab8d5212f388125, type: 3}
   hitscan: 0
+  gateFocus: 1
+  chaseStartDistance: 16
+  chaseGiveUpDistance: 22
+  chaseHiddenGiveUpTime: 5
+  gateDamage: 15
+  skills: {fileID: 11400000, guid: c66c1388955468945b0868923a43a217, type: 2}

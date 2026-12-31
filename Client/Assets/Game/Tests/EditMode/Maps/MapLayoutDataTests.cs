@@ -15,8 +15,8 @@ namespace Game.Maps.Tests
     /// </summary>
     public class MapLayoutDataTests
     {
-        // 지금 파일(버전 2)의 version 줄.
-        private const string VersionLine = "\"version\": 2,";
+        // 지금 파일(버전 3)의 version 줄.
+        private const string VersionLine = "\"version\": 3,";
 
         [Test]
         public void File_IsWrittenInTheSameFormItIsSavedIn()
@@ -30,7 +30,7 @@ namespace Game.Maps.Tests
         [Test]
         public void ReadWriteRead_KeepsEveryValueBitForBit()
         {
-            var first = LoadingDockLayoutFile.LoadData();
+            var first = MapTestLayout.LoadData();
             var second = MapLayoutJson.Parse(MapLayoutJson.ToJson(first));
 
             AssertSameValues(first, second, "data");
@@ -55,10 +55,10 @@ namespace Game.Maps.Tests
         [Test]
         public void Parse_RejectsOtherVersion()
         {
-            var text = Versioned("\"version\": 3,");
+            var text = Versioned("\"version\": 4,");
 
             var error = Assert.Throws<FormatException>(() => MapLayoutJson.Parse(text));
-            Assert.That(error.Message, Does.Contain("버전 3"));
+            Assert.That(error.Message, Does.Contain("버전 4"));
         }
 
         [Test]
@@ -128,7 +128,7 @@ namespace Game.Maps.Tests
         [Test]
         public void ToJson_AlwaysWritesCurrentVersion_WithoutChangingTheData()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             data.version = 1;
 
             var json = MapLayoutJson.ToJson(data);
@@ -140,7 +140,7 @@ namespace Game.Maps.Tests
         [Test]
         public void Rotation_SurvivesRoundTrip()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             Prop(data, "Wooden Crate 2").rotation = 33.3f;
             Prop(data, "Conveyor A").rotation = 1f / 3f;
 
@@ -204,7 +204,7 @@ namespace Game.Maps.Tests
         [Test]
         public void OverlappingProps_AreReportedWithBothNames()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             var moved = Prop(data, "Gift Box 2");
             var target = Prop(data, "Gift Box 6");
             moved.area = new MapRectData(target.area.minX + 0.5f, target.area.minY + 0.5f, target.area.maxX + 0.5f,
@@ -218,7 +218,7 @@ namespace Game.Maps.Tests
         [Test]
         public void SteepRamp_LowRailing_NarrowGap_AreReported()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             // 가운데 계단의 진행을 4.2m(평면도 원래 값, 약 56도)로 되돌린다.
             var center = data.ramps.Single(ramp => ramp.name == "Center Stairs 2F-1F");
             center.area = new MapRectData(center.area.minX, center.area.minY, center.area.minX + 4.2f, center.area.maxY);
@@ -242,7 +242,7 @@ namespace Game.Maps.Tests
         [Test]
         public void UnknownKind_DuplicateName_AndEntranceNumbering_AreReported()
         {
-            var data = LoadingDockLayoutFile.LoadData();
+            var data = MapTestLayout.LoadData();
             data.props[0].kind = "Barrel";
             data.props[1].name = data.props[2].name;
             var problems = MapLayoutValidator.CheckStructure(data);
@@ -250,7 +250,7 @@ namespace Game.Maps.Tests
             AssertReported(problems, "Barrel");
             AssertReported(problems, data.props[2].name, "겹친다");
 
-            data = LoadingDockLayoutFile.LoadData();
+            data = MapTestLayout.LoadData();
             data.entrances[1].number = 5;
             AssertReported(MapLayoutValidator.Validate(data), "입구 번호");
         }
@@ -272,7 +272,7 @@ namespace Game.Maps.Tests
 
         private static string FileText()
         {
-            return File.ReadAllText(LoadingDockLayoutFile.AssetPath).Replace("\r\n", "\n");
+            return File.ReadAllText(MapTestLayout.Path).Replace("\r\n", "\n");
         }
 
         /// <summary>파일의 version 줄을 line으로 바꾼 글. 파일에 version 줄이 없으면 실패한다.</summary>

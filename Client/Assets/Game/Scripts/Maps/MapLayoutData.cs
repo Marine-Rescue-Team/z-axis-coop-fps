@@ -181,11 +181,30 @@ namespace Game.Maps
     [Serializable]
     public sealed class MapEntranceData
     {
-        internal MapEntranceData Copy() => (MapEntranceData)MemberwiseClone();
+        internal MapEntranceData Copy()
+        {
+            var copy = (MapEntranceData)MemberwiseClone();
+            copy.path = path?.Select(point => point?.Copy()).ToArray();
+            return copy;
+        }
 
         public int number;
         public float minY;
         public float maxY;
+
+        /// <summary>적이 거점까지 가며 차례로 지날 점(#362). 비어 있으면 가장 짧은 길로 간다.</summary>
+        [MapLayoutSinceVersion(3)]
+        public MapPointData[] path = Array.Empty<MapPointData>();
+    }
+
+    /// <summary>평면도의 점.</summary>
+    [Serializable]
+    public sealed class MapPointData
+    {
+        internal MapPointData Copy() => (MapPointData)MemberwiseClone();
+
+        public float x;
+        public float y;
     }
 
     /// <summary>

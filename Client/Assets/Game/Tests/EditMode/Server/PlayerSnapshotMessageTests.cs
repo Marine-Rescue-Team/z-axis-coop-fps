@@ -12,7 +12,8 @@ namespace Game.Server.Tests
         [Test]
         public void WriteThenRead_KeepsEveryValue()
         {
-            var unit = new UnitSnapshot(37, 120, UnitLifeState.Downed, 1.5f, new Vector3(1f, -2f, 3f), removed: true);
+            var unit = new UnitSnapshot(37, 120, UnitLifeState.Downed, 1.5f, new Vector3(1f, -2f, 3f), removed: true,
+                stunRemaining: 0.75f, stunCount: 3);
             var writer = new NetworkWriter();
             writer.WritePlayerSnapshot(new PlayerSnapshot(4, unit, 55, 100));
 
@@ -27,6 +28,8 @@ namespace Game.Server.Tests
             Assert.That(read.Unit.InvincibleRemaining, Is.EqualTo(1.5f));
             Assert.That(read.Unit.DownedDirection, Is.EqualTo(new Vector3(1f, -2f, 3f)));
             Assert.That(read.Unit.Removed, Is.True);
+            Assert.That(read.Unit.StunRemaining, Is.EqualTo(0.75f));
+            Assert.That(read.Unit.StunCount, Is.EqualTo(3));
         }
     }
 }

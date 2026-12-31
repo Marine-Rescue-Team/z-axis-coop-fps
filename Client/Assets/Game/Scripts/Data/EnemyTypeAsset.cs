@@ -35,18 +35,17 @@ namespace Game.Data
         [SerializeField, Min(0f)] private float gateArrivalDelay = 1.5f;
 
         [Header("원거리 견제형")]
-        [Tooltip("플레이어와 유지하려는 수평 거리, m.")]
+        [Tooltip("플레이어에게 다가가 서는 수평 거리, m.")]
         [SerializeField, Min(0.01f)] private float preferredDistance = 12f;
 
-        [Tooltip("선호 거리 앞뒤로 좌우 이동을 하는 폭, m.")]
-        [SerializeField, Min(0f)] private float distanceTolerance = 1.5f;
+        [Tooltip("선 뒤에 플레이어가 서는 거리보다 이만큼 더 멀어져야 다시 다가간다, m.")]
+        [SerializeField, Min(0f)] private float distanceTolerance = 4f;
 
-        [Tooltip("켜면(키다리) 선호 거리 범위 안에서 좌우로 움직이고 너무 가까우면 물러난다. " +
-            "끄면(보스) 선호 거리 + 범위보다 멀 때만 다가가고 그 안에서는 그 자리에 선다(멈추는 거리).")]
-        [SerializeField] private bool strafe = true;
+        [Tooltip("켜면(키다리) 서 있을 때만 공격한다. 끄면(보스) 다가가면서도 사거리 안이면 공격한다.")]
+        [SerializeField] private bool stopsToAttack = true;
 
-        [Tooltip("좌우 이동 방향을 바꾸는 간격, 초.")]
-        [SerializeField, Min(0.01f)] private float strafeSwitchInterval = 2f;
+        [Tooltip("서 있을 때만 공격하는 적이 선 뒤 첫 공격까지 겨누는 시간, 초.")]
+        [SerializeField, Min(0f)] private float aimTime = 0.5f;
 
         [Tooltip("투척물이 목표 지점까지 날아가는 시간, 초.")]
         [SerializeField, Min(0.01f)] private float projectileFlightTime = 0.8f;
@@ -71,6 +70,26 @@ namespace Game.Data
             "쏠지는 투척과 같이 던지는 손 높이에서 대상이 보일 때만 정한다. 투척물·폭발·넉백 수치는 쓰지 않는다.")]
         [SerializeField] private bool hitscan;
 
+        [Header("거점 우선형 (보스)")]
+        [Tooltip("켜면(보스) 거점을 주 목표로 공격하고, 가까운 플레이어만 쫓는다. 끄면(키다리) 플레이어만 노린다.")]
+        [SerializeField] private bool gateFocus;
+
+        [Tooltip("보이는 플레이어가 이 수평 거리 안에 들어오면 쫓기 시작한다, m.")]
+        [SerializeField, Min(0.01f)] private float chaseStartDistance = 12f;
+
+        [Tooltip("쫓던 플레이어가 이 수평 거리보다 멀어지면 포기하고 거점으로 돌아간다, m. 시작 거리보다 커야 한다.")]
+        [SerializeField, Min(0.01f)] private float chaseGiveUpDistance = 18f;
+
+        [Tooltip("쫓던 플레이어가 이만큼 이어서 벽에 가려져 있으면 포기한다, 초.")]
+        [SerializeField, Min(0.01f)] private float chaseHiddenGiveUpTime = 5f;
+
+        [Tooltip("한 번 맞힐 때 거점이 받는 피해. 플레이어가 받는 피해(공격 데이터)와 따로다.")]
+        [SerializeField, Min(1)] private int gateDamage = 15;
+
+        [Header("보스 기술")]
+        [Tooltip("보스의 스킬과 궁극기 수치. 비우면 일반 공격만 한다. 프리팹 최상위에 그 보스의 기술 드라이버가 있어야 한다.")]
+        [SerializeField] private BossSkillsAsset skills;
+
         public string Id => id;
         public string DisplayName => displayName;
         public UnitDefinitionAsset Unit => unit;
@@ -88,6 +107,10 @@ namespace Game.Data
         public bool WinsMatchOnDefeat => winsMatchOnDefeat;
 
         public float GateArrivalDelay => gateArrivalDelay;
+
+        /// <summary>보스의 스킬과 궁극기 수치. 일반 적은 null.</summary>
+        public BossSkillsAsset Skills => skills;
+
         public GameObject ProjectilePrefab => projectilePrefab;
 
         /// <summary>true이면 원거리 공격이 투척물 없이 쏘는 순간 대상에게 맞는다(RangedHarasserDriver의 즉시 명중).</summary>
@@ -96,8 +119,16 @@ namespace Game.Data
         /// <summary>직렬화 값으로 원거리 견제형의 이동, 투척, 넉백 수치를 만든다.</summary>
         public RangedHarasserSettings ToRangedHarasserSettings()
         {
-            return new RangedHarasserSettings(preferredDistance, distanceTolerance, strafeSwitchInterval,
-                projectileFlightTime, blastRadius, knockbackDistance, knockbackDuration, strafe, singleTarget);
+            return new RangedHarasserSettings(preferredDistance, distanceTolerance, projectileFlightTime, blastRadius,
+                knockbackDistance, knockbackDuration, stopsToAttack, singleTarget, aimTime);
+        }
+
+        /// <summary>거점을 주 목표로 삼는 수치. 거점 우선형이 아니면 null.</summary>
+        public GateFocusSettings ToGateFocusSettings()
+        {
+            return gateFocus
+                ? new GateFocusSettings(chaseStartDistance, chaseGiveUpDistance, chaseHiddenGiveUpTime, gateDamage)
+                : null;
         }
     }
 }

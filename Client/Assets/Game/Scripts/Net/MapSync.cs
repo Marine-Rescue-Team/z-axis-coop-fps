@@ -20,7 +20,7 @@ namespace Game.Net
     /// </summary>
     public sealed class MapSync : NetworkBehaviour
     {
-        // 이 씬의 거점과 상자. 번호는 이 순서로 1부터다.
+        // 이 씬의 거점, 상자, 지형 장치. 번호는 이 순서로 1부터다. 지형 장치는 번호만 매기고 상태는 DeviceSync가 보낸다.
         private readonly List<Component> objects = new List<Component>();
 
         // 서버와 클라가 같은 물체에 같은 번호를 매겼는지 견주는 값.
@@ -300,7 +300,7 @@ namespace Game.Net
             {
                 foreach (var source in root.GetComponentsInChildren<IDamageableSource>(true))
                 {
-                    if (source is GateLink || source is DestructibleLink)
+                    if (source is GateLink || source is DestructibleLink || source is ITerrainDevice)
                     {
                         var link = (Component)source;
                         objects.Add(link);

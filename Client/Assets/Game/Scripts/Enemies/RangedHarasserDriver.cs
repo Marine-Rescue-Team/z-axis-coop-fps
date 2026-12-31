@@ -16,6 +16,8 @@ namespace Game.Enemies
     /// 투척물 프리팹 없이 초기화하면 즉시 명중(총)이다. 두뇌가 쏘는 순간(대상이 보이고 사거리 안) 대상 쪽으로 쏘아 바로 피해를 준다.
     /// 길 위의 상자가 먼저 맞는다(HitNow).
     /// 같은 방식으로 다가가 쏘는 보스(장난감 병정, 트리 맨, 가짜 산타)도 이 연결부를 쓴다(#198).
+    /// 보스는 GateFocusSettings를 함께 받아 거점을 주 목표로 삼고, 가까운 플레이어만 쫓는다(#353, GateFocusTargeting).
+    /// 기절하거나 붙잡히면 쫓던 것을 잊고, 풀린 뒤 목표를 처음부터 다시 고른다.
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(UnitLink), typeof(UnitMotorDriver), typeof(EnemyNavigator))]
@@ -38,6 +40,10 @@ namespace Game.Enemies
         private EnemyAttackFeedback feedback;
         private bool listening;
         private bool approaching;
+
+        // 길이 끊긴 채 이만큼(초) 이어져야 더 다가갈 수 없다고 본다. 대상이 잠깐 뛰거나 옮겨 간 것으로 일찍 서지 않게 한다.
+        private const float UnreachableDelay = 0.5f;
+        private float unreachableTime;
         private bool waitingForBind;
 
         private EnemyContext context;
@@ -57,6 +63,16 @@ namespace Game.Enemies
         private Unit aimTarget;
         private readonly RangedTargetTracker targetTracker = new RangedTargetTracker();
 
+        // 거점을 주 목표로 삼는 적(보스)만 쓴다. 아니면 null.
+        private GateFocusSettings gateFocus;
+        private GateFocusTargeting gateTargeting;
+
+        // 거점에 줄 피해를 계산하는 공격. 발사 간격과 탄은 currentAttack이 센다.
+        private Attack gateAttack;
+
+        // 이번 스텝의 목표가 거점이면 그 거점. 플레이어가 목표면 null.
+        private IDamageable aimGate;
+
         /// <summary>지금 두뇌. 유닛 연결 전이나 Initialize 전이면 null.</summary>
         public RangedHarasserBrain Brain { get; private set; }
 
@@ -68,9 +84,10 @@ namespace Game.Enemies
         /// <summary>
         /// 스폰할 때 대상과 공격 수치, 투척물의 생성·회수 창구를 넣는다.
         /// projectilePrefab이 null이면 즉시 명중(투척물 없음)이고, 그때는 spawner도 null이어도 된다.
+        /// focus가 있으면 거점을 주 목표로 삼는다(보스). null이면 플레이어만 노린다(키다리).
         /// </summary>
         public void Initialize(EnemyContext enemyContext, AttackDefinition attack, RangedHarasserSettings harasserSettings,
-            GameObject projectilePrefab, IObjectSpawner spawner)
+            GameObject projectilePrefab, IObjectSpawner spawner, GateFocusSettings focus = null)
         {
             if (enemyContext == null)
             {
@@ -97,6 +114,7 @@ namespace Game.Enemies
             settings = harasserSettings;
             this.projectilePrefab = projectilePrefab;
             this.spawner = spawner;
+            gateFocus = focus;
             hitscan = ReferenceEquals(projectilePrefab, null);
 
             EnsureComponents();
@@ -118,6 +136,7 @@ namespace Game.Enemies
             settings = null;
             projectilePrefab = null;
             spawner = null;
+            gateFocus = null;
             hitscan = false;
             SetIntent(MoveIntent.None);
         }
@@ -151,7 +170,7 @@ namespace Game.Enemies
             Step(Time.deltaTime);
         }
 
-        /// <summary>한 스텝. 가장 가까운 플레이어를 골라 두뇌의 결정을 이동과 회전에 옮긴다.</summary>
+        /// <summary>한 스텝. 목표(플레이어, 보스는 거점도)를 골라 두뇌의 결정을 이동과 회전에 옮긴다.</summary>
         internal void Step(float deltaTime)
         {
             EnsureComponents();
@@ -180,17 +199,45 @@ namespace Game.Enemies
             // 검사 거리는 유지 거리 상한과 사거리 가운데 큰 값이다(그보다 먼 대상에는 레이를 쏘지 않는다).
             Unit target = null;
             var targetVisible = false;
-            if (registry != null)
+            System.Numerics.Vector3? targetPosition = null;
+            var destination = Vector3.zero;
+            IDamageable gate = null;
+            throwSightOrigin = ThrowSightOrigin(brain.Owner);
+            isTargetVisible ??= IsTargetVisible;
+            if (gateTargeting != null && TryGetGate(enemyContext, out var focusedGate, out var gateCollider))
             {
-                throwSightOrigin = ThrowSightOrigin(brain.Owner);
-                isTargetVisible ??= IsTargetVisible;
+                if (owner.IsStunned || owner.IsHeld)
+                {
+                    gateTargeting.Reset();
+                    brain.ResetChase();
+                }
+                else if (registry != null)
+                {
+                    target = gateTargeting.Update(deltaTime, registry, owner.Position, isTargetVisible, players,
+                        out targetVisible, out var targetChanged);
+                    if (targetChanged)
+                    {
+                        brain.ResetChase();
+                    }
+                }
+
+                if (target == null)
+                {
+                    gate = focusedGate;
+                    targetVisible = TryAimAtGate(gateCollider, out var gatePoint);
+                    targetPosition = gatePoint.ToNumerics();
+                    destination = gateCollider.ClosestPoint(transform.position);
+                }
+            }
+            else if (registry != null)
+            {
                 var checkDistance = Math.Max(settings.PreferredDistance + settings.DistanceTolerance,
                     attackDefinition.Range);
                 target = targetTracker.Update(deltaTime, registry, brain.Owner.Position, checkDistance,
                     isTargetVisible, players, out targetVisible, out var targetChanged);
                 if (targetChanged)
                 {
-                    // 이전 대상을 쫓던 상태(다가가기, 다시 보인 뒤의 유예)를 새 대상에 넘기지 않는다.
+                    // 이전 대상에게 서서 겨누던 상태를 새 대상에 넘기지 않는다.
                     brain.ResetChase();
                 }
             }
@@ -199,10 +246,18 @@ namespace Game.Enemies
                 targetTracker.Reset();
             }
 
-            var targetPosition = target?.Position;
+            if (target != null)
+            {
+                targetPosition = target.Position;
+                destination = target.Position.ToUnity();
+            }
+
             aimTarget = target;
-            var decision = brain.Tick(deltaTime, targetPosition, targetVisible);
+            aimGate = gate;
+            var decision = brain.Tick(deltaTime, targetPosition, targetVisible,
+                unreachableTime < UnreachableDelay);
             aimTarget = null;
+            aimGate = null;
             // 피격 알림에서 연결이 바뀌었으면 이전 유닛의 이동 결정을 버린다.
             if (!ReferenceEquals(Brain, brain))
             {
@@ -218,11 +273,11 @@ namespace Game.Enemies
             }
 
             var position = transform.position;
-            var destination = targetPosition.Value.ToUnity();
             if (decision.State == RangedHarasserState.Approach)
             {
                 approaching = true;
                 var direction = navigator.Steer(position, destination, deltaTime);
+                unreachableTime = navigator.IsDestinationUnreachable ? unreachableTime + deltaTime : 0f;
                 if (!targetVisible && navigator.IsDestinationUnreachable)
                 {
                     // 가려진 대상에게 갈 길이 없거나 끊긴 길의 끝에 왔다. 곧장 가면 벽을 밀게 되므로 제자리에 선다.
@@ -275,6 +330,36 @@ namespace Game.Enemies
             return LineOfSight.ClearPointToward(feet, hand, LineOfSight.Layers);
         }
 
+        /// <summary>공격할 수 있는 거점과 그 콜라이더. 거점이 없거나 부서졌거나 콜라이더가 꺼져 있으면 false(그때는 플레이어만 노린다).</summary>
+        private static bool TryGetGate(EnemyContext context, out IDamageable gate, out Collider collider)
+        {
+            gate = context.GateTarget;
+            collider = context.GateCollider;
+            return gate != null && gate.CanBeDamaged && collider != null && collider.enabled
+                   && collider.gameObject.activeInHierarchy;
+        }
+
+        /// <summary>
+        /// 손 높이에서 거점을 겨눌 점. 가장 가까운 표면이 벽(문틀)에 가리면 거점 가운데를 겨눈다. 둘 다 가리면 false.
+        /// </summary>
+        private bool TryAimAtGate(Collider gateCollider, out Vector3 point)
+        {
+            point = gateCollider.ClosestPoint(throwSightOrigin);
+            if (LineOfSight.IsClear(throwSightOrigin, point, LineOfSight.Layers))
+            {
+                return true;
+            }
+
+            var center = gateCollider.bounds.center;
+            if (!LineOfSight.IsClear(throwSightOrigin, center, LineOfSight.Layers))
+            {
+                return false;
+            }
+
+            point = center;
+            return true;
+        }
+
         private bool IsTargetVisible(Unit player)
         {
             return LineOfSight.IsClear(throwSightOrigin, LineOfSight.BodyCenter(player), LineOfSight.Layers);
@@ -317,6 +402,21 @@ namespace Game.Enemies
             currentAttack = new Attack(unit, attackDefinition);
             Brain = new RangedHarasserBrain(unit, currentAttack, settings);
             Brain.Thrown += OnThrown;
+            if (gateFocus != null)
+            {
+                gateTargeting = new GateFocusTargeting(gateFocus);
+                gateAttack = new Attack(unit, new AttackDefinition(gateFocus.GateDamage, attackDefinition.FireInterval,
+                    attackDefinition.Range, 0, 0f));
+            }
+        }
+
+        /// <summary>지금 두뇌의 공격 피해에 곱할 배율(#354 강화). 투척은 떨어질 때의 배율로 맞는다. 두뇌를 새로 만들면 1로 돌아간다.</summary>
+        internal void SetDamageMultiplier(float multiplier)
+        {
+            if (currentAttack != null)
+            {
+                currentAttack.DamageMultiplier = multiplier;
+            }
         }
 
         private void DropBrain()
@@ -328,6 +428,8 @@ namespace Game.Enemies
             }
 
             currentAttack = null;
+            gateTargeting = null;
+            gateAttack = null;
             players.Clear();
             // 풀 반환·다시 연결 뒤 새 두뇌는 대상을 처음부터 고른다. 새 판은 이전 대상이 새 유닛 목록에 없어 자연히 다시 고른다.
             targetTracker.Reset();
@@ -341,13 +443,14 @@ namespace Game.Enemies
                 navigator.ResetPath();
             }
 
-            // 다가가지 않는 동안(좌우 이동, 물러남, 정지)은 조향을 거치지 않으므로 고른 쪽을 남기지 않는다.
+            // 다가가지 않는 동안은 조향을 거치지 않으므로 고른 쪽을 남기지 않는다.
             if (avoidance != null)
             {
                 avoidance.ResetState();
             }
 
             approaching = false;
+            unreachableTime = 0f;
         }
 
         private void SetIntent(MoveIntent intent)
@@ -433,7 +536,7 @@ namespace Game.Enemies
                 var thrower = feedback;
                 Report(EnemyAttackKind.Throw, origin, to.ToUnity(), flightTime, throwId);
                 projectile.Launch(attack, origin, to.ToUnity(), flightTime, projectileSettings, projectileSpawner, enemyContext,
-                    point => thrower?.ReportLanded(throwId, point));
+                    point => thrower?.ReportLanded(throwId, point), aimGate, gateAttack);
             }
             else
             {
@@ -449,17 +552,21 @@ namespace Game.Enemies
         /// 벽(LineOfSight.IsWall)에 막히면 아무것도 맞지 않는다. 길 위에 아무것도 없으면 대상이 맞는다(대상의 콜라이더가 없어도).
         /// 거리는 무엇을 맞혔든 두뇌의 사거리 판정과 같은 대상까지의 수평 거리다(거리별 피해 감소도 이 거리로 본다).
         /// 쏠지(대상이 보이는지)는 두뇌가 쏘기 전에 이미 봤다. 상자는 시야를 가리지 않으므로 상자 뒤의 대상에게도 쏜다.
+        /// 거점을 겨눈 한 발도 같다. 길 위의 플레이어나 상자가 먼저 맞고, 없으면 거점이 거점용 피해(GateFocusSettings.GateDamage)를 받는다.
         /// </summary>
         private void HitNow(System.Numerics.Vector3 from, System.Numerics.Vector3 to)
         {
             var target = aimTarget;
+            var gate = aimGate;
             var attack = currentAttack;
-            if (target == null || attack == null)
+            var hitsGate = gateAttack;
+            if ((target == null && gate == null) || attack == null)
             {
                 return;
             }
 
-            var hit = FirstShotHit(attack.Owner.Team, target, out var end);
+            var aim = target != null ? LineOfSight.BodyCenter(target) : to.ToUnity();
+            var hit = FirstShotHit(attack.Owner.Team, target ?? gate, aim, out var end);
             var muzzle = TryGetComponent<CharacterController>(out var body)
                 ? Vector3.MoveTowards(throwSightOrigin, end, body.radius) : throwSightOrigin;
             Report(EnemyAttackKind.Shot, muzzle, end, 0f);
@@ -471,8 +578,8 @@ namespace Game.Enemies
             var x = (double)to.X - from.X;
             var z = (double)to.Z - from.Z;
             // 쏜 방향(던지는 손 높이에서 대상의 몸 중심으로)으로 민다(#267, 쓰러지는 방향 표시). 무엇을 맞혔든 같은 길이다.
-            var shotDirection = LineOfSight.BodyCenter(target) - throwSightOrigin;
-            attack.ApplyHit(hit, (float)Math.Sqrt(x * x + z * z), shotDirection.ToNumerics());
+            var shotDirection = aim - throwSightOrigin;
+            (ReferenceEquals(hit, gate) ? hitsGate : attack).ApplyHit(hit, (float)Math.Sqrt(x * x + z * z), shotDirection.ToNumerics());
         }
 
         private void Report(EnemyAttackKind kind, Vector3 from, Vector3 to, float flightTime, uint throwId = 0)
@@ -486,11 +593,11 @@ namespace Game.Enemies
             }
         }
 
-        /// <summary>즉시 명중 한 발이 맞히는 것. 벽에 막히면 null, 길 위에 맞힐 것이 없으면 target. end는 총알이 멈춘 자리.</summary>
-        private IDamageable FirstShotHit(Team ownerTeam, Unit target, out Vector3 end)
+        /// <summary>즉시 명중 한 발이 맞히는 것. 벽에 막히면 null, 길 위에 맞힐 것이 없으면 aim에 있는 target. end는 총알이 멈춘 자리.</summary>
+        private IDamageable FirstShotHit(Team ownerTeam, IDamageable target, Vector3 aim, out Vector3 end)
         {
             var origin = throwSightOrigin;
-            end = LineOfSight.BodyCenter(target);
+            end = aim;
             var offset = end - origin;
             var distance = offset.magnitude;
             if (!(distance > 0f) || float.IsInfinity(distance))
